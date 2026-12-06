@@ -163,6 +163,16 @@ journal/broker events block admission. Position callbacks invalidate observation
 alongside execution/order/connection changes; a failed fresh request invalidates
 the previous observation. These checks do not certify source-transfer completeness,
 publication coverage, stopped writers or a recovery backup.
+New thread-local connections preserve the first database inode binding and are
+published only after post-open/setup validation; mismatched candidates are closed.
+Broker observation collection runs journal readback off the IB event loop, closes
+the verification thread's SQLite connection, and rechecks delivered callbacks,
+connection generation and the oldest completed broker-response age after awaiting it.
+`observed_at` retains positions-response availability, with separate positions,
+orders, executions and journal-verification timestamps; none are market-mark timestamps.
+Cancelled/timed-out verification never publishes late evidence, and a still-running
+readback blocks overlapping requests. The eventual shutdown harness must explicitly
+drain these readbacks and run blocking fence/journal rechecks off-loop too.
 Host/controller integration and ordered safe-stop wiring remain unfinished.
 Warmup outcomes and MARKET_START embeds distinguish preparation/E0/exit management
 from entry readiness: healthy CAD preparation with verified E0 is still degraded

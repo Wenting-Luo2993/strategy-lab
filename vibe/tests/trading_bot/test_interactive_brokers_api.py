@@ -3,7 +3,9 @@
 import pytest
 import asyncio
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+import threading
+from unittest.mock import Mock
 from types import SimpleNamespace
 
 from vibe.trading_bot.brokers.base import BrokerOrder
@@ -168,6 +170,7 @@ class AccountBoundIB(ReconnectingIB):
         self.connected = True
         self.accounts = ["DU-SYNTHETIC"]
         self.positionEvent = FakeErrorEvent()
+        self.openOrderEvent = FakeErrorEvent()
         self.placed = []
         self.next_id = 100
         self.client = SimpleNamespace(getReqId=self.get_request_id)
@@ -398,6 +401,96 @@ async def test_broker_observation_requires_own_completed_request_and_current_jou
     with pytest.raises(RuntimeError):
         api.assert_shutdown_observation_current(observation)
     assert api.ib.placed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["position", "order", "expired", "fresh"])
+async def test_async_callbacks_and_response_age_are_not_hidden_by_slow_journal_verification(
+    account_bound_api, monkeypatch, change,
+):
+    import vibe.trading_bot.brokers.interactive_brokers as module
+
+    api = account_bound_api
+    initial = datetime(2026, 12, 4, 21, 5, tzinfo=timezone.utc)
+    clock = [initial]
+    fake_datetime = Mock(wraps=datetime)
+    fake_datetime.now.side_effect = lambda *args: clock[0]
+    monkeypatch.setattr(module, "datetime", fake_datetime)
+
+    async def empty():
+        return []
+    api.ib.reqPositionsAsync = empty
+    api.ib.reqAllOpenOrdersAsync = empty
+    started = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+    original = api.execution_store.durable_fingerprint
+
+    def slow_readback():
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(timeout=2):
+            raise TimeoutError("Event loop did not process queued work during journal verification")
+        return original()
+
+    monkeypatch.setattr(api.execution_store, "durable_fingerprint", slow_readback)
+    request = asyncio.create_task(api.get_fresh_shutdown_observation())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+        if change in {"position", "order"}:
+            event = api.ib.positionEvent if change == "position" else api.ib.openOrderEvent
+            loop.call_soon(event.handler, SimpleNamespace(account="DU-SYNTHETIC", position=1))
+            await asyncio.sleep(0)
+        else:
+            clock[0] += timedelta(seconds=6 if change == "expired" else 2)
+        release.set()
+        if change == "fresh":
+            observation = await request
+            assert observation.observed_at == observation.positions_available_at == initial
+            assert observation.orders_available_at == observation.executions_available_at == initial
+            assert observation.journal_verified_at == initial + timedelta(seconds=2)
+        else:
+            with pytest.raises(RuntimeError, match="events changed|responses expired"):
+                await request
+            assert api._last_shutdown_observation is None
+    finally:
+        release.set()
+        await asyncio.gather(request, return_exceptions=True)
+    assert api.ib.placed == []
+
+
+@pytest.mark.asyncio
+async def test_cancelled_journal_request_cannot_publish_late_or_overlap_readbacks(account_bound_api, monkeypatch):
+    api = account_bound_api
+
+    async def empty():
+        return []
+    api.ib.reqPositionsAsync = empty
+    api.ib.reqAllOpenOrdersAsync = empty
+    started = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+    original = api.execution_store.durable_fingerprint
+
+    def slow_readback():
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(timeout=2):
+            raise TimeoutError("Synthetic unreleased verification")
+        return original()
+    monkeypatch.setattr(api.execution_store, "durable_fingerprint", slow_readback)
+    request = asyncio.create_task(api.get_fresh_shutdown_observation())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+        with pytest.raises(RuntimeError, match="still running"):
+            await api.get_fresh_shutdown_observation()
+        assert api._last_shutdown_observation is None
+    finally:
+        release.set()
+        if api._journal_readback_task is not None:
+            await asyncio.shield(api._journal_readback_task)
+    assert api._last_shutdown_observation is None
 
 
 @pytest.mark.asyncio

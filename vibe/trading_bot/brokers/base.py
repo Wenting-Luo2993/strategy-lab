@@ -23,6 +23,10 @@ class BrokerShutdownObservation:
     working_orders: int
     unresolved_commissions: int
     journal_sha: Optional[str] = None
+    positions_available_at: Optional[datetime] = None
+    orders_available_at: Optional[datetime] = None
+    executions_available_at: Optional[datetime] = None
+    journal_verified_at: Optional[datetime] = None
 
     @property
     def flat_and_settled(self) -> bool:

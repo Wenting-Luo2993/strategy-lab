@@ -278,7 +278,8 @@ class DailyFence:
                     for key, value in asdict(snapshot).items()
                 }),
                 "broker_sha": digest({
-                    **asdict(observation), "observed_at": aware(observation.observed_at).isoformat(),
+                    key: aware(value).isoformat() if isinstance(value, datetime) else value
+                    for key, value in asdict(observation).items()
                 }),
                 "journal_sha": observation.journal_sha,
                 "warmup_sha": digest({

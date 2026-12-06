@@ -106,22 +106,39 @@ class IBExecutionStore:
         self._init_schema()
 
     def _connection(self) -> sqlite3.Connection:
-        if self._file_identity is not None:
+        bound = self._file_identity
+        if bound is not None:
             info = self.db_path.lstat()
-            if (info.st_dev, info.st_ino) != self._file_identity:
+            if (info.st_dev, info.st_ino) != bound:
                 raise RuntimeError("Execution journal was replaced after opening")
         if not hasattr(self._local, "connection") or self._local.connection is None:
-            self._local.connection = sqlite3.connect(
-                f"file:{self.db_path}?mode=rwc",
-                uri=True,
-                timeout=30.0,
+            candidate = sqlite3.connect(
+                self.db_path.absolute().as_uri() + ("?mode=rwc" if bound is None else "?mode=rw"),
+                uri=True, timeout=5.0,
             )
-            self._local.connection.row_factory = sqlite3.Row
-            self._local.connection.execute("PRAGMA journal_mode=WAL")
-            self._local.connection.execute("PRAGMA synchronous=FULL")
-            self._local.connection.execute("PRAGMA busy_timeout=5000")
-            info = self.db_path.stat()
-            self._file_identity = (info.st_dev, info.st_ino)
+            try:
+                info = self.db_path.lstat()
+                opened = (info.st_dev, info.st_ino)
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or (self._file_identity is not None and opened != self._file_identity)
+                ):
+                    raise RuntimeError("Execution journal was replaced during connection opening")
+                candidate.row_factory = sqlite3.Row
+                candidate.execute("PRAGMA journal_mode=WAL")
+                candidate.execute("PRAGMA synchronous=FULL")
+                candidate.execute("PRAGMA busy_timeout=5000")
+                current = self.db_path.lstat()
+                if (current.st_dev, current.st_ino) != opened:
+                    raise RuntimeError("Execution journal changed during connection setup")
+                if self._file_identity is None:
+                    self._file_identity = opened
+                elif self._file_identity != opened:
+                    raise RuntimeError("Execution journal cannot rebind its first identity")
+                self._local.connection = candidate
+            except BaseException:
+                candidate.close()
+                raise
         return self._local.connection
 
     def _init_schema(self) -> None:
@@ -536,12 +553,10 @@ class IBExecutionStore:
         if not self._lock.acquire(timeout=5):
             raise TimeoutError("Execution journal verification lock timed out")
         try:
-            connection = self._connection()
+            self.require_durable_write_state()
             info = self.db_path.lstat()
             if (
-                connection.in_transaction
-                or connection.execute("PRAGMA synchronous").fetchone()[0] != 2
-                or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
                 or self.db_path.resolve() != self.db_path.absolute()
                 or (info.st_dev, info.st_ino) != self._file_identity
             ):
@@ -578,3 +593,8 @@ class IBExecutionStore:
             return sha.hexdigest()
         finally:
             self._lock.release()
+
+    def require_durable_write_state(self) -> None:
+        connection = self._connection()
+        if connection.in_transaction or connection.execute("PRAGMA synchronous").fetchone()[0] != 2:
+            raise RuntimeError("Execution journal has pending writes or weak synchronization")

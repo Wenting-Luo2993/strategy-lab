@@ -144,6 +144,8 @@ class InteractiveBrokersAPI:
         self._tick_slots = asyncio.Semaphore(5)
         self._broker_event_sequence = 0
         self._last_shutdown_observation: Optional[BrokerShutdownObservation] = None
+        self._shutdown_observation_lock = asyncio.Lock()
+        self._journal_readback_task: Optional[asyncio.Task] = None
         self._last_error_code: Optional[int] = None
         self._last_error_message: Optional[str] = None
         self._last_upstream_code: Optional[int] = None
@@ -1282,7 +1284,13 @@ class InteractiveBrokersAPI:
 
     async def get_fresh_shutdown_observation(self) -> BrokerShutdownObservation:
         """Query complete positions/open orders, including other clients, without trading."""
+        async with self._shutdown_observation_lock:
+            return await self._get_fresh_shutdown_observation()
+
+    async def _get_fresh_shutdown_observation(self) -> BrokerShutdownObservation:
         self._last_shutdown_observation = None
+        if self._journal_readback_task is not None and not self._journal_readback_task.done():
+            raise RuntimeError("Previous journal verification is still running")
         if not self.account_id:
             raise RuntimeError("Shutdown reconciliation requires an explicit expected IB account")
         self.validate_expected_account()
@@ -1290,13 +1298,16 @@ class InteractiveBrokersAPI:
         positions = await asyncio.wait_for(
             self.ib.reqPositionsAsync(), timeout=self.account_data_timeout_seconds,
         )
+        positions_available_at = datetime.now(timezone.utc)
         sequence = self._broker_event_sequence
         trades = await asyncio.wait_for(
             self.ib.reqAllOpenOrdersAsync(), timeout=self.account_data_timeout_seconds,
         )
+        orders_available_at = datetime.now(timezone.utc)
         if positions is None or trades is None:
             raise RuntimeError("Complete broker shutdown visibility is unavailable")
         await self.reconcile_executions(strict=True)
+        executions_available_at = datetime.now(timezone.utc)
         self.validate_expected_account()
         if generation != self._connection_generation:
             raise RuntimeError("IB connection changed during shutdown reconciliation")
@@ -1328,19 +1339,51 @@ class InteractiveBrokersAPI:
             execution.get("account_id") == self.account_id and execution.get("commission") is None
             for execution in executions
         )
-        journal_sha = self.execution_store.durable_fingerprint()
+        if not 0 <= (executions_available_at - positions_available_at).total_seconds() <= 5:
+            raise RuntimeError("Broker shutdown responses expired before journal verification")
+        journal_sha = await self._verify_journal_off_loop()
+        journal_verified_at = datetime.now(timezone.utc)
         self.validate_expected_account()
         if generation != self._connection_generation or sequence != self._broker_event_sequence:
             raise RuntimeError("Broker events changed during journal readback")
+        if not (
+            positions_available_at <= orders_available_at <= executions_available_at <= journal_verified_at
+            and 0 <= (journal_verified_at - positions_available_at).total_seconds() <= 5
+        ):
+            raise RuntimeError("Broker shutdown responses expired during journal verification")
         observation = BrokerShutdownObservation(
-            account_id=self.account_id, observed_at=datetime.now(timezone.utc),
+            account_id=self.account_id, observed_at=positions_available_at,
             connection_generation=generation, event_sequence=sequence,
             positions=tuple(quantities), working_orders=working,
             unresolved_commissions=unresolved,
             journal_sha=journal_sha,
+            positions_available_at=positions_available_at, orders_available_at=orders_available_at,
+            executions_available_at=executions_available_at, journal_verified_at=journal_verified_at,
         )
         self._last_shutdown_observation = observation
         return observation
+
+    async def _verify_journal_off_loop(self) -> str:
+        self.execution_store.require_durable_write_state()
+        if self._journal_readback_task is not None and not self._journal_readback_task.done():
+            raise RuntimeError("Previous journal verification is still running")
+
+        def readback():
+            try:
+                return self.execution_store.durable_fingerprint()
+            finally:
+                self.execution_store.close()
+
+        def completed(task):
+            if not task.cancelled() and task.exception() is not None:
+                logger.error("Execution journal verification failed (%s)", type(task.exception()).__name__)
+
+        task = asyncio.create_task(asyncio.to_thread(readback))
+        self._journal_readback_task = task
+        task.add_done_callback(completed)
+        # Cancellation/timeout cannot stop a running thread. Retain its task,
+        # refuse overlap, and never let a late result publish an observation.
+        return await asyncio.wait_for(asyncio.shield(task), timeout=5)
 
     def assert_shutdown_observation_current(
         self, observation: BrokerShutdownObservation, max_age_seconds: float = 5.0,

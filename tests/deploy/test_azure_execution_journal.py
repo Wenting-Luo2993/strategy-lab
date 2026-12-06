@@ -67,6 +67,42 @@ def test_replaced_open_journal_is_not_rebound_to_new_disk_file(journal, tmp_path
             worker.submit(journal.durable_fingerprint).result(timeout=6)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Native Linux replacement inside a second-thread SQLite open")
+def test_connect_window_replacement_cannot_publish_or_rebind_a_new_connection(journal, tmp_path, monkeypatch):
+    import vibe.trading_bot.storage.ib_execution_store as module
+
+    original_connection = journal._connection()
+    first_binding = journal._file_identity
+    clone_path = tmp_path / "valid-clone.db"
+    with sqlite3.connect(clone_path) as clone:
+        original_connection.backup(clone)
+        clone.execute("PRAGMA journal_mode=DELETE")
+        assert clone.execute("PRAGMA quick_check").fetchone() == ("ok",)
+    clone.close()
+    connect = sqlite3.connect
+    candidates = []
+
+    def replace_in_connect_window(*args, **kwargs):
+        os.replace(clone_path, journal.db_path)
+        candidate = connect(*args, **kwargs)
+        candidates.append(candidate)
+        return candidate
+
+    def second_thread():
+        with pytest.raises(RuntimeError, match="replaced during connection opening"):
+            journal._connection()
+        assert getattr(journal._local, "connection", None) is None
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            candidates[0].execute("SELECT 1")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(module.sqlite3, "connect", replace_in_connect_window)
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            worker.submit(second_thread).result(timeout=6)
+    assert journal._file_identity == first_binding
+    assert original_connection.execute("SELECT COUNT(*) FROM ib_executions").fetchone()[0] == 1
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Native Linux symlink path contract")
 def test_symlink_journal_is_not_verified(journal, tmp_path):
     alias = tmp_path / "alias.db"

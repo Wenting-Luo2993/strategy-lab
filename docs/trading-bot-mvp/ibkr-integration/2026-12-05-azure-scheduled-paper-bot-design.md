@@ -894,6 +894,31 @@ bounded lock/query verification, copied/failed observations, position events,
 post-E0 broker/journal changes and preserved admission audit hashes.
 Runtime/harness/controller wiring remains unfinished.
 
+**Subsequent integrity/freshness correction (offline only).** Review identified
+a second-thread connect-window race: the old inode was checked before opening,
+but a later path stat could replace the global binding. New connections now
+preserve the first binding, validate after opening and setup, close a mismatched
+candidate and never publish/rebind it. A native Linux regression replaces the
+path inside `sqlite3.connect` with a valid standalone cloned database on a second
+thread; rejection is identity-driven, not a corrupt-schema side effect.
+
+Journal verification now runs off the existing IB client's event loop, with a
+bounded await and explicit closure of the verification thread's SQLite connection.
+Positions/order/execution response availability is retained separately from
+journal completion; `observed_at` remains the oldest positions-response
+availability instead of being refreshed after hashing. After awaiting readback,
+the collector rechecks actual response age, connection generation and delivered
+broker-event sequence. Queued async position/order callbacks during a slow
+verification invalidate evidence; an unchanged but expired response is rejected.
+Cancellation/timeout cannot stop a running thread: its task remains tracked,
+overlapping requests are refused and a late result cannot publish an observation.
+The eventual runtime must drain those tasks before shutdown and keep blocking
+fence/journal rechecks off-loop. None of these availability/completion timestamps
+establish native NLV/asset-mark synchronization or remove the CAD gate.
+Current combined affected validation: 703 passes/20 Windows-native-IO skips;
+new connect-window Linux validation is pending. No source, broker or cloud
+operation occurred; mount/adoption and the full safe-stop/controller remain open.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
