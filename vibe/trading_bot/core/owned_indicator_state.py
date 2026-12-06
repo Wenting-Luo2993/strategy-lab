@@ -33,14 +33,14 @@ class OwnedIndicatorStateStore:
         self._thread_owner = threading.current_thread()
         self._source_thread = self._thread_owner
         self._calls = 0
-        self._handles = ExitStack()
+        self._handles = self._handles_owner = ExitStack()
         self._handles_closed = False
         self._expected_uid = expected_uid
         self._uid_owner = expected_uid
         try:
             root = self.state_dir.parent
             root_descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            self._handles.callback(os.close, root_descriptor)
+            self._handles_owner.callback(os.close, root_descriptor)
             row = os.fstat(root_descriptor)
             _require_directory(root, root_descriptor, (row.st_dev, row.st_ino))
             if row.st_uid != expected_uid or row.st_mode & 0o022:
@@ -53,16 +53,17 @@ class OwnedIndicatorStateStore:
                 self.state_dir.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
                 dir_fd=root_descriptor,
             )
-            self._handles.callback(os.close, parent_descriptor)
+            self._handles_owner.callback(os.close, parent_descriptor)
             parent = os.fstat(parent_descriptor)
             self._authority = (
                 root_descriptor, (row.st_dev, row.st_ino),
                 parent_descriptor, (parent.st_dev, parent.st_ino),
             )
             self._authority_owner = self._authority
+            self._require_source_owner()
             self._binding("probe").require_current(self.state_dir / "probe.pkl")
         except BaseException:
-            self._handles.close()
+            self._handles_owner.close()
             raise
 
     def _require_source_owner(self) -> None:
@@ -71,6 +72,7 @@ class OwnedIndicatorStateStore:
             or self._source_work is not self._work_owner
             or self.state_dir != self._directory_owner
             or self._authority is not self._authority_owner
+            or self._handles is not self._handles_owner
             or self._expected_uid != self._uid_owner
             or self._thread_owner is not self._source_thread
             or threading.current_thread() is not self._thread_owner
@@ -159,7 +161,7 @@ class OwnedIndicatorStateStore:
         self._work_owner.assert_closed()
         closed = False
         try:
-            self._handles.close()
+            self._handles_owner.close()
             closed = True
             self._handles_closed = True
         finally:

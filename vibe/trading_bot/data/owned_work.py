@@ -75,6 +75,15 @@ class OwnedSourceWork:
 
     async def _join(self) -> None:
         while self._tasks or self._threads:
+            # Completed futures may not yield to their queued done callbacks.
+            for task in tuple(self._tasks):
+                if task.done():
+                    self._task_done(task)
+            for future in tuple(self._threads):
+                if future.done():
+                    self._thread_done(future)
+            if not self._tasks and not self._threads:
+                break
             await asyncio.gather(
                 *(asyncio.shield(item) for item in (*self._tasks, *self._threads)),
                 return_exceptions=True,

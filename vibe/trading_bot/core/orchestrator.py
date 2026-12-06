@@ -124,6 +124,7 @@ class _IndicatorStopOwner:
     work: Optional[object]
     thread: Optional[object]
     authority: Optional[object]
+    disposer: Optional[object]
 
 
 @dataclass(frozen=True, repr=False)
@@ -5023,6 +5024,7 @@ class TradingOrchestrator:
                 indicator_store, getattr(indicator_store, "_work_owner", None),
                 getattr(indicator_store, "_source_thread", None),
                 getattr(indicator_store, "_authority_owner", None),
+                getattr(indicator_store, "_handles_owner", None),
             ),
             self.trade_executor, getattr(self.trade_executor, "order_manager", None), self.strategy,
             self.cooldown_manager, getattr(self.cooldown_manager, "_source_work", None),
@@ -5117,6 +5119,8 @@ class TradingOrchestrator:
             or getattr(indicator.store, "_source_work", None) is not indicator.work
             or getattr(indicator.store, "_source_thread", None) is not indicator.thread
             or getattr(indicator.store, "_authority", None) is not indicator.authority
+            or getattr(indicator.store, "_handles", None) is not indicator.disposer
+            or getattr(indicator.store, "_handles_owner", None) is not indicator.disposer
         ):
             if isinstance(indicator.store, OwnedIndicatorStateStore):
                 indicator.store.mark_failed()

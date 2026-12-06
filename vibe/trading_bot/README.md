@@ -572,11 +572,15 @@ state may seed normally; corrupt/unsupported history is preserved and explicitly
 fails rather than being treated as absent. IO/owner failures remain sticky after
 repair. Backend removal cannot reactivate the shared engine's legacy writer,
 and backend selection bypasses legacy directory creation as well.
-Application stop captures original engine/state-dictionary/backend ownership,
+Application stop captures original engine/state-dictionary/backend/disposer ownership,
 refuses unowned/failed writers before SDK disposal and joins known indicator IO
 and its retained handles before SDK closure. Timeout/caller cancellation retains
 the original work until actual joining. Handle-disposal failure remains
 unverified even if a later close attempt returns to the same object.
+The actual constructor `ExitStack` remains the disposal owner: substitution
+before/during joining fails before native/SDK cleanup, and restoring the old
+pointer cannot erase that failure. Completed retained workers are reconciled
+directly before waiting so queued done callbacks cannot make joining spin.
 This is constructor-owned directory
 authority, not recovered-file provenance: its initial signature is explicitly
 unverified, and it cannot initialize strict recovered risk state. Inventory

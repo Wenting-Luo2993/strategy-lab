@@ -6,7 +6,7 @@ import pickle
 import shutil
 import sqlite3
 import threading
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
@@ -39,7 +39,7 @@ def indicator_source(tmp_path):
     try:
         yield store
     finally:
-        store._handles.close()
+        store._handles_owner.close()
 
 
 @pytest.mark.asyncio
@@ -63,6 +63,9 @@ async def test_native_indicator_backend_preserves_shared_values_and_seals_known_
     raw = path.read_bytes()
     await source.close(1)
     source.assert_closed()
+    for descriptor in (source._authority[0], source._authority[2]):
+        with pytest.raises(OSError):
+            os.fstat(descriptor)
     for operation in (
         lambda: engine.update(frame, 0, configured, "QQQ", "5m"),
         engine.clear_states,
@@ -72,6 +75,53 @@ async def test_native_indicator_backend_preserves_shared_values_and_seals_known_
         with pytest.raises(RuntimeError, match="sealed"):
             operation()
     assert engine.states == {} and path.read_bytes() == raw
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native failed indicator history")
+@pytest.mark.parametrize("phase", ["before", "during_join"])
+async def test_indicator_close_retains_original_disposer_and_refuses_restoration_credit(
+    indicator_source, phase,
+):
+    source = indicator_source
+    source.save("retained", IndicatorState("ema", {"length": 2}, "QQQ", "5m"))
+    original, replacement = source._handles, ExitStack()
+    raw = (source.state_dir / "retained.pkl").read_bytes()
+    release = asyncio.Event()
+    worker = (
+        asyncio.create_task(source._source_work.run(release.wait))
+        if phase == "during_join" else None
+    )
+    closing = None
+    try:
+        if phase == "before":
+            source._handles = replacement
+        closing = asyncio.create_task(source.close(1))
+        if phase == "during_join":
+            async def joining():
+                while source._source_work._close_task is None:
+                    await asyncio.sleep(0)
+
+            await asyncio.wait_for(joining(), 1)
+            source._handles = replacement
+            release.set()
+        with pytest.raises(RuntimeError, match="ownership"):
+            await closing
+        assert not source._handles_closed
+        for offset in (0, 2):
+            row = os.fstat(source._authority[offset])
+            assert (row.st_dev, row.st_ino) == source._authority[offset + 1]
+        source._handles = original
+        with pytest.raises(RuntimeError, match="source failed|unverified"):
+            await source.close(1)
+        with pytest.raises(RuntimeError, match="unverified"):
+            source.assert_closed()
+        assert (source.state_dir / "retained.pkl").read_bytes() == raw
+    finally:
+        release.set()
+        source._handles = original
+        await asyncio.gather(*(item for item in (worker, closing) if item is not None), return_exceptions=True)
+        replacement.close()
 
 
 @pytest.mark.asyncio
@@ -246,7 +296,7 @@ async def test_indicator_io_refuses_foreign_constructor_parent_and_preserves_bot
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native actual indicator/application ownership")
-@pytest.mark.parametrize("change", ["none", "backend", "states", "failed_io"])
+@pytest.mark.parametrize("change", ["none", "backend", "states", "handles", "failed_io"])
 async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_before_disposal(
     fixture, monkeypatch, tmp_path, change,
 ):
@@ -267,18 +317,27 @@ async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_befor
         engine.state_store = None
     elif change == "states":
         engine.states = {}
+    elif change == "handles":
+        source._handles = ExitStack()
     try:
-        if change in {"backend", "states"}:
+        if change in {"backend", "states", "handles"}:
             with pytest.raises(RuntimeError, match="indicator stop ownership"):
                 await driver.shutdown()
             assert driver._shutdown_task is None and not transport.close_started.is_set()
             engine.state_store = source
             engine.states = driver._shutdown_owner.indicators.states
+            if change == "handles":
+                source._handles.close()
+                source._handles = driver._shutdown_owner.indicators.disposer
         if change != "none":
             with pytest.raises(RuntimeError, match="Indicator state source failed"):
                 await driver.shutdown()
             assert broker.ib.isConnected() and not transport.close_started.is_set()
             assert driver._retained_source_inventory is None
+            if change == "handles":
+                for offset in (0, 2):
+                    row = os.fstat(source._authority[offset])
+                    assert (row.st_dev, row.st_ino) == source._authority[offset + 1]
         else:
             stopping = asyncio.create_task(driver.shutdown())
             await asyncio.wait_for(transport.close_started.wait(), 2)
@@ -296,6 +355,9 @@ async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_befor
     finally:
         engine.state_store = source
         engine.states = driver._shutdown_owner.indicators.states
+        if change == "handles":
+            source._handles.close()
+            source._handles = driver._shutdown_owner.indicators.disposer
         transport.finish()
         if driver._shutdown_task is not None:
             await asyncio.gather(driver._shutdown_task, return_exceptions=True)
