@@ -1144,6 +1144,64 @@ async def test_actual_application_joins_report_and_rechecks_broker_before_irreve
 
 
 @pytest.mark.asyncio
+async def test_original_main_resumes_management_for_exposure_seen_after_retained_report(
+    fixture, monkeypatch, tmp_path,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    await runtime.admit(broker, fixture.risk, ready_warmup(now))
+    manager = driver.cooldown_manager = CooldownPhaseManager(driver)
+    entered, managed = asyncio.Event(), asyncio.Event()
+    calls = []
+    driver._base_cycle_interval = .02
+    driver._calculate_sleep_interval = lambda: 60
+
+    async def cycle(*, management_only=False):
+        (managed if management_only else entered).set()
+        return True
+
+    async def report():
+        calls.append(True)
+        broker.ib.reqPositionsAsync.return_value = [SimpleNamespace(account=broker.account_id, position=1)]
+        return None
+
+    driver._trading_cycle = cycle
+    monkeypatch.setattr(manager, "_run_parity_report", report)
+    monkeypatch.setattr(
+        "vibe.trading_bot.core.orchestrator.start_health_server_task", AsyncMock(return_value=None),
+    )
+    running, stopping = asyncio.create_task(driver.run()), None
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        driver.request_shutdown()
+        stopping = asyncio.create_task(driver.shutdown())
+        await asyncio.wait_for(managed.wait(), 2)
+        retained = manager._finalize_task
+        manager._source_work.assert_closed()
+        assert driver._running and not driver._shutdown_event.is_set()
+        assert not runtime._stopping and broker.ib.isConnected() and not transport.close_started.is_set()
+        runtime.reader.begin_close.assert_not_called()
+        assert not driver.remote_data_publisher._closing
+        broker.ib.reqPositionsAsync.return_value = []
+        await asyncio.wait_for(transport.close_started.wait(), 2)
+        transport.finish()
+        await asyncio.wait_for(asyncio.gather(running, stopping), 2)
+        assert manager._finalize_task is retained and calls == [True]
+        assert driver._registered_stores_closed and driver._azure_broker_closure is not None
+    finally:
+        driver._shutdown_event.set()
+        transport.finish()
+        await asyncio.gather(running, *([stopping] if stopping is not None else []), return_exceptions=True)
+        await runtime.close()
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("replacement", ["manager", "work", "orchestrator"])
 async def test_first_stop_retains_original_reporting_manager_and_work(
     fixture, monkeypatch, tmp_path, replacement,

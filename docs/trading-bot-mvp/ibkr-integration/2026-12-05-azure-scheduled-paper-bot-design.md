@@ -2209,8 +2209,18 @@ application report/recheck-before-sealing order. Broker responses and destinatio
 acknowledgements are synthetic; no live source or service was contacted.
 Affected Windows checks passed 243 with 52 native-only skips (409 warnings).
 The expanded native runtime selector passed 1006/no skips (731 warnings),
-explicit native exit 0. Exact committed CI and independent reporting-boundary
-review remain pending.
+explicit native exit 0. Committed
+`7870587af4d43884438c50f865e2dcedca2e7e92` passed exact
+[Deploy Guardrails 47675950263](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47675950263):
+261 deployment checks (1 warning), 1006 runtime checks (34 warnings), no skips;
+shell syntax, ShellCheck, dummy-secret Compose validation and the actual
+build-only image passed. Image
+`sha256:a8cb10d1ff41af9b9acee5788e98acc0508de9c51a1dd12a48423d7c716f707e`
+was not deployed or started. A further actual-main regression verifies that
+exposure first observed after retained reporting returns the same body to
+management with readers still available, then flat cleanup joins the same
+report finalizer without rerunning it; its Windows check passed. Supplementary
+committed CI and independent reporting-boundary review remain pending.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
