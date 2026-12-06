@@ -414,6 +414,9 @@ Cleanup failures/timeouts stay explicit and do not establish safe-stop proof.
 The first stop also retains the original historical manager/provider/cache,
 their work scopes and mutation authority, manager callbacks and all aggregator
 objects/callbacks. Azure cleanup rejects substitutions across its joins.
+If the first synchronous capture fails, admission is still fenced and that
+stop remains permanently unverified. Repairing configuration cannot recapture
+a replacement runtime or switch the failed Azure stop to legacy cleanup.
 Historical requests retain their executor work and full manager cache/callback
 operation across caller cancellation or timeout. Terminal close seals new
 registration and joins existing work; failure/self-joining stays explicit.

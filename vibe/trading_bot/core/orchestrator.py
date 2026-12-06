@@ -295,6 +295,7 @@ class TradingOrchestrator:
         self._run_body_finished.set()
         self._shutdown_task: Optional[asyncio.Task] = None
         self._shutdown_owner: Optional[_ApplicationStopOwner] = None
+        self._shutdown_capture_failed = False
         self._azure_broker_closure: Optional[BrokerClosureEvidence] = None
 
         # Health API server task
@@ -4888,10 +4889,14 @@ class TradingOrchestrator:
         """Fence admission even if synchronous owner capture itself fails."""
         self._shutdown_event.set()
         self._running = False
+        if self._shutdown_capture_failed:
+            raise RuntimeError("First application stop capture failed; reconciliation is required")
         runtime = self._shutdown_owner.runtime if self._shutdown_owner is not None else self.azure_runtime
         try:
             if self._shutdown_owner is None:
+                self._shutdown_capture_failed = True
                 self._shutdown_owner = self._capture_stop_owner()
+                self._shutdown_capture_failed = False
         finally:
             if runtime is not None:
                 set_readiness_blocker("azure_admission", "Azure runtime is terminally stopping")
@@ -4903,6 +4908,8 @@ class TradingOrchestrator:
         self._require_shutdown_owner()
 
     def _require_shutdown_owner(self) -> None:
+        if self._shutdown_capture_failed:
+            raise RuntimeError("First application stop capture failed; reconciliation is required")
         owner = self._shutdown_owner
         if owner is None or self.azure_runtime is not owner.runtime:
             raise RuntimeError("Application stop ownership changed; reconciliation is required")

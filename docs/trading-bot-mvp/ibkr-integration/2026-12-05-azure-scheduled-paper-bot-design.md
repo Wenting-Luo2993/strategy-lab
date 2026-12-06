@@ -1859,6 +1859,18 @@ not a deployed registry manifest; no trading container was started.
 The final scope includes 33 new source cases and still awaits independent
 scoped review. All registered SQLite connection closure and complete retained
 source inventory remain pending, not established by these passing checks.
+The coordinator's scoped review found a failed-first-capture retry gap:
+after malformed aggregator state made capture fail, repairing that state
+could recapture a replacement runtime or select legacy cleanup after removing
+the original runtime. Immediate admission fencing alone did not prevent this.
+The correction permanently latches failed first capture before attempting the
+fallible extended snapshot. Repeated stop requests and direct cleanup cannot
+recapture or proceed to provider/exchange/publisher closure, even with the same
+runtime or a clone sharing its guard. Three actual application/installed-SDK
+regressions cover repaired same-runtime, runtime-removal and same-guard-clone
+retries while preserving the original immediate admission fence. The affected
+Windows source/application scope passed 123 (305 warnings); exact committed
+CI evidence and independent review remain pending for this correction.
 No main promotion, resource/private/source/broker/host action, valuation/replay
 waiver or arming approval is implied.
 

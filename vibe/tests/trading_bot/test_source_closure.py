@@ -460,6 +460,51 @@ async def test_failed_data_owner_capture_still_fences_original_runtime(tmp_path,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", ["same", "removed", "same_guard_clone"])
+async def test_failed_first_capture_cannot_rebind_on_repaired_shutdown_retry(
+    tmp_path, terminal_broker, replacement,
+):
+    from types import SimpleNamespace
+
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    _wire_owner(driver, api)
+    runtime = driver.azure_runtime
+    driver.bar_aggregators = object()
+    driver.active_provider.disconnect = AsyncMock(wraps=driver.active_provider.disconnect)
+    driver.exchange.close = AsyncMock(wraps=driver.exchange.close)
+    driver.remote_data_publisher.close = AsyncMock(wraps=driver.remote_data_publisher.close)
+    try:
+        with pytest.raises(AttributeError):
+            driver.request_shutdown()
+        driver.bar_aggregators = {}
+        if replacement == "removed":
+            driver.azure_runtime = None
+        elif replacement == "same_guard_clone":
+            driver.azure_runtime = SimpleNamespace(**vars(runtime))
+            assert driver.azure_runtime.entry_guard is runtime.entry_guard
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="First application stop capture failed"):
+                await driver.shutdown()
+        with pytest.raises(RuntimeError, match="First application stop capture failed"):
+            driver._require_shutdown_owner()
+        with pytest.raises(RuntimeError, match="First application stop capture failed"):
+            await driver._shutdown_application()
+        runtime.begin_close.assert_called_once()
+        runtime.invalidate_admission.assert_called_once_with("stopping")
+        assert driver._shutdown_capture_failed
+        assert driver._shutdown_owner is None
+        assert driver._shutdown_task is None
+        driver.active_provider.disconnect.assert_not_awaited()
+        driver.exchange.close.assert_not_awaited()
+        driver.remote_data_publisher.close.assert_not_awaited()
+        assert not transport.close_started.is_set()
+        assert api.ib.isConnected()
+    finally:
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("self_join", ["manager", "cache"])
 async def test_source_self_join_is_an_explicit_sticky_failure(tmp_path, monkeypatch, self_join):
     provider, manager = _source(tmp_path, monkeypatch, lambda *args: _history())
