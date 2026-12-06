@@ -109,6 +109,8 @@ preparation. A failure after promotion preserves the new generation but returns
 failure, never an old-file fallback. The eventual start harness still must
 ensure active credentials immediately before starting containers; this adapter
 does not authorize startup or persist a reusable activation/shutdown receipt.
+Each successful preparation check advances the bundle's clock high-water mark:
+a later retreat is rejected even when it remains after version retrieval.
 
 ## Layout
 

@@ -276,7 +276,8 @@ def runtime_layout(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(os.name == "nt", reason="Native activation deadline and atomic promotion contract")
 @pytest.mark.parametrize("failure", [
-    "expired_after_fetch", "expired_before_promotion", "expired_after_fsync", "backwards", "missing_evidence",
+    "expired_after_fetch", "expired_before_promotion", "expired_after_fsync",
+    "backwards", "later_backwards", "missing_evidence",
 ])
 def test_credential_deadline_is_rechecked_through_promotion_and_fsync(
     manifest, runtime_layout, monkeypatch, failure,
@@ -293,22 +294,22 @@ def test_credential_deadline_is_rechecked_through_promotion_and_fsync(
         current_time[0] = expires
     elif failure == "missing_evidence":
         values = dict(values)
-    elif failure == "expired_before_promotion":
+    if failure in {"expired_before_promotion", "later_backwards"}:
         symlink = runtime.os.symlink
 
         def delayed_link(*args, **kwargs):
             result = symlink(*args, **kwargs)
-            current_time[0] = expires
+            current_time[0] = NOW + timedelta(seconds=4) if failure == "later_backwards" else expires
             return result
 
         monkeypatch.setattr(runtime.os, "symlink", delayed_link)
-    elif failure == "expired_after_fsync":
+    if failure in {"expired_after_fsync", "later_backwards"}:
         fsync = runtime.fsync_directory
 
         def delayed_fsync(directory, descriptor=None):
             result = fsync(directory, descriptor)
             if directory == deploy:
-                current_time[0] = expires
+                current_time[0] = NOW + timedelta(seconds=3) if failure == "later_backwards" else expires
             return result
 
         monkeypatch.setattr(runtime, "fsync_directory", delayed_fsync)
@@ -319,7 +320,7 @@ def test_credential_deadline_is_rechecked_through_promotion_and_fsync(
         )
     assert (old / "tws_password").read_text() == "old-synthetic"
     assert not (deploy / ".secrets-next").exists()
-    if failure == "expired_after_fsync":
+    if failure in {"expired_after_fsync", "later_backwards"}:
         assert link.resolve() != old
         assert (link / "tws_password").read_text() == "new-synthetic"
     else:

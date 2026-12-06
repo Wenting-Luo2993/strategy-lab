@@ -30,14 +30,16 @@ class RetrievedSecrets(dict[str, str]):
         super().__init__(values)
         self._valid_from = valid_from
         self._expires_at = expires_at
+        self._checked_at = valid_from.timestamp()
 
     def require_active(self, now: datetime) -> None:
         if (
             now.tzinfo is None or now.utcoffset() is None
-            or now.timestamp() < self._valid_from.timestamp()
+            or now.timestamp() < self._checked_at
             or (self._expires_at is not None and now.timestamp() >= self._expires_at)
         ):
             raise RuntimeBlocked("Retrieved secret versions are no longer active at credential preparation")
+        self._checked_at = now.timestamp()
 
 
 SECRET_TARGETS = {

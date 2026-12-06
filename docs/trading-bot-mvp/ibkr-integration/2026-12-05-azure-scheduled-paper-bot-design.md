@@ -1058,6 +1058,16 @@ The eventual harness must still check active credentials immediately before
 container start; actual runtime/start integration and all prior gates remain
 unfinished. No secret retrieval, source/host/broker/cloud operation occurred.
 
+The follow-up clock correction retains a per-bundle last-successfully-checked
+high-water timestamp. A successful pre-promotion check at retrieval+4 seconds
+followed by a final-fsync check at retrieval+3 seconds now fails, even though
+both are after response availability and before expiry. The native injection
+preserves the promoted generation and old files without prepared success or
+fallback. Focused Windows hydration passes 53 tests/39 native-IO skips; native
+hydration passes 84 tests/eight explicitly deselected unchanged Compose cases.
+Exact-revision full Linux guardrails remain required for this correction.
+This is a chronology invariant, not host-clock commissioning or startup proof.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
