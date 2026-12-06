@@ -349,9 +349,12 @@ def management_warmup(fixture, runtime, now, monkeypatch):
     from vibe.trading_bot.core.orchestrator import TradingOrchestrator
 
     broker = fixture.broker
+    currency = broker.account_base_currency
+    native_total = 15000 if currency == "CAD" else 10000
     monkeypatch.setattr(broker, "connect", AsyncMock(return_value=True))
     monkeypatch.setattr(broker, "get_account_info", AsyncMock(return_value=BrokerAccount(
-        broker.account_id, 10000, 10000, 10000, currency="USD",
+        broker.account_id, native_total, native_total, native_total, currency=currency,
+        net_liquidation_currency=currency, available_funds=native_total, available_funds_currency=currency,
     )))
     monkeypatch.setattr(broker, "get_market_data", AsyncMock(return_value=BrokerQuote(
         "QQQ", 99.99, 100.01, 100, 100, timestamp=now,
