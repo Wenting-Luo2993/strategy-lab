@@ -373,6 +373,9 @@ library and disabled in `finally`; no runtime compilation/download or bypass
 setting exists. The Docker builder compiles it with `libsqlite3-dev`; the
 runtime needs no compiler. Initial named WAL/SHM/journal state is also compared
 with verified recovery presence/signatures before application setup.
+The owning journal's fresh read-only fingerprint candidate uses the same
+actual-file authority check before reading and again before returning its hash;
+restoring the original pathname cannot credit a foreign candidate.
 Own schema/data writes may change size/times
 after the verified first opening. Local non-Azure creation/WAL/timeout defaults
 remain supported. The common helper's `close()` still closes only the calling

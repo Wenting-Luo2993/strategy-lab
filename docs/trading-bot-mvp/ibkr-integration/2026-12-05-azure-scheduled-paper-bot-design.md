@@ -1779,6 +1779,22 @@ check used by retained writable connections. Two native restored-root/file
 candidate cases failed against `76780cc`; that narrower readback correction is
 under validation and remains separate from first-stop binding acceptance.
 
+The readback correction reuses the existing reviewed native authority helper
+on the **actual new read-only connection**, before reading any journal rows and
+again before returning its fingerprint. It also rechecks the retained
+file/root binding. No new pathname-only check substitutes for the candidate's
+open-file authority. Two native cases use valid checkpointed synthetic journals
+with the existing schema and a foreign fill: restore either the original root
+or original file after opening the foreign candidate. Both previously returned
+without rejection; both now reject before hash credit, close the candidate,
+leave both files unchanged and keep the original journal usable without
+rebinding. Existing non-adopted behavior remains unchanged. Focused native
+readback/broker checks passed 75; the final combined native runtime scope passed
+725/no skips (554 warnings plus the existing fixture deprecation), with explicit
+pytest exit 0. Exact-revision CI for this narrower correction remains pending.
+This is main-file journal-readback authority, not WAL/SHM consistency,
+all-writer/source completeness, strict delivery, a backup or a stop receipt.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

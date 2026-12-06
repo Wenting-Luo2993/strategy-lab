@@ -594,6 +594,9 @@ class IBExecutionStore:
             with closing(sqlite3.connect(
                 self.db_path.absolute().as_uri() + "?mode=ro", uri=True, timeout=5,
             )) as readback:
+                self._require_binding(initial=False)
+                if self.file_binding is not None:
+                    install_connection_authority(readback)
                 readback.row_factory = sqlite3.Row
                 readback.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
                 readback.execute("BEGIN")
@@ -612,6 +615,9 @@ class IBExecutionStore:
                             dict(row), sort_keys=True, separators=(",", ":"), allow_nan=False,
                         ).encode())
                         sha.update(b"\n")
+                self._require_binding(initial=False)
+                if self.file_binding is not None:
+                    require_connection_authority(readback)
             current = self.db_path.lstat()
             if (
                 time.monotonic() >= deadline or current.st_nlink != 1

@@ -605,6 +605,80 @@ def test_native_connection_authority_refuses_unsupported_vfs_and_disables_loadin
     connection.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native owned journal readback candidate authority")
+@pytest.mark.parametrize("replacement", ["root", "file"])
+async def test_adopted_journal_readback_rejects_foreign_candidate_after_path_restoration(
+    bootstrap, monkeypatch, replacement,
+):
+    from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore
+
+    root = bootstrap.roots["data/trading-bot"]
+    path = module._required_stores(bootstrap.settings)[1]
+    foreign_root, displaced_root = root.with_name("foreign-readback"), root.with_name("displaced-readback")
+    shutil.copytree(root, foreign_root)
+    foreign_path = foreign_root / path.relative_to(root)
+    with sqlite3.connect(foreign_path) as connection:
+        connection.execute(
+            """INSERT INTO ib_executions (
+               execution_id, broker_order_id, account_id, symbol, side, quantity,
+               price, filled_at, created_at, updated_at)
+               VALUES ('foreign-fill', 'foreign-order', 'DU-SYNTHETIC', 'QQQ', 'buy',
+               1, 100, '2026-12-04T14:35:00+00:00',
+               '2026-12-04T14:35:00+00:00', '2026-12-04T14:35:00+00:00')"""
+        )
+    connection.close()
+    runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    binding = runtime.bind_store(str(path))
+    store = IBExecutionStore(str(path), file_binding=binding)
+    expected = store.durable_fingerprint()
+    original_bytes, foreign_bytes = path.read_bytes(), foreign_path.read_bytes()
+    displaced_file = path.with_suffix(".displaced")
+    connect, candidates = sqlite3.connect, []
+
+    def substitute_readback_then_restore(database, *args, **kwargs):
+        url = urlsplit(str(database))
+        if Path(unquote(url.path)) != path or url.query != "mode=ro":
+            return connect(database, *args, **kwargs)
+        if replacement == "root":
+            root.rename(displaced_root)
+            foreign_root.rename(root)
+        else:
+            path.rename(displaced_file)
+            foreign_path.rename(path)
+        try:
+            candidate = connect(database, *args, **kwargs)
+            candidates.append(candidate)
+            return candidate
+        finally:
+            if replacement == "root":
+                root.rename(foreign_root)
+                displaced_root.rename(root)
+            else:
+                path.rename(foreign_path)
+                displaced_file.rename(path)
+
+    monkeypatch.setattr(sqlite3, "connect", substitute_readback_then_restore)
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="connection file changed"):
+            store.durable_fingerprint()
+        assert len(candidates) == 1
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            candidates[0].execute("SELECT 1")
+        binding.require_current(path, initial=False)
+        assert path.read_bytes() == original_bytes
+        assert foreign_path.read_bytes() == foreign_bytes
+        monkeypatch.setattr(sqlite3, "connect", connect)
+        assert store.durable_fingerprint() == expected
+        assert store.list_executions() == []
+    finally:
+        for candidate in candidates:
+            candidate.close()
+        store.close()
+        await runtime.close()
+        runtime._handles.close()
+
+
 def runtime_for(fixture, monkeypatch):
     from vibe.trading_bot.api import health
 
