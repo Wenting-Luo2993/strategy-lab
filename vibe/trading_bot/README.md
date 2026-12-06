@@ -208,7 +208,9 @@ opened candidates must match their original named identities; directory/file
 counts are bounded. All directory memberships and file signatures are checked
 again before the complete verified map is published. Changed/unreadable roots,
 foreign identical-byte candidates or late extra history refuse adoption and
-preserve history; lexical handles close on failure. These are within-call native
+preserve history. Acquired file descriptors are owned before type validation or
+stream construction; wrappers borrow them, and lexical disposal covers wrapper
+failures without transferring/double-closing ownership. These are within-call native
 root/candidate/readback guarantees, not complete external-writer coverage,
 authenticated arbitrary-tamper detection or a consistent shutdown snapshot.
 

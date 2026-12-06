@@ -362,6 +362,58 @@ async def test_recovery_refuses_actual_foreign_file_candidate_before_checksum_cr
     assert path.read_bytes() == original and foreign.read_bytes() == foreign_bytes
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Actual native recovery wrapper acquisition")
+@pytest.mark.parametrize("fault", ["directory", "wrapper"])
+def test_recovery_fingerprint_owns_candidate_before_wrapper_construction(tmp_path, monkeypatch, fault):
+    parent, foreign = tmp_path / "parent", tmp_path / "foreign-directory"
+    parent.mkdir()
+    foreign.mkdir()
+    path = parent / "retained"
+    raw = b"original retained readback"
+    path.write_bytes(raw)
+    parent_descriptor = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+    real_open, real_close, real_fdopen = module.os.open, module.os.close, module.os.fdopen
+    acquired, disposed = [], []
+
+    def opened(name, flags, *args, **kwargs):
+        descriptor = real_open(foreign if fault == "directory" else path, flags)
+        acquired.append(descriptor)
+        return descriptor
+
+    def wrapped(descriptor, *args, **kwargs):
+        if fault == "wrapper":
+            raise OSError("synthetic wrapper construction failure")
+        return real_fdopen(descriptor, *args, **kwargs)
+
+    def closed(descriptor):
+        if descriptor in acquired:
+            disposed.append(descriptor)
+        real_close(descriptor)
+
+    try:
+        with monkeypatch.context() as context:
+            context.setattr(module.os, "open", opened)
+            context.setattr(module.os, "fdopen", wrapped)
+            context.setattr(module.os, "close", closed)
+            with pytest.raises((LifecycleBlocked, OSError)):
+                module._file_fingerprint(path, parent_descriptor, lambda: None)
+            assert len(acquired) == 1
+            with pytest.raises(OSError):
+                os.fstat(acquired[0])
+            assert disposed == acquired
+        signature, size, checksum = module._file_fingerprint(path, parent_descriptor, lambda: None)
+        assert signature == module.file_signature(path.stat())
+        assert size == len(raw) and checksum == hashlib.sha256(raw).hexdigest()
+        assert path.read_bytes() == raw and list(foreign.iterdir()) == []
+    finally:
+        for descriptor in acquired:
+            try:
+                real_close(descriptor)
+            except OSError:
+                pass
+        real_close(parent_descriptor)
+
+
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native recovery directory candidate")
 async def test_recovery_refuses_and_closes_actual_foreign_directory_candidate(bootstrap, monkeypatch, tmp_path):

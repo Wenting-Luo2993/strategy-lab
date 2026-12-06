@@ -129,11 +129,12 @@ def _file_fingerprint(
 ) -> tuple[tuple[int, int, int, int, int], int, str]:
     require_current()
     named = os.stat(path.name, dir_fd=parent_descriptor, follow_symlinks=False)
-    descriptor = os.open(
-        path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_descriptor,
-    )
-    with os.fdopen(descriptor, "rb") as stream:
-        before = os.fstat(stream.fileno())
+    with ExitStack() as handles:
+        descriptor = os.open(
+            path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_descriptor,
+        )
+        handles.callback(os.close, descriptor)
+        before = os.fstat(descriptor)
         if (
             not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
             or file_signature(before) != file_signature(named)
@@ -142,10 +143,12 @@ def _file_fingerprint(
             raise LifecycleBlocked("Recovery source is not a regular unaliased file")
         require_current()
         checksum, size = hashlib.sha256(), 0
-        while chunk := stream.read(1048576):
-            checksum.update(chunk)
-            size += len(chunk)
-        after = os.fstat(stream.fileno())
+        # The stack owns the FD even when the non-owning wrapper cannot be built.
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            while chunk := stream.read(1048576):
+                checksum.update(chunk)
+                size += len(chunk)
+        after = os.fstat(descriptor)
         current = os.stat(path.name, dir_fd=parent_descriptor, follow_symlinks=False)
         require_current()
         if (

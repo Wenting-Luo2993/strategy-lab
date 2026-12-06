@@ -2768,13 +2768,34 @@ completed/success at that full head, 280 deployment and 1188 runtime checks,
 no skips (1/34 warnings), shell syntax/ShellCheck/dummy-secret Compose and
 actual full build-only image:
 `sha256:65e9a90d71abc7f40af35c176fdcf4dac43a41f925dbdc0fc0fca51661e015a4`.
-No image started; independent bounded review remains pending. This closes
+No image started. This implementation targets
 within-call original native recovery-root/tree/candidate/readback authority only,
 not recovered authority across every consumer/call, complete source/sidecar/
 external-writer/reader inventory, latest-final projection, signing or arbitrary
 tamper, actual shutdown snapshot production, backup-before-SDK/private bot+
 Gateway backup/receipt/controller, CAD/replay or any operational gate. No main
 promotion, resources, private/source/broker/host/session or arming action occurred.
+
+Independent review of `a4bfe4a` found an acquired file-candidate leak before
+`os.fdopen` entered its context manager. With a real foreign directory FD
+returned for an original named regular file, actual wrapper construction raised
+EISDIR and left the acquired FD open. The parent independently reproduced this
+using native fingerprint/signature/directory helpers, not a complete application
+or broker session; earlier eight cases were inspected through exact CI.
+The stage is **not accepted**, despite its successful exact run.
+
+Both added native directory-as-file and wrapper-construction failure controls
+initially failed actual `fstat`-must-refuse assertions. Fingerprinting now registers
+the acquired descriptor in its original lexical stack immediately after open,
+validates the actual candidate before wrapping, and constructs a non-owning
+`closefd=False` wrapper. The original stack closes exactly once on validation,
+wrapper or readback failure and positive readback. Native affected scope:
+5 passed/no skips; complete native module: 177 passed/no skips (240 warnings);
+Windows complete module: 104 passed/73 native-only skips (174 warnings).
+Original files/foreign directories remain unchanged and original parent handles
+stay usable. Exact correction CI/build and independent re-review remain pending.
+Separate known-logging work is paused outside this revision; its initial
+application bypass and unfinished controls do not extend source closure credit.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -2824,7 +2845,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded acceptances preserved;7743bf8/839f528/7ca6369/0cb9587 independently accepted with exact CI/build evidence. Incompatible local deployment252/18 tooling/SDK failures and initial indicator stalled/124 diagnostics remain separate. Accepted indicator known persistence/native disposer/application/coupled joining does not verify recovered files/latest projection. New within-call original native recovery-root/tree/candidate/readback a4bfe4a passes native module175/no skips, Windows104/69 native-only skips before final two candidates and personally inspected exact47702132831 success280/1188/no skips, shell/Compose/full build-only image; independent bounded review pending. No legacy mkdir/recovery signature or source coverage invented. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded acceptances preserved;7743bf8/839f528/7ca6369/0cb9587 independently accepted with exact CI/build evidence. Incompatible local deployment252/18 tooling/SDK failures and initial indicator stalled/124 diagnostics remain separate. Accepted indicator known persistence/native disposer/application/coupled joining does not verify recovered files/latest projection. Recovery-root a4bfe4a exact47702132831 success280/1188/no skips independently inspected, but review confirmed acquired-FD leakage before wrapper construction, blocking stage acceptance. Correction owns candidates before validation and uses non-owning wrappers; both native baseline failures corrected, affected5/full177 no skips and Windows104/73 native skips; exact correction CI/re-review pending. Separate unfinished logging work paused outside this revision. No legacy mkdir/recovery signature or source coverage invented. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
