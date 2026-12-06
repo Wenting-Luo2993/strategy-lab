@@ -1394,6 +1394,100 @@ async def test_foreign_event_cannot_gain_source_binding_through_logical_alias(tm
         outbox.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pruned", [False, True])
+async def test_successor_shaped_original_id_cannot_be_relabelled_as_another_source(
+    tmp_path, supabase_http, pruned,
+):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    original = _event("trade:original::successor::1")
+    outbox.enqueue_event(original)
+    _, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    try:
+        await publisher.flush_pending(1, 1)
+        assert outbox.publication_evidence_report([original])["supplied_sources"]["classifications"] == {
+            "applied_upsert": 1,
+        }
+        connection = outbox._get_connection()
+        connection.execute(
+            "UPDATE publication_ledger SET logical_event_id='trade:original', successor_version=1"
+        )
+        connection.commit()
+        if pruned:
+            assert outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(days=1)) == 1
+        report = outbox.publication_evidence_report([_event("trade:original")])
+        assert report["classifications"]["applied_upsert"] == 1
+        assert report["supplied_sources"]["classifications"] == {"source_mismatch_unverified": 1}
+        assert outbox.get_publication_acknowledgement(original.event_id) is not None
+    finally:
+        await publisher.close(1)
+        outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pruned", [False, True])
+@pytest.mark.parametrize("original_id", ["trade:original", "trade:original::successor::1"])
+async def test_legitimate_successors_retain_independent_original_source_binding(
+    tmp_path, supabase_http, pruned, original_id,
+):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    original = _event(original_id)
+    _, response = supabase_http
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    try:
+        outbox.enqueue_event(original)
+        response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+        await publisher.flush_pending(1, 1)
+        successor = replace(original, payload={**original.payload, "synthetic_updated": True})
+        outbox.enqueue_event(successor)
+        response.json.return_value = [{"trade_id": "1", "publication_version": 2}]
+        await publisher.flush_pending(1, 1)
+        if pruned:
+            assert outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(days=1)) == 2
+        report = outbox.publication_evidence_report([successor])
+        assert report["classifications"]["applied_upsert"] == 2
+        assert report["supplied_sources"]["classifications"] == {"applied_upsert": 1}
+        assert outbox.publication_evidence_report([original])["supplied_sources"]["classifications"] == {
+            "source_mismatch_unverified": 1,
+        }
+    finally:
+        await publisher.close(1)
+        outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pruned", [False, True])
+async def test_missing_original_lineage_stays_unknown_on_store_reopen(tmp_path, supabase_http, pruned):
+    path = tmp_path / "outbox.db"
+    outbox = PublishOutboxStore(str(path))
+    source = _event()
+    outbox.enqueue_event(source)
+    _, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    await publisher.flush_pending(1, 1)
+    await publisher.close(1)
+    connection = outbox._get_connection()
+    connection.execute("UPDATE publish_outbox SET immutable_lineage_sha=NULL")
+    connection.execute("UPDATE publication_ledger SET immutable_lineage_sha=NULL")
+    connection.commit()
+    if pruned:
+        outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(days=1))
+    outbox.close()
+    reopened = PublishOutboxStore(str(path))
+    try:
+        report = reopened.publication_evidence_report([source])
+        assert report["classifications"]["applied_upsert"] == 1
+        assert report["supplied_sources"]["classifications"] == {"legacy_binding_unverified": 1}
+        assert reopened._get_connection().execute(
+            "SELECT immutable_lineage_sha FROM publication_ledger"
+        ).fetchone()[0] is None
+    finally:
+        reopened.close()
+
+
 def _failed_metric(outbox, name="metric:AMZN", error=None):
     observed = datetime(2026, 11, 16, 21, 6)
     event = PublishOutboxEvent(

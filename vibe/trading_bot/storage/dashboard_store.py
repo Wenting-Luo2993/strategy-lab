@@ -1366,6 +1366,7 @@ class PublishOutboxStore(SQLiteStore):
                 publication_version INTEGER NOT NULL DEFAULT 1,
                 logical_event_id TEXT,
                 successor_version INTEGER NOT NULL DEFAULT 0,
+                immutable_lineage_sha TEXT,
                 predecessor_event_id TEXT,
                 status TEXT NOT NULL,
                 attempts INTEGER NOT NULL DEFAULT 0,
@@ -1401,6 +1402,8 @@ class PublishOutboxStore(SQLiteStore):
             )
         if "acknowledgement_json" not in existing_outbox_columns:
             cursor.execute("ALTER TABLE publish_outbox ADD COLUMN acknowledgement_json TEXT")
+        if "immutable_lineage_sha" not in existing_outbox_columns:
+            cursor.execute("ALTER TABLE publish_outbox ADD COLUMN immutable_lineage_sha TEXT")
         if "logical_event_id" not in existing_outbox_columns:
             cursor.execute(
                 "ALTER TABLE publish_outbox ADD COLUMN logical_event_id TEXT"
@@ -1445,6 +1448,7 @@ class PublishOutboxStore(SQLiteStore):
                 payload_hash TEXT NOT NULL,
                 publication_version INTEGER,
                 immutable_event_sha TEXT,
+                immutable_lineage_sha TEXT,
                 publication_operation TEXT,
                 acknowledgement_json TEXT,
                 published_at TEXT NOT NULL
@@ -1494,7 +1498,7 @@ class PublishOutboxStore(SQLiteStore):
             cursor.execute("ALTER TABLE publication_ledger ADD COLUMN acknowledgement_json TEXT")
         if "publication_version" not in ledger_columns:
             cursor.execute("ALTER TABLE publication_ledger ADD COLUMN publication_version INTEGER")
-        for column in ("immutable_event_sha", "publication_operation"):
+        for column in ("immutable_event_sha", "immutable_lineage_sha", "publication_operation"):
             if column not in ledger_columns:
                 cursor.execute(f"ALTER TABLE publication_ledger ADD COLUMN {column} TEXT")
         cursor.execute("""
@@ -1522,8 +1526,8 @@ class PublishOutboxStore(SQLiteStore):
                 INSERT OR IGNORE INTO publication_ledger (
                     event_id, logical_event_id, successor_version,
                     payload_hash, published_at, publication_version, acknowledgement_json,
-                    immutable_event_sha, publication_operation
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    immutable_event_sha, publication_operation, immutable_lineage_sha
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     row["event_id"],
@@ -1535,6 +1539,7 @@ class PublishOutboxStore(SQLiteStore):
                     row["acknowledgement_json"],
                     event_sha,
                     operation,
+                    row["immutable_lineage_sha"],
                 ),
             )
         cursor.execute("""
@@ -1554,6 +1559,16 @@ class PublishOutboxStore(SQLiteStore):
             ON publish_failures(event_id, created_at DESC)
         """)
         conn.commit()
+
+    @staticmethod
+    def _lineage_sha(
+        logical_event_id: str, successor_version: int, event_id: str,
+        publication_version: int, payload_hash: str,
+    ) -> str:
+        return PublicationAcknowledgement.digest({
+            "original_event_id": logical_event_id, "successor_version": successor_version,
+            "event_id": event_id, "publication_version": publication_version, "payload_hash": payload_hash,
+        })
 
     def enqueue_event(
         self, event: PublishOutboxEvent, *, expected_dead_letter_id: Optional[str] = None,
@@ -1666,9 +1681,9 @@ class PublishOutboxStore(SQLiteStore):
                 INSERT INTO publish_outbox (
                     event_id, event_type, aggregate_type, aggregate_id, destination,
                     payload_json, publication_version, logical_event_id, successor_version,
-                    predecessor_event_id, status, attempts, next_retry_at,
+                    immutable_lineage_sha, predecessor_event_id, status, attempts, next_retry_at,
                     original_event_timestamp, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?)
             """, (
                 target_event_id,
                 event.event_type,
@@ -1679,6 +1694,9 @@ class PublishOutboxStore(SQLiteStore):
                 publication_version,
                 logical_event_id,
                 successor_version,
+                self._lineage_sha(
+                    logical_event_id, successor_version, target_event_id, publication_version, payload_hash,
+                ),
                 predecessor_event_id,
                 next_retry_at,
                 _iso(event.original_event_timestamp),
@@ -1814,7 +1832,7 @@ class PublishOutboxStore(SQLiteStore):
                 payload_hash = hashlib.sha256(row["payload_json"].encode("utf-8")).hexdigest()
                 prior = conn.execute(
                     "SELECT payload_hash, publication_version, logical_event_id, successor_version, "
-                    "immutable_event_sha, publication_operation "
+                    "immutable_event_sha, publication_operation, immutable_lineage_sha "
                     "FROM publication_ledger WHERE event_id = ?",
                     (event_id,),
                 ).fetchone()
@@ -1825,6 +1843,7 @@ class PublishOutboxStore(SQLiteStore):
                     or prior["successor_version"] != row["successor_version"]
                     or prior["immutable_event_sha"] is not None and prior["immutable_event_sha"] != event_sha
                     or prior["publication_operation"] is not None and prior["publication_operation"] != operation
+                    or prior["immutable_lineage_sha"] is not None and prior["immutable_lineage_sha"] != row["immutable_lineage_sha"]
                 ):
                     raise ValueError("Publication contradicts immutable retained ledger history")
                 conn.execute("""
@@ -1839,9 +1858,9 @@ class PublishOutboxStore(SQLiteStore):
                     INSERT INTO publication_ledger (
                         event_id, logical_event_id, successor_version,
                         payload_hash, published_at, publication_version, acknowledgement_json,
-                        immutable_event_sha, publication_operation
+                        immutable_event_sha, publication_operation, immutable_lineage_sha
                     )
-                    SELECT event_id, logical_event_id, successor_version, ?, ?, publication_version, ?, ?, ?
+                    SELECT event_id, logical_event_id, successor_version, ?, ?, publication_version, ?, ?, ?, immutable_lineage_sha
                     FROM publish_outbox WHERE event_id = ?
                     ON CONFLICT(event_id) DO NOTHING
                     """,
@@ -2025,6 +2044,7 @@ class PublishOutboxStore(SQLiteStore):
                 if (
                     type(version) is not int or not 0 < version <= 9223372036854775807
                     or type(successor) is not int or successor < 0
+                    or row["immutable_lineage_sha"] is None
                 ):
                     classification = "legacy_binding_unverified"
                 elif row["event_id"] != (
@@ -2033,6 +2053,9 @@ class PublishOutboxStore(SQLiteStore):
                     classification = "source_mismatch_unverified"
                 else:
                     expected = {**source_fields, "event_id": row["event_id"], "publication_version": version}
+                    payload_hash = hashlib.sha256(
+                        json.dumps(source.payload, sort_keys=True, default=_iso).encode("utf-8")
+                    ).hexdigest()
                     if is_outbox:
                         retained = {**dict(row), "payload": json.loads(row["payload_json"])}
                         retained_sha = PublicationAcknowledgement.event_digest(retained)
@@ -2040,7 +2063,12 @@ class PublishOutboxStore(SQLiteStore):
                         retained_sha = row["immutable_event_sha"]
                     if retained_sha is None:
                         classification = "legacy_binding_unverified"
-                    elif PublicationAcknowledgement.event_digest(expected) != retained_sha:
+                    elif (
+                        PublicationAcknowledgement.event_digest(expected) != retained_sha
+                        or row["immutable_lineage_sha"] != self._lineage_sha(
+                            source.event_id, successor, row["event_id"], version, payload_hash,
+                        )
+                    ):
                         classification = "source_mismatch_unverified"
                     else:
                         acknowledgement = self.get_publication_acknowledgement(row["event_id"])

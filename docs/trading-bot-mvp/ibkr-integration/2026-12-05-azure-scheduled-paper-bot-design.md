@@ -2064,6 +2064,28 @@ is independently reviewed. Nonflat management, SDK-after-backup ordering,
 consistent private backup, receipt/controller and currency/operational gates
 remain unfinished.
 
+The coordinator independently accepted the `297a203` normal-loop correction,
+including its actual real-30-second timeout/recovery/finalization execution and
+exact CI evidence. This clears the earlier bounded final-source/publisher
+blocker, not the newly added supplied-envelope layer. Its review reproduced
+a distinct alias: an original ID already shaped like `trade:original::successor::1`
+could be relabelled in the ledger as source `trade:original`, successor 1,
+without changing any event payload/version/acknowledgement. Derived name
+equality did not prove that original source identity.
+
+New enqueues now independently retain an original-logical-ID, allocated
+successor/event/version and payload-hash digest, copied unchanged into the
+ledger. Supplied-source credit requires that independent binding as well as
+the full immutable event acknowledgement. Missing historical digests remain
+NULL/unverified; schema upgrades and reopen do not backfill them from names,
+statuses or watermarks. Eight actual destination/outbox regressions cover the
+successor-shaped original-ID alias before/after pruning, legitimate successors
+of both ordinary and successor-shaped originals, and missing lineage across
+reopen. Focused Windows publisher/storage checks passed 178 (21 warnings).
+Exact committed CI and independent alias-correction review remain pending.
+This is supplied-envelope provenance, not complete source/snapshot or any
+operational acceptance.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -2112,7 +2134,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; versioned evidence is preserved in canonical history. Failed-first-capture, native managed-cursor and native REAL corrections are independently accepted, clearing bounded registered-store/closed-inventory linkage. Final publisher repair/replay at91e80ca was blocked by a confirmed normal-loop timeout race. Correction at297a203 separates owned-loop joining from external bounded waits and binds captured supplied envelopes to exact retained/pruned immutable event acknowledgements; seventeen added cases include actual real30-second start/run timeout, strict recovery and finalization. Exact47669233774 passed261deployment/888runtime, no skips/full build-only image; Windows346/eight native-only skips. Independent correction review pending. Complete external writer/source and source-to-snapshot coverage remain unverified. SDK-before-backup ordering, nonflat management, consistent bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; versioned evidence is preserved in canonical history. Failed-first-capture, native managed-cursor/REAL and bounded registered-store linkage are independently accepted. Normal-loop correction at297a203 cleared the91e80ca final-publisher blocker after exact47669233774:261deployment/888runtime, no skips/full build-only image and independent real30-second execution. New supplied-envelope evidence remained pending a successor-shaped-original alias; independent enqueue-time original-lineage digest now corrects it without historical backfill. Eight actual destination/outbox prune/successor/reopen cases; Windows publisher/storage178 passed. Exact committed CI and alias review pending. Complete external writer/source and source-to-snapshot coverage remain unverified. SDK-before-backup ordering, nonflat management, consistent bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

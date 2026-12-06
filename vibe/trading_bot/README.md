@@ -425,6 +425,10 @@ destination timeout. Genuine cancelled/failed workers still invalidate closure.
 `publication_evidence_report(source_events)` additionally binds typed supplied
 envelopes to exact retained event/successor IDs, payloads, operations and allocated
 versions in the same outbox read transaction, including pruned ledger evidence.
+New enqueues independently retain a digest of the original logical ID, allocated
+successor/event/version and payload hash; the ledger copies it without deriving
+provenance from an ID that merely resembles a successor. Old missing digests are
+not backfilled, and remain unverified for supplied-source credit.
 Missing/legacy bindings, mismatches and stale remote versions remain unverified.
 It never substitutes status/watermarks for an acknowledgement or proves complete
 source/writer/snapshot coverage.
