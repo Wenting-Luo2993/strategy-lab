@@ -2128,8 +2128,15 @@ continuity without opening signals, original management/E0 substitutions,
 admission handoffs and retained fence failure/cancellation/self-join behavior.
 No live broker or service was contacted. Final affected Windows runtime/source/
 fence checks passed 263 with 53 native-only skips (372 warnings); full native
-runtime passed 918/no skips (662 warnings), explicit exit 0. Exact committed CI
-and independent management-stop review remain pending. This is not complete
+runtime passed 918/no skips (662 warnings), explicit exit 0. Committed
+`1c6c0a3c3eb1384d5f1a029489ee0d8997dfd760` passed exact
+[Deploy Guardrails 47672950245](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47672950245):
+261 deployment checks (1 warning) and 918 runtime checks (34 warnings), no
+skips; shell syntax, ShellCheck, dummy-secret Compose validation and the actual
+build-only image passed. Image
+`sha256:60568f7958e2bb5ac65885422f941c6af3d5f4bee535d7a0f67ead1972fdeac0`
+was built, not deployed or started. Independent management-stop review remains
+pending. This is not complete
 daily reporting, consistent private backup, receipt/controller, CAD/replay,
 main/resource/private/source/broker/host or arming acceptance.
 
@@ -2181,7 +2188,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; versioned evidence is preserved in canonical history. Normal-loop correction297a203 and original-source alias correctionb1f4236 are independently accepted; exact47670517633 passed261deployment/896runtime, no skips/full build-only image, without historical backfill. Admission-only stop now preserves the original main-body management/data/recovery lane until fresh broker flatness; retains original risk/E0 content/path/executor/strategy and requires another fresh preflight before irreversible source closure. Twenty-two added actual SDK/source/control cases; Windows263/53 native-only skips and full native918/no skips/exit0. Exact committed CI and management-stop review pending. Ordinary cooldown/report completion, complete external writer/source and source-to-snapshot coverage remain unverified. SDK-before-backup ordering, consistent bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; versioned evidence is preserved in canonical history. Normal-loop correction297a203 and original-source alias correctionb1f4236 are independently accepted; exact47670517633 passed261deployment/896runtime, no skips/full build-only image, without historical backfill. Admission-only stop1c6c0a3 preserves original main-body management/data/recovery until fresh broker flatness; retains original risk/E0 content/path/executor/strategy and requires another fresh preflight before irreversible source closure. Twenty-two added actual SDK/source/control cases; exact47672950245 passed261deployment/918runtime, no skips, shell/Compose/full build-only image. Independent management-stop review pending. Ordinary cooldown/report completion, complete external writer/source and source-to-snapshot coverage remain unverified. SDK-before-backup ordering, consistent bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
