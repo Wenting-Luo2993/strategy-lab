@@ -1707,13 +1707,26 @@ The runtime/admission fixture in these boundary tests is synthetic; they do
 not commission Azure ownership or currency admission.
 Windows application/publisher scope passed 196 (216 warnings); the final
 combined native scope passed 705/no skips (505 warnings plus the existing
-fixture deprecation). Exact revision/image evidence remains pending.
+fixture deprecation). Exact implementation
+`078fcb23a3bb843439e1ad9ab966004476b35922` passed
+[run 47652120809](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47652120809):
+261 deployment/705 runtime, no skips (one/19 warnings), shell syntax,
+ShellCheck, dummy-secret Compose and the full build-only runtime image.
+The offline image ID was
+`sha256:2fd9958701b8887f1927b3163a6f570e5bfbb611f0523102e591806fb79129e8`,
+not a deployed registry manifest; no trading container was started.
 Nonflat rejection does not cancel orders or close the SDK transport, but the
 application body/local manager have already drained: this is not a promise of
 continuing application exit-management readiness after a stop request.
 Failure recovery/operational stop policy, all-writer/source coverage,
 consistent private backups, Gateway/receipt/controller linkage and the
 existing valuation/replay/operational approvals remain unfinished.
+Review also identified an unfinished pre-broker handoff: cleanup currently
+looks up the runtime again after earlier awaited joins. Removing/replacing
+that runtime before the terminal helper begins must not select legacy cleanup
+or rebind the stop owner. Binding the first stop's runtime across those awaits
+is a separate pending ownership correction, not covered by the helper's
+already-tested in-closure runtime replacement check.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
