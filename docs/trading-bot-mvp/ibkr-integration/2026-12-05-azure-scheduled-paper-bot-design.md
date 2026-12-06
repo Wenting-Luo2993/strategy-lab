@@ -2691,8 +2691,16 @@ tasks/futures with its existing callbacks before awaiting remaining work,
 preserving failed/cancelled writer refusal. Corrected native disposer/actual-SDK
 controls passed 7/no skips (34 warnings), then complete selected source/data
 controls passed 93/no skips (88 warnings, exit 0). Corresponding Windows scope
-passed 73/20 native-only skips (67 warnings). Committed exact correction CI and
-independent re-review remain pending. Separate recovery-root work is uncommitted;
+passed 73/20 native-only skips (67 warnings). Persisted correction:
+`0cb9587bd4a8463207b0f1c551c208d931b5dfc3`.
+Personally inspected exact Deploy Guardrails
+[47700919986](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47700919986):
+completed/success at that full head, 280 deployment and 1180 runtime checks,
+no skips (1/34 warnings), shell syntax/ShellCheck/dummy-secret Compose and
+actual full build-only image:
+`sha256:ac0860e39b2dcd118f9a630725ceee7182ca490845a2e3aee3ac44f9791a4cee`.
+No image started; independent re-review remains pending.
+Separate recovery-root work is uncommitted;
 no extension to complete source/tree/sidecar/snapshot, backup-before-SDK, private
 bot/Gateway backup/receipt/controller, CAD/replay or operational gates follows.
 
@@ -2744,7 +2752,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded acceptances preserved;7743bf8/839f528/7ca6369 independently accepted with exact CI/build evidence. Incompatible local deployment252/18 tooling/SDK failures remain separate. Initial indicator c296c07 exact CI success280/1177 independently inspected, but native-disposer substitution blocks stage acceptance. Original-disposer/application correction and coupled completed-worker joining pass native source/data93/no skips and Windows73/20 native-only skips; exact correction CI/re-review pending. Shared formulas/default behavior preserved; no legacy mkdir or recovery signature invented. Indicator file/recovered-source/final-projection inventory remains unverified. Separate recovery-root prototype uncommitted. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded acceptances preserved;7743bf8/839f528/7ca6369 independently accepted with exact CI/build evidence. Incompatible local deployment252/18 tooling/SDK failures remain separate. Initial indicator c296c07 native-disposer gap independently confirmed. Original-disposer/application and coupled completed-worker correction0cb9587 passes native source/data93/no skips, Windows73/20 native-only skips and personally inspected exact47700919986 success280/1180/no skips, shell/Compose/full build-only image; independent re-review pending. Shared formulas/default behavior preserved; no legacy mkdir or recovery signature invented. Indicator file/recovered-source/final-projection inventory remains unverified. Separate recovery-root prototype uncommitted. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
