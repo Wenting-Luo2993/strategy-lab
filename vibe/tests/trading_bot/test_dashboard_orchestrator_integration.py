@@ -1,6 +1,8 @@
 """Tests for live dashboard persistence integration in the orchestrator."""
 
 import asyncio
+import sqlite3
+from contextlib import closing as closing_connection
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -247,12 +249,19 @@ async def test_application_shutdown_requires_actual_owning_ib_terminal_boundary(
                 evidence = driver._azure_broker_closure
                 api.assert_closure_current(evidence)
                 assert evidence.observation.flat_and_settled
-                event = driver.dashboard_outbox_store.get_event("order_event:EXECUTION:separate-entry")
-                assert event["status"] == "pending"
+                with closing_connection(sqlite3.connect(
+                    driver.dashboard_outbox_store.db_path.absolute().as_uri() + "?mode=ro", uri=True,
+                )) as readback:
+                    assert readback.execute(
+                        "SELECT status FROM publish_outbox WHERE event_id = ?",
+                        ("order_event:EXECUTION:separate-entry",),
+                    ).fetchone()[0] == "pending"
+                    assert readback.execute(
+                        "SELECT COUNT(*) FROM publish_outbox WHERE status != 'pending'"
+                    ).fetchone()[0] == 0
                 publisher = driver.remote_data_publisher
                 assert publisher._closing and publisher._close_task.done()
-                report = driver.dashboard_outbox_store.publication_evidence_report()
-                assert report["classifications"]["pending"] == report["outbox_rows"]
+                assert driver._retained_source_inventory["publication_coverage"] == "unverified"
                 destination.publish.assert_not_awaited()
         if failure is not None:
             assert getattr(driver, "_azure_broker_closure", None) is None

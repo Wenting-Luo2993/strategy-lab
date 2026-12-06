@@ -25,7 +25,7 @@ from vibe.trading_bot.data.providers.factory import DataProviderFactory
 from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
 from vibe.trading_bot.data.providers.types import RealtimeDataProvider, WebSocketDataProvider, RESTDataProvider
 from vibe.trading_bot.storage.trade_store import TradeStore
-from vibe.trading_bot.storage.ib_execution_store import execution_order_identity
+from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore, execution_order_identity
 from vibe.trading_bot.storage.metrics_store import MetricType, MetricsStore
 from vibe.trading_bot.storage.dashboard_store import (
     AccountRecord,
@@ -103,6 +103,15 @@ class _DataStopOwner:
 
 
 @dataclass(frozen=True, repr=False)
+class _StoreStopOwner:
+    name: str
+    store: Optional[object]
+    connections: Optional[object]
+    path: Optional[object]
+    binding: Optional[object]
+
+
+@dataclass(frozen=True, repr=False)
 class _ApplicationStopOwner:
     runtime: Optional["AzureSessionRuntime"]
     broker: Optional[InteractiveBrokersAPI]
@@ -113,6 +122,9 @@ class _ApplicationStopOwner:
     client_id: int
     providers: tuple[_ProviderStopOwner, ...]
     data: _DataStopOwner
+    publisher: Optional[object]
+    publisher_outbox: Optional[object]
+    stores: tuple[_StoreStopOwner, ...]
 
 
 def _iso_datetime(value: datetime | str) -> str:
@@ -297,6 +309,8 @@ class TradingOrchestrator:
         self._shutdown_owner: Optional[_ApplicationStopOwner] = None
         self._shutdown_capture_failed = False
         self._azure_broker_closure: Optional[BrokerClosureEvidence] = None
+        self._registered_stores_closed = False
+        self._retained_source_inventory: Optional[Dict[str, Any]] = None
 
         # Health API server task
         self._health_server_task: Optional[asyncio.Task] = None
@@ -508,6 +522,13 @@ class TradingOrchestrator:
         ]
         if self.azure_runtime is not None:
             source_stores = [self.dashboard_store, self.dashboard_price_store, self.trade_store]
+            unidentified = self.trade_store.unidentified_publication_rows() if self.trade_store is not None else 0
+            if unidentified:
+                self.logger.warning(
+                    "%s durable legacy trade rows lack retained trade/account identity; "
+                    "preserved locally and unverified for publication",
+                    unidentified,
+                )
             if self.config.operational_metrics.enabled:
                 source_stores.append(self.operational_metrics_store)
                 if self.operational_metrics_store is not None:
@@ -4841,6 +4862,16 @@ class TradingOrchestrator:
         except Exception as e:
             self.logger.error(f"Signal execution error: {e}", exc_info=True)
 
+    def _stop_stores(self) -> tuple[tuple[str, Optional[object]], ...]:
+        return (
+            ("trades", self.trade_store),
+            ("metrics", self.operational_metrics_store),
+            ("prices", self.dashboard_price_store),
+            ("dashboard", self.dashboard_store),
+            ("outbox", self.dashboard_outbox_store),
+            ("journal", getattr(self._shared_ib_broker, "execution_store", None)),
+        )
+
     def _capture_stop_owner(self) -> _ApplicationStopOwner:
         runtime = self.azure_runtime
         return _ApplicationStopOwner(
@@ -4883,6 +4914,15 @@ class TradingOrchestrator:
                     )
                 ),
             ),
+            self.remote_data_publisher,
+            getattr(self.remote_data_publisher, "outbox_store", None),
+            tuple(
+                _StoreStopOwner(
+                    name, store, getattr(store, "_connections", None),
+                    getattr(store, "db_path", None), getattr(store, "file_binding", None),
+                )
+                for name, store in self._stop_stores()
+            ),
         )
 
     def request_shutdown(self) -> None:
@@ -4915,6 +4955,18 @@ class TradingOrchestrator:
             raise RuntimeError("Application stop ownership changed; reconciliation is required")
         if owner.runtime is None:
             return
+        if (
+            self.remote_data_publisher is not owner.publisher
+            or getattr(owner.publisher, "outbox_store", None) is not owner.publisher_outbox
+            or any(
+                name != binding.name or store is not binding.store
+                or getattr(store, "_connections", None) is not binding.connections
+                or getattr(store, "db_path", None) != binding.path
+                or getattr(store, "file_binding", None) is not binding.binding
+                for binding, (name, store) in zip(owner.stores, self._stop_stores(), strict=True)
+            )
+        ):
+            raise RuntimeError("Application store/publisher stop ownership changed; reconciliation is required")
         if (
             self._shared_ib_broker is not owner.broker or self.exchange is not owner.exchange
             or getattr(self.azure_runtime, "entry_guard", None) is not owner.guard
@@ -5058,12 +5110,85 @@ class TradingOrchestrator:
                 timeout_seconds=self.config.shutdown_timeout_seconds,
             )
         self._require_shutdown_owner()
-        if self.trade_store is not None:
+        if runtime is not None and self._azure_broker_closure is not None:
+            self._close_registered_stores(owner)
+        elif self.trade_store is not None:
             self.trade_store.close()
         self.logger.info(
             "Application cleanup joined; safe-stop evidence remains incomplete"
             if runtime is not None else "Graceful shutdown complete"
         )
+
+    def _close_registered_stores(self, owner: _ApplicationStopOwner) -> None:
+        self._require_azure_stop_owner()
+        if not isinstance(owner.publisher, RemoteDataPublisher) or (
+            not owner.publisher._closing or owner.publisher._close_task is None
+            or not owner.publisher._close_task.done() or owner.publisher._close_task.cancelled()
+            or owner.publisher._close_task.exception() is not None or owner.publisher._producer_failed
+            or owner.publisher._flush_tasks or owner.publisher._loop_tasks
+        ):
+            raise RuntimeError("Registered store closure requires the actual joined publisher")
+        classes = {
+            "trades": TradeStore, "metrics": MetricsStore, "prices": PriceBarStore,
+            "dashboard": DashboardStore, "outbox": PublishOutboxStore, "journal": IBExecutionStore,
+        }
+        stores = [binding for binding in owner.stores if binding.store is not None]
+        if any(type(binding.store) is not classes[binding.name] for binding in stores):
+            raise RuntimeError("Registered store closure requires reviewed actual store classes")
+        unidentified = {
+            binding.name: binding.store.unidentified_publication_rows()
+            for binding in stores if binding.name in {"trades", "metrics"}
+        }
+        for binding in stores:
+            binding.store._connections.begin_close()
+        # Preflight every set before any disposal; foreign handles remain with their owners.
+        for binding in stores:
+            store = binding.store
+            if not store._connection_lock.acquire(timeout=self.config.shutdown_timeout_seconds):
+                raise RuntimeError("Application store connection registration did not join")
+            try:
+                store._require_binding(initial=False)
+                store._connections.require_ready_to_close(require_authority=store.file_binding is not None)
+            finally:
+                store._connection_lock.release()
+        self._require_shutdown_owner()
+        for binding in stores:
+            binding.store.seal_and_close(self.config.shutdown_timeout_seconds)
+        for binding in stores:
+            binding.store.assert_connections_closed()
+        inventory = {binding.name: binding.store.retained_inventory() for binding in stores}
+        publication_tables = {
+            "trades": {"trades"}, "metrics": {"metrics"}, "prices": {"price_bars"},
+            "dashboard": {
+                "accounts", "equity_snapshots", "positions", "order_events",
+                "strategy_annotations", "equity_retention_jobs",
+            },
+            "outbox": {
+                "publish_outbox", "publication_ledger", "publication_version_watermarks", "publish_failures",
+            },
+            "journal": {"ib_submitted_orders", "ib_order_lifetimes", "ib_executions"},
+        }
+        local_tables = {
+            "trades": {"sqlite_sequence", "trade_lifecycle_projections", "execution_lifecycle_watermarks"},
+            "metrics": {"sqlite_sequence"}, "prices": set(), "dashboard": set(),
+            "outbox": {"sqlite_sequence"}, "journal": set(),
+        }
+        for name, database in inventory.items():
+            for table, rows in database["tables"].items():
+                rows["publication_role"] = (
+                    "source_unverified" if table in publication_tables[name]
+                    else "local_only" if table in local_tables[name]
+                    else "unsupported_unverified"
+                )
+        self._require_shutdown_owner()
+        owner.broker.assert_closure_current(self._azure_broker_closure)
+        self._retained_source_inventory = {
+            "stores": inventory,
+            "missing_stores": [binding.name for binding in owner.stores if binding.store is None],
+            "unidentified_source_rows": unidentified,
+            "publication_coverage": "unverified",
+        }
+        self._registered_stores_closed = True
 
     async def _close_data_sources(self, data: _DataStopOwner) -> None:
         """Join retained historical work and elapsed-bar callbacks, not all writers."""

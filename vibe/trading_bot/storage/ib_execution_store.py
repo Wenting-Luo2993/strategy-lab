@@ -598,6 +598,12 @@ class IBExecutionStore:
         with self._connection_lock:
             self._connections.assert_closed()
 
+    def retained_inventory(self) -> Dict[str, Any]:
+        from vibe.trading_bot.storage.sqlite_store import retained_sqlite_inventory
+
+        self.assert_connections_closed()
+        return retained_sqlite_inventory(self.db_path, self.file_binding)
+
     def durable_fingerprint(self) -> str:
         """Read all committed journal rows through a fresh, bounded WAL-aware snapshot."""
         deadline = time.monotonic() + 5
@@ -605,7 +611,12 @@ class IBExecutionStore:
         if not self._lock.acquire(timeout=5):
             raise TimeoutError("Execution journal verification lock timed out")
         try:
-            self.require_durable_write_state()
+            with self._connection_lock:
+                sealed = self._connections._sealed.is_set()
+                if sealed:
+                    self._connections.assert_closed()
+            if not sealed:
+                self.require_durable_write_state()
             info = self.db_path.lstat()
             if (
                 not stat.S_ISREG(info.st_mode) or info.st_nlink != 1

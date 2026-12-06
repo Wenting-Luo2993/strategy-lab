@@ -440,9 +440,25 @@ owners must dispose their own handles; legacy rollback-on-close or failed
 native disposal cannot later count as verified terminal closure. Journal
 verification workers dispose newly opened thread-local connections in `finally`,
 including failed verification, while retaining an existing caller connection.
-Untracked cursor factories/blob handles and database deserialization are
-unsupported. Application-wide store closure, complete retained-source inventory,
-WAL/SHM consistency and backup/receipt linkage remain unfinished.
+Directly constructed managed cursors register at their native constructor
+boundary too; cursor/connection rebinding, untracked factories/blob handles
+and database deserialization are unsupported.
+After actual owning-IB terminal projections and real publisher closure, Azure
+cleanup preflights every retained store set before disposing any. Original
+store/registry/path/binding and publisher/outbox owners are rechecked. A foreign
+handle or pending transaction keeps registered-set closure unverified without
+rolling back or partially disposing the other sets.
+Closed-store read-only inventory hashes every retained table/schema, including
+unknown history, blobs and WITHOUT ROWID tables. Known local metadata,
+unverified sources and unsupported tables are distinguished; absent stores and
+unidentified trade/metric rows remain explicit. Inventory readback validates
+the actual adopted candidate and never reopens a sealed writer. Closed-journal
+fingerprinting likewise remains read-only and requires the registered set closed.
+Strict trade reconciliation uses retained trade/account identities, not numeric
+local-row fallbacks; legacy export behavior/history is unchanged.
+These are registered-set and structural-inventory boundaries, not all external
+writers/readers, source-to-outbox coverage, strict delivery, consistent WAL/SHM
+or private Gateway backup and stop-receipt proof.
 The embedded Uvicorn server does not take the CLI's signals or cancel active
 requests to simulate joining. CLI signals retain one shutdown task and restore
 only owned handlers; replacements are preserved and rejected. These joins do

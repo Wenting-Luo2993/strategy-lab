@@ -568,9 +568,14 @@ class RemoteDataPublisher:
             return enqueued
         completed = False
         try:
+            from vibe.trading_bot.storage.trade_store import TradeStore
+
             validated_events: list[PublishOutboxEvent] = []
             for source_store in source_stores:
-                reader = getattr(source_store, "iter_publish_events", None)
+                reader = (
+                    source_store.iter_strict_publish_events if isinstance(source_store, TradeStore)
+                    else getattr(source_store, "iter_publish_events", None)
+                )
                 if not callable(reader):
                     raise ValueError("Strict publication reconciliation requires every source reader")
                 events = list(reader(trading_day))

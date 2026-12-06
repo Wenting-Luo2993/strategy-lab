@@ -679,7 +679,23 @@ class TradeStore(SQLiteStore):
             offset=offset
         )
 
-    def iter_publish_events(self, trading_day: Any = None):
+    @staticmethod
+    def _has_publication_identity(row: sqlite3.Row) -> bool:
+        return all(
+            isinstance(row[name], str) and bool(row[name].strip())
+            for name in ("trade_id", "account_id")
+        )
+
+    def unidentified_publication_rows(self) -> int:
+        return sum(
+            not self._has_publication_identity(row)
+            for row in self._get_connection().execute("SELECT trade_id, account_id FROM trades")
+        )
+
+    def iter_strict_publish_events(self, trading_day: Any = None):
+        return self.iter_publish_events(trading_day, strict=True)
+
+    def iter_publish_events(self, trading_day: Any = None, *, strict: bool = False):
         """Reconstruct durable trade publications after an outbox enqueue gap."""
         from vibe.trading_bot.storage.dashboard_store import PublishOutboxEvent
 
@@ -688,6 +704,8 @@ class TradeStore(SQLiteStore):
         ).fetchall()
         events = []
         for row in rows:
+            if strict and not self._has_publication_identity(row):
+                continue
             values = dict(row)
             trade_id = values.get("trade_id") or str(values["id"])
             payload = {

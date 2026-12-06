@@ -8,6 +8,10 @@ import stat
 import threading
 import math
 import weakref
+import hashlib
+import json
+from contextlib import closing
+from time import monotonic
 from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
@@ -33,6 +37,15 @@ def _sqlite_call(method: Callable[..., T]) -> Callable[..., T]:
 
 
 class ManagedSQLiteCursor(sqlite3.Cursor):
+    def __init__(self, connection: sqlite3.Connection):
+        if hasattr(self, "_registered_owner"):
+            raise RuntimeError("Managed SQLite cursor rebinding is unsupported")
+        if not isinstance(connection, ManagedSQLiteConnection):
+            raise RuntimeError("Managed SQLite cursor requires its retained connection owner")
+        super().__init__(connection)
+        self._registered_owner = connection
+        connection._cursors.add(self)
+
     execute = _sqlite_call(sqlite3.Cursor.execute)
     executemany = _sqlite_call(sqlite3.Cursor.executemany)
     executescript = _sqlite_call(sqlite3.Cursor.executescript)
@@ -46,6 +59,8 @@ class ManagedSQLiteConnection(sqlite3.Connection):
     """Keep native thread affinity; retain cursors for actual terminal disposal."""
 
     def __init__(self, *args: Any, **kwargs: Any):
+        if hasattr(self, "_owner_closed"):
+            raise RuntimeError("Managed SQLite connection rebinding is unsupported")
         super().__init__(*args, **kwargs)
         self._cursors: weakref.WeakSet[sqlite3.Cursor] = weakref.WeakSet()
         self._active_calls = 0
@@ -55,9 +70,7 @@ class ManagedSQLiteConnection(sqlite3.Connection):
     def cursor(self, factory=None) -> sqlite3.Cursor:
         if factory is not None and factory is not ManagedSQLiteCursor:
             raise RuntimeError("Untracked SQLite cursor factories are unsupported")
-        cursor = super().cursor(ManagedSQLiteCursor)
-        self._cursors.add(cursor)
-        return cursor
+        return super().cursor(ManagedSQLiteCursor)
 
     def execute(self, *args: Any, **kwargs: Any) -> sqlite3.Cursor:
         return self.cursor().execute(*args, **kwargs)
@@ -131,6 +144,11 @@ class SQLiteConnectionRegistry:
         self._owners.pop(connection, None)
 
     def seal_and_close(self, *, require_authority: bool) -> None:
+        self.require_ready_to_close(require_authority=require_authority)
+        for connection in list(self._owners):
+            self.close_current(connection)
+
+    def require_ready_to_close(self, *, require_authority: bool) -> None:
         self.begin_close()
         for connection in list(self._owners):
             if connection._owner_closed:
@@ -146,8 +164,6 @@ class SQLiteConnectionRegistry:
         if require_authority:
             for connection in self._owners:
                 require_connection_authority(connection)
-        for connection in list(self._owners):
-            self.close_current(connection)
 
     def assert_closed(self) -> None:
         if not self._sealed.is_set() or self._failed or self._owners:
@@ -178,6 +194,68 @@ def require_connection_authority(connection: sqlite3.Connection) -> None:
     row = connection.execute("SELECT strategy_lab_file_current()").fetchone()
     if row is None or row[0] != 1:
         raise RuntimeError("Adopted SQLite connection authority could not be verified")
+
+
+def retained_sqlite_inventory(path: Path, binding: SQLiteFileBinding | None) -> dict[str, Any]:
+    """Bound every retained table, including unsupported history, without exporting rows."""
+    deadline = monotonic() + 5
+    if binding is not None:
+        binding.require_current(path, initial=False)
+    info = path.lstat()
+    if (
+        not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+        or path.resolve() != path.absolute()
+    ):
+        raise RuntimeError("Retained SQLite inventory requires an unaliased regular file")
+    identity = info.st_dev, info.st_ino
+    with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=5)) as connection:
+        if binding is not None:
+            binding.require_current(path, initial=False)
+            install_connection_authority(connection)
+        connection.row_factory = sqlite3.Row
+        connection.set_progress_handler(lambda: int(monotonic() >= deadline), 1000)
+        connection.execute("BEGIN")
+        if [tuple(row) for row in connection.execute("PRAGMA quick_check")] != [("ok",)]:
+            raise RuntimeError("Retained SQLite inventory integrity verification failed")
+        schema = [dict(row) for row in connection.execute(
+            "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name"
+        )]
+        tables = {}
+        for item in schema:
+            if item["type"] != "table":
+                continue
+            name = item["name"]
+            quoted = '"' + name.replace('"', '""') + '"'
+            rows = []
+            for row in connection.execute(f"SELECT * FROM {quoted}"):
+                if monotonic() >= deadline:
+                    raise TimeoutError("Retained SQLite inventory timed out")
+                values = [
+                    {"sqlite_blob": value.hex()} if isinstance(value, bytes) else value
+                    for value in row
+                ]
+                rows.append(hashlib.sha256(json.dumps(
+                    values, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+                ).encode()).hexdigest())
+            tables[name] = {
+                "row_count": len(rows),
+                "rows_sha": hashlib.sha256("".join(sorted(rows)).encode()).hexdigest(),
+            }
+        if binding is not None:
+            binding.require_current(path, initial=False)
+            require_connection_authority(connection)
+        info = path.lstat()
+        if (
+            (info.st_dev, info.st_ino) != identity or info.st_nlink != 1
+            or path.resolve() != path.absolute() or monotonic() >= deadline
+        ):
+            raise RuntimeError("Retained SQLite inventory identity or deadline was invalidated")
+        return {
+            "schema_sha": hashlib.sha256(json.dumps(
+                schema, sort_keys=True, separators=(",", ":"), allow_nan=False,
+            ).encode()).hexdigest(),
+            "tables": tables,
+        }
 
 
 def file_signature(info: os.stat_result) -> tuple[int, int, int, int, int]:
@@ -323,3 +401,7 @@ class SQLiteStore:
     def assert_connections_closed(self) -> None:
         with self._connection_lock:
             self._connections.assert_closed()
+
+    def retained_inventory(self) -> dict[str, Any]:
+        self.assert_connections_closed()
+        return retained_sqlite_inventory(self.db_path, self.file_binding)

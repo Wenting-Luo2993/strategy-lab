@@ -1,7 +1,9 @@
 """Offline retained historical work, cache and aggregation closure regressions."""
 
 import asyncio
+import sqlite3
 import threading
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
@@ -570,7 +572,12 @@ async def test_actual_application_finishes_elapsed_bar_on_owner_loop_or_refuses_
             ).fetchone()[0] == 1
             transport.finish()
             await asyncio.wait_for(caller, 2)
-            assert driver.dashboard_outbox_store.count_by_status("pending") == 1
+            with closing(sqlite3.connect(
+                driver.dashboard_outbox_store.db_path.absolute().as_uri() + "?mode=ro", uri=True,
+            )) as readback:
+                assert readback.execute(
+                    "SELECT COUNT(*) FROM publish_outbox WHERE status = 'pending'"
+                ).fetchone()[0] == 1
     finally:
         transport.finish()
         await asyncio.gather(caller, return_exceptions=True)

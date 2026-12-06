@@ -1877,7 +1877,9 @@ ShellCheck, dummy-secret Compose and the full build-only runtime image.
 The offline image ID was
 `sha256:76f7c058e80b529165ff83e91354185f7cc5d117be9173a915bc1238f03a3765`,
 not a deployed registry manifest; no trading container was started.
-Independent scoped correction review remains pending.
+The coordinator independently accepted the failed-first-capture correction,
+clearing the coupled historical/cache/aggregator front-half review blocker.
+That acceptance does not establish all-source/store or backup/receipt readiness.
 
 The next SQLite primitive retains native thread-affine connections and their
 cursors in all six store classes. Terminal registration seals before its
@@ -1896,9 +1898,52 @@ connection on success or failure, preserving an existing caller connection.
 There are 34 new actual-store/native-adoption cases. The combined native
 runtime scope passed 831/no skips (605 warnings plus the existing fixture
 deprecation), explicit pytest exit 0. Exact committed CI and independent
-review remain pending for this primitive. It is not yet application-wide
-store closure, complete source coverage, WAL/SHM consistency, strict delivery
-or consistent bot/private Gateway backup and stop-receipt proof.
+review were pending for this primitive. Exact revision
+`1cd65a0565f6f6872df691a1fa3bb3df2bb0520c` subsequently passed
+[run 47661748091](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47661748091):
+261 deployment/831 runtime, no skips (one/29 warnings), shell syntax,
+ShellCheck, dummy-secret Compose and the full build-only runtime image.
+The offline image ID was
+`sha256:edaa8af7edbf78502242350abb7ab6a3699c41edee0f9bf5b401cfc7ac6a7646`,
+not a deployed registry manifest; no trading container was started.
+The coordinator found a direct managed-cursor lifetime gap: constructing
+`ManagedSQLiteCursor(connection)` bypassed the connection's cursor set, so
+its native WAL reader could survive `sqlite3_close_v2` despite Python closed
+flags. Registration now occurs at the cursor's native constructor boundary,
+and managed cursor/connection rebinding is refused. The actual held-reader
+regression demonstrates successful independent TRUNCATE checkpoint only
+after terminal disposal; the retained data remains intact.
+
+The next application linkage freezes original store/registry/path/binding and
+publisher/outbox owners at first stop and rejects substitutions before SDK
+closure. After final owning-IB projections and the actual publisher joins,
+every present registered set is preflighted before any is disposed. Foreign
+handles and pending transactions refuse whole-set closure without rollback
+or disposal of other sets; foreign handles remain with their actual owners.
+Read-only post-closure inventory hashes schema and every retained table/row,
+including unknown history, blobs and WITHOUT ROWID tables. Known local-only
+metadata, unverified publication sources and unsupported tables remain
+distinct; missing stores and unidentified trade/metric rows are explicit.
+Adopted readback checks the actual SQLite candidate, including restored-root
+and restored-file substitutions, and closes failed candidates without writes.
+Closed-journal fingerprinting requires the registered set closed and never
+reopens a writable connection. Final broker currentness is rechecked after
+inventory before recording registered-set completion.
+Strict trade reconciliation now uses only retained nonempty trade/account
+identities; legacy numeric-row export behavior and all rows remain unchanged.
+Neither empty unidentified counts nor inventory/joins establish delivery.
+
+The added application/inventory/cursor/legacy scope has 21 cases, bringing
+the native runtime scope to 852/no skips (621 warnings plus the existing
+fixture deprecation), explicit pytest exit 0. Affected Windows checks passed
+297 with eight native-only skips (322 warnings). Final affected native
+source/store/application/publisher checks passed 305/no skips (333 warnings
+plus fixture deprecation), exit 0, after the explicit unidentified-row counts.
+Exact committed CI and
+independent review remain pending for this linkage/correction. Registered-set
+closure and structural inventory are not all external writer/reader closure,
+complete source-to-outbox coverage, strict delivery, WAL/SHM consistency or
+consistent bot/private Gateway backup and stop-receipt proof.
 No main promotion, resource/private/source/broker/host action, valuation/replay
 waiver or arming approval is implied.
 
@@ -1950,7 +1995,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; detailed versioned evidence is preserved in canonical history. Cold-start rejection, reconnect revocation and management-only recovery preserve E0/journal/fence and protection without cancellation/rebasing/readmission. Partial application/CLI/API ownership and real publisher call passed exact run47650824401 ate074a65:261deployment/699runtime, independently scoped acceptance excludes all-writer/delivery/receipt proof. Owning IB terminal/final execution projection linkage passed exact run47652120809 at078fcb23:261deployment/705runtime. First-stop correction passed exact run47655015564 at76780cc:261deployment/723runtime, no skips/full build-only image, independently accepted as original-object/classification/provider fencing. Original identities freeze before the main-body barrier; changed or unsupported provider owners fail before generic disconnect. Windows310passed/50native-only skips and local native723passed/no skips/exit0. Separate restored-path read-only journal candidate correction passed exact run47656103051 atbc12c43:261deployment/725runtime, no skips/full build-only image; focused native75/full725/exit0, independently accepted as candidate main-file authority. New partial historical/cache/aggregator joining retains both Yahoo executor paths across cancellation, seals mutations and rejects original source/callback/work-scope substitutions; final bar projection stays on the owning loop and refuses incomplete data or failed persistence. Initial Windows144, combined native791/no skips/exit0 and source/data/application native155/no skips/exit0. Exact run47659123251 at318f2f5 passed261deployment/793runtime; legacy-dependent join correction passed exact run47659910088 ata096671:261deployment/794runtime, no skips/full build-only images, final Windows156 and33 new source cases. Independent scoped review pending. These joins are not all-connection closure or complete source inventory. Legacy publication identities remain unverified; pending final projections and publisher joining are not delivery. Local WSL deployment failures remain recorded, not masked. All-writer/source completeness, strict final publication drain, consistent WAL/SHM/private backup, nonflat/failure-management policy, Gateway/ordered receipt and launcher/controller remain unfinished. CAD admission/loss flattening remains uncommissioned; full mixed-currency replay unaccepted/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; detailed versioned evidence is preserved in canonical history. Failed-first-capture correction at53fe49cc passed exact run47661222179:261deployment/797runtime, no skips/full build-only image, independently accepted and clears the historical/cache/aggregator front-half blocker. SQLite primitive at1cd65a passed exact run47661748091:261deployment/831runtime, no skips/full build-only image; direct managed-cursor WAL-reader gap found and corrected in current linkage. New original store/publisher fencing, whole-set preflight after real publisher joining and read-only structural inventory preserve every table and unidentified legacy row. Native852/no skips/exit0; Windows297/eight native-only skips. Exact linkage CI and scoped review pending. Inventory/registered closure does not prove all external writers/readers, source-to-outbox coverage, strict delivery, WAL/SHM/private backup or receipt readiness. Remaining nonflat/failure-management policy, backup/Gateway/receipt/controller integration and CAD commissioning/full replay are unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
