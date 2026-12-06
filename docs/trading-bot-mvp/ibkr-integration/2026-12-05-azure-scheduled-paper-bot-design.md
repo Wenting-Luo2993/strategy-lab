@@ -1232,6 +1232,44 @@ ShellCheck and real dummy-secret Compose validation also successful.
 This is an offline correction, not evidence of a deployed broker
 action or acceptance of observed-total valuation, replay, cutover or arming.
 
+The next bounded offline stage adds owning-IB terminal request/callback
+closure. `close_owner()` requires the adapter's own fresh complete flat/settled
+observation before sealing request and final SDK-send inputs. It joins accepted
+request scopes, stock/FX subscriptions, retained quote cleanup, async execution
+listeners and journal readback threads without initiating venue cancellation.
+The existing explicit partial-OCA orphan rollback remains unchanged. An
+unsupported transport or nonflat/incomplete observation is rejected before
+sealing; no inherited protection is canceled to manufacture flatness.
+
+Inspection of the installed SDK established that `IB.disconnectedEvent` emits
+immediately after requesting disconnect, before the actual protocol closure.
+The new adapter instead waits for `Connection.connection_lost`, preserving
+final execution/commission/status writers until that boundary. A changed
+owning SDK/transport, unexpected event/generation, failed/cancelled callback,
+late callback or changed journal blocks evidence; the final hash runs off-loop.
+Original broker response availability remains the freshness anchor, with the
+existing five-second window, per-phase backward-clock rejection and a
+monotonic elapsed-time bound. Cancelled/timed-out callers retain the close task;
+a retry cannot substitute another observation or return invalidated evidence.
+
+Focused synthetic tests use the actual installed IB SDK/protocol with an
+in-memory transport, not a broker login. They cover pending qualification and
+account/FX lock waiters, stock/FX cleanup, interrupted callers, changed
+transport/events, late execution publication, a retained journal thread, clock
+retreat, self-join and finished failed callbacks whose done hooks have not run.
+The full native nine-file scope passes 392/no skips (125 warnings plus the
+existing fixture-scope deprecation); Windows broker/shared-client/resting-stop
+checks pass 185 (83 warnings). An initial combined run identified the old
+resting-stop fixture's constructor bypass; it now uses normal initialization
+before installing its synthetic client, rather than weakening runtime guards.
+The timeout fault restores the normal caller bound only for its retained retry;
+the intentionally short first wait still proves timeout and retained work.
+This is adapter-local evidence only. Complete orchestrator/input/writer closure,
+publication acknowledgements, consistent snapshot/private Gateway classification,
+ordered stop/receipts and controller integration remain unfinished. No main
+promotion, source/broker/host action, resources, commissioning/replay acceptance
+or arming is implied.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -1280,7 +1318,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash; prior credential/source/activation/inode evidence remains in canonical history. Explicit pre-store/runtime guard linkage at 9a8de95 passed exact Linux 261 deploy/205 runtime, but reconnect gaps were subsequently identified. Cold startup now excludes legacy carryover flattening at 14f8bbc (run 47625025190, 261/205 no skips). Connection-incarnation admission revocation and management-only recovery at ee8820e passed exact Linux run 47626045411: 261 deploy/222 runtime, no skips; combined Windows runtime/risk/execution passes 387 with 12 native-only skips. Disconnect/upstream/recovery immediately blocks API entries; final reservation rechecks cannot send using stale authority. Same-runtime recovery preserves original E0/journal/fence, permits fresh nonflat management visibility, never rebases or readmits, and preserves explicit USD/CAD exits/protection. Initial inherited exposure remains rejected without cancellation/flattening. Complete adopted recovery checks precede stores; actual UUID/cached image/private Gateway transfer/immediate credential activation still require the unfinished trusted launcher. Retained workers and terminal transmission fencing are not all-writer or venue-order drain. SOFTWARE_USD preserves native CAD/cash/FX evidence; observed-total admission/loss flattening and full mixed-currency replay remain unaccepted/unwaived. All-producer/publication drain, consistent snapshot/private Gateway classification, ordered stop/receipt and controller remain unfinished. No main promotion, resources, private/source/broker/host action or arming; preparation/health/drains never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash; prior credential/source/activation/inode evidence remains in canonical history. Explicit pre-store/runtime guard linkage at 9a8de95 passed exact Linux 261 deploy/205 runtime, but reconnect gaps were subsequently identified. Cold startup now excludes legacy carryover flattening at 14f8bbc (run 47625025190, 261/205 no skips). Connection-incarnation admission revocation and management-only recovery at ee8820e passed exact Linux run 47626045411: 261 deploy/222 runtime, no skips; combined Windows runtime/risk/execution passes 387 with 12 native-only skips. Disconnect/upstream/recovery immediately blocks API entries; final reservation rechecks cannot send using stale authority. Same-runtime recovery preserves original E0/journal/fence, permits fresh nonflat management visibility, never rebases or readmits, and preserves explicit USD/CAD exits/protection. Initial inherited exposure remains rejected without cancellation/flattening. Complete adopted recovery checks precede stores; actual UUID/cached image/private Gateway transfer/immediate credential activation still require the unfinished trusted launcher. Retained workers and terminal transmission fencing are not all-writer or venue-order drain. SOFTWARE_USD preserves native CAD/cash/FX evidence; observed-total admission/loss flattening and full mixed-currency replay remain unaccepted/unwaived. Owning-IB terminal requests, callbacks and actual protocol closure now pass 392 native checks/no skips and 185 Windows broker/resting-stop checks; this is adapter-local, not an application/backup/receipt proof. All-producer/publication drain, consistent snapshot/private Gateway classification, ordered stop/receipt and controller remain unfinished. No main promotion, resources, private/source/broker/host action or arming; preparation/health/drains never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

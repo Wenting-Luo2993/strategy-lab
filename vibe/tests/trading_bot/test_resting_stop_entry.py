@@ -458,19 +458,11 @@ class _FakeIB:
 def _ib_api(tmp_path):
     from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
 
-    api = InteractiveBrokersAPI.__new__(InteractiveBrokersAPI)
-    from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore
-
+    api = InteractiveBrokersAPI(
+        client_id=201, account_id="DU1", account_base_currency="USD",
+        execution_db_path=str(tmp_path / "ib.db"),
+    )
     api.ib = _FakeIB()
-    api.client_id = 201
-    api.readonly = False
-    api.account_id = "DU1"
-    api.account_base_currency = "USD"
-    api.currency = "USD"
-    api.entry_guard = None
-    api._trades = {}
-    api._submitted_orders = {}
-    api.execution_store = IBExecutionStore(str(tmp_path / "ib.db"))
     return api
 
 

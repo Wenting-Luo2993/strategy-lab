@@ -268,6 +268,27 @@ It proves neither broker flatness, remote acknowledgements, nor closure of
 external SDK/orchestrator writers. The legacy `shutdown()` still cancels
 pending venue orders and must not be substituted for this non-trading primitive.
 
+The owning `InteractiveBrokersAPI.close_owner(observation)` now provides a
+separate terminal adapter boundary. It first requires its own fresh, complete
+flat/settled account/order/journal observation, seals future request/transmission
+inputs, and joins accepted request scopes rather than entire caller tasks.
+Owned stock/FX subscriptions and retained quote cleanup are drained without
+initiating venue cancellation. Final SDK execution/commission/status callbacks
+remain active until the installed SDK's actual `Connection.connection_lost`
+boundary; `IB.disconnectedEvent` and `isConnected() == False` alone are
+insufficient. Async execution listeners and journal readback threads are joined.
+An off-loop final journal hash must match the original observation, with
+unchanged owning SDK/transport identity, expected connection/event transition,
+and the original five-second response window. Clock retreat or monotonic expiry,
+failed/cancelled callbacks, late events, or unfinished work reject evidence.
+Timeout/cancelled callers retain the close task; retries cannot rebind it to
+another observation or return invalidated evidence. Existing explicit OCA
+orphan rollback is unchanged; this is not a generic cancel-all operation.
+`assert_closure_current()` checks retained adapter identity/state, not a new
+broker request or independent physical backup. The method is not yet integrated
+with the complete Azure orchestrator/publisher/snapshot/host-stop path and
+does not authorize a shutdown receipt or deallocation.
+
 The daily process does not roll into another session. It exits nonzero without
 publication/backup/ordered-stop receipt evidence. Reader/fence joining is not
 all-writer shutdown proof; process/directory descriptors remain held until

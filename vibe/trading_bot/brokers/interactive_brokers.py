@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import math
 import uuid
 from dataclasses import dataclass, replace
 from contextlib import ExitStack, asynccontextmanager
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from functools import wraps
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from vibe.common.execution.base import PartialPlacementError
 from vibe.common.risk.valuation import SoftwareUSDValuation, FxQuote
@@ -26,6 +28,7 @@ from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore, perman
 
 try:
     from ib_insync import IB, Forex, LimitOrder, MarketOrder, Stock, StopOrder, Trade
+    from ib_insync.connection import Connection as IBConnection
 except ImportError:  # pragma: no cover - exercised by environments without ib_insync
     IB = None
     Forex = None
@@ -34,6 +37,7 @@ except ImportError:  # pragma: no cover - exercised by environments without ib_i
     Stock = None
     StopOrder = None
     Trade = Any
+    IBConnection = None
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +57,40 @@ _ACCOUNT_SUMMARY_TAGS = (
 _IB_UNSET_DOUBLE = 1.7976931348623157e308
 _ZERO_PNL_STABILIZATION_SECONDS = 0.25
 _TICK_BY_TICK_REQUEST_INTERVAL_SECONDS = 15.0
+_TERMINAL_CLOSE_TIMEOUT_SECONDS = 5.0
+
+
+class IBProducersClosed(RuntimeError):
+    """This owning adapter cannot accept another request or transmission."""
+
+
+@dataclass(frozen=True)
+class BrokerClosureEvidence:
+    observation: BrokerShutdownObservation
+    connection_generation: int
+    event_sequence: int
+    journal_sha: str
+    closed_at: datetime
+
+
+def _retained_operation(method: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+    @wraps(method)
+    async def retained(self, *args, **kwargs):
+        async with self._producer_operation():
+            return await method(self, *args, **kwargs)
+    return retained
+
+
+def _broker_callback(method: Callable[..., None]) -> Callable[..., None]:
+    @wraps(method)
+    def callback(self, *args, **kwargs):
+        self._require_event_writer()
+        try:
+            method(self, *args, **kwargs)
+        except BaseException:
+            self._producer_failed = True
+            raise
+    return callback
 
 
 @dataclass
@@ -165,14 +203,68 @@ class InteractiveBrokersAPI:
             self.ib.positionEvent += self._record_broker_event
         self._trades: Dict[str, Any] = {}
         self._submitted_orders: Dict[str, BrokerOrder] = {}
-        self._execution_listeners: List[Callable[[Dict[str, Any]], None]] = []
+        self._execution_listeners: List[Callable[[Dict[str, Any]], None | Awaitable[None]]] = []
         self._pnl_request_lock = asyncio.Lock()
         self._account_summary_lock = asyncio.Lock()
         self._connection_lock = asyncio.Lock()
         self._quote_locks: Dict[tuple, asyncio.Lock] = {}
         self._quote_requests: Dict[tuple, _SharedQuoteRequest] = {}
         self._quote_request_after: Dict[tuple, float] = {}
+        self._producers_closing = False
+        self._events_closed = False
+        self._producer_failed = False
+        self._operations: dict[asyncio.Future, asyncio.Task | None] = {}
+        self._transmitting_tasks: set[asyncio.Task | None] = set()
+        self._quote_cleanups: set[asyncio.Task] = set()
+        self._listener_tasks: set[asyncio.Future] = set()
+        self._terminal_task: asyncio.Task | None = None
+        self._terminal_observation: BrokerShutdownObservation | None = None
+        self._terminal_ib: Any = None
+        self._terminal_connection: Any = None
+        self._terminal_last_check: datetime | None = None
+        self._terminal_started_at: float | None = None
+        self._terminal_initial_age = 0.0
+        self._closure_evidence: BrokerClosureEvidence | None = None
 
+    def _require_live_producer(self) -> None:
+        if self._producers_closing:
+            raise IBProducersClosed("IB request/transmission producers are terminally closed")
+
+    @asynccontextmanager
+    async def _producer_operation(self):
+        current = asyncio.current_task()
+        if current not in self._operations.values():
+            self._require_live_producer()
+        completed = asyncio.get_running_loop().create_future()
+        self._operations[completed] = current
+        try:
+            yield
+        except IBProducersClosed:
+            raise
+        except BaseException:
+            if self._producers_closing or current in self._transmitting_tasks:
+                self._producer_failed = True
+            raise
+        finally:
+            self._operations.pop(completed)
+            completed.set_result(None)
+            if current not in self._operations.values():
+                self._transmitting_tasks.discard(current)
+
+    def _owned_worker_done(self, task: asyncio.Future, retained: set) -> None:
+        if task not in retained:
+            return
+        retained.discard(task)
+        if task.cancelled() or task.exception() is not None:
+            self._producer_failed = True
+            logger.error("Owned IB callback/cleanup failed; terminal closure requires reconciliation")
+
+    def _require_event_writer(self) -> None:
+        if self._events_closed:
+            self._producer_failed = True
+            raise IBProducersClosed("IB callback arrived after transport/writer closure")
+
+    @_broker_callback
     def _handle_ib_error(self, req_id: int, error_code: int, error_string: str, *args: Any) -> None:
         """Capture IB API errors emitted during async connection and requests."""
         self._last_error_code = error_code
@@ -191,6 +283,7 @@ class InteractiveBrokersAPI:
         if error_code == 10141:
             logger.error("IB Gateway requires paper trading disclaimer acceptance before API use")
 
+    @_broker_callback
     def _handle_ib_disconnect(self) -> None:
         self._connection_generation += 1
         self._broker_event_sequence += 1
@@ -201,9 +294,11 @@ class InteractiveBrokersAPI:
         if invalidate is not None:
             invalidate(reason)
 
+    @_broker_callback
     def _record_broker_event(self, *args: Any) -> None:
         self._broker_event_sequence += 1
 
+    @_retained_operation
     async def connect(self) -> bool:
         """Serialize connection recovery on the shared execution/data client."""
         async with self._connection_lock:
@@ -212,6 +307,7 @@ class InteractiveBrokersAPI:
     async def _connect(self) -> bool:
         last_exception: Optional[BaseException] = None
         for attempt in range(1, self.connect_max_retries + 1):
+            self._require_live_producer()
             self._last_error_code = None
             self._last_error_message = None
             try:
@@ -280,9 +376,11 @@ class InteractiveBrokersAPI:
             message = f"{message} {exc}"
         return self._last_error_code == 10141 or "Paper trading disclaimer" in message
 
+    @_retained_operation
     async def disconnect(self) -> bool:
         """Disconnect from IB."""
         async with self._connection_lock:
+            self._require_live_producer()
             result = self._disconnect()
             await self._stop_fx_stream()
             return result
@@ -308,16 +406,19 @@ class InteractiveBrokersAPI:
         logger.info("Disconnected from IB")
         return True
 
+    @_retained_operation
     async def qualify_contract(self, symbol: str):
         """Qualify a stock contract before any execution benchmark is captured."""
         return await self._stock_contract(symbol)
 
+    @_retained_operation
     async def get_fx_quote(self, timeout_seconds: float = 5.0) -> FxQuote:
         """One owned USDCAD stream, using the existing timestamped BidAsk reader."""
         if self.market_data_type != 1 or not self.ib.isConnected():
             raise RuntimeError("Connected real-time broker FX required")
         deadline = asyncio.get_running_loop().time() + timeout_seconds
         async with self._fx_lock:
+            self._require_live_producer()
             if self._fx_task is not None and self._fx_generation != self._connection_generation:
                 await self._stop_fx_stream()
             if self._fx_task is None:
@@ -325,6 +426,7 @@ class InteractiveBrokersAPI:
                     self.ib.qualifyContractsAsync(Forex("USDCAD")),
                     timeout=max(0.0, deadline - asyncio.get_running_loop().time()),
                 )
+                self._require_live_producer()
                 if len(contracts) != 1:
                     raise RuntimeError("Qualified USDCAD FX contract required")
                 contract = contracts[0]
@@ -358,6 +460,7 @@ class InteractiveBrokersAPI:
             stream = self._fx_task
             generation = self._fx_generation
         while True:
+            self._require_live_producer()
             self._fx_update.clear()
             if (
                 stream is not self._fx_task or generation != self._connection_generation
@@ -390,6 +493,7 @@ class InteractiveBrokersAPI:
                 waiter.cancel()
                 await asyncio.gather(waiter, return_exceptions=True)
 
+    @_retained_operation
     async def get_market_data(
         self,
         symbol: str,
@@ -431,10 +535,12 @@ class InteractiveBrokersAPI:
                 f"Timed out waiting for timestamped live market data for {symbol}"
             ) from exc
 
+    @_retained_operation
     async def _get_market_data(
         self, symbol: str, qualified_contract: Any, context: _QuoteWaitContext
     ) -> BrokerQuote:
         contract = qualified_contract or await self.qualify_contract(symbol)
+        self._require_live_producer()
         con_id = getattr(contract, "conId", 0)
         key = ("conId", con_id) if con_id else (
             "stock", contract.symbol, self.exchange, self.currency
@@ -442,6 +548,7 @@ class InteractiveBrokersAPI:
         lock = self._quote_locks.setdefault(key, asyncio.Lock())
         context.stage = "subscription_lock"
         async with lock:
+            self._require_live_producer()
             request = self._quote_requests.get(key)
             if request is None:
                 diagnostics = _QuoteDiagnostics()
@@ -457,8 +564,15 @@ class InteractiveBrokersAPI:
             request.users += 1
         try:
             return replace(await asyncio.shield(request.task), symbol=symbol)
+        except asyncio.CancelledError:
+            if self._producers_closing and not asyncio.current_task().cancelling():
+                raise IBProducersClosed("Owned IB quote ended during terminal closure") from None
+            raise
         finally:
-            await asyncio.shield(self._release_quote(key, request))
+            cleanup = asyncio.create_task(self._release_quote(key, request))
+            self._quote_cleanups.add(cleanup)
+            cleanup.add_done_callback(lambda task: self._owned_worker_done(task, self._quote_cleanups))
+            await asyncio.shield(cleanup)
 
     async def _release_quote(self, key: tuple, request: _SharedQuoteRequest) -> None:
         async with self._quote_locks[key]:
@@ -472,6 +586,7 @@ class InteractiveBrokersAPI:
                 try:
                     result = (await asyncio.gather(request.task, return_exceptions=True))[0]
                     if cancelling and isinstance(result, Exception):
+                        self._producer_failed = True
                         logger.error(
                             "Failed to clean up IB quote request %s: %s", key, result,
                             exc_info=(type(result), result, result.__traceback__),
@@ -499,6 +614,7 @@ class InteractiveBrokersAPI:
         diagnostics.pacing_delay_seconds = max(0.0, delay)
         if delay > 0:
             await asyncio.sleep(delay)
+        self._require_live_producer()
         if generation != self._connection_generation:
             raise ConnectionError("IB connection changed while requesting market data")
         self.ib.reqMarketDataType(self.market_data_type)
@@ -532,6 +648,7 @@ class InteractiveBrokersAPI:
                 close_future.set_exception(_FxConnectionChanged("Broker FX connection changed"))
 
         def on_update(updated_ticker: Any) -> None:
+            self._require_event_writer()
             if quote_future.done() and on_quote is None:
                 return
             if generation != self._connection_generation:
@@ -605,6 +722,7 @@ class InteractiveBrokersAPI:
                 if timestamped_ticker is not None:
                     self.ib.cancelTickByTickData(contract, "BidAsk")
 
+    @_retained_operation
     async def submit_order(
         self,
         order: BrokerOrder,
@@ -626,6 +744,8 @@ class InteractiveBrokersAPI:
             if recheck is not None:
                 recheck()
             self.validate_risk_valuation(order)
+            self._require_live_producer()
+            self._transmitting_tasks.add(asyncio.current_task())
             trade = self.ib.placeOrder(contract, ib_order)
             broker_order_id = str(trade.order.orderId)
             submitted_order = replace(
@@ -679,6 +799,7 @@ class InteractiveBrokersAPI:
     def _prepare_order_identity(
         self, order: BrokerOrder, ib_order: Any, submitted_at: datetime,
     ) -> BrokerOrder:
+        self._require_live_producer()
         self.validate_risk_valuation(order)
         identity = "sl:" + uuid.uuid4().hex
         ib_order.orderRef = identity
@@ -707,6 +828,7 @@ class InteractiveBrokersAPI:
             from vibe.common.risk.valuation import OBSERVED_USD_ADMISSION_UNCOMMISSIONED
             raise ValueError(OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
 
+    @_broker_callback
     def _handle_order_status(self, trade: Any) -> None:
         self._broker_event_sequence += 1
         order_id = str(trade.order.orderId)
@@ -746,6 +868,7 @@ class InteractiveBrokersAPI:
         """Return the broker-captured submission metadata for an order."""
         return self._submitted_orders.get(str(broker_order_id))
 
+    @_retained_operation
     async def wait_for_fill(self, broker_order_id: str, timeout_seconds: float = 60.0) -> FillEvent:
         """Wait for a submitted order to fill and return a normalized fill event."""
         trade = self._require_trade(broker_order_id)
@@ -789,8 +912,11 @@ class InteractiveBrokersAPI:
             )
         raise TimeoutError(f"Timed out waiting for fill on IB order {broker_order_id}")
 
-    def add_execution_listener(self, listener: Callable[[Dict[str, Any]], None]) -> None:
+    def add_execution_listener(
+        self, listener: Callable[[Dict[str, Any]], None | Awaitable[None]],
+    ) -> None:
         """Register a listener invoked only after an execution is durable locally."""
+        self._require_live_producer()
         self._execution_listeners.append(listener)
 
     def list_durable_executions(self) -> List[Dict[str, Any]]:
@@ -826,6 +952,7 @@ class InteractiveBrokersAPI:
         ]
 
     def _reconcile_open_orders(self) -> None:
+        self._require_live_producer()
         """Restore API/metadata mappings for open orders synchronized at connect."""
         open_trades = list(getattr(self.ib, "openTrades", lambda: [])())
         for trade in open_trades:
@@ -917,6 +1044,7 @@ class InteractiveBrokersAPI:
             self._trades[broker_order_id] = trade
             self._submitted_orders[broker_order_id] = restored
 
+    @_retained_operation
     async def reconcile_executions(
         self,
         *,
@@ -929,6 +1057,7 @@ class InteractiveBrokersAPI:
         instead of returning 0, for callers that must not mistake "could not
         read" for "no executions".
         """
+        self._require_live_producer()
         request = getattr(self.ib, "reqExecutionsAsync", None)
         if request is None or not self.ib.isConnected():
             if strict:
@@ -940,6 +1069,8 @@ class InteractiveBrokersAPI:
                 timeout=self.connect_timeout,
             )
         except asyncio.TimeoutError as exc:
+            if self._producers_closing:
+                self._producer_failed = True
             logger.warning(
                 "IB execution reconciliation timed out after %.1fs",
                 self.connect_timeout,
@@ -950,6 +1081,8 @@ class InteractiveBrokersAPI:
                 ) from exc
             return 0
         except Exception as exc:
+            if self._producers_closing:
+                self._producer_failed = True
             logger.warning("IB execution reconciliation failed: %s", exc)
             if strict:
                 raise
@@ -972,10 +1105,12 @@ class InteractiveBrokersAPI:
             logger.info("Reconciled %s IB executions from broker history", ingested)
         return ingested
 
+    @_broker_callback
     def _handle_execution_details(self, trade: Any, fill: Any) -> None:
         self._broker_event_sequence += 1
         self._ingest_fill(trade, fill)
 
+    @_broker_callback
     def _handle_commission_report(self, trade: Any, fill: Any, report: Any) -> None:
         self._broker_event_sequence += 1
         execution_id = str(
@@ -1002,6 +1137,7 @@ class InteractiveBrokersAPI:
         *,
         commission_report: Any = None,
     ) -> bool:
+        self._require_event_writer()
         execution = getattr(fill, "execution", None)
         broker_order_id = str(getattr(execution, "orderId", "") or "")
         submitted_order = self._submitted_orders.get(broker_order_id)
@@ -1022,8 +1158,15 @@ class InteractiveBrokersAPI:
             durable = self.execution_store.get_execution(payload["execution_id"]) or payload
             for listener in list(self._execution_listeners):
                 try:
-                    listener(durable)
+                    result = listener(durable)
+                    if inspect.isawaitable(result):
+                        task = asyncio.ensure_future(result)
+                        self._listener_tasks.add(task)
+                        task.add_done_callback(
+                            lambda worker: self._owned_worker_done(worker, self._listener_tasks),
+                        )
                 except Exception:
+                    self._producer_failed = True
                     logger.exception("IB execution listener failed for %s", payload["execution_id"])
         return changed
 
@@ -1090,6 +1233,7 @@ class InteractiveBrokersAPI:
             raw_status=raw_status,
         )
 
+    @_retained_operation
     async def cancel_order(
         self,
         broker_order_id: str,
@@ -1104,6 +1248,8 @@ class InteractiveBrokersAPI:
         terminal_statuses = {"Filled", "Cancelled", "ApiCancelled", "Inactive"}
         status = self.order_status_snapshot(broker_order_id)
         if status not in terminal_statuses and status != "PendingCancel":
+            self._require_live_producer()
+            self._transmitting_tasks.add(asyncio.current_task())
             self.ib.cancelOrder(trade.order)
         deadline = asyncio.get_running_loop().time() + max(timeout_seconds, 0.1)
         while asyncio.get_running_loop().time() < deadline:
@@ -1118,6 +1264,7 @@ class InteractiveBrokersAPI:
             f"{broker_order_id}"
         )
 
+    @_retained_operation
     async def get_account_info(self) -> BrokerAccount:
         """Return account values, with P&L sourced from IB's reqPnL feed.
 
@@ -1179,6 +1326,7 @@ class InteractiveBrokersAPI:
             balances[currency] = number
         return balances or None
 
+    @_retained_operation
     async def _request_account_summary(self) -> List[Any]:
         """Read a bounded account summary and cancel the owned IB request.
 
@@ -1193,6 +1341,7 @@ class InteractiveBrokersAPI:
             return await self._read_account_summary()
 
     async def _read_account_summary(self) -> List[Any]:
+        self._require_live_producer()
         client = getattr(self.ib, "client", None)
         wrapper = getattr(self.ib, "wrapper", None)
         if (
@@ -1227,6 +1376,7 @@ class InteractiveBrokersAPI:
         finally:
             client.cancelAccountSummary(req_id)
 
+    @_retained_operation
     async def _request_account_pnl(
         self,
         account_id: str,
@@ -1238,6 +1388,7 @@ class InteractiveBrokersAPI:
         placeholder while still returning a legitimate persistent zero.
         """
         async with self._pnl_request_lock:
+            self._require_live_producer()
             pnl = self.ib.reqPnL(account_id, self.model_code)
             deadline = asyncio.get_running_loop().time() + self.account_data_timeout_seconds
             zero_observed_at: Optional[float] = None
@@ -1262,10 +1413,13 @@ class InteractiveBrokersAPI:
                     account_id,
                     self.model_code or "<all>",
                 )
+                if self._producers_closing:
+                    self._producer_failed = True
                 return None, None
             finally:
                 self.ib.cancelPnL(account_id, self.model_code)
 
+    @_retained_operation
     async def get_positions(self) -> List[BrokerPosition]:
         """Return current stock positions."""
         positions: List[BrokerPosition] = []
@@ -1307,12 +1461,14 @@ class InteractiveBrokersAPI:
             )
         return positions
 
+    @_retained_operation
     async def get_fresh_shutdown_observation(self) -> BrokerShutdownObservation:
         """Query complete positions/open orders, including other clients, without trading."""
         async with self._shutdown_observation_lock:
             return await self._get_fresh_shutdown_observation()
 
     async def _get_fresh_shutdown_observation(self) -> BrokerShutdownObservation:
+        self._require_live_producer()
         self._last_shutdown_observation = None
         if self._journal_readback_task is not None and not self._journal_readback_task.done():
             raise RuntimeError("Previous journal verification is still running")
@@ -1325,6 +1481,7 @@ class InteractiveBrokersAPI:
         )
         positions_available_at = datetime.now(timezone.utc)
         sequence = self._broker_event_sequence
+        self._require_live_producer()
         trades = await asyncio.wait_for(
             self.ib.reqAllOpenOrdersAsync(), timeout=self.account_data_timeout_seconds,
         )
@@ -1389,6 +1546,10 @@ class InteractiveBrokersAPI:
         return observation
 
     async def _verify_journal_off_loop(self) -> str:
+        self._require_live_producer()
+        return await self._readback_journal()
+
+    async def _readback_journal(self) -> str:
         self.execution_store.require_durable_write_state()
         if self._journal_readback_task is not None and not self._journal_readback_task.done():
             raise RuntimeError("Previous journal verification is still running")
@@ -1409,6 +1570,158 @@ class InteractiveBrokersAPI:
         # Cancellation/timeout cannot stop a running thread. Retain its task,
         # refuse overlap, and never let a late result publish an observation.
         return await asyncio.wait_for(asyncio.shield(task), timeout=5)
+
+    async def _join_owned_work(self) -> None:
+        while True:
+            journal = () if self._journal_readback_task is None else (self._journal_readback_task,)
+            pending = tuple(
+                task for task in (
+                    *self._operations, *self._quote_cleanups, *self._listener_tasks, *journal,
+                    *(request.task for request in self._quote_requests.values()),
+                )
+                if not task.done()
+            )
+            if not pending:
+                break
+            await asyncio.gather(*(asyncio.shield(task) for task in pending), return_exceptions=True)
+        for retained in (self._quote_cleanups, self._listener_tasks):
+            for worker in tuple(retained):
+                self._owned_worker_done(worker, retained)
+        journal = self._journal_readback_task
+        if journal is not None and (journal.cancelled() or journal.exception() is not None):
+            self._producer_failed = True
+        if self._producer_failed:
+            raise RuntimeError("Owned IB producer/callback failed; terminal reconciliation is required")
+
+    def _check_closure_age(self, observation: BrokerShutdownObservation) -> None:
+        now = datetime.now(timezone.utc)
+        age = (now - observation.observed_at).total_seconds()
+        if (
+            self._terminal_last_check is None or self._terminal_started_at is None
+            or now < self._terminal_last_check or not 0 <= age <= 5
+            or self._terminal_initial_age + asyncio.get_running_loop().time() - self._terminal_started_at > 5
+        ):
+            raise RuntimeError("Broker reconciliation expired or clocks retreated during terminal closure")
+        self._terminal_last_check = now
+
+    def _verify_closed_boundary(self, observation: BrokerShutdownObservation, connection: Any) -> None:
+        self._check_closure_age(observation)
+        if (
+            self.ib is not self._terminal_ib
+            or getattr(getattr(self.ib, "client", None), "conn", None) is not connection
+            or self.ib.isConnected() or connection.transport is not None
+            or self._connection_generation != observation.connection_generation + 1
+            or self._broker_event_sequence != observation.event_sequence + 1
+            or self._producer_failed
+            or self._operations or self._quote_requests or self._quote_cleanups or self._listener_tasks
+        ):
+            raise RuntimeError("IB transport/broker events changed or reconciliation expired during closure")
+
+    async def _terminal_close(
+        self, observation: BrokerShutdownObservation, connection: Any,
+    ) -> BrokerClosureEvidence:
+        self._fx_update.set()
+        for request in tuple(self._quote_requests.values()):
+            if not request.task.done():
+                request.task.cancel()
+        await self._stop_fx_stream()
+        await self._join_owned_work()
+        self._check_closure_age(observation)
+        self.assert_observation_generation_current(observation)
+        if (
+            self.ib is not self._terminal_ib
+            or getattr(self.ib.client, "conn", None) is not connection
+        ):
+            raise RuntimeError("Owning IB transport changed before terminal closure")
+
+        closed = asyncio.get_running_loop().create_future()
+
+        def transport_closed(message):
+            if closed.done():
+                return
+            if message:
+                closed.set_exception(RuntimeError("Owned IB transport closed with an error"))
+            else:
+                closed.set_result(None)
+
+        connection.disconnected += transport_closed
+        try:
+            self._disconnect()
+            await closed
+        finally:
+            connection.disconnected -= transport_closed
+        self._events_closed = True
+        await self._join_owned_work()
+        self._verify_closed_boundary(observation, connection)
+        journal_sha = await self._readback_journal()
+        self._verify_closed_boundary(observation, connection)
+        if journal_sha != observation.journal_sha:
+            raise RuntimeError("Execution journal changed across terminal broker closure")
+        evidence = BrokerClosureEvidence(
+            observation, self._connection_generation, self._broker_event_sequence,
+            journal_sha, datetime.now(timezone.utc),
+        )
+        self._closure_evidence = evidence
+        return evidence
+
+    def _terminal_done(self, task: asyncio.Task) -> None:
+        if task.cancelled() or task.exception() is not None:
+            self._producer_failed = True
+            logger.error("Owned IB terminal close failed; no shutdown evidence")
+
+    async def close_owner(self, observation: BrokerShutdownObservation) -> BrokerClosureEvidence:
+        """Seal/join this adapter and observe the actual SDK transport-close boundary.
+
+        Venue orders are never canceled here. Caller must first reconcile a
+        flat/settled account and separately fence/join application producers.
+        This evidence is not a complete backup, host-stop, or shutdown receipt.
+        """
+        if self._terminal_task is None:
+            self.assert_observation_generation_current(observation)
+            connection = getattr(getattr(self.ib, "client", None), "conn", None)
+            if IBConnection is None or not isinstance(connection, IBConnection) or connection.transport is None:
+                raise RuntimeError("Supported actual IB transport is required for terminal closure")
+            current = asyncio.current_task()
+            if current in self._operations.values() or current in self._listener_tasks:
+                self._producer_failed = True
+                raise RuntimeError("An IB producer cannot join its own terminal closure")
+            self._producers_closing = True
+            self._terminal_observation = observation
+            self._terminal_ib = self.ib
+            self._terminal_connection = connection
+            self._terminal_last_check = datetime.now(timezone.utc)
+            self._terminal_started_at = asyncio.get_running_loop().time()
+            self._terminal_initial_age = (
+                self._terminal_last_check - observation.observed_at
+            ).total_seconds()
+            self._invalidate_entry_admission("Owning IB adapter is terminally closing")
+            self._terminal_task = asyncio.create_task(self._terminal_close(observation, connection))
+            self._terminal_task.add_done_callback(self._terminal_done)
+        elif observation is not self._terminal_observation:
+            raise RuntimeError("Terminal closure cannot be rebound to another broker observation")
+        try:
+            evidence = await asyncio.wait_for(
+                asyncio.shield(self._terminal_task), timeout=_TERMINAL_CLOSE_TIMEOUT_SECONDS,
+            )
+            self.assert_closure_current(evidence)
+            return evidence
+        except asyncio.TimeoutError as exc:
+            if self._terminal_task.done():
+                raise RuntimeError("Owned IB terminal close failed; no shutdown evidence") from exc
+            raise RuntimeError("Owned IB terminal work did not drain; retained closure still requires joining") from None
+
+    def assert_closure_current(self, evidence: BrokerClosureEvidence) -> None:
+        connection = getattr(getattr(self.ib, "client", None), "conn", None)
+        if (
+            evidence is not self._closure_evidence or not self._events_closed
+            or self._producer_failed or self.ib is not self._terminal_ib
+            or connection is not self._terminal_connection
+            or connection is None or self.ib.isConnected() or connection.transport is not None
+            or evidence.connection_generation != self._connection_generation
+            or evidence.event_sequence != self._broker_event_sequence
+            or self._operations or self._quote_requests or self._quote_cleanups or self._listener_tasks
+        ):
+            raise RuntimeError("Owned IB closure evidence is absent or invalidated")
 
     def assert_shutdown_observation_current(
         self, observation: BrokerShutdownObservation, max_age_seconds: float = 5.0,
@@ -1455,8 +1768,10 @@ class InteractiveBrokersAPI:
         }
 
     async def _stock_contract(self, symbol: str):
+        self._require_live_producer()
         contract = Stock(symbol, self.exchange, self.currency)
         qualified = await self.ib.qualifyContractsAsync(contract)
+        self._require_live_producer()
         return qualified[0] if qualified else contract
 
     def validate_expected_account(self) -> None:
@@ -1491,9 +1806,11 @@ class InteractiveBrokersAPI:
             ib_order.ocaType = 1
         return ib_order
 
+    @_retained_operation
     async def get_session_minute_bars(self, symbol: str, session_date: Any) -> List[Dict[str, Any]]:
         """Regular-hours 1-minute TRADES bars for one session (reqHistoricalData)."""
         contract = await self.qualify_contract(symbol)
+        self._require_live_producer()
         end = f"{session_date.strftime('%Y%m%d')} 16:00:00 US/Eastern"
         bars = await asyncio.wait_for(
             self.ib.reqHistoricalDataAsync(
@@ -1519,11 +1836,13 @@ class InteractiveBrokersAPI:
             for bar in bars or []
         ]
 
+    @_retained_operation
     async def get_minute_bars_between(
         self, symbol: str, start: datetime, end: datetime, timeout_s: float = 10.0
     ) -> List[Dict[str, Any]]:
         """Regular-hours 1-minute TRADES bars covering ``[start, end)`` (reqHistoricalData)."""
         contract = await self.qualify_contract(symbol)
+        self._require_live_producer()
         seconds = max(int((end - start).total_seconds()), 60)
         bars = await asyncio.wait_for(
             self.ib.reqHistoricalDataAsync(
@@ -1564,6 +1883,7 @@ class InteractiveBrokersAPI:
                 return "PendingCancel"
         return status
 
+    @_retained_operation
     async def submit_oca_brackets(
         self,
         brackets: List[tuple[BrokerOrder, BrokerOrder]],
@@ -1630,6 +1950,8 @@ class InteractiveBrokersAPI:
                     if recheck is not None:
                         recheck()
                     self.validate_risk_valuation(order)
+                    self._require_live_producer()
+                    self._transmitting_tasks.add(asyncio.current_task())
                     trade = self.ib.placeOrder(contract, ib_order)
                     broker_order_id = str(trade.order.orderId)
                     submitted = replace(
@@ -1648,6 +1970,7 @@ class InteractiveBrokersAPI:
                     else:
                         ids.append((parent_id, broker_order_id))
         except Exception as exc:
+            self._producer_failed = True
             failure = exc
             # A parent is only transmitted with its child; one left without a
             # child is cancelled so it can never go live unprotected.
@@ -1671,6 +1994,7 @@ class InteractiveBrokersAPI:
                     )
                 )
             except Exception as exc:
+                self._producer_failed = True
                 # The orders are live at the broker; a journal failure must not
                 # hide them from the caller (which records the attempt).
                 logger.error(
@@ -1697,6 +2021,7 @@ class InteractiveBrokersAPI:
             ) from failure
         return ids
 
+    @_retained_operation
     async def submit_standalone_stop(
         self,
         order: BrokerOrder,
