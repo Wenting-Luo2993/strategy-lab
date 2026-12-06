@@ -1127,6 +1127,14 @@ verified offline-stage evidence, not complete migration/promotion acceptance.
 No host, source, secret retrieval, broker,
 resource or arming action occurred; all separately approved gates remain.
 
+The follow-up startup correction moves fresh all-client reconciliation to
+immediately before E0 and excludes the legacy automatic carryover-flatten
+function entirely for Azure. An earlier flat response must not authorize that
+function after intervening realtime-provider awaits. Ordinary non-Azure warmup
+retains its existing behavior. The focused notification test asserts that the
+Azure path never invokes carryover handling; native runtime scope again passes
+205/no skips, with exact-revision CI pending for this narrow correction.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

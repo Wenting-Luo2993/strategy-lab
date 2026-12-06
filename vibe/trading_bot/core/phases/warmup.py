@@ -93,8 +93,6 @@ class WarmupPhaseManager(BasePhase):
         broker_healthy = await self._verify_broker_health()
         warmup_success &= broker_healthy
         azure_runtime = getattr(self.orchestrator, "azure_runtime", None)
-        if broker_healthy and azure_runtime is not None:
-            await azure_runtime.verify_startup_broker(self.orchestrator._shared_ib_broker)
 
         # Step 2: Connect to real-time provider
         warmup_success &= await self._connect_realtime_provider()
@@ -108,9 +106,14 @@ class WarmupPhaseManager(BasePhase):
         risk_manager = getattr(self.orchestrator, "portfolio_risk_manager", None)
         equity_ready = False
         if broker_healthy:
-            warmup_success &= await self._apply_carryover_position_policy(
-                send_notification=send_notification
-            )
+            if azure_runtime is None:
+                warmup_success &= await self._apply_carryover_position_policy(
+                    send_notification=send_notification
+                )
+            else:
+                # A new Azure owner must never inherit the legacy automatic
+                # carryover flatten path, even after an earlier flat response.
+                await azure_runtime.verify_startup_broker(self.orchestrator._shared_ib_broker)
             # A snapshot failure blocks entries, but not exit management.
             snapshot_ok = await self._take_session_equity_snapshot()
             equity_ready = snapshot_ok and risk_manager is not None and risk_manager.snapshot is not None

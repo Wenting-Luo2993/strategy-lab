@@ -379,6 +379,7 @@ async def test_azure_admission_failure_precedes_ready_log_and_notification(
     with caplog.at_level(logging.INFO):
         assert await case.manager.execute() is True
     runtime.verify_startup_broker.assert_awaited_once_with(case.broker)
+    case.manager._apply_carryover_position_policy.assert_not_awaited()
     supplied = runtime.admit.await_args.args[2]
     assert supplied.entry_ready
     outcome = case.manager.last_outcome

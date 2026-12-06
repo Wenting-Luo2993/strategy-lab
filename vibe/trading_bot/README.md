@@ -211,8 +211,9 @@ run this path on a host while the reviewed launcher/approval gates remain unfini
 
 The actual IB adapter receives the daily guard and the portfolio manager selects
 strict durable state. Warmup rejects inherited positions/working orders through
-fresh all-client reconciliation before legacy carryover handling, without
-cancelling orders or flattening. Admission consumes actual warmup, E0, risk and
+fresh all-client reconciliation immediately before E0, without entering the
+legacy automatic carryover-flatten path or cancelling orders. Admission consumes
+actual warmup, E0, risk and
 broker/journal evidence off-loop, then rechecks delivered events/response age.
 CAD observed-total commissioning remains hard-blocked. Admission failure is
 reported before ready logs/embeds and keeps API entry readiness blocked while
