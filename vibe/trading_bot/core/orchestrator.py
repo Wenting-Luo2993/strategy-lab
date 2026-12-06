@@ -453,15 +453,28 @@ class TradingOrchestrator:
             for store in (self.dashboard_store, self.dashboard_price_store, self.trade_store)
             if store is not None
         ]
+        if self.azure_runtime is not None:
+            source_stores = [self.dashboard_store, self.dashboard_price_store, self.trade_store]
+            if self.config.operational_metrics.enabled:
+                source_stores.append(self.operational_metrics_store)
+                if self.operational_metrics_store is not None:
+                    unidentified = self.operational_metrics_store.unidentified_publication_rows()
+                    if unidentified:
+                        self.logger.warning(
+                            "%s durable legacy metric rows have no retained remote identity; "
+                            "preserved locally and unverified for publication",
+                            unidentified,
+                        )
         if source_stores:
             from vibe.trading_bot.utils.datetime_utils import get_market_date
 
             reconciled = self.remote_data_publisher.reconcile_sources(
                 source_stores,
                 get_market_date(self.market_scheduler),
+                strict=self.azure_runtime is not None,
             )
             if reconciled:
-                self.logger.info("Reconciled %s durable execution publish events", reconciled)
+                self.logger.info("Reconciled %s durable dashboard publish events", reconciled)
         await self.remote_data_publisher.start()
         self.logger.info("Dashboard RemoteDataPublisher started")
 
@@ -3230,7 +3243,10 @@ class TradingOrchestrator:
         Continuously checks market hours, fetches data, generates signals,
         and executes trades until shutdown is triggered.
         """
-        await self.initialize()
+        initialized = await self.initialize()
+        if self.azure_runtime is not None and not initialized:
+            set_readiness_blocker("azure_admission", "Azure component initialization failed")
+            raise RuntimeError("Azure initialization failed; no trading loop is authorized")
 
         # Start health API server for Docker healthcheck
         self._health_server_task = await start_health_server_task(

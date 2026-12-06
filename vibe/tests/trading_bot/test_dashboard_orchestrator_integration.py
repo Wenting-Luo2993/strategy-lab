@@ -70,6 +70,87 @@ def _synthetic_ib_execution(execution_id="separate-entry", side="buy", price=100
     }
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing_metrics", [False, True])
+async def test_azure_publisher_start_reconciles_identified_metrics_or_refuses_missing_source(
+    tmp_path, monkeypatch, caplog, missing_metrics,
+):
+    config = _dashboard_config(tmp_path)
+    config.dashboard.remote_provider = "supabase"
+    config.dashboard.supabase_url = "https://example.supabase.co"
+    config.dashboard.supabase_service_key = "synthetic"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    metrics = orchestrator.operational_metrics_store
+    metrics.record_metric(
+        "trade", "commission", 0.75, {"commission_currency": "USD"},
+        "2026-07-20T13:30:00+00:00", "synthetic-execution:commission",
+    )
+    metrics.record_metric("health", "historical", 1.0)
+    orchestrator.azure_runtime = SimpleNamespace()
+    if missing_metrics:
+        orchestrator.operational_metrics_store = None
+    start = AsyncMock()
+    monkeypatch.setattr(RemoteDataPublisher, "start", start)
+    try:
+        if missing_metrics:
+            with pytest.raises(ValueError, match="every source reader"):
+                await orchestrator._start_dashboard_publisher()
+            assert orchestrator.remote_data_publisher._producer_failed
+            start.assert_not_awaited()
+            assert orchestrator.dashboard_outbox_store.count_by_status("pending") == 0
+        else:
+            await orchestrator._start_dashboard_publisher()
+            start.assert_awaited_once()
+            event = orchestrator.dashboard_outbox_store.get_event("metric:synthetic-execution:commission")
+            assert event["payload"]["metric_value"] == 0.75
+            assert event["payload"]["metric_id"] == "synthetic-execution:commission"
+            assert "preserved locally and unverified for publication" in caplog.text
+            assert metrics.unidentified_publication_rows() == 1
+    finally:
+        for store in (
+            orchestrator.trade_store, orchestrator.dashboard_store,
+            orchestrator.dashboard_price_store, orchestrator.dashboard_outbox_store, metrics,
+        ):
+            store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("azure_enabled", [False, True])
+async def test_failed_azure_initialization_never_starts_health_or_trading_loop(
+    tmp_path, monkeypatch, azure_enabled,
+):
+    orchestrator = TradingOrchestrator(
+        config=_dashboard_config(tmp_path), ruleset=_ruleset(),
+        market_scheduler=_scheduler(), testing_mode=True,
+    )
+    orchestrator.initialize = AsyncMock(return_value=False)
+    orchestrator.shutdown = AsyncMock()
+    orchestrator._shutdown_event.set()
+    if azure_enabled:
+        orchestrator.azure_runtime = SimpleNamespace()
+    health_start = AsyncMock()
+    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", health_start)
+    try:
+        if azure_enabled:
+            with pytest.raises(RuntimeError, match="Azure initialization failed"):
+                await orchestrator.run()
+            health_start.assert_not_awaited()
+            assert not orchestrator._running
+        else:
+            await orchestrator.run()
+            health_start.assert_awaited_once()
+            orchestrator.shutdown.assert_awaited_once()
+    finally:
+        for store in (
+            orchestrator.trade_store, orchestrator.dashboard_store,
+            orchestrator.dashboard_price_store, orchestrator.dashboard_outbox_store,
+            orchestrator.operational_metrics_store,
+        ):
+            store.close()
+
+
 @pytest.mark.parametrize("configured_broker", [None, "DU-SYNTHETIC"])
 def test_distinct_broker_account_does_not_replace_reporting_fill_identity(tmp_path, configured_broker):
     config = _dashboard_config(tmp_path)

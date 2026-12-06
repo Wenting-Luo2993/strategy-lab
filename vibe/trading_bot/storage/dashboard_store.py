@@ -1887,6 +1887,85 @@ class PublishOutboxStore(SQLiteStore):
             )
         return acknowledgement
 
+    def publication_evidence_report(self) -> Dict[str, Any]:
+        """Classify one retained snapshot, not source coverage or shutdown safety."""
+        classifications = dict.fromkeys((
+            "applied_upsert", "applied_delete", "applied_noop", "published_unverified",
+            "superseded_remote_stale", "superseded_local_successor_present",
+            "superseded_unverified", "pending", "failed", "publishing", "dead_letter",
+        ), 0)
+        with self._lock:
+            conn = self._get_connection()
+            if conn.in_transaction:
+                raise RuntimeError("Publication evidence requires an independent read transaction")
+            with conn:
+                conn.execute("BEGIN")
+                rows = conn.execute("SELECT * FROM publish_outbox").fetchall()
+                ledger = conn.execute(
+                    "SELECT event_id, logical_event_id, successor_version FROM publication_ledger"
+                ).fetchall()
+                maximum_successors: Dict[str, int] = {}
+                for row in (*rows, *ledger):
+                    logical_id = row["logical_event_id"]
+                    if logical_id is not None:
+                        maximum_successors[logical_id] = max(
+                            maximum_successors.get(logical_id, 0), row["successor_version"],
+                        )
+                for row in rows:
+                    event = {**dict(row), "payload": json.loads(row["payload_json"])}
+                    acknowledgement = self.get_publication_acknowledgement(row["event_id"])
+                    status = row["status"]
+                    row_acknowledgement = None
+                    if row["acknowledgement_json"] is not None:
+                        row_acknowledgement = PublicationAcknowledgement.from_document(
+                            json.loads(row["acknowledgement_json"])
+                        )
+                        row_acknowledgement.require_event(
+                            event, {"published": "applied", "superseded": "stale_rejected"}.get(status),
+                        )
+                    if status in {"published", "superseded"}:
+                        outcome = "applied" if status == "published" else "stale_rejected"
+                        if acknowledgement is not None:
+                            acknowledgement.require_event(event, outcome)
+                            if row_acknowledgement != acknowledgement:
+                                raise ValueError("Publication evidence conflicts with the retained outbox acknowledgement")
+                            classification = (
+                                f"applied_{acknowledgement.operation}" if status == "published"
+                                else "superseded_remote_stale"
+                            )
+                        elif status == "published":
+                            classification = "published_unverified"
+                        elif row["logical_event_id"] is not None and (
+                            maximum_successors[row["logical_event_id"]] > row["successor_version"]
+                        ):
+                            classification = "superseded_local_successor_present"
+                        else:
+                            classification = "superseded_unverified"
+                    elif status in {"pending", "failed", "publishing", "dead_letter"}:
+                        if acknowledgement is not None:
+                            raise ValueError("Unpublished outbox status contradicts retained publication evidence")
+                        classification = status
+                    else:
+                        raise ValueError("Publication evidence encountered an unsupported outbox status")
+                    classifications[classification] += 1
+                retained_ids = {row["event_id"] for row in rows}
+                ledger_only_rows = 0
+                for row in ledger:
+                    if row["event_id"] in retained_ids:
+                        continue
+                    ledger_only_rows += 1
+                    acknowledgement = self.get_publication_acknowledgement(row["event_id"])
+                    classification = (
+                        f"applied_{acknowledgement.operation}" if acknowledgement is not None
+                        else "published_unverified"
+                    )
+                    classifications[classification] += 1
+                return {
+                    "classifications": classifications, "outbox_rows": len(rows),
+                    "ledger_only_rows": ledger_only_rows,
+                    "failure_history_rows": conn.execute("SELECT COUNT(*) FROM publish_failures").fetchone()[0],
+                }
+
     def is_published(self, event_id: str, payload: Optional[Dict[str, Any]] = None) -> bool:
         expected_hash = None
         if payload is not None:

@@ -137,4 +137,6 @@ jobs:
             vibe/tests/trading_bot/test_remote_data_publisher.py \
             vibe/tests/trading_bot/test_dashboard_storage.py \
             vibe/tests/trading_bot/test_storage.py \
+            vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py::test_azure_publisher_start_reconciles_identified_metrics_or_refuses_missing_source \
+            vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py::test_failed_azure_initialization_never_starts_health_or_trading_loop \
             vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py::test_equity_retention_waits_for_remote_upsert_and_delete

@@ -340,6 +340,19 @@ status counts retain their legacy meanings, not strict Azure delivery proof.
 Joining is not remote-delivery, explained-backlog,
 source-writer, recovery-backup or shutdown-receipt evidence.
 
+`publication_evidence_report()` classifies one consistent retained outbox/ledger
+read: applied upserts, confirmed deletions and empty no-ops, unverified legacy
+publication, remote stale rejection, local successor presence, unresolved
+supersession and pending/failed/publishing/dead-letter backlog. Failure history
+is counted separately and unchanged; pruning does not erase retained evidence
+or turn unknown history into delivery. Conflicting evidence fails explicitly.
+The report does not establish complete source/export coverage or shutdown safety.
+Azure startup validates every required source reader/event before any enqueue.
+Identified durable execution/parity metrics are reconstructed using their
+existing idempotency key as the unchanged remote `metric_id`, including corrected
+commissions. Metrics without that retained identity remain local/unverified,
+are counted and warned about, and receive no invented publication ID.
+
 Azure construction carries each of the six recovered SQLite files' verified
 device/inode/size/mtime/ctime and retained file/data-root descriptors into the
 actual store and owning IB adapter. First opening checks that original state
@@ -365,8 +378,8 @@ WAL/SHM snapshot, complete source coverage or safe-stop evidence.
 The daily process does not roll into another session. It exits nonzero without
 publication/backup/ordered-stop receipt evidence. Reader/fence joining is not
 all-writer shutdown proof; process/directory descriptors remain held until
-process exit. Controller, complete snapshot/Gateway classification, publisher
-acknowledgements and safe-stop receipts are still unfinished.
+process exit. Controller, complete snapshot/Gateway classification, final publisher proof
+and safe-stop receipts are still unfinished.
 Warmup outcomes and MARKET_START embeds distinguish preparation/E0/exit management
 from entry readiness: healthy CAD preparation with verified E0 is still degraded
 for entry admission and reports its actual uncommissioned reason. The legacy

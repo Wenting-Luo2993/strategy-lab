@@ -1213,6 +1213,169 @@ def test_reconcile_sources_enqueues_publish_events_and_wakes_publisher(tmp_path)
     outbox.close()
 
 
+@pytest.mark.parametrize("invalid_source", ["missing", "noncallable", "wrong_event", "broken_reader"])
+def test_strict_reconciliation_refuses_incomplete_sources_before_any_enqueue(tmp_path, invalid_source):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+    good = Mock()
+    good.iter_publish_events.return_value = [_event("trade:valid")]
+    bad = object()
+    if invalid_source == "noncallable":
+        bad = Mock(iter_publish_events=None)
+    elif invalid_source == "wrong_event":
+        bad = Mock()
+        bad.iter_publish_events.return_value = [_event("trade:prefix"), {"event_id": "not-typed"}]
+    elif invalid_source == "broken_reader":
+        bad = Mock()
+        bad.iter_publish_events.side_effect = sqlite3.OperationalError("Synthetic source failure")
+    with pytest.raises((ValueError, sqlite3.OperationalError)):
+        publisher.reconcile_sources([good, bad], "2026-07-20", strict=True)
+    assert outbox.count_by_status("pending") == 0
+    assert not publisher.wake_event.is_set()
+    assert publisher._producer_failed
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_reconciled_metrics_keep_remote_identity_corrections_and_legacy_unknowns(tmp_path, supabase_http):
+    from vibe.trading_bot.storage.metrics_store import MetricsStore
+
+    metrics = MetricsStore(str(tmp_path / "metrics.db"))
+    key = "synthetic-execution:commission"
+    dimensions = {"execution_id": "synthetic-execution", "commission_currency": "USD"}
+    metrics.record_metric("trade", "commission", 0.0, dimensions, "2026-07-20T13:30:00+00:00", key)
+    metrics.record_metric("trade", "commission", 1.25, dimensions, "2026-07-20T13:30:00+00:00", key)
+    metrics.record_metric("health", "historical-latency", 4.0, timestamp="2026-07-19T13:30:00+00:00")
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    session, response = supabase_http
+    response.json.side_effect = lambda **kwargs: [session.post.call_args.kwargs["json"]]
+    assert publisher.reconcile_sources([metrics], "2026-07-20", strict=True) == 1
+    assert metrics.unidentified_publication_rows() == 1
+    event = outbox.get_event(f"metric:{key}")
+    assert event["aggregate_id"] == key
+    assert event["payload"] == {
+        "metric_id": key, "metric_name": "commission", "metric_value": 1.25,
+        "dimensions": dimensions, "timestamp": "2026-07-20T13:30:00+00:00",
+    }
+    assert (await publisher.flush_pending(5, 1)).published == 1
+    outbox.get_publication_acknowledgement(event["event_id"]).require_event(event, "applied")
+    assert metrics.get_metrics(metric_type="health")[0]["idempotency_key"] is None
+    assert metrics.get_metrics(metric_type="health")[0]["metric_name"] == "historical-latency"
+    metrics.close()
+    outbox.close()
+
+
+def test_strict_metric_reconciliation_refuses_corrupt_durable_dimensions(tmp_path):
+    from vibe.trading_bot.storage.metrics_store import MetricsStore
+
+    metrics = MetricsStore(str(tmp_path / "metrics.db"))
+    metrics.record_metric("trade", "commission", 1.0, idempotency_key="synthetic:commission")
+    conn = metrics._get_connection()
+    conn.execute("UPDATE metrics SET dimensions = '[]'")
+    conn.commit()
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+    with pytest.raises(ValueError, match="dimensions must be an object"):
+        publisher.reconcile_sources([metrics], "2026-07-20", strict=True)
+    assert publisher._producer_failed
+    assert outbox.count_by_status("pending") == 0
+    assert conn.execute("SELECT dimensions FROM metrics").fetchone()[0] == "[]"
+    metrics.close()
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_publication_report_distinguishes_delivery_backlog_and_retained_history(tmp_path, supabase_http):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    session, response = supabase_http
+    for event in (
+        _event("trade:ack"),
+        PublishOutboxEvent(
+            "delete:ack", "delete", "equity_snapshot_delete", "synthetic-delete",
+            "supabase", {"snapshot_ids": ["synthetic-snapshot"]},
+            "2026-07-20T13:30:00+00:00",
+        ),
+        PublishOutboxEvent(
+            "delete:noop", "delete", "equity_snapshot_delete", "synthetic-noop",
+            "supabase", {"snapshot_ids": []},
+            "2026-07-20T13:30:00+00:00",
+        ),
+    ):
+        outbox.enqueue_event(event)
+        response.json.side_effect = (
+            (lambda **kwargs: [session.post.call_args.kwargs["json"]])
+            if event.event_type == "upsert" else (lambda **kwargs: [])
+        )
+        assert (await publisher.flush_pending(5, 1)).published == 1
+
+    outbox.enqueue_event(_event("trade:remote-stale"))
+    response.json.side_effect = lambda **kwargs: [{
+        **session.post.call_args.kwargs["json"],
+        "publication_version": session.post.call_args.kwargs["json"]["publication_version"] + 1,
+    }]
+    assert (await publisher.flush_pending(5, 1)).stale_rejected == 1
+    outbox.enqueue_event(_event("trade:legacy"))
+    assert outbox.mark_published("trade:legacy")
+    old = _event("trade:local-predecessor")
+    outbox.enqueue_event(old)
+    outbox.enqueue_event(replace(old, payload={**old.payload, "quantity": 2}))
+    for status in ("pending", "failed", "publishing", "dead_letter", "superseded"):
+        event_id = f"trade:{status}"
+        outbox.enqueue_event(_event(event_id))
+        outbox._get_connection().execute(
+            "UPDATE publish_outbox SET status = ? WHERE event_id = ?", (status, event_id),
+        )
+        outbox._get_connection().commit()
+    assert outbox.record_failure(outbox.get_event("trade:failed"), "Synthetic remote outage") > 0
+    failures = outbox.get_failures("trade:failed")
+    before = outbox.publication_evidence_report()
+    expected = {
+        "applied_upsert": 1, "applied_delete": 1, "applied_noop": 1,
+        "published_unverified": 1, "superseded_remote_stale": 1,
+        "superseded_local_successor_present": 1, "superseded_unverified": 1,
+        "pending": 2, "failed": 1, "publishing": 1, "dead_letter": 1,
+    }
+    assert before["classifications"] == expected
+    assert before["outbox_rows"] == sum(expected.values())
+    assert before["ledger_only_rows"] == 0
+    assert before["failure_history_rows"] == 1
+    assert outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(days=1), 100) == 4
+    after = outbox.publication_evidence_report()
+    assert after["classifications"] == expected
+    assert after["outbox_rows"] == before["outbox_rows"] - 4
+    assert after["ledger_only_rows"] == 4
+    assert outbox.get_failures("trade:failed") == failures
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pruned", [False, True])
+async def test_publication_report_refuses_corrupt_complete_event_binding(tmp_path, supabase_http, pruned):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    session, response = supabase_http
+    response.json.side_effect = lambda **kwargs: [session.post.call_args.kwargs["json"]]
+    outbox.enqueue_event(_event())
+    assert (await publisher.flush_pending(5, 1)).published == 1
+    if pruned:
+        assert outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(days=1), 1) == 1
+    conn = outbox._get_connection()
+    evidence = json.loads(conn.execute(
+        "SELECT acknowledgement_json FROM publication_ledger WHERE event_id = 'trade:1'",
+    ).fetchone()[0])
+    evidence["event_sha"] = "a" * 64
+    conn.execute(
+        "UPDATE publication_ledger SET acknowledgement_json = ? WHERE event_id = 'trade:1'",
+        (json.dumps(evidence),),
+    )
+    conn.commit()
+    with pytest.raises(ValueError, match="immutable binding"):
+        outbox.publication_evidence_report()
+    outbox.close()
+
+
 @pytest.mark.asyncio
 async def test_prune_published_before_only_deletes_published_rows(tmp_path):
     outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))

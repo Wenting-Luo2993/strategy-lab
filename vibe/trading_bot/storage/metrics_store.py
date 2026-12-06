@@ -1,10 +1,13 @@
 """SQLite-based metrics storage."""
 
 import sqlite3
-from typing import Optional, List, Dict, Any
+from typing import TYPE_CHECKING, Optional, List, Dict, Any
 from datetime import datetime, timezone
 from enum import Enum
 from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding, SQLiteStore
+
+if TYPE_CHECKING:
+    from vibe.trading_bot.storage.dashboard_store import PublishOutboxEvent
 
 
 class MetricType(str, Enum):
@@ -129,6 +132,39 @@ class MetricsStore(SQLiteStore):
                 ).fetchone()
                 return int(row["id"])
             return cursor.lastrowid
+
+    def iter_publish_events(self, trading_day: Any = None) -> List["PublishOutboxEvent"]:
+        """Reconstruct identified metrics only; legacy rows remain local/unverified."""
+        import json
+        from vibe.trading_bot.storage.dashboard_store import PublishOutboxEvent
+
+        rows = self._get_connection().execute(
+            "SELECT * FROM metrics WHERE idempotency_key IS NOT NULL AND idempotency_key != '' "
+            "ORDER BY timestamp, id"
+        ).fetchall()
+        events = []
+        for row in rows:
+            dimensions = json.loads(row["dimensions"]) if row["dimensions"] is not None else {}
+            if not isinstance(dimensions, dict):
+                raise ValueError("Durable metric publication dimensions must be an object")
+            identity = row["idempotency_key"]
+            events.append(PublishOutboxEvent(
+                event_id=f"metric:{identity}", event_type="upsert", aggregate_type="metric",
+                aggregate_id=identity, destination="supabase",
+                payload={
+                    "metric_id": identity, "metric_name": row["metric_name"],
+                    "metric_value": row["metric_value"], "dimensions": dimensions,
+                    "timestamp": row["timestamp"],
+                },
+                original_event_timestamp=row["timestamp"],
+            ))
+        return events
+
+    def unidentified_publication_rows(self) -> int:
+        """Count preserved metrics with no independently retained remote identity."""
+        return self._get_connection().execute(
+            "SELECT COUNT(*) FROM metrics WHERE idempotency_key IS NULL OR idempotency_key = ''"
+        ).fetchone()[0]
 
     def get_metrics(
         self,

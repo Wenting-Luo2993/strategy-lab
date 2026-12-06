@@ -551,18 +551,40 @@ class RemoteDataPublisher:
             logger.warning("Reset %s stale dashboard publication claims", reset)
         return reset
 
-    def reconcile_sources(self, source_stores: Iterable[Any], trading_day: Any) -> int:
+    def reconcile_sources(self, source_stores: Iterable[Any], trading_day: Any, *, strict: bool = False) -> int:
+        """Validate supplied readers before strict enqueue; counts are not delivery proof."""
         self._require_live()
-        enqueued = 0
-        for source_store in source_stores:
-            if not hasattr(source_store, "iter_publish_events"):
-                continue
-            events = list(source_store.iter_publish_events(trading_day))
-            typed_events = [event for event in events if isinstance(event, PublishOutboxEvent)]
-            enqueued += self.outbox_store.enqueue_many(typed_events)
-        if enqueued:
-            self.wake_event.set()
-        return enqueued
+        if not strict:
+            enqueued = 0
+            for source_store in source_stores:
+                if not hasattr(source_store, "iter_publish_events"):
+                    continue
+                events = list(source_store.iter_publish_events(trading_day))
+                enqueued += self.outbox_store.enqueue_many(
+                    [event for event in events if isinstance(event, PublishOutboxEvent)]
+                )
+            if enqueued:
+                self.wake_event.set()
+            return enqueued
+        completed = False
+        try:
+            validated_events: list[PublishOutboxEvent] = []
+            for source_store in source_stores:
+                reader = getattr(source_store, "iter_publish_events", None)
+                if not callable(reader):
+                    raise ValueError("Strict publication reconciliation requires every source reader")
+                events = list(reader(trading_day))
+                if any(not isinstance(event, PublishOutboxEvent) for event in events):
+                    raise ValueError("Strict publication reconciliation requires typed source events")
+                validated_events.extend(events)
+            enqueued = self.outbox_store.enqueue_many(validated_events)
+            if enqueued:
+                self.wake_event.set()
+            completed = True
+            return enqueued
+        finally:
+            if not completed:
+                self._producer_failed = True
 
     def prune_published_before(self, cutoff_timestamp: datetime | str, batch_size: Optional[int] = None) -> int:
         self._require_live()
