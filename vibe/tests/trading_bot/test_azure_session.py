@@ -2725,6 +2725,17 @@ async def test_flat_azure_initialization_never_starts_legacy_restore_or_expiry_c
     )
     monkeypatch.setattr(orchestrator, "_start_dashboard_publisher", AsyncMock())
     monkeypatch.setattr(orchestrator, "_persist_dashboard_account_and_positions", AsyncMock())
+    if os.name == "posix":
+        native_indicator_store = orchestration.OwnedIndicatorStateStore
+
+        def indicator_store(path, *, expected_uid):
+            assert expected_uid == 1000
+            return native_indicator_store(path, expected_uid=os.getuid())
+
+        monkeypatch.setattr(orchestration, "OwnedIndicatorStateStore", indicator_store)
+    else:
+        # This remains a semantic initialization control, not native persistence evidence.
+        monkeypatch.setattr(orchestration, "OwnedIndicatorStateStore", Mock(return_value=None))
     try:
         if recovery == "missing":
             with pytest.raises(LifecycleBlocked, match="explicitly recovered"):
@@ -2745,6 +2756,8 @@ async def test_flat_azure_initialization_never_starts_legacy_restore_or_expiry_c
         orchestrator.trade_store.close()
         if orchestrator.portfolio_risk_manager is not None:
             await orchestrator.portfolio_risk_manager.close_state_source(1)
+        if orchestrator.indicator_engine is not None and orchestrator.indicator_engine.state_store is not None:
+            await orchestrator.indicator_engine.state_store.close(1)
         await runtime.close()
 
 

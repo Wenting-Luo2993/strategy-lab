@@ -9,7 +9,7 @@ import logging
 import pickle
 from collections import deque
 from pathlib import Path
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, List, Optional, Any, Tuple, Protocol
 from dataclasses import dataclass, field
 import pandas as pd
 import numpy as np
@@ -36,6 +36,15 @@ class IndicatorState:
     bb_state: Optional[Dict[str, Any]] = None  # {'sma': float, 'variance': float, 'prices': deque}
 
 
+class IndicatorStateStore(Protocol):
+    state_dir: Path
+
+    def require_live(self) -> None: ...
+    def mark_failed(self) -> None: ...
+    def load(self, key: str) -> Optional[IndicatorState]: ...
+    def save(self, key: str, state: IndicatorState) -> None: ...
+
+
 class IncrementalIndicatorEngine:
     """
     Calculates technical indicators incrementally with O(1) time complexity.
@@ -44,18 +53,42 @@ class IncrementalIndicatorEngine:
     for each new bar. Supports state persistence and validation.
     """
 
-    def __init__(self, state_dir: Optional[Path] = None):
+    def __init__(
+        self, state_dir: Optional[Path] = None,
+        state_store: Optional[IndicatorStateStore] = None,
+    ):
         """
         Initialize the engine.
 
         Args:
             state_dir: Directory for persisting indicator state. If None, state is in-memory only.
+            state_store: Optional original-directory persistence backend; errors propagate.
         """
+        if state_store is not None and (
+            state_dir is None or Path(state_dir).absolute() != state_store.state_dir
+        ):
+            raise ValueError("Indicator persistence requires its original state directory")
         self.state_dir = state_dir
-        if state_dir:
+        self.state_store = state_store
+        self._state_store_owner = state_store
+        if state_dir and state_store is None:
             state_dir.mkdir(parents=True, exist_ok=True)
 
         self.states: Dict[str, IndicatorState] = {}
+
+    def _require_persistence_owner(self) -> Optional[IndicatorStateStore]:
+        owner = self._state_store_owner
+        if self.state_store is not owner or (
+            owner is not None and (
+                self.state_dir is None or Path(self.state_dir).absolute() != owner.state_dir
+            )
+        ):
+            if owner is not None:
+                owner.mark_failed()
+            raise RuntimeError("Indicator persistence ownership changed")
+        if owner is not None:
+            owner.require_live()
+        return owner
 
     def _get_state_key(self, indicator_name: str, symbol: str, timeframe: str, params: Dict[str, Any]) -> str:
         """Generate unique key for indicator state."""
@@ -64,6 +97,10 @@ class IncrementalIndicatorEngine:
 
     def _save_state(self, key: str, state: IndicatorState) -> None:
         """Persist indicator state to disk."""
+        owner = self._require_persistence_owner()
+        if owner is not None:
+            owner.save(key, state)
+            return
         if not self.state_dir:
             return
 
@@ -81,6 +118,9 @@ class IncrementalIndicatorEngine:
 
     def _load_state(self, key: str) -> Optional[IndicatorState]:
         """Load indicator state from disk."""
+        owner = self._require_persistence_owner()
+        if owner is not None:
+            return owner.load(key)
         if not self.state_dir:
             return None
 
@@ -319,6 +359,7 @@ class IncrementalIndicatorEngine:
         Returns:
             DataFrame with indicator columns added
         """
+        self._require_persistence_owner()
         # Initialize result DataFrame
         result_df = df.copy()
 
@@ -461,9 +502,11 @@ class IncrementalIndicatorEngine:
         params: Dict[str, Any],
     ) -> Optional[IndicatorState]:
         """Retrieve indicator state."""
+        self._require_persistence_owner()
         key = self._get_state_key(ind_name, symbol, timeframe, params)
         return self.states.get(key) or self._load_state(key)
 
     def clear_states(self) -> None:
         """Clear all in-memory states."""
+        self._require_persistence_owner()
         self.states.clear()

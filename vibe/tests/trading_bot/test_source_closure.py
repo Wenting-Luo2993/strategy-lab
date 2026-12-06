@@ -1,6 +1,9 @@
 """Offline retained historical work, cache and aggregation closure regressions."""
 
 import asyncio
+import os
+import pickle
+import shutil
 import sqlite3
 import threading
 from contextlib import closing
@@ -14,15 +17,322 @@ from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import (
     _close_driver_stores, _shutdown_driver,
 )
 from vibe.tests.trading_bot.test_interactive_brokers_api import terminal_broker
+from vibe.tests.trading_bot.test_daily_lifecycle import calendar, fixture
 from vibe.trading_bot.data.aggregator import BarAggregator
 from vibe.trading_bot.data.manager import DataManager
 from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
 from vibe.trading_bot.data.providers.yahoo import YahooDataProvider
 from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
 from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublisher
+from vibe.common.indicators.engine import IncrementalIndicatorEngine, IndicatorState
+from vibe.trading_bot.core import owned_indicator_state as indicator_module
 
 
 NOW = datetime(2026, 7, 20, 13, 35, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def indicator_source(tmp_path):
+    parent = tmp_path / "indicator-parent"
+    parent.mkdir()
+    store = indicator_module.OwnedIndicatorStateStore(parent / "state", expected_uid=os.getuid())
+    try:
+        yield store
+    finally:
+        store._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native indicator file IO")
+async def test_native_indicator_backend_preserves_shared_values_and_seals_known_calls(indicator_source):
+    source = indicator_source
+    configured = [{"name": "ema", "params": {"length": 2}}]
+    frame = pd.DataFrame({"open": [100., 102.], "high": [101., 103.],
+                          "low": [99., 101.], "close": [100., 102.], "volume": [1, 2]})
+    engine = IncrementalIndicatorEngine(source.state_dir, source)
+    legacy = IncrementalIndicatorEngine()
+    pd.testing.assert_frame_equal(
+        engine.update(frame, 0, configured, "QQQ", "5m"),
+        legacy.update(frame, 0, configured, "QQQ", "5m"),
+    )
+    assert engine.get_indicator("QQQ", "5m", "ema", {"length": 2}).ema_state["value"] == pytest.approx(101 + 1 / 3)
+    state = engine.get_indicator("QQQ", "5m", "ema", {"length": 2})
+    engine.clear_states()
+    assert engine.get_indicator("QQQ", "5m", "ema", {"length": 2}) == state
+    path = source.state_dir / "ema_QQQ_5m_length_2.pkl"
+    raw = path.read_bytes()
+    await source.close(1)
+    source.assert_closed()
+    for operation in (
+        lambda: engine.update(frame, 0, configured, "QQQ", "5m"),
+        engine.clear_states,
+        lambda: engine.get_indicator("QQQ", "5m", "ema", {"length": 2}),
+        lambda: source.save("ema_QQQ_5m_length_2", state),
+    ):
+        with pytest.raises(RuntimeError, match="sealed"):
+            operation()
+    assert engine.states == {} and path.read_bytes() == raw
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native failed indicator history")
+async def test_indicator_handle_disposal_failure_cannot_be_retried_into_closure(indicator_source, monkeypatch):
+    source = indicator_source
+
+    def failed():
+        raise OSError("synthetic native handle close failure")
+
+    with monkeypatch.context() as context:
+        context.setattr(source._handles, "close", failed)
+        with pytest.raises(OSError):
+            await source.close(1)
+    assert not source._handles_closed
+    with pytest.raises(RuntimeError, match="unverified"):
+        await source.close(1)
+    with pytest.raises(RuntimeError, match="unverified"):
+        source.assert_closed()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native failed indicator history")
+@pytest.mark.parametrize("abandon", ["timeout", "cancel"])
+async def test_indicator_close_retains_original_handles_until_owned_work_joins(indicator_source, abandon):
+    source = indicator_source
+    release = asyncio.Event()
+    caller = asyncio.create_task(source._source_work.run(release.wait))
+    await asyncio.sleep(0)
+    closing = asyncio.create_task(source.close(.01 if abandon == "timeout" else 1))
+    try:
+        if abandon == "timeout":
+            with pytest.raises(RuntimeError, match="did not join"):
+                await closing
+        else:
+            await asyncio.sleep(0)
+            closing.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await closing
+        retained = source._source_work._close_task
+        assert retained is not None and not retained.done()
+        assert not source._handles_closed
+        assert os.fstat(source._authority[0]).st_ino == source._authority[1][1]
+        with pytest.raises(RuntimeError, match="unverified"):
+            source.assert_closed()
+        release.set()
+        await caller
+        await source.close(1)
+        assert source._source_work._close_task is retained
+        source.assert_closed()
+        with pytest.raises(OSError):
+            os.fstat(source._authority[0])
+    finally:
+        release.set()
+        await asyncio.gather(caller, closing, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native failed indicator history")
+async def test_native_indicator_io_cannot_seal_itself_during_actual_file_flush(indicator_source, monkeypatch):
+    source = indicator_source
+    state = IndicatorState("ema", {"length": 2}, "QQQ", "5m")
+    source.save("retained", state)
+    raw = (source.state_dir / "retained.pkl").read_bytes()
+
+    def flush(descriptor):
+        closing = source.close(1)
+        try:
+            closing.send(None)
+        finally:
+            closing.close()
+
+    monkeypatch.setattr(indicator_module.os, "fsync", flush)
+    with pytest.raises(RuntimeError, match="persistence failed"):
+        source.save("retained", state)
+    assert (source.state_dir / "retained.pkl").read_bytes() == raw
+    with pytest.raises(RuntimeError, match="source failed"):
+        await source.close(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native bounded indicator calls")
+async def test_missing_indicator_state_and_invalid_keys_do_not_invent_history(indicator_source):
+    source = indicator_source
+    assert source.load("not_yet_seeded") is None
+    with pytest.raises(ValueError, match="state key"):
+        source.load("../foreign")
+    with pytest.raises(ValueError, match="positive timeout"):
+        await source.close(0)
+    state = IndicatorState("ema", {"length": 2}, "QQQ", "5m")
+    source.save("retained", state)
+    assert source.load("retained") == state
+    await source.close(1)
+    source.assert_closed()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native failed indicator history")
+@pytest.mark.parametrize("failure", ["corrupt", "wrong_type", "write"])
+async def test_native_indicator_io_failure_preserves_history_and_cannot_be_repaired_into_closure(
+    indicator_source, monkeypatch, failure,
+):
+    source = indicator_source
+    state = IndicatorState("ema", {"length": 2}, "QQQ", "5m")
+    path = source.state_dir / "retained.pkl"
+    if failure == "write":
+        source.save("retained", state)
+        raw = path.read_bytes()
+
+        def failed(*args, **kwargs):
+            raise OSError("synthetic file IO")
+
+        with monkeypatch.context() as context:
+            context.setattr(indicator_module, "atomic_write_durable", failed)
+            with pytest.raises(RuntimeError, match="persistence failed"):
+                source.save("retained", state)
+        assert path.read_bytes() == raw
+        source.save("retained", state)
+    else:
+        raw = b"unknown retained history" if failure == "corrupt" else pickle.dumps({"unknown": True})
+        path.write_bytes(raw)
+        with pytest.raises(RuntimeError, match="readback failed"):
+            source.load("retained")
+        assert path.read_bytes() == raw
+    with pytest.raises(RuntimeError, match="source failed"):
+        await source.close(1)
+    with pytest.raises(RuntimeError, match="unverified"):
+        source.assert_closed()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native indicator ownership")
+@pytest.mark.parametrize("operation", ["load", "save"])
+async def test_indicator_io_cannot_borrow_constructor_thread(indicator_source, operation):
+    source = indicator_source
+    state = IndicatorState("ema", {"length": 2}, "QQQ", "5m")
+    source.save("retained", state)
+    raw = (source.state_dir / "retained.pkl").read_bytes()
+    with pytest.raises(RuntimeError, match="ownership"):
+        await asyncio.to_thread(source.load if operation == "load" else source.save,
+                                "retained", *(() if operation == "load" else (state,)))
+    assert (source.state_dir / "retained.pkl").read_bytes() == raw
+    with pytest.raises(RuntimeError, match="source failed"):
+        await source.close(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native indicator parent authority")
+@pytest.mark.parametrize("operation", ["load", "save"])
+async def test_indicator_io_refuses_foreign_constructor_parent_and_preserves_both_histories(
+    indicator_source, tmp_path, operation,
+):
+    source = indicator_source
+    state = IndicatorState("ema", {"length": 2}, "QQQ", "5m")
+    source.save("retained", state)
+    original = source.state_dir.parent
+    clone, displaced = tmp_path / "foreign-indicators", tmp_path / "displaced-indicators"
+    shutil.copytree(original, clone)
+    raw = (source.state_dir / "retained.pkl").read_bytes()
+    original.rename(displaced)
+    clone.rename(original)
+    try:
+        with pytest.raises(RuntimeError, match="failed"):
+            source.load("retained") if operation == "load" else source.save("retained", state)
+    finally:
+        original.rename(clone)
+        displaced.rename(original)
+    assert (source.state_dir / "retained.pkl").read_bytes() == (clone / "state" / "retained.pkl").read_bytes() == raw
+    with pytest.raises(RuntimeError, match="source failed"):
+        await source.close(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native actual indicator/application ownership")
+@pytest.mark.parametrize("change", ["none", "backend", "states", "failed_io"])
+async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_before_disposal(
+    fixture, monkeypatch, tmp_path, change,
+):
+    from vibe.tests.trading_bot.test_azure_session import actual_stop_driver
+
+    driver, runtime, broker, transport, _ = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    source = indicator_module.OwnedIndicatorStateStore(tmp_path / "indicator-state", expected_uid=os.getuid())
+    engine = driver.indicator_engine = IncrementalIndicatorEngine(source.state_dir, source)
+    state = IndicatorState("ema", {"length": 2}, "QQQ", "5m")
+    source.save("retained", state)
+    raw = (source.state_dir / "retained.pkl").read_bytes()
+    if change == "failed_io":
+        (source.state_dir / "unknown.pkl").write_bytes(b"unknown retained history")
+        with pytest.raises(RuntimeError):
+            source.load("unknown")
+    driver.request_shutdown()
+    if change == "backend":
+        engine.state_store = None
+    elif change == "states":
+        engine.states = {}
+    try:
+        if change in {"backend", "states"}:
+            with pytest.raises(RuntimeError, match="indicator stop ownership"):
+                await driver.shutdown()
+            assert driver._shutdown_task is None and not transport.close_started.is_set()
+            engine.state_store = source
+            engine.states = driver._shutdown_owner.indicators.states
+        if change != "none":
+            with pytest.raises(RuntimeError, match="Indicator state source failed"):
+                await driver.shutdown()
+            assert broker.ib.isConnected() and not transport.close_started.is_set()
+            assert driver._retained_source_inventory is None
+        else:
+            stopping = asyncio.create_task(driver.shutdown())
+            await asyncio.wait_for(transport.close_started.wait(), 2)
+            source.assert_closed()
+            with pytest.raises(RuntimeError, match="sealed"):
+                engine._save_state("retained", state)
+            transport.finish()
+            await asyncio.wait_for(stopping, 2)
+            assert driver._retained_source_inventory["indicator_state"] == {
+                "status": "joined_known_state_calls", "file_inventory": "unverified",
+                "recovered_source_coverage": "unverified", "final_projection": "unverified",
+            }
+        assert (source.state_dir / "retained.pkl").read_bytes() == raw
+        driver.remote_data_publisher.destination.publish.assert_not_awaited()
+    finally:
+        engine.state_store = source
+        engine.states = driver._shutdown_owner.indicators.states
+        transport.finish()
+        if driver._shutdown_task is not None:
+            await asyncio.gather(driver._shutdown_task, return_exceptions=True)
+        await runtime.close()
+        await driver.remote_data_publisher.close(1)
+        source._handles.close()
+        broker.ib.disconnect()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_actual_sdk_stop_refuses_unowned_indicator_writer_before_disposal(
+    fixture, monkeypatch, tmp_path,
+):
+    from vibe.common.indicators.engine import IncrementalIndicatorEngine, IndicatorState
+    from vibe.tests.trading_bot.test_azure_session import actual_stop_driver
+
+    driver, runtime, broker, transport, _ = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    engine = driver.indicator_engine = IncrementalIndicatorEngine(tmp_path / "indicator-state")
+    engine._save_state("retained", IndicatorState("ema", {"length": 2}, "QQQ", "5m"))
+    path = engine.state_dir / "retained.pkl"
+    raw = path.read_bytes()
+    try:
+        with pytest.raises(RuntimeError, match="indicator"):
+            await asyncio.wait_for(driver.shutdown(), 2)
+        assert broker.ib.isConnected() and not transport.close_started.is_set()
+        assert driver._retained_source_inventory is None and path.read_bytes() == raw
+    finally:
+        transport.finish()
+        if driver._shutdown_task is not None:
+            await asyncio.gather(driver._shutdown_task, return_exceptions=True)
+        await runtime.close()
+        await driver.remote_data_publisher.close(1)
+        broker.ib.disconnect()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
 
 
 def _history():

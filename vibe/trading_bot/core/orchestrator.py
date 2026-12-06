@@ -63,6 +63,7 @@ from vibe.common.risk import PositionSizer
 from vibe.common.strategies import ORBStrategy
 from vibe.common.strategies.orb import ORBStrategyConfig, take_profit_settings
 from vibe.common.indicators.engine import IncrementalIndicatorEngine
+from vibe.trading_bot.core.owned_indicator_state import OwnedIndicatorStateStore
 from vibe.trading_bot.notifications.discord import DiscordNotifier
 from vibe.trading_bot.notifications.payloads import (
     OrderNotificationPayload,
@@ -115,6 +116,17 @@ class _StoreStopOwner:
 
 
 @dataclass(frozen=True, repr=False)
+class _IndicatorStopOwner:
+    engine: Optional[IncrementalIndicatorEngine]
+    states: Optional[object]
+    directory: Optional[Path]
+    store: Optional[object]
+    work: Optional[object]
+    thread: Optional[object]
+    authority: Optional[object]
+
+
+@dataclass(frozen=True, repr=False)
 class _ApplicationStopOwner:
     runtime: Optional["AzureSessionRuntime"]
     broker: Optional[InteractiveBrokersAPI]
@@ -138,6 +150,7 @@ class _ApplicationStopOwner:
     risk_lock: Optional[object]
     risk_mode: Optional[bool]
     risk_file_binding: Optional[object]
+    indicators: _IndicatorStopOwner
     executor: Optional[TradeExecutor]
     order_manager: Optional[OrderManager]
     strategy: Optional[ORBStrategy]
@@ -332,6 +345,7 @@ class TradingOrchestrator:
         self._registered_stores_closed = False
         self._retained_source_inventory: Optional[Dict[str, Any]] = None
         self._risk_source_inventory: Optional[Dict[str, Any]] = None
+        self._indicator_source_inventory: Optional[Dict[str, Any]] = None
         self._final_publication_report: Optional[Dict[str, Any]] = None
 
         # Health API server task
@@ -2207,7 +2221,13 @@ class TradingOrchestrator:
             # 4. Initialize indicator engine
             try:
                 indicator_state_dir = Path(self.config.database_path).parent / "indicator_state"
-                self.indicator_engine = IncrementalIndicatorEngine(state_dir=indicator_state_dir)
+                indicator_store = (
+                    OwnedIndicatorStateStore(indicator_state_dir, expected_uid=1000)
+                    if self.azure_runtime is not None else None
+                )
+                self.indicator_engine = IncrementalIndicatorEngine(
+                    state_dir=indicator_state_dir, state_store=indicator_store,
+                )
                 self.logger.info("Indicator engine initialized")
             except Exception as e:
                 self.logger.error(f"Failed to initialize indicator engine: {e}")
@@ -4942,6 +4962,8 @@ class TradingOrchestrator:
         risk = self.portfolio_risk_manager
         snapshot = risk.snapshot if risk is not None else None
         fence = getattr(runtime, "fence", None)
+        engine = self.indicator_engine
+        indicator_store = getattr(engine, "_state_store_owner", None)
         return _ApplicationStopOwner(
             runtime, self._shared_ib_broker, self.exchange,
             getattr(runtime, "entry_guard", None),
@@ -4996,6 +5018,12 @@ class TradingOrchestrator:
             getattr(risk, "_state_context_owner", None), getattr(risk, "_state_count_lock", None),
             getattr(risk, "_state_source_mode", None),
             getattr(risk, "_file_binding_owner", None),
+            _IndicatorStopOwner(
+                engine, getattr(engine, "states", None), getattr(engine, "state_dir", None),
+                indicator_store, getattr(indicator_store, "_work_owner", None),
+                getattr(indicator_store, "_source_thread", None),
+                getattr(indicator_store, "_authority_owner", None),
+            ),
             self.trade_executor, getattr(self.trade_executor, "order_manager", None), self.strategy,
             self.cooldown_manager, getattr(self.cooldown_manager, "_source_work", None),
             _StoreStopOwner(
@@ -5079,6 +5107,20 @@ class TradingOrchestrator:
             raise RuntimeError("Application stop ownership changed; reconciliation is required")
         if owner.runtime is None:
             return
+        indicator = owner.indicators
+        if (
+            self.indicator_engine is not indicator.engine
+            or getattr(indicator.engine, "states", None) is not indicator.states
+            or getattr(indicator.engine, "state_dir", None) != indicator.directory
+            or getattr(indicator.engine, "state_store", None) is not indicator.store
+            or getattr(indicator.engine, "_state_store_owner", None) is not indicator.store
+            or getattr(indicator.store, "_source_work", None) is not indicator.work
+            or getattr(indicator.store, "_source_thread", None) is not indicator.thread
+            or getattr(indicator.store, "_authority", None) is not indicator.authority
+        ):
+            if isinstance(indicator.store, OwnedIndicatorStateStore):
+                indicator.store.mark_failed()
+            raise RuntimeError("Application indicator stop ownership changed; reconciliation is required")
         fence = owner.fence
         if (
             getattr(owner.runtime, "fence", None) is not fence.store
@@ -5249,6 +5291,7 @@ class TradingOrchestrator:
             broker.assert_observation_generation_current(observation)
             if owner.risk is not None:
                 self._preflight_risk_state_source(owner)
+            self._preflight_indicator_source(owner)
         if runtime is not None:
             await runtime.close()
         self._require_shutdown_owner()
@@ -5284,6 +5327,8 @@ class TradingOrchestrator:
             self._require_shutdown_owner()
         if runtime is not None and owner.risk is not None:
             self._preflight_risk_state_source(owner)
+        if runtime is not None:
+            await self._close_indicator_state_source(owner)
         await self._close_exchange_owner()
         self._require_shutdown_owner()
         if runtime is not None:
@@ -5322,6 +5367,33 @@ class TradingOrchestrator:
             owner.risk_file_binding.require_current(owner.risk_state_path)
         if owner.risk._state_source_owner._failed:
             raise RuntimeError("Risk state source failed; reconciliation is required before SDK closure")
+
+    def _preflight_indicator_source(self, owner: _ApplicationStopOwner) -> None:
+        self._require_azure_stop_owner()
+        indicator = owner.indicators
+        if indicator.engine is None:
+            return
+        if (
+            type(indicator.engine) is not IncrementalIndicatorEngine
+            or type(indicator.store) is not OwnedIndicatorStateStore
+        ):
+            raise RuntimeError("Azure indicator closure requires the actual owned indicator state store")
+        indicator.store._require_source_owner()
+        if indicator.store._work_owner._failed:
+            raise RuntimeError("Indicator state source failed; reconciliation is required before SDK closure")
+
+    async def _close_indicator_state_source(self, owner: _ApplicationStopOwner) -> None:
+        self._preflight_indicator_source(owner)
+        if owner.indicators.engine is None:
+            self._indicator_source_inventory = {"status": "missing_unverified"}
+            return
+        await owner.indicators.store.close(self.config.shutdown_timeout_seconds)
+        self._require_azure_stop_owner()
+        owner.indicators.store.assert_closed()
+        self._indicator_source_inventory = {
+            "status": "joined_known_state_calls", "file_inventory": "unverified",
+            "recovered_source_coverage": "unverified", "final_projection": "unverified",
+        }
 
     async def _close_risk_state_source(self, owner: _ApplicationStopOwner) -> None:
         self._require_azure_stop_owner()
@@ -5449,6 +5521,7 @@ class TradingOrchestrator:
             "unidentified_source_rows": unidentified,
             "daily_fence": fence_inventory,
             "risk_state": self._risk_source_inventory,
+            "indicator_state": self._indicator_source_inventory,
             "publication_coverage": "unverified",
         }
         self._registered_stores_closed = True

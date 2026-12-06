@@ -564,6 +564,25 @@ credit. Unknown/replaced staging is preserved, not renamed over original state.
 Unbound legacy state retains explicitly unverified provenance. This covers one
 known risk file, not all risk/FX readers, the complete recovered tree, arbitrary
 tamper, SDK-after-backup ordering or consistent-snapshot proof.
+Experimental Azure initialization also selects `OwnedIndicatorStateStore`
+through the existing shared indicator engine's optional storage protocol.
+It retains constructor directory/thread/work and native parent handles, bounds
+pickle file IO and uses the existing restricted atomic writer. Missing indicator
+state may seed normally; corrupt/unsupported history is preserved and explicitly
+fails rather than being treated as absent. IO/owner failures remain sticky after
+repair. Backend removal cannot reactivate the shared engine's legacy writer,
+and backend selection bypasses legacy directory creation as well.
+Application stop captures original engine/state-dictionary/backend ownership,
+refuses unowned/failed writers before SDK disposal and joins known indicator IO
+and its retained handles before SDK closure. Timeout/caller cancellation retains
+the original work until actual joining. Handle-disposal failure remains
+unverified even if a later close attempt returns to the same object.
+This is constructor-owned directory
+authority, not recovered-file provenance: its initial signature is explicitly
+unverified, and it cannot initialize strict recovered risk state. Inventory
+leaves indicator files, recovered-source coverage and latest projection unverified.
+UID1000 is required by the production initializer; test-process UID substitutions
+are not commissioning. Ordinary non-Azure indicator behavior is unchanged.
 After actual owning-IB terminal projections and real publisher closure, Azure
 cleanup preflights every retained store set before disposing any. Original
 store/registry/path/binding and publisher/outbox owners are rechecked. A foreign

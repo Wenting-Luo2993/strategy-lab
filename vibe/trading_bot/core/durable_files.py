@@ -29,7 +29,7 @@ class DurableFileBinding:
     root_identity: tuple[int, int]
     parent_descriptor: int
     parent_identity: tuple[int, int]
-    initial_signature: tuple[int, int, int, int, int]
+    initial_signature: tuple[int, int, int, int, int] | None
     expected_uid: int
 
     def require_current(self, path: Path) -> None:
@@ -75,6 +75,8 @@ def read_regular_file(
             if type(file_binding) is not DurableFileBinding:
                 raise DurableFileError("Unsupported native durable-file binding")
             file_binding.require_current(path)
+            if initial and file_binding.initial_signature is None:
+                raise DurableFileError("Initial recovery evidence requires its verified file signature")
             named = os.stat(path.name, dir_fd=file_binding.parent_descriptor, follow_symlinks=False)
             descriptor = os.open(path.name, flags, dir_fd=file_binding.parent_descriptor)
         metadata = os.fstat(descriptor)

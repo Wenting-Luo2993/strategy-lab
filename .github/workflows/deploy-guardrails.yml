@@ -12,6 +12,8 @@ on:
       - "tests/deploy/**"
       - ".github/workflows/deploy-guardrails.yml"
       - "vibe/trading_bot/core/**"
+      - "vibe/common/indicators/engine.py"
+      - "vibe/tests/common/test_indicators.py"
       - "vibe/trading_bot/brokers/interactive_brokers.py"
       - "vibe/trading_bot/data/**"
       - "vibe/trading_bot/execution/order_manager.py"
@@ -53,6 +55,8 @@ on:
       - "tests/deploy/**"
       - ".github/workflows/deploy-guardrails.yml"
       - "vibe/trading_bot/core/**"
+      - "vibe/common/indicators/engine.py"
+      - "vibe/tests/common/test_indicators.py"
       - "vibe/trading_bot/brokers/interactive_brokers.py"
       - "vibe/trading_bot/data/**"
       - "vibe/trading_bot/execution/order_manager.py"
@@ -167,6 +171,10 @@ jobs:
             vibe/tests/trading_bot/test_sqlite_closure.py \
             vibe/tests/trading_bot/test_data.py \
             vibe/tests/trading_bot/test_portfolio_risk.py \
+            vibe/tests/common/test_indicators.py::TestIncrementalIndicatorEngine \
+            vibe/tests/common/test_indicators.py::test_selected_indicator_backend_cannot_switch_to_legacy_file_io \
+            vibe/tests/common/test_indicators.py::test_selected_indicator_backend_owns_directory_creation \
+            vibe/tests/common/test_indicators.py::test_indicator_backend_failures_are_not_optional_state_fallbacks \
             vibe/tests/trading_bot/test_health.py::test_managed_health_server_preserves_signals_and_joins_active_request \
             vibe/tests/trading_bot/test_health.py::test_managed_health_server_failure_is_not_suppressed \
             vibe/tests/trading_bot/test_health.py::test_managed_health_server_does_not_start_after_stop_request

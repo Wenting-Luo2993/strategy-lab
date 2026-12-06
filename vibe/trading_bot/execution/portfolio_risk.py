@@ -152,6 +152,7 @@ class PortfolioRiskManager(SimpleRiskManager):
         if file_binding is not None and (
             not require_durable_state or type(file_binding) is not DurableFileBinding
             or state_path is None or Path(state_path).absolute() != file_binding.path
+            or file_binding.initial_signature is None
         ):
             raise ValueError("Native file binding requires its actual durable risk consumer")
         if account_base_currency is not None and account_base_currency not in SUPPORTED_RISK_CURRENCIES:

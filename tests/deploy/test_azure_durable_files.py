@@ -35,6 +35,17 @@ def native_file_binding(tmp_path):
 
 
 @LINUX
+def test_constructor_directory_binding_cannot_claim_missing_recovery_signature(native_file_binding):
+    from dataclasses import replace
+
+    binding = replace(native_file_binding, initial_signature=None)
+    assert files.read_regular_file(binding.path, file_binding=binding) == b"original"
+    with pytest.raises(files.DurableFileError, match="verified file signature"):
+        files.read_regular_file(binding.path, file_binding=binding, initial=True)
+    assert binding.path.read_bytes() == b"original"
+
+
+@LINUX
 def test_bound_file_replacement_keeps_original_borrowed_directory_owners(native_file_binding):
     binding = native_file_binding
     assert files.read_regular_file(binding.path, file_binding=binding, initial=True) == b"original"

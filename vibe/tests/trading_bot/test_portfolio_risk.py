@@ -347,6 +347,23 @@ async def test_native_bound_risk_refuses_cross_call_root_substitution_and_retain
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native actual risk recovery signature")
+async def test_risk_binding_refuses_constructor_only_directory_authority(native_bound_risk):
+    from dataclasses import replace
+
+    manager, binding = native_bound_risk.manager, native_bound_risk.binding
+    raw = manager.state_path.read_bytes()
+    with pytest.raises(ValueError, match="actual durable risk consumer"):
+        PortfolioRiskManager(
+            _config(), PositionSizer(risk_pct=.01), state_path=manager.state_path,
+            require_durable_state=True, account_base_currency="USD",
+            file_binding=replace(binding, initial_signature=None),
+        )
+    assert manager.state_path.read_bytes() == raw
+    await manager.close_state_source(1)
+
+
+@pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native actual retained risk-file binding")
 async def test_native_risk_cannot_replace_and_restore_an_identical_file_binding(native_bound_risk):
     from dataclasses import replace
