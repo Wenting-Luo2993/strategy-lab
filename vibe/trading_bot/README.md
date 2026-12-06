@@ -426,6 +426,8 @@ retained; terminal cleanup never uses manual partial-bar `flush()` as completed
 data. These source-producer joins precede the owning IB terminal boundary and
 publisher closure. They do not register/close every SQLite connection, inventory
 all retained sources, verify strict delivery or establish consistent snapshots.
+Legacy cleanup also joins these newly retained known data sources before its
+generic exchange close; it does not inherit Azure broker/account acceptance.
 The embedded Uvicorn server does not take the CLI's signals or cancel active
 requests to simulate joining. CLI signals retain one shutdown task and restore
 only owned handlers; replacements are preserved and rejected. These joins do

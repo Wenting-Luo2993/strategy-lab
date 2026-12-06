@@ -5039,7 +5039,9 @@ class TradingOrchestrator:
                 self._require_shutdown_owner()
                 await provider.disconnect()
                 self._require_shutdown_owner()
-        if runtime is not None:
+        if runtime is not None or isinstance(owner.data.manager, DataManager) or any(
+            isinstance(aggregator, BarAggregator) for _, aggregator in owner.data.aggregators
+        ):
             await self._close_data_sources(owner.data)
             self._require_shutdown_owner()
         await self._close_exchange_owner()
@@ -5059,7 +5061,8 @@ class TradingOrchestrator:
     async def _close_data_sources(self, data: _DataStopOwner) -> None:
         """Join retained historical work and elapsed-bar callbacks, not all writers."""
         self._require_shutdown_owner()
-        if data.manager is not None and (
+        azure = self._shutdown_owner is not None and self._shutdown_owner.runtime is not None
+        if azure and data.manager is not None and (
             not isinstance(data.manager, DataManager) or not isinstance(data.provider, YahooDataProvider)
         ):
             raise RuntimeError("Azure data closure requires the reviewed historical source owner")
@@ -5068,17 +5071,18 @@ class TradingOrchestrator:
             aggregator is not data.manager_aggregator for aggregator in aggregators
         ):
             aggregators.append(data.manager_aggregator)
-        if any(not isinstance(aggregator, BarAggregator) for aggregator in aggregators):
+        if azure and any(not isinstance(aggregator, BarAggregator) for aggregator in aggregators):
             raise RuntimeError("Azure data closure requires the reviewed bar aggregator owners")
+        aggregators = [aggregator for aggregator in aggregators if isinstance(aggregator, BarAggregator)]
         timeout = self.config.shutdown_timeout_seconds
-        if data.manager is not None:
+        if isinstance(data.manager, DataManager):
             await data.manager.close(timeout)
             self._require_shutdown_owner()
             data.manager.assert_closed()
-            assert isinstance(data.provider, YahooDataProvider)
-            await data.provider.close(timeout)
-            self._require_shutdown_owner()
-            data.provider.assert_closed()
+            if isinstance(data.provider, YahooDataProvider):
+                await data.provider.close(timeout)
+                self._require_shutdown_owner()
+                data.provider.assert_closed()
             await asyncio.to_thread(data.manager.cache.close, timeout)
             self._require_shutdown_owner()
             data.manager.cache.assert_closed()

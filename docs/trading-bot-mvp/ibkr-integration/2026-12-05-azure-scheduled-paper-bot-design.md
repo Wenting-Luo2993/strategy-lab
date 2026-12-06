@@ -1843,6 +1843,12 @@ The offline image ID was
 `sha256:291fc21e125c82cc9abf78f51e6e5312c52cb51da619b08254dee6f3ba569b53`,
 not a deployed registry manifest; no trading container was started.
 Independent scoped acceptance is pending for this partial source stage.
+The coupled legacy cleanup path now also joins known retained source work
+before generic exchange/publisher closure, so cancellation-safe work cannot
+outlive that cleanup merely because Azure is disabled. Unsupported legacy
+providers/aggregators do not acquire Azure acceptance or lifecycle authority.
+The added actual-source/legacy-exchange regression and existing affected
+Windows scope passed 156 (299 warnings); exact follow-up CI remains pending.
 No main promotion, resource/private/source/broker/host action, valuation/replay
 waiver or arming approval is implied.
 

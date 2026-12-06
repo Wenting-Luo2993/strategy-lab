@@ -355,6 +355,43 @@ async def test_actual_application_waits_for_data_callback_before_owning_ib_close
             await asyncio.gather(driver._shutdown_task, return_exceptions=True)
         _close_driver_stores(driver)
 
+@pytest.mark.asyncio
+async def test_legacy_cleanup_also_joins_newly_retained_source_before_generic_exchange_close(
+    tmp_path, monkeypatch,
+):
+    driver = _shutdown_driver(tmp_path)
+    driver.azure_runtime = None
+    provider, manager = _source(tmp_path, monkeypatch, lambda *args: _history())
+    driver.data_manager = manager
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def callback(event):
+        entered.set()
+        await release.wait()
+
+    manager.on_data_update(callback)
+    data_caller = asyncio.create_task(manager.get_data("AAPL"))
+    await asyncio.wait_for(entered.wait(), 2)
+    data_caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await data_caller
+    caller = asyncio.create_task(driver.shutdown())
+    try:
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(asyncio.shield(caller), 0.02)
+        driver.exchange.close.assert_not_awaited()
+        driver.remote_data_publisher.close.assert_not_awaited()
+        release.set()
+        await asyncio.wait_for(caller, 2)
+        driver.exchange.close.assert_awaited_once()
+        manager.assert_closed()
+        provider.assert_closed()
+        manager.cache.assert_closed()
+    finally:
+        release.set()
+        await asyncio.gather(caller, return_exceptions=True)
+        _close_driver_stores(driver)
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("change", [
