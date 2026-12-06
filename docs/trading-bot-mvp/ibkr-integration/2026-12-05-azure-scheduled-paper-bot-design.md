@@ -27,8 +27,12 @@ Specific resource creation, private credential import, source stop/destination
 login and unattended-operation arming retain their separate approval gates.
 
 This is an approved design, not evidence of provisioning or operation.
-No Azure resources, scheduler, new runtime commands or shutdown permit have
-been implemented. Oracle has not been stopped or freshly inspected.
+Implementation has begun in the fresh post-squash Azure branch based on
+`dfaca74d6b75db7c92d1fbe68d4703d81e55ac81`. Account binding and host-only
+credential preparation have focused offline coverage. No Azure resources,
+armed scheduler, daily runtime commands or shutdown permit exist yet.
+Linux filesystem durability and complete lifecycle integration remain gates.
+Oracle has not been stopped or freshly inspected.
 The laptop destination is no longer selected; its
 [November handoff](2026-11-24-laptop-paper-bot-handoff.md) remains historical
 evidence. Preserve Oracle and its complete durable history.
@@ -160,6 +164,12 @@ or grant roles. Define distinct `control`, `receipts` and `backups` containers;
 only the controller can arm the active-owner record.
 The owner lease is a cooperative fence, not proof that Oracle is stopped.
 
+**Additional explicit user approval during implementation:** the VM gets
+`Storage Blob Data Reader` scoped only to `control`, so runtime admission can
+independently read fresh authenticated ownership state. It gets no control write,
+role grants or deallocation permission. The controller remains the sole
+ownership writer/armer; stale local ownership files are never a fallback.
+
 Use platform encryption at rest and HTTPS in transit. Customer-managed
 disk/storage encryption keys, Bastion, NAT Gateway, private endpoints, ACR,
 AKS and a second trading VM remain intentionally omitted.
@@ -213,7 +223,23 @@ fall back to stale files. Boot ordering must prevent `unless-stopped` container
 recovery after an unexpected reboot from bypassing credential/mount checks.
 Credential rotation and version promotion are separate approved maintenance;
 do not hot-swap an IB login during a trading session. Retain rollback/version
-metadata without printing values. These adapters and tests are **not implemented**.
+metadata without printing values. The host-only adapter now retrieves exact approved versions, checks the complete
+set, validates UUID/UID prerequisites and atomically promotes restricted files.
+Synthetic denial/expiry/partial-retrieval/redaction/escaping tests pass on Windows;
+Linux atomic symlink/UID/fsync checks remain unperformed here. No bootstrap or
+daily resume integration is deployed or authorized by these code tests.
+
+The initial Python-dotenv roundtrip was a proxy, not Compose proof: actual
+Compose parsing exposed doubled trailing backslashes. Azure preparation now
+writes literal single-line `KEY=value` files and requires Compose 2.30+
+`env_file.format=raw` with an overriding env-file list, preserving quotes,
+backslashes, dollar signs and whitespace without interpretation. The real
+Compose 5.6 parser is exercised with synthetic values and a poisoned expansion
+variable; no containers or IB logins are started. Config-rendering dollar
+escaping is a serialization detail, not a runtime value change. Invalid
+collection/account/metrics scope or unbounded account-data timeout is also
+rejected before startup. The overlay remains inactive pending daily harness
+integration and the specific destination approvals.
 
 ### Expected paper-account selection and binding
 
@@ -230,16 +256,17 @@ and successful broker visibility/match checks before entries.
 `DASHBOARD__ACCOUNT_ID` is a separate reporting/persistence identity, not the
 trading-account selector. Preserve the existing Supabase account mapping.
 
-Two implementation prerequisites remain:
+Account-binding implementation in the Azure branch:
 
-- Compose currently overrides `BROKER__IB_ACCOUNT_ID` explicitly. Its
+- Compose previously overrode `BROKER__IB_ACCOUNT_ID` explicitly. Its
   `environment` values take precedence over `env_file`, so hydrating Key Vault
-  files alone cannot replace that value. Remove the private hard-coded override
-  and verify the approved value actually reaches the bot without exposing it.
-- `_to_ib_order` currently does not set the outbound IB order's actual `account`
-  field. Connection/summary checks and internal account metadata are not complete
-  order-account binding. Bind and verify regular market/limit/stop orders and all
-  bracket/OCA parents/children in focused offline tests.
+  files alone could not replace that value. The inline override is removed;
+  an existing host must privately populate the broker ID before deploying.
+- `_to_ib_order` now binds the actual outbound `account` field. Configured
+  account visibility and conflicting metadata are checked before transmission.
+  Focused synthetic tests cover market/limit/stop orders, single brackets, OCA
+  parents/children and missing/mismatched visibility. Dashboard identity remains
+  separate. Real Gateway/host validation is not established by offline tests.
 
 Missing, ambiguous or mismatched account state must prevent new entries with
 explicit diagnostics. These changes need a reviewed-main release before use;
@@ -288,6 +315,19 @@ Duplicate/concurrent jobs must not double-start, reopen entries or reuse a
 stop receipt. ARM transitions are reconciled before retry; after a timeout,
 do not assume either success or failure. Bound retries and job execution.
 Long cloud polling is avoided; later dispatches reconcile pending operations.
+
+Manual shakedown admission and unattended arming are distinct authorizations.
+The VM-side owner contract requires a controller-written `admission` object
+with the exact market-session date, `mode` (`operator_session` or `scheduled`)
+and a nonempty 32-hex `grant_id`, alongside VM/generation/release/config/calendar
+identity. `operator_session` requires `armed=false` and a specifically approved
+one-session grant; `scheduled` requires `armed=true` after separate arming
+approval. An armed flag alone never grants a session. VM control access is
+read-only: it cannot mint either kind of grant. There are no actual grants yet.
+The durable host fence also compares the current session to its immutable
+admitted date, so a process surviving a missed shutdown cannot reuse yesterday's
+permit. Final transmission checks re-evaluate the clock after lock waits and
+pre-transmission journal writes, without resetting attempted-order history.
 
 Never automatically start a missed session after its reviewed boot window.
 A late boot/restart cannot make historical signals actionable or reset
@@ -482,6 +522,58 @@ or guarantee capacity. Verify applicable subscription restrictions during prefli
 before creating resources. If a production SLA becomes required, this design
 and subscription must change.
 
+### Authorized preflight and implementation checkpoint
+
+The coordinator's December 5 read-only preflight, now recorded in
+`.azure/insights.json`, observed the enabled Visual Studio Enterprise dev/test
+subscription and absent dedicated target group. Compute/Network/Automation
+were initially unregistered; separate user-approved registration completed.
+Storage, Key Vault, OperationalInsights, Consumption and Insights are registered.
+The initial empty Compute usage response was **not** quota evidence.
+After registration, East US regional and DASv5-family quotas each show 0/20
+vCPUs. D2as_v5 is listed with 2 vCPUs/8 GiB and no location restriction, but
+zones 1/2/3 are unavailable to the subscription: keep deployment regional.
+These observations do not guarantee actual allocation.
+
+The coordinator refreshed core consumption prices: D2as_v5 $0.086/hour,
+E6 Standard SSD LRS $4.80/month each, and Standard static IPv4 $0.005/hour.
+The rounded core subtotal remains $28.39 at 176 compute/730 IPv4 hours.
+The $45.39 envelope still includes engineering allowances, **not a complete
+verified quote**. Final monitoring/ingestion, Automation runtime, Blob
+operations/retention, egress and contingency consumption remain gates.
+An observed supported image is
+`Canonical:ubuntu-24_04-lts:server:24.04.202612030`, x64/Gen2; no VM has booted it.
+The original declined-inventory history is preserved rather than rewritten.
+
+Offline code now includes exact account binding, restricted version-pinned
+credential preparation, hash-pinned full-day calendar and transactional daily
+fence contracts, authenticated fresh owner reads, and complete fresh broker
+positions/all-client open-order observations with event/expiry invalidation.
+These contracts are not yet connected to the orchestrator or daily harness.
+There is no final stop receipt, consistent uploaded backup or external controller.
+No local clock, liveness, data structure or contract test is shutdown authorization.
+
+Draft Bicep under `infra/` compiles and its Checkov 3.4.14 source scan reports
+48 passed / 0 failed / 6 resource-scoped documented findings for selected
+platform-key/VM-Agent/public-authenticated-Blob/LRS choices and computed naming.
+The compiled-ARM raw scan retains corresponding findings because comments
+are not compiled; do not count these as unqualified security passes or final
+security approval. Resolve the exact scanner IDs/resources and compensating
+controls before the IaC gate passes; the
+[infrastructure README](../../../infra/README.md) preserves each exact ID,
+resource and scoped rationale. Raw compiled ARM reports 44 passes / 6 failures,
+zero parsing errors and 28 resource definitions. The source suppressions do
+not make this an approved resource-creation gate.
+Coordinator preflight verified D2as_v5 EncryptionAtHostSupported=True.
+Microsoft.Compute/EncryptionAtHost was initially NotRegistered, then Registered
+after specific user approval; Compute was re-registered and verified Registered.
+No existing VM encryption setting was changed. Preserve encryptionAtHost=true
+in the template; actual allocation remains unverified.
+No schedules are linked, no runnable controller is published, and the external
+heartbeat alert remains disabled until heartbeat-only commissioning.
+Infrastructure, lifecycle integration and three complete-session observations
+are separate unfinished gates. Code has not reached a host or been deployed.
+
 ## Monitoring and rollout gates
 
 Cloud-side monitoring must survive a stopped VM and a failed/missing runbook.
@@ -546,7 +638,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"ready","milestone":"Safe daily lifecycle","note":"Implementation approved for a fresh branch after the backtest squash. Existing cooldown/logs/health cannot authorize shutdown. Key Vault adapter, Compose account precedence, explicit outbound order binding and publication-aware shutdown remain unimplemented.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Offline account binding, credential adapter, no-restart overlay, full-day calendar/transactional fence, authenticated owner reads and fresh all-client broker observations exist. They are not yet orchestrator/daily-harness integrated. Linux filesystem durability, publication-aware ordered shutdown/backup and final receipts remain unfinished. Existing cooldown/logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
@@ -554,7 +646,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"ready","milestone":"Infrastructure readiness","note":"Design/IaC preparation and current subscription preflight approved after the backtest squash. Prior inventory was declined; replace empty insights only with actual observations. Existing Supabase must be integrated, not recreated. No deployable IaC exists; specific creation approval remains a gate.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"Draft regional Bicep compiles. Checkov source has 48 passes/0 failures/6 resource-scoped documented findings; raw ARM has 44 passes/6 failures, not a security-gate pass. Exact IDs/resources/rationales await final review. VM control read and host-encryption feature registration were separately approved; SKU support is verified. Coordinator quota/price observations preserve prior declined history; quota is not capacity. Final ancillary quote, monitoring commissioning and additive what-if remain. No resources or runnable/armed controller were created.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

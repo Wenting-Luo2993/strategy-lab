@@ -4,11 +4,42 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional, Protocol
+from typing import Any, Callable, ContextManager, Dict, List, Literal, Optional, Protocol
 
 OrderSide = Literal["buy", "sell"]
 OrderType = Literal["market", "limit", "stop"]
 BenchmarkType = Literal["executable_quote", "limit_price", "stop_quote", "stop_trigger", "legacy"]
+
+
+@dataclass(frozen=True)
+class BrokerShutdownObservation:
+    """Fresh all-asset/account observation, not a local-position health check."""
+
+    account_id: str = field(repr=False)
+    observed_at: datetime
+    connection_generation: int
+    event_sequence: int
+    positions: tuple[float, ...]
+    working_orders: int
+    unresolved_commissions: int
+
+    @property
+    def flat_and_settled(self) -> bool:
+        return (
+            all(quantity == 0 for quantity in self.positions)
+            and type(self.working_orders) is int
+            and type(self.unresolved_commissions) is int
+            and self.working_orders == 0
+            and self.unresolved_commissions == 0
+        )
+
+
+class BrokerEntryGuard(Protocol):
+    async def __call__(self, order: "BrokerOrder") -> None: ...
+
+    def assert_current(self, order: "BrokerOrder") -> None: ...
+
+    def submission_scope(self, order: "BrokerOrder") -> ContextManager[Optional[Callable[[], None]]]: ...
 
 
 @dataclass(frozen=True)

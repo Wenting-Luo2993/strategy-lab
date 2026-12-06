@@ -28,13 +28,46 @@ Every host and every coding agent deploys the same way: merge to `main`, then ru
 For the proposed daily-start Azure destination, read the
 [scheduled VM design](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md).
 The user approved implementation/preflight in a fresh branch after the backtest
-squash. Daily resume, session admission, shutdown receipts and the Key Vault
-adapter are not implemented. Supabase persistence is retained; secrets/private
+squash. Daily resume/admission integration and shutdown receipts are not
+implemented; the host-only Key Vault adapter foundation exists below.
+Supabase persistence is retained; secrets/private
 IDs, including the expected IB paper account, come from Key Vault and non-secret
 values from reviewed host configuration. Compose account precedence and explicit
-outbound IB account binding also require offline tests before host use.
+outbound IB account binding have focused offline coverage in this branch.
 Specific Azure creation, private credential import, Oracle cutover and scheduler
 arming remain separate approval gates.
+
+**Account migration prerequisite:** `BROKER__IB_ACCOUNT_ID` is no longer an
+inline Compose override. Before deploying this change on any existing host,
+the operator must privately populate the intended account in
+`secrets/trading-bot.env` (approved Key Vault hydration on Azure).
+Do not copy/infer `DASHBOARD__ACCOUNT_ID`: it is the existing Supabase identity.
+Regular and bracket/OCA orders now explicitly bind the configured broker account;
+visibility/mismatch errors prevent transmission without printing identifiers.
+
+`azure_runtime.py` is host-only credential preparation, not a resume command.
+It requires Linux UID 1000, the exact filesystem UUID and existing UID-1000 data
+directories, a reviewed secrets symlink into the persistent runtime directory,
+and every explicitly approved secret version. It rejects partial/disabled/expired
+retrieval, redirects, extra configuration keys and mixed persistence endpoints.
+Account-wide USD, the five dashboard symbols, existing timeframes/metrics table
+and remote publication remain fixed; invalid flags or unbounded account-data
+timeouts are rejected rather than silently accepted.
+One atomic symlink promotion publishes a complete `600`/`400` generation;
+credential generations are excluded from recovery archives and are never
+authoritative. No operator should run it against real credentials before the
+separate secret-import/bootstrap approval and complete lifecycle integration.
+
+The Azure-only Compose overlay disables automatic container restarts, including
+unexpected guest/daemon reboot recovery. It is not selected by the current harness
+and must not be manually applied: daily mount/credential/admission checks and
+reviewed `deploy.sh` operations are still prerequisites.
+Its env files use Compose **2.30+ `format: raw`**, replacing the base env-file
+list, and contain literal single-line `KEY=value` bytes. Do not shell-source
+these files or add shell/dotenv quotes. Quotes, backslashes, dollars and leading
+spaces are credential data. Actual Compose-parser regression tests cover them;
+a Python dotenv roundtrip alone was not sufficient. Standard `compose config`
+rendering may escape dollars for re-import, which is not a changed runtime value.
 
 ## Layout
 

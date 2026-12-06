@@ -1,0 +1,398 @@
+"""Offline calendar/admission contracts; no broker or cloud login."""
+
+import asyncio
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from vibe.trading_bot.brokers.base import BrokerOrder, BrokerShutdownObservation
+from vibe.trading_bot.core.daily_lifecycle import (
+    DailyFence, EntryGuard, Identity, LifecycleBlocked, SessionManifest, digest,
+)
+
+
+@pytest.fixture
+def calendar():
+    document = {
+        "schema": 1, "calendar": "XNYS", "version": "synthetic-v1",
+        "first_day": "2026-12-04", "last_day": "2026-12-06",
+        "sessions": {
+            "2026-12-04": {
+                "open": "2026-12-04T14:30:00+00:00",
+                "close": "2026-12-04T21:00:00+00:00", "early_close": False,
+            },
+            "2026-12-05": None, "2026-12-06": None,
+        },
+    }
+    return SessionManifest(document, digest(document))
+
+
+@pytest.fixture
+def fixture(calendar, tmp_path):
+    session = calendar.sessions["2026-12-04"]
+    identity = Identity(
+        session=session.day, vm_id="/subscriptions/synthetic/resourceGroups/paper/providers/Microsoft.Compute/virtualMachines/paper",
+        boot_id="synthetic-boot", release_sha="a" * 40, config_sha="b" * 64,
+        calendar_sha=calendar.hash, owner_generation=1, image_sha="c" * 64,
+    )
+    fence = DailyFence(tmp_path / "lifecycle.db")
+    now = session.opens - timedelta(hours=1)
+    fence.resume(identity, session, now)
+    owner = {
+        "schema": 1, "armed": False, "paused": False, "owner_vm": identity.vm_id,
+        "generation": 1, "release_sha": identity.release_sha,
+        "config_sha": identity.config_sha, "calendar_sha": identity.calendar_sha,
+        "admission": {"session": session.day, "mode": "operator_session", "grant_id": "d" * 32},
+        "observed_at": now.isoformat(),
+    }
+    observation = BrokerShutdownObservation(
+        "DU-SYNTHETIC", now, 1, 1, (), 0, 0,
+    )
+    return SimpleNamespace(
+        calendar=calendar, session=session, identity=identity, fence=fence,
+        owner=owner, observation=observation, now=now,
+    )
+
+
+def admit(fixture, **overrides):
+    now = fixture.session.opens - timedelta(minutes=2)
+    fixture.owner["observed_at"] = now.isoformat()
+    args = {
+        "warmup_ok": True, "equity_ok": True, "journal_recovered": True,
+        "expected_account_id": "DU-SYNTHETIC",
+    }
+    args.update(overrides)
+    fixture.fence.admit(
+        fixture.identity, fixture.session, now, fixture.owner,
+        replace(fixture.observation, observed_at=now), **args,
+    )
+
+
+@pytest.mark.parametrize("winter,opens,closes", [
+    (True, "2026-03-06T14:30:00+00:00", "2026-03-06T21:00:00+00:00"),
+    (False, "2026-03-09T13:30:00+00:00", "2026-03-09T20:00:00+00:00"),
+])
+def test_dst_is_exchange_local_not_fixed_utc(winter, opens, closes):
+    day = opens[:10]
+    document = {
+        "schema": 1, "calendar": "XNYS", "version": "synthetic",
+        "first_day": day, "last_day": day,
+        "sessions": {day: {"open": opens, "close": closes, "early_close": False}},
+    }
+    manifest = SessionManifest(document, digest(document))
+    manifest.sessions[day].check_resume_window(datetime.fromisoformat(opens) - timedelta(hours=1))
+
+
+def test_closed_days_and_stale_calendar_are_distinct(calendar):
+    assert calendar.session_at(datetime(2026, 12, 5, 18, tzinfo=timezone.utc)) is None
+    with pytest.raises(LifecycleBlocked, match="stale"):
+        calendar.session_at(datetime(2026, 12, 7, 18, tzinfo=timezone.utc))
+
+
+def test_full_day_only_calendar_and_hash_fences():
+    day = "2026-11-27"
+    document = {
+        "schema": 1, "calendar": "XNYS", "version": "synthetic",
+        "first_day": day, "last_day": day,
+        "sessions": {day: {"open": day + "T14:30:00+00:00", "close": day + "T18:00:00+00:00", "early_close": True}},
+    }
+    manifest = SessionManifest(document, digest(document))
+    with pytest.raises(LifecycleBlocked, match="full-day"):
+        manifest.sessions[day].check_resume_window(datetime(2026, 11, 27, 13, 30, tzinfo=timezone.utc))
+    with pytest.raises(LifecycleBlocked, match="calendar"):
+        SessionManifest(document, "f" * 64)
+    document["sessions"][day]["early_close"] = False
+    with pytest.raises(LifecycleBlocked, match="boundaries"):
+        SessionManifest(document, digest(document))
+
+
+@pytest.mark.parametrize("offset", [-61, -15, 0, 60])
+def test_missed_boot_never_late_starts(fixture, offset):
+    with pytest.raises(LifecycleBlocked, match="boot window"):
+        fixture.session.check_resume_window(fixture.session.opens + timedelta(minutes=offset))
+
+
+def test_duplicate_resume_idempotent_but_reboot_cannot_reset_day(fixture):
+    fixture.fence.resume(fixture.identity, fixture.session, fixture.now)
+    with pytest.raises(LifecycleBlocked, match="reopened"):
+        fixture.fence.resume(
+            replace(fixture.identity, boot_id="different-boot"), fixture.session, fixture.now,
+        )
+    admit(fixture)
+    with pytest.raises(LifecycleBlocked, match="reopened"):
+        fixture.fence.resume(fixture.identity, fixture.session, fixture.now)
+
+
+@pytest.mark.parametrize("field", ["warmup_ok", "equity_ok", "journal_recovered"])
+def test_failed_readiness_never_admits(fixture, field):
+    with pytest.raises(LifecycleBlocked, match="admission evidence"):
+        admit(fixture, **{field: False})
+
+
+def test_wrong_account_never_admits(fixture):
+    with pytest.raises(LifecycleBlocked, match="admission evidence"):
+        admit(fixture, expected_account_id="DU-OTHER")
+
+
+def test_entry_closure_survives_reopen_and_does_not_reset_risk(fixture):
+    admit(fixture)
+    now = fixture.session.opens + timedelta(minutes=6)
+    fixture.owner["observed_at"] = now.isoformat()
+    fixture.fence.assert_entry(fixture.identity, fixture.session, now, fixture.owner)
+    fixture.fence.close_entries(fixture.identity, now, "shutdown")
+    reopened = DailyFence(fixture.fence.path)
+    with pytest.raises(LifecycleBlocked, match="durably fenced"):
+        reopened.assert_entry(fixture.identity, fixture.session, now, fixture.owner)
+    with pytest.raises(LifecycleBlocked, match="already used"):
+        admit(fixture)
+
+
+def test_previous_session_admission_cannot_authorize_another_full_day(fixture):
+    admit(fixture)
+    next_session = replace(
+        fixture.session, day="2026-12-07",
+        opens=fixture.session.opens + timedelta(days=3),
+        closes=fixture.session.closes + timedelta(days=3),
+    )
+    now = next_session.opens + timedelta(minutes=1)
+    fixture.owner["observed_at"] = now.isoformat()
+    with pytest.raises(LifecycleBlocked, match="session/cutoff"):
+        fixture.fence.assert_entry(fixture.identity, next_session, now, fixture.owner)
+
+
+@pytest.mark.parametrize("field,value", [("schema", True), ("generation", True)])
+def test_boolean_cannot_impersonate_schema_or_owner_generation(fixture, field, value):
+    fixture.owner[field] = value
+    with pytest.raises(LifecycleBlocked, match="identity"):
+        admit(fixture)
+
+
+@pytest.mark.parametrize("field", ["warmup_ok", "equity_ok", "journal_recovered"])
+def test_truthy_failure_status_is_not_successful_admission_evidence(fixture, field):
+    with pytest.raises(LifecycleBlocked, match="admission evidence"):
+        admit(fixture, **{field: "failed"})
+
+
+@pytest.mark.asyncio
+async def test_lock_wait_crossing_cutoff_is_not_authorized_by_pre_wait_clock(fixture, monkeypatch):
+    from contextlib import contextmanager
+
+    admit(fixture)
+    clock = [fixture.session.closes - timedelta(hours=1, seconds=1)]
+    fixture.owner["observed_at"] = clock[0].isoformat()
+    original = fixture.fence.transaction
+
+    @contextmanager
+    def delayed_transaction():
+        clock[0] += timedelta(seconds=2)
+        with original() as connection:
+            yield connection
+
+    async def read_owner():
+        return fixture.owner
+
+    guard = EntryGuard(fixture.fence, fixture.identity, fixture.calendar, read_owner, lambda: clock[0])
+    order = BrokerOrder("QQQ", "buy", 1, order_role="entry")
+    await guard(order)
+    monkeypatch.setattr(fixture.fence, "transaction", delayed_transaction)
+    with pytest.raises(LifecycleBlocked, match="session/cutoff"):
+        with guard.submission_scope(order):
+            pytest.fail("A pre-lock timestamp authorized a late transmission")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["paused", "unarmed", "owner", "generation", "release", "expired", "outage"])
+async def test_every_new_entry_requires_current_cloud_owner(fixture, failure):
+    admit(fixture)
+    now = fixture.session.opens + timedelta(minutes=6)
+    fixture.owner["observed_at"] = now.isoformat()
+    owner = dict(fixture.owner)
+    if failure == "paused":
+        owner["paused"] = True
+    elif failure == "unarmed":
+        owner.pop("admission")
+    elif failure == "owner":
+        owner["owner_vm"] = "other"
+    elif failure == "generation":
+        owner["generation"] = 2
+    elif failure == "release":
+        owner["release_sha"] = "d" * 40
+    elif failure == "expired":
+        owner["observed_at"] = (now - timedelta(seconds=61)).isoformat()
+
+    async def read_owner():
+        if failure == "outage":
+            raise ConnectionError("Synthetic owner service outage")
+        return owner
+
+    guard = EntryGuard(fixture.fence, fixture.identity, fixture.calendar, read_owner, lambda: now)
+    with pytest.raises((LifecycleBlocked, ConnectionError)):
+        await guard(BrokerOrder("QQQ", "buy", 1, order_role="entry"))
+    # Owner failure must not remove the existing approved exposure-management path.
+    await guard(BrokerOrder("QQQ", "sell", 1, order_role="exit"))
+    await guard(BrokerOrder("QQQ", "sell", 1, "stop", stop_price=99, order_role="protective_stop"))
+
+
+@pytest.mark.parametrize("armed", [False, True])
+def test_scheduled_admission_requires_separate_schedule_arming(fixture, armed):
+    fixture.owner["admission"]["mode"] = "scheduled"
+    fixture.owner["armed"] = armed
+    if armed:
+        admit(fixture)
+    else:
+        with pytest.raises(LifecycleBlocked, match="session-scoped"):
+            admit(fixture)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("session", "2026-12-07"), ("mode", "implicit"), ("grant_id", ""),
+])
+def test_missing_or_other_day_manual_grant_never_authorizes_entries(fixture, field, value):
+    fixture.owner["admission"][field] = value
+    with pytest.raises(LifecycleBlocked, match="session-scoped"):
+        admit(fixture)
+
+
+@pytest.mark.asyncio
+async def test_exit_metadata_cannot_bypass_an_explicit_opening_order_fence(fixture):
+    async def unavailable_owner():
+        pytest.fail("Conflicting metadata must be rejected before cloud lookup")
+
+    guard = EntryGuard(
+        fixture.fence, fixture.identity, fixture.calendar, unavailable_owner,
+        lambda: fixture.session.opens + timedelta(minutes=1),
+    )
+    with pytest.raises(LifecycleBlocked, match="conflicting exit"):
+        await guard(BrokerOrder("QQQ", "buy", 1, order_role="entry", exit_reason="synthetic"))
+
+
+@pytest.mark.asyncio
+async def test_fencing_after_owner_read_before_api_call_is_rechecked(fixture):
+    admit(fixture)
+    now = fixture.session.opens + timedelta(minutes=6)
+    fixture.owner["observed_at"] = now.isoformat()
+
+    async def owner():
+        return fixture.owner
+
+    guard = EntryGuard(fixture.fence, fixture.identity, fixture.calendar, owner, lambda: now)
+    order = BrokerOrder("QQQ", "buy", 1, order_role="entry")
+    await guard(order)
+    fixture.fence.close_entries(fixture.identity, now, "late-fence")
+    with pytest.raises(LifecycleBlocked, match="durably fenced"):
+        with guard.submission_scope(order):
+            pytest.fail("A fenced order reached transmission scope")
+
+
+@pytest.mark.asyncio
+async def test_submission_scope_serializes_external_fencing(fixture):
+    import threading
+
+    admit(fixture)
+    now = fixture.session.opens + timedelta(minutes=6)
+    fixture.owner["observed_at"] = now.isoformat()
+
+    async def owner():
+        return fixture.owner
+
+    guard = EntryGuard(fixture.fence, fixture.identity, fixture.calendar, owner, lambda: now)
+    order = BrokerOrder("QQQ", "buy", 1, order_role="entry")
+    await guard(order)
+    started = threading.Event()
+    finished = threading.Event()
+    errors = []
+
+    def fence():
+        started.set()
+        try:
+            fixture.fence.close_entries(fixture.identity, now, "concurrent")
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            finished.set()
+
+    with guard.submission_scope(order):
+        thread = threading.Thread(target=fence)
+        thread.start()
+        assert started.wait(1)
+        assert not finished.wait(0.05)
+    thread.join(timeout=2)
+    assert finished.is_set() and not errors
+    with pytest.raises(LifecycleBlocked):
+        guard.assert_current(order)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("brackets", [False, True])
+async def test_real_broker_adapter_rechecks_fence_after_async_qualification(
+    fixture, monkeypatch, tmp_path, brackets,
+):
+    from vibe.tests.trading_bot.test_interactive_brokers_api import AccountBoundIB
+    from vibe.trading_bot.brokers import interactive_brokers as ib_module
+
+    admit(fixture)
+    now = fixture.session.opens + timedelta(minutes=6)
+    fixture.owner["observed_at"] = now.isoformat()
+
+    async def owner():
+        return fixture.owner
+
+    guard = EntryGuard(fixture.fence, fixture.identity, fixture.calendar, owner, lambda: now)
+    monkeypatch.setattr(ib_module, "IB", AccountBoundIB)
+    broker = ib_module.InteractiveBrokersAPI(
+        account_id="DU-SYNTHETIC", execution_db_path=str(tmp_path / "broker.db"),
+        entry_guard=guard,
+    )
+
+    async def qualify(symbol):
+        fixture.fence.close_entries(fixture.identity, now, "qualification-race")
+        return object()
+
+    monkeypatch.setattr(broker, "qualify_contract", qualify)
+    entry = BrokerOrder("QQQ", "buy", 1, order_role="entry")
+    with pytest.raises(LifecycleBlocked, match="durably fenced"):
+        if brackets:
+            await broker.submit_oca_brackets([
+                (entry, BrokerOrder("QQQ", "sell", 1, "stop", stop_price=99, order_role="protective_stop")),
+            ])
+        else:
+            await broker.submit_order(entry)
+    assert broker.ib.placed == []
+    assert broker.execution_store.list_submitted_orders() == []
+
+
+@pytest.mark.asyncio
+async def test_real_adapter_rechecks_cutoff_after_durable_pretransmission_write(
+    fixture, monkeypatch, tmp_path,
+):
+    from vibe.tests.trading_bot.test_interactive_brokers_api import AccountBoundIB
+    from vibe.trading_bot.brokers import interactive_brokers as ib_module
+
+    admit(fixture)
+    clock = [fixture.session.closes - timedelta(hours=1, seconds=1)]
+    fixture.owner["observed_at"] = clock[0].isoformat()
+
+    async def owner():
+        return fixture.owner
+
+    guard = EntryGuard(fixture.fence, fixture.identity, fixture.calendar, owner, lambda: clock[0])
+    monkeypatch.setattr(ib_module, "IB", AccountBoundIB)
+    broker = ib_module.InteractiveBrokersAPI(
+        account_id="DU-SYNTHETIC", execution_db_path=str(tmp_path / "broker.db"),
+        entry_guard=guard,
+    )
+    prepare = broker._prepare_order_identity
+
+    def slow_durable_write(order, ib_order, submitted_at):
+        result = prepare(order, ib_order, submitted_at)
+        clock[0] += timedelta(seconds=2)
+        return result
+
+    monkeypatch.setattr(broker, "_prepare_order_identity", slow_durable_write)
+    with pytest.raises(LifecycleBlocked, match="session/cutoff"):
+        await broker.submit_order(BrokerOrder("QQQ", "buy", 1, order_role="entry"), qualified_contract=object())
+    assert broker.ib.placed == []
+    # Preserve the attempted submission journal; never silently reset attempts.
+    assert len(broker.execution_store.list_submitted_orders()) == 1

@@ -7,15 +7,18 @@ import logging
 import math
 import uuid
 from dataclasses import dataclass, replace
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from vibe.common.execution.base import PartialPlacementError
 from vibe.trading_bot.brokers.base import (
     BrokerAccount,
+    BrokerEntryGuard,
     BrokerOrder,
     BrokerPosition,
     BrokerQuote,
+    BrokerShutdownObservation,
     FillEvent,
 )
 from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore, permanent_order_identity
@@ -104,6 +107,7 @@ class InteractiveBrokersAPI:
         model_code: str = "",
         execution_db_path: str = "./data/local/ib_executions.db",
         readonly: bool = False,
+        entry_guard: Optional[BrokerEntryGuard] = None,
     ):
         if IB is None:
             raise ImportError("ib_insync is required for InteractiveBrokersAPI")
@@ -123,8 +127,10 @@ class InteractiveBrokersAPI:
         self.account_data_timeout_seconds = max(account_data_timeout_seconds, 0.1)
         self.model_code = model_code
         self.readonly = readonly
+        self.entry_guard = entry_guard
         self.execution_store = IBExecutionStore(execution_db_path)
         self.ib = IB()
+        self._broker_event_sequence = 0
         self._last_error_code: Optional[int] = None
         self._last_error_message: Optional[str] = None
         self._last_upstream_code: Optional[int] = None
@@ -138,6 +144,8 @@ class InteractiveBrokersAPI:
             self.ib.commissionReportEvent += self._handle_commission_report
         if hasattr(self.ib, "orderStatusEvent"):
             self.ib.orderStatusEvent += self._handle_order_status
+        if hasattr(self.ib, "openOrderEvent"):
+            self.ib.openOrderEvent += self._record_broker_event
         self._trades: Dict[str, Any] = {}
         self._submitted_orders: Dict[str, BrokerOrder] = {}
         self._execution_listeners: List[Callable[[Dict[str, Any]], None]] = []
@@ -155,6 +163,7 @@ class InteractiveBrokersAPI:
         if error_code in {1100, 1101, 1102, 2110}:
             self._last_upstream_code = error_code
         if error_code in {1100, 1101, 1102, 2110, 10197, 326, 322}:
+            self._broker_event_sequence += 1
             logger.warning(
                 "[IB CONNECTIVITY] client_id=%s generation=%s req_id=%s code=%s "
                 "socket_connected=%s",
@@ -166,6 +175,10 @@ class InteractiveBrokersAPI:
 
     def _handle_ib_disconnect(self) -> None:
         self._connection_generation += 1
+        self._broker_event_sequence += 1
+
+    def _record_broker_event(self, *args: Any) -> None:
+        self._broker_event_sequence += 1
 
     async def connect(self) -> bool:
         """Serialize connection recovery on the shared execution/data client."""
@@ -191,6 +204,7 @@ class InteractiveBrokersAPI:
                         "IB Gateway rejected API access because the paper trading disclaimer "
                         "has not been accepted."
                     )
+                self.validate_expected_account()
                 self._reconcile_open_orders()
                 await self.reconcile_executions(strict=True)
                 logger.info(
@@ -453,13 +467,20 @@ class InteractiveBrokersAPI:
         if self.readonly:
             raise RuntimeError("IB adapter is in readonly mode; order submission is disabled")
 
+        if self.entry_guard is not None:
+            await self.entry_guard(order)
         contract = qualified_contract or await self.qualify_contract(order.symbol)
+        self.validate_expected_account()
         ib_order = self._to_ib_order(order)
         # This timestamp deliberately brackets the synchronous API call. Contract
         # qualification and benchmark acquisition have already completed.
         submitted_at = datetime.now(timezone.utc)
-        order = self._prepare_order_identity(order, ib_order, submitted_at)
-        trade = self.ib.placeOrder(contract, ib_order)
+        scope = self.entry_guard.submission_scope(order) if self.entry_guard is not None else nullcontext()
+        with scope as recheck:
+            order = self._prepare_order_identity(order, ib_order, submitted_at)
+            if recheck is not None:
+                recheck()
+            trade = self.ib.placeOrder(contract, ib_order)
         broker_order_id = str(trade.order.orderId)
 
         # Every lifecycle field (role, OCA group, parent, gap-fill, latency,
@@ -503,6 +524,7 @@ class InteractiveBrokersAPI:
         return prepared
 
     def _handle_order_status(self, trade: Any) -> None:
+        self._broker_event_sequence += 1
         order_id = str(trade.order.orderId)
         order = self._submitted_orders.get(order_id)
         if order is None or getattr(trade.order, "orderRef", "") != order.order_identity:
@@ -763,9 +785,11 @@ class InteractiveBrokersAPI:
         return ingested
 
     def _handle_execution_details(self, trade: Any, fill: Any) -> None:
+        self._broker_event_sequence += 1
         self._ingest_fill(trade, fill)
 
     def _handle_commission_report(self, trade: Any, fill: Any, report: Any) -> None:
+        self._broker_event_sequence += 1
         execution_id = str(
             getattr(getattr(fill, "execution", None), "execId", "") or ""
         )
@@ -913,6 +937,10 @@ class InteractiveBrokersAPI:
         reqPnL is denominated in the account base currency.
         """
         values = await self._request_account_summary()
+        if self.account_id and not any(
+            getattr(value, "account", None) == self.account_id for value in values
+        ):
+            raise RuntimeError("Expected IB account is not visible in account summary")
         account_id = self.account_id or self._single_summary_account(values)
         net_liquidation, net_liquidation_currency = self._find_account_summary_value(
             values, "NetLiquidation", account_id
@@ -1073,6 +1101,70 @@ class InteractiveBrokersAPI:
             )
         return positions
 
+    async def get_fresh_shutdown_observation(self) -> BrokerShutdownObservation:
+        """Query complete positions/open orders, including other clients, without trading."""
+        if not self.account_id:
+            raise RuntimeError("Shutdown reconciliation requires an explicit expected IB account")
+        self.validate_expected_account()
+        generation = self._connection_generation
+        positions = await asyncio.wait_for(
+            self.ib.reqPositionsAsync(), timeout=self.account_data_timeout_seconds,
+        )
+        sequence = self._broker_event_sequence
+        trades = await asyncio.wait_for(
+            self.ib.reqAllOpenOrdersAsync(), timeout=self.account_data_timeout_seconds,
+        )
+        if positions is None or trades is None:
+            raise RuntimeError("Complete broker shutdown visibility is unavailable")
+        await self.reconcile_executions(strict=True)
+        self.validate_expected_account()
+        if generation != self._connection_generation:
+            raise RuntimeError("IB connection changed during shutdown reconciliation")
+        if sequence != self._broker_event_sequence:
+            raise RuntimeError("Broker events changed during shutdown reconciliation")
+        quantities = []
+        for position in positions:
+            account = getattr(position, "account", None)
+            if not account:
+                raise RuntimeError("Broker position account visibility is incomplete")
+            if account == self.account_id:
+                quantity = float(position.position)
+                if not math.isfinite(quantity):
+                    raise RuntimeError("Broker position quantity is unknown")
+                quantities.append(quantity)
+        working = 0
+        for trade in trades:
+            account = getattr(trade.order, "account", None)
+            if not account:
+                raise RuntimeError("Broker open-order account visibility is incomplete")
+            if account == self.account_id:
+                # reqAllOpenOrders is a completed open-order request. Do not
+                # discard PendingCancel/other-client rows based on local caches.
+                working += 1
+        executions = self.list_durable_executions()
+        if any(not execution.get("account_id") for execution in executions):
+            raise RuntimeError("Execution journal account visibility is incomplete")
+        unresolved = sum(execution.get("commission") is None for execution in executions)
+        return BrokerShutdownObservation(
+            account_id=self.account_id, observed_at=datetime.now(timezone.utc),
+            connection_generation=generation, event_sequence=sequence,
+            positions=tuple(quantities), working_orders=working,
+            unresolved_commissions=unresolved,
+        )
+
+    def assert_shutdown_observation_current(
+        self, observation: BrokerShutdownObservation, max_age_seconds: float = 5.0,
+    ) -> None:
+        self.validate_expected_account()
+        age = (datetime.now(timezone.utc) - observation.observed_at).total_seconds()
+        if (
+            not observation.flat_and_settled or observation.account_id != self.account_id
+            or observation.connection_generation != self._connection_generation
+            or observation.event_sequence != self._broker_event_sequence
+            or age < 0 or age > max_age_seconds
+        ):
+            raise RuntimeError("Shutdown observation is unsafe, stale or invalidated by a broker event")
+
     async def get_order_status(self, broker_order_id: str) -> Dict[str, Any]:
         """Return raw IB order status details for diagnostics."""
         trade = self._require_trade(broker_order_id)
@@ -1090,7 +1182,21 @@ class InteractiveBrokersAPI:
         qualified = await self.ib.qualifyContractsAsync(contract)
         return qualified[0] if qualified else contract
 
+    def validate_expected_account(self) -> None:
+        """Check the configured identity against the connected Gateway account list."""
+        if not self.account_id:
+            return
+        if (
+            not self.ib.isConnected()
+            or self.account_id not in self.ib.managedAccounts()
+        ):
+            raise RuntimeError("Expected IB account is not visible on the connected Gateway")
+
     def _to_ib_order(self, order: BrokerOrder):
+        if self.entry_guard is not None:
+            self.entry_guard.assert_current(order)
+        if order.account_id and order.account_id != self.account_id:
+            raise ValueError("Order account does not match the configured IB account")
         action = "BUY" if order.side == "buy" else "SELL"
         if order.order_type == "market":
             ib_order = MarketOrder(action, order.quantity, tif="DAY")
@@ -1100,6 +1206,7 @@ class InteractiveBrokersAPI:
             ib_order = StopOrder(action, order.quantity, order.stop_price, tif="DAY")
         else:
             raise ValueError(f"Unsupported IB order_type: {order.order_type}")
+        ib_order.account = self.account_id or ""
         if order.oca_group:
             # ocaType=1: cancel all remaining orders in the group (with block)
             # once one fills, so only one resting entry side can open.
@@ -1198,12 +1305,16 @@ class InteractiveBrokersAPI:
             raise RuntimeError("IB adapter is in readonly mode; order submission is disabled")
         if not brackets:
             return []
+        if self.entry_guard is not None:
+            for entry, _ in brackets:
+                await self.entry_guard(entry)
         symbols = {entry.symbol for entry, _ in brackets} | {
             stop.symbol for _, stop in brackets
         }
         if len(symbols) != 1:
             raise ValueError("an OCA bracket group must trade one symbol")
         contract = qualified_contract or await self.qualify_contract(next(iter(symbols)))
+        self.validate_expected_account()
 
         placed: List[tuple[Any, BrokerOrder, Any, BrokerOrder]] = []
         submitted_at = datetime.now(timezone.utc)
@@ -1232,7 +1343,11 @@ class InteractiveBrokersAPI:
         try:
             for parent, entry, child, stop in placed:
                 for ib_order, order, is_parent in ((parent, entry, True), (child, stop, False)):
-                    trade = self.ib.placeOrder(contract, ib_order)
+                    scope = self.entry_guard.submission_scope(order) if self.entry_guard is not None else nullcontext()
+                    with scope as recheck:
+                        if recheck is not None:
+                            recheck()
+                        trade = self.ib.placeOrder(contract, ib_order)
                     broker_order_id = str(trade.order.orderId)
                     submitted = replace(
                         order,

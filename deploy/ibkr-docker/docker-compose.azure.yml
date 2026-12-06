@@ -1,0 +1,13 @@
+# Inactive reviewed Azure-only overlay; daily harness integration is pending.
+# No daemon/container restart may bypass mount, credentials or daily admission.
+services:
+  ib-gateway:
+    restart: "no"
+    env_file: !override
+      - path: ./secrets/ib-gateway.env
+        format: raw
+  trading-bot:
+    restart: "no"
+    env_file: !override
+      - path: ./secrets/trading-bot.env
+        format: raw

@@ -1,0 +1,84 @@
+# Scheduled Azure paper-test infrastructure
+
+Source of truth: [approved design](../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md)
+and `.azure/infrastructure-plan.json` (including the separately approved
+VM read-only role on `control`). Existing Supabase and Oracle are retained;
+this template creates no trading database, secret values, competing login,
+runbook schedule link or unattended authorization.
+
+`main.bicep` creates the dedicated group and regional D2as_v5/two-SSD resources.
+Ubuntu 24.04 x64/Gen2 uses an explicit image version; the example uses the
+coordinator-observed `24.04.202612030`. The template keeps application ports
+unpublished, denies inbound access except an optional operator SSH /32, uses
+managed identities and container-scoped Blob roles, retains disks on VM
+deletion, and configures independent monitoring **disabled until commissioning**.
+The VM Agent/Action Run Command is a privileged trust boundary, not a sandbox.
+No cloud-init or other code starts the trading stack.
+
+**Not release-ready:** lifecycle/orchestrator/harness integration, shutdown
+receipts, backups and external controller remain unfinished. The template
+does not publish a runnable controller or link schedules. No resources exist
+from this work. Deployment and session observation are separate gates.
+
+## Offline gates
+
+```powershell
+az bicep build --file infra\main.bicep --outfile <session-artifacts>\azure-template.json
+checkov -d infra --skip-download --skip-results-upload
+checkov --file <session-artifacts>\azure-template.json --framework arm --skip-download --skip-results-upload
+python -B -m pytest tests\deploy -q
+python -B infra\validate_inputs.py <operator-owned-parameters.json>
+```
+
+`main.bicepparam` is an intentionally non-deployable offline example; its
+synthetic public-key/recipient placeholders fail input validation. Real inputs
+are operator-owned. Do not place a private SSH key, broker credentials,
+expected account, service key or webhook in parameter files or command output.
+Input validation accepts only the approved scope, explicit image, actual alert
+recipient, public SSH key and optional single public IPv4 /32. A passed input
+check is not resource-creation approval.
+
+Checkov 3.4.14 source scan currently reports **48 passed, 0 failed, 6 skipped**.
+Each skip is local to the affected resource and reflects a selected design
+choice or a computed-name false positive: platform-key disk encryption instead
+of CMK; VM Agent for reviewed Action Run Command instead of banning extensions;
+authenticated public Blob/default-allow networking instead of paid private
+endpoints; computed valid storage name; Standard_LRS instead of regional DR.
+These are not blanket waivers, final security approval or evidence of private
+network endpoints. Exact findings/resources and compensating controls still
+require final security resolution before the IaC gate can pass.
+Compiled ARM does not retain inline skip comments, so its corresponding raw
+findings must also be retained and reviewed, not silently counted as passes.
+The current raw ARM output is 44 passed / 6 failed / 0 skipped, zero parsing
+errors, 28 resource definitions. It is **not** a passing deployment gate.
+
+| Check ID | Exact draft resource | Finding and scoped assessment |
+| --- | --- | --- |
+| `CKV_AZURE_93` | `Microsoft.Compute/disks.disk-strategylab-paper-eus` | Scanner requires a customer-managed disk-encryption set. Selected platform-key managed-disk encryption plus host encryption protects at-rest disk/cache data; CMK lifecycle/cost is outside the approved design. Scoped exception needs final review. |
+| `CKV_AZURE_50` | `Microsoft.Compute/virtualMachines.vm-strategylab-paper-eus` | Scanner bans extension operations. VM Agent/Action Run Command is needed for the reviewed controller. Role is assigned only on this VM and cannot write extensions/create/delete/resize/roles, but Run Command is root-capable and therefore indirectly capable of accessing VM secrets. This is a trusted-controller boundary, not secret isolation; final review is required. |
+| `CKV_AZURE_35` | `Microsoft.Storage/storageAccounts.[format('stslpaper{0}', variables('suffix'))]` | Scanner requires default-deny networking. Approved off-VM cloud Automation uses a public authenticated endpoint. Anonymous/shared-key/SFTP/local-user access is disabled; OAuth, HTTPS/TLS1.2 and container-scoped identities remain mandatory. Public reachability is not private networking; final review is required. |
+| `CKV_AZURE_59` | Same storage resource | Scanner requires public network access disabled. Same explicitly disclosed public/authenticated endpoint tradeoff and controls; final review is required. |
+| `CKV_AZURE_43` | Same storage resource | Scanner cannot evaluate the computed name. `stslpaper` plus eight lowercase-alphanumeric `uniqueString` characters gives a valid 16-character name. Actual global name availability remains a provisioning preflight gate. |
+| `CKV_AZURE_206` | Same storage resource | Scanner requires stronger replication. Approved `Standard_LRS` has no regional disaster protection; retained source/history and operator-led recovery do not create automatic regional failover. Final review is required. |
+
+Host encryption resolves the earlier `CKV_AZURE_97` and `CKV_AZURE_151`
+findings in both scans. Offline mode intentionally obtains no severity
+metadata from a third-party platform; do not invent high/critical ratings or
+treat source suppressions as approval. Phase-6 self-check remains incomplete:
+runtime/controller integration, exact what-if, final quote, security exception
+review and cloud alert commissioning have not passed.
+
+Platform-key `encryptionAtHost` is requested for VM caches/temp disks.
+Coordinator preflight verified D2as_v5 support and completed separately
+user-approved EncryptionAtHost feature registration/Compute re-registration.
+The actual VM has not been allocated; preserve this flag with no silent fallback.
+Independent heartbeat-query commissioning must test the initially absent
+diagnostics table, ingestion delay, absent jobs and paused/unarmed no-op jobs.
+No current test establishes real alert delivery.
+
+Before creation, obtain a reviewed-main release, final honest estimate below
+$50, names/image/network/quota/feature checks, an additive subscription what-if
+with no existing-resource modifications, and explicit risk-acknowledged approval.
+Private import, source stop/consistent transfer, destination Gateway login and
+unattended arming retain separate approvals. No deletion, spending-cap removal,
+feature-branch host deployment or hand-typed Compose operations are authorized.

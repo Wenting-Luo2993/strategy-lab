@@ -106,6 +106,13 @@ Configuration uses Pydantic with environment variable support.
 
 ### Settings Structure
 
+IB orders explicitly bind `BrokerSettings.ib_account_id` on every regular and
+bracket/OCA leg. A configured account must be visible on the connected Gateway
+and in account summaries; conflicting order metadata is rejected before sending.
+`DashboardSettings.account_id` remains an independent reporting identity.
+The Azure migration is not deployed; its lifecycle/credential rollout gates are
+tracked in the [scheduled paper design](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md).
+
 Settings are organized into logical groups:
 
 ```python

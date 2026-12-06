@@ -11,7 +11,7 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Azure implementation approved",
-    "next_action": "Land the approved December 5 design and backtest continuation by squash into main, then prepare Azure in a fresh branch: scheduled D2as_v5/two SSDs under the $50 estimate, existing Supabase, Key Vault secrets/private expected account ID and non-secret host configuration. Fault-test account binding/bootstrap, publication recovery, safe lifecycle and controller; run authorized current preflight. Creation/private import/Oracle cutover/arming retain specific approvals. Preserve five-symbol risk/history and require session evidence before ten-symbol review."
+    "next_action": "Backtest/design squash completed on main at dfaca74. Finish fresh-branch Azure implementation: integrate tested account/credential/calendar/fence/owner-read foundations into daily lifecycle, publication-aware backup/shutdown and external controller. Draft Bicep builds and host-encryption preflight passed; final scoped security/ancillary-price/what-if gates remain. Creation/private import/Oracle cutover/arming retain specific approvals; no resources or complete sessions exist. Preserve five-symbol risk/history."
   },
   {
     "id": "live-reliability",
@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Azure preparation approved",
-    "next_action": "Squash validated backtest/design work into main before fresh-branch Azure implementation. Require offline lifecycle/controller fault tests, secure additive IaC validation and current price/quota/network preflight, then specific creation/cutover/arming approvals. Existing HTTPX test-harness and required-regression-gate backlog remains separate and unresolved."
+    "next_action": "Backtest/design squash completed at dfaca74. Finish fresh-branch Azure lifecycle/controller integration and Linux fault checks; Bicep builds and separately approved host-encryption preflight passed. Final scoped scanner review, ancillary quote and additive what-if remain pre-provisioning gates, followed by specific creation/cutover/arming approvals. Existing HTTPX test-harness and required-regression-gate backlog remains separate and unresolved."
   },
   {
     "id": "taskboard",

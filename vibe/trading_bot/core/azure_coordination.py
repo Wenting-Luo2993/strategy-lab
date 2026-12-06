@@ -1,0 +1,84 @@
+"""Bounded managed-identity Blob access; no token/body is included in errors."""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from typing import Callable
+
+from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, newurl):
+        raise LifecycleBlocked("Coordination redirects are forbidden")
+
+
+def read_json_url(url: str, headers: dict) -> dict:
+    def unique(pairs):
+        document = {}
+        for key, value in pairs:
+            if key in document:
+                raise LifecycleBlocked("Duplicate coordination key is unsupported")
+            document[key] = value
+        return document
+
+    def reject_constant(value):
+        raise LifecycleBlocked("Nonfinite coordination JSON is unsupported")
+
+    request = urllib.request.Request(url, headers=headers)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    try:
+        with opener.open(request, timeout=5) as response:
+            if response.status != 200:
+                raise LifecycleBlocked("Authenticated coordination read failed")
+            data = response.read(1048577)
+            if len(data) > 1048576:
+                raise LifecycleBlocked("Coordination record exceeds its bounded schema")
+            document = json.loads(data, object_pairs_hook=unique, parse_constant=reject_constant)
+    except (urllib.error.URLError, UnicodeError, ValueError, OSError):
+        raise LifecycleBlocked("Authenticated coordination service is unavailable") from None
+    if not isinstance(document, dict):
+        raise LifecycleBlocked("Coordination record must be an object")
+    return document
+
+
+class AzureOwnerReader:
+    """No local cache/fallback; the VM has control-container read permission only."""
+
+    def __init__(
+        self, storage_name: str, request: Callable = read_json_url,
+        clock: Callable = lambda: datetime.now(timezone.utc),
+    ):
+        if not re.fullmatch(r"[a-z0-9]{3,24}", storage_name):
+            raise LifecycleBlocked("Explicit valid coordination storage account required")
+        self.storage_name, self.request, self.clock = storage_name, request, clock
+
+    def read(self) -> dict:
+        token = self.request(
+            "http://169.254.169.254/metadata/identity/oauth2/token"
+            "?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F",
+            {"Metadata": "true"},
+        ).get("access_token")
+        if not isinstance(token, str) or not token or "\r" in token or "\n" in token:
+            raise LifecycleBlocked("Managed identity authorization is unavailable")
+        owner = self.request(
+            f"https://{self.storage_name}.blob.core.windows.net/control/owner.json",
+            {
+                "Authorization": f"Bearer {token}", "x-ms-version": "2023-11-03",
+                "Cache-Control": "no-cache",
+            },
+        )
+        # This timestamp describes a successful authenticated read, not the
+        # last hourly controller edit or a stale file's modification time.
+        owner["observed_at"] = self.clock().isoformat()
+        return owner
+
+    async def __call__(self) -> dict:
+        import asyncio
+
+        return await asyncio.to_thread(self.read)

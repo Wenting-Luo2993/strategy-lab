@@ -1,6 +1,12 @@
 """Unit tests for Interactive Brokers API error handling."""
 
 import pytest
+import asyncio
+from dataclasses import replace
+from datetime import timedelta
+from types import SimpleNamespace
+
+from vibe.trading_bot.brokers.base import BrokerOrder
 
 from vibe.trading_bot.brokers.interactive_brokers import (
     IBOperatorActionRequired,
@@ -154,3 +160,203 @@ async def test_reconnect_fails_closed_when_execution_sync_fails(
     assert api.ib.attempts == 3
     assert api.ib.reconciliations == 3
     assert not api.ib.isConnected()
+
+
+class AccountBoundIB(ReconnectingIB):
+    def __init__(self):
+        super().__init__()
+        self.connected = True
+        self.accounts = ["DU-SYNTHETIC"]
+        self.placed = []
+        self.next_id = 100
+        self.client = SimpleNamespace(getReqId=self.get_request_id)
+
+    def get_request_id(self):
+        self.next_id += 1
+        return self.next_id
+
+    def managedAccounts(self):
+        return self.accounts
+
+    def placeOrder(self, contract, order):
+        if not order.orderId:
+            order.orderId = self.get_request_id()
+        self.placed.append(order)
+        return SimpleNamespace(order=order)
+
+
+@pytest.fixture
+def account_bound_api(monkeypatch, tmp_path):
+    import vibe.trading_bot.brokers.interactive_brokers as ib_module
+
+    monkeypatch.setattr(ib_module, "IB", AccountBoundIB)
+    return InteractiveBrokersAPI(
+        account_id="DU-SYNTHETIC", execution_db_path=str(tmp_path / "executions.db"),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["market", "limit", "stop"])
+async def test_regular_orders_bind_actual_account(account_bound_api, kind):
+    api = account_bound_api
+    order = BrokerOrder(
+        "QQQ", "buy", 1, order_type=kind, limit_price=100, stop_price=101,
+    )
+    order_id = await api.submit_order(order, qualified_contract=object())
+    assert api.ib.placed[0].account == "DU-SYNTHETIC"
+    assert api.get_submitted_order(order_id).account_id == "DU-SYNTHETIC"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [1, 2])
+async def test_every_bracket_and_oca_leg_binds_account(account_bound_api, count):
+    api = account_bound_api
+    brackets = [
+        (
+            BrokerOrder("QQQ", side, 1, "stop", stop_price=101, oca_group="synthetic"),
+            BrokerOrder("QQQ", "sell" if side == "buy" else "buy", 1, "stop", stop_price=99),
+        )
+        for side in ["buy", "sell"][:count]
+    ]
+    ids = await api.submit_oca_brackets(brackets, qualified_contract=object())
+    assert len(ids) == count
+    assert all(order.account == "DU-SYNTHETIC" for order in api.ib.placed)
+    assert all(order.ocaGroup == "" for order in api.ib.placed[1::2])
+    assert all(order.parentId for order in api.ib.placed[1::2])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("accounts", [[], ["DU-OTHER"], [""]])
+@pytest.mark.parametrize("bracket", [False, True])
+async def test_invisible_expected_account_prevents_any_transmission(
+    account_bound_api, accounts, bracket,
+):
+    api = account_bound_api
+    api.ib.accounts = accounts
+    entry = BrokerOrder("QQQ", "buy", 1)
+    with pytest.raises(RuntimeError, match="Expected IB account"):
+        if bracket:
+            await api.submit_oca_brackets(
+                [(entry, BrokerOrder("QQQ", "sell", 1, "stop", stop_price=99))],
+                qualified_contract=object(),
+            )
+        else:
+            await api.submit_order(entry, qualified_contract=object())
+    assert api.ib.placed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["position", "option", "pending_cancel", "other_client", "commission", "unknown_position", "unknown_order"])
+async def test_fresh_shutdown_blocks_exposure_and_incomplete_identity(
+    account_bound_api, failure, monkeypatch,
+):
+    api = account_bound_api
+    positions = []
+    trades = []
+    executions = []
+    if failure in {"position", "option", "unknown_position"}:
+        positions = [SimpleNamespace(
+            account=None if failure == "unknown_position" else "DU-SYNTHETIC",
+            position=0.5, contract=SimpleNamespace(secType="OPT" if failure == "option" else "STK"),
+        )]
+    elif failure in {"pending_cancel", "other_client", "unknown_order"}:
+        trades = [SimpleNamespace(
+            order=SimpleNamespace(
+                account=None if failure == "unknown_order" else "DU-SYNTHETIC",
+                clientId=202 if failure == "other_client" else 201,
+            ),
+            orderStatus=SimpleNamespace(status="PendingCancel"),
+        )]
+    else:
+        executions = [{"account_id": "DU-SYNTHETIC", "commission": None}]
+
+    async def request_positions():
+        return positions
+
+    async def request_orders():
+        return trades
+
+    api.ib.reqPositionsAsync = request_positions
+    api.ib.reqAllOpenOrdersAsync = request_orders
+    monkeypatch.setattr(api, "list_durable_executions", lambda: executions)
+    if failure.startswith("unknown"):
+        with pytest.raises(RuntimeError, match="visibility is incomplete"):
+            await api.get_fresh_shutdown_observation()
+    else:
+        observation = await api.get_fresh_shutdown_observation()
+        assert not observation.flat_and_settled
+        with pytest.raises(RuntimeError, match="unsafe"):
+            api.assert_shutdown_observation_current(observation)
+    assert api.ib.placed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["timeout", "missing", "disconnect", "late_event"])
+async def test_shutdown_queries_fail_closed(account_bound_api, failure):
+    api = account_bound_api
+    api.account_data_timeout_seconds = 0.01
+
+    async def positions():
+        if failure == "timeout":
+            await asyncio.Event().wait()
+        return None if failure == "missing" else []
+
+    async def orders():
+        if failure == "disconnect":
+            api.ib.connected = False
+            api._handle_ib_disconnect()
+        if failure == "late_event":
+            api._record_broker_event()
+        return []
+
+    api.ib.reqPositionsAsync = positions
+    api.ib.reqAllOpenOrdersAsync = orders
+    with pytest.raises((RuntimeError, TimeoutError)):
+        await api.get_fresh_shutdown_observation()
+
+
+@pytest.mark.asyncio
+async def test_safe_fresh_observation_ignores_local_cache_but_expires_on_any_event(account_bound_api):
+    api = account_bound_api
+    api.ib.positions = lambda: [SimpleNamespace(account="DU-SYNTHETIC", position=9)]
+
+    async def fresh_positions():
+        return [SimpleNamespace(account="DU-OTHER", position=10)]
+
+    async def fresh_orders():
+        return []
+
+    api.ib.reqPositionsAsync = fresh_positions
+    api.ib.reqAllOpenOrdersAsync = fresh_orders
+    observation = await api.get_fresh_shutdown_observation()
+    api.assert_shutdown_observation_current(observation)
+    with pytest.raises(RuntimeError, match="stale"):
+        api.assert_shutdown_observation_current(
+            replace(observation, observed_at=observation.observed_at - timedelta(seconds=6)),
+        )
+    api._record_broker_event()
+    with pytest.raises(RuntimeError, match="invalidated"):
+        api.assert_shutdown_observation_current(observation)
+    assert api.execution_store.list_submitted_orders() == []
+
+
+@pytest.mark.asyncio
+async def test_missing_summary_account_is_not_success_shaped(account_bound_api):
+    async def summary(account):
+        return [SimpleNamespace(account="DU-OTHER")]
+
+    api = account_bound_api
+    api.ib.accountSummaryAsync = summary
+    with pytest.raises(RuntimeError, match="account summary"):
+        await api.get_account_info()
+
+
+@pytest.mark.asyncio
+async def test_conflicting_order_account_rejected_before_placing(account_bound_api):
+    api = account_bound_api
+    with pytest.raises(ValueError, match="Order account"):
+        await api.submit_order(
+            BrokerOrder("QQQ", "buy", 1, account_id="DU-OTHER"),
+            qualified_contract=object(),
+        )
+    assert api.ib.placed == []
