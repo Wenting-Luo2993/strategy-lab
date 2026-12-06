@@ -3167,7 +3167,19 @@ completed successfully at full revision
 1 warning and 1281 runtime checks/34 warnings, no skips. Shell syntax,
 ShellCheck, dummy-secret Compose and the full build-only image passed:
 `sha256:80adba90a5082d3bad64870be8673defbe163f494b9155050023eb1a17eda1a5`.
-No image was started. Independent bounded review is pending.
+No image was started. The coordinator accepted the bounded constructor-parent
+stage at `73aacb0ce29ba4b42c1f8befba99091ba6f19039` and verified
+canonical-only `880718f4f3825c993c66ced1998f36782d8245ff`. It independently
+reproduced the prior `223ccd` constructor-parent foreign-write/known-closure
+diagnostic and original-parent positive with actual native IO. It independently
+passed 20 exact native cases: all 10 new helper cases and 10 existing rotation/
+console, timeout/cancel, entry/exit success/EIO and invalid-count controls,
+using actual fixture/request/parameter dispatch, not whole-module SDK/bootstrap.
+Its initial runner double-fixture mkdir setup error was corrected with one
+activation; the final 20 passes are not a product failure. Three new actual SDK
+owner/disposer cases remain read/exact-CI evidence. Child native/Windows/focused
+scopes, independent native execution and personally inspected exact CI remain
+distinct. This acceptance does not include the recovered-logging work below.
 
 This stage binds a constructor-owned parent only. Existing logging configuration
 still creates directories by pathname before selected construction; no original
@@ -3195,6 +3207,57 @@ Native 5-case diagnostic passes after correcting a missing imported test fixture
 borrowed-root FDs, routes and temporary native histories were cleaned.
 This is reported preparation/factory evidence, not independent review or a
 recovered-logging implementation. No operational action.
+
+The current batch extends only original recovered logging root/parent/first-file
+authority and selected CLI/factory/application integration. `bind_logging()`
+retains the original verified log-root descriptor, initial directory identity
+and immutable known-file signatures. It rechecks immediate namespace membership
+and original known-file native readback rather than adopting a new candidate.
+Root-level development logs and one direct environment directory are supported;
+other directories are explicitly refused. Before configuring file routes the CLI
+obtains that binding; binding failure closes bootstrap work without calling the
+logging factory or orchestrator.
+
+The factory delegates namespace construction to the selected handler. No
+pre-factory pathname mkdir occurs for bound logging; legacy/unbound creation and
+standard JSON/console/rotation defaults are preserved. The constructor opens or
+duplicates through the borrowed original root, owns its directory handle and
+checks initial active-file signature before append. Missing known history,
+equal/different replacements or an unadopted file refuse without writing.
+An absent active log may exclusively seed. A genuinely absent environment
+directory may exclusively initialize under the original root with mode0700 and
+parent fsync; existing unadopted directories cannot be normalized or retried as
+fresh history. Owned FDs close on refusal or positive joining, while the original
+borrowed recovery root remains usable.
+
+Application shutdown freezes the original recovery binding. Two actual SDK
+controls use a normally constructed native bound handler and refuse replaced
+recovery ownership before disposal, including during a real pending writer.
+Windows retains separate unbound owner controls, not native recovery evidence.
+Production binding construction asserts UID1000 before substituting only the
+native test-process UID in fixtures; this is not commissioning or a UID waiver.
+Existing logging-state restoration is shared with the native factory tests so
+configuration/route changes do not leak into other tests.
+
+Twenty added cases cover 10 actual preparation/factory initial-root/directory/
+file/namespace boundaries, four constructor first-file refusals, three original
+borrowed-root acquisition/FD-lifetime controls, two application recovery-owner
+controls and one CLI pre-factory refusal. Native focused logging/CLI passes
+72/no skips (46 warnings). Final full native source/bootstrap/logging/shared-
+indicator plus 33 existing durable helpers passes 391/no skips (341 warnings);
+Windows source scope passes 192/166 native-only skips (243 warnings).
+These are 20 added cases, not 391 new tests. Exact committed build-only CI and
+the requested integrated batch review remain pending.
+
+This is initial recovered log binding, not subsequent external-file record
+continuity, complete logging inventory/latest projection, fsync log durability,
+signed/arbitrary-tamper provenance or complete tree/snapshot coverage. Complete
+cache/deployment/Gateway/external source coverage, consistent private bot/Gateway
+backup before SDK, receipt/controller integration, CAD/replay and all operational
+gates remain unfinished. At this batch's committed handoff implementation/audits
+stop for one integrated coordinator review and a frozen finite launch-blocker
+list; no follow-on stage is started. This changes workflow only, not safety or
+main/resource/private/source/broker/host/session/arming permissions.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -3244,7 +3307,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances preserved. Corrected indicator inventory/known-IO continuity067c25e independently accepted with67 native helper/source cases and8 actual prior-head failures; exact47714468892 success280/1268/no skips/full build-only image retained. Historical false inventory7/8 and all earlier incompatible/stalled/native guard diagnostics remain in canonical evidence, separate from final passing scopes. New constructor-owned POSIX logging parent/relative IO/disposer73aacb0ce29ba4b42c1f8befba99091ba6f19039 passes371 native/no skips including33 durable helpers; Windows189/149 native-only skips;13 added cases, exact47716621738 success280/1281/no skips/full build-only image; independent bounded review pending. Initial focused2failed/34passed/1error were test assertion/original-disposer cleanup defects corrected without weakening refusal. Separate5-case actual preparation/factory diagnostic confirms original recovered log authority is not passed into current factory; four foreign candidates still write/join known-only sources, not verified recovered inventory. Recovered logging/cache/deployment/Gateway/external-source inventory, unknown indicator entries/unbound mode and snapshot-time immutability/latest projection remain unverified. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances preserved; indicator067c25e accepted with67 independent native cases/exact47714468892. Constructor logging-parent73aacb0 accepted with20 independent native cases/exact47716621738 success280/1281/no skips. Canonical historical failure/diagnostic scopes retained separately. Current batch is original recovered logging root/parent/first-file binding and selected CLI/factory/application-owner integration only:391 native/no skips including33 durable helpers, Windows192/166 native-only skips,20 added cases; exact committed CI/integrated review pending. After existing validation/committed handoff stop implementation/audits for one integrated review and a frozen finite launch-blocker list, not another fine-grained stage. Logging known-IO continuity/inventory/durability/latest projection, cache/deployment/Gateway/external source and complete snapshot coverage remain unverified. Backup-before-SDK, consistent private bot/Gateway backup, receipts/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

@@ -11,7 +11,7 @@ from typing import Optional
 
 import click
 
-from vibe.trading_bot.config.logging_config import setup_logging, setup_owned_logging
+from vibe.trading_bot.config.logging_config import get_log_directory, setup_logging, setup_owned_logging
 from vibe.trading_bot.config.settings import get_settings
 from vibe.trading_bot.brokers.interactive_brokers import IBConnectionFailed, IBOperatorActionRequired
 from vibe.trading_bot.core.orchestrator import TradingOrchestrator
@@ -64,6 +64,7 @@ class TradingBotCLI:
             else:
                 self.logging_source = setup_owned_logging(
                     level=self.settings.log_level, environment=self.settings.environment,
+                    recovery=self.azure_runtime.bind_logging(get_log_directory(self.settings.environment)),
                 )
         except Exception as error:
             if self.azure_runtime is None:

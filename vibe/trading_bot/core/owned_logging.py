@@ -1,4 +1,4 @@
-"""Join known logging calls and handles, not recovered-file or snapshot provenance."""
+"""Owned logging IO and initial recovery authority, not snapshot certification."""
 
 from __future__ import annotations
 
@@ -11,12 +11,14 @@ import stat
 import sys
 import threading
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Callable
 
 from vibe.trading_bot.core.durable_files import DurableFileError, _require_directory, _signature
 from vibe.trading_bot.data.owned_work import OwnedSourceWork
+from vibe.trading_bot.core.recovery_sets import MAX_COMPONENTS
 
 
 def _require_close_timeout(timeout_seconds: float) -> None:
@@ -27,8 +29,79 @@ def _require_close_timeout(timeout_seconds: float) -> None:
         raise ValueError("Logging close requires a finite positive timeout")
 
 
+@dataclass(frozen=True)
+class LoggingRecoveryBinding:
+    directory: Path
+    root: Path
+    root_descriptor: int
+    root_identity: tuple[int, int]
+    directory_identity: tuple[int, int] | None
+    files: tuple[tuple[str, tuple[int, int, int, int, int]], ...]
+    expected_uid: int
+
+    def __post_init__(self) -> None:
+        if (
+            self.root != self.root.absolute() or self.directory != self.directory.absolute()
+            or (self.directory != self.root and self.directory.parent != self.root)
+            or type(self.root_descriptor) is not int or self.root_descriptor < 0
+            or type(self.expected_uid) is not int or self.expected_uid < 0
+            or type(self.root_identity) is not tuple
+            or type(self.files) is not tuple or len(self.files) > MAX_COMPONENTS
+            or (self.directory_identity is None and (self.files or self.directory == self.root))
+        ):
+            raise ValueError("Unsupported recovered logging binding")
+        for identity in (self.root_identity, self.directory_identity):
+            if identity is not None and (
+                type(identity) is not tuple or len(identity) != 2
+                or any(type(value) is not int or value < 0 for value in identity)
+            ):
+                raise ValueError("Unsupported recovered logging directory identity")
+        names = set()
+        for name, signature in self.files:
+            if (
+                not isinstance(name, str) or not name or Path(name).name != name
+                or "\\" in name
+                or name in {".", ".."} or name in names
+                or type(signature) is not tuple or len(signature) != 5
+                or any(type(value) is not int for value in signature)
+                or any(value < 0 for value in signature[:3])
+            ):
+                raise ValueError("Unsupported recovered logging file signature")
+            names.add(name)
+
+    def require_root(self) -> None:
+        if os.name != "posix":
+            raise DurableFileError("Recovered logging requires native Linux authority")
+        _require_directory(self.root, self.root_descriptor, self.root_identity)
+        row = os.fstat(self.root_descriptor)
+        if row.st_uid != self.expected_uid or stat.S_IMODE(row.st_mode) & 0o022:
+            raise DurableFileError("Restricted recovered logging root required")
+
+    def require_directory(self, descriptor: int, identity: tuple[int, int]) -> None:
+        self.require_root()
+        if self.directory_identity is not None and identity != self.directory_identity:
+            raise DurableFileError("Original recovered logging directory required")
+        _require_directory(self.directory, descriptor, identity)
+        named = (
+            os.fstat(self.root_descriptor) if self.directory == self.root else os.stat(
+                self.directory.name, dir_fd=self.root_descriptor, follow_symlinks=False,
+            )
+        )
+        if (
+            (named.st_dev, named.st_ino) != identity or named.st_dev != self.root_identity[0]
+            or named.st_uid != self.expected_uid or stat.S_IMODE(named.st_mode) & 0o022
+        ):
+            raise DurableFileError("Logging directory is outside its original recovered root")
+
+    def signature(self, name: str) -> tuple[int, int, int, int, int] | None:
+        return next((signature for selected, signature in self.files if selected == name), None)
+
+
 class OwnedRotatingFileHandler(RotatingFileHandler):
-    def __init__(self, filename: str, *, maxBytes: int, backupCount: int):
+    def __init__(
+        self, filename: str, *, maxBytes: int, backupCount: int,
+        recovery: LoggingRecoveryBinding | None = None,
+    ):
         self._initializing = True
         self._source_work = self._work_owner = OwnedSourceWork()
         self._calls = self._context_owner = threading.local()
@@ -38,9 +111,42 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
         self._disposed = False
         self._directory = self._directory_owner = None
         self._directory_handles = self._directory_handles_owner = ExitStack()
+        self._recovery = self._recovery_owner = recovery
         self.stream = None
         try:
-            if os.name == "posix":
+            if recovery is not None:
+                if (
+                    type(recovery) is not LoggingRecoveryBinding
+                    or recovery.directory != Path(filename).absolute().parent
+                ):
+                    raise DurableFileError("Original recovered logging parent required")
+                recovery.require_root()
+                if recovery.directory_identity is None:
+                    os.mkdir(recovery.directory.name, 0o700, dir_fd=recovery.root_descriptor)
+                    recovery.require_root()
+                    os.fsync(recovery.root_descriptor)
+                    recovery.require_root()
+                descriptor = (
+                    os.dup(recovery.root_descriptor) if recovery.directory == recovery.root
+                    else os.open(
+                        recovery.directory.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                        dir_fd=recovery.root_descriptor,
+                    )
+                )
+                self._directory_handles_owner.callback(os.close, descriptor)
+                row = os.fstat(descriptor)
+                identity = (
+                    recovery.directory_identity if recovery.directory_identity is not None
+                    else (row.st_dev, row.st_ino)
+                )
+                recovery.require_directory(descriptor, identity)
+                if recovery.directory_identity is None and os.listdir(descriptor):
+                    raise DurableFileError("New logging directory contains unadopted history")
+                self._directory = self._directory_owner = (
+                    recovery.directory, descriptor, identity, recovery.expected_uid,
+                )
+                self._require_directory_owner()
+            elif os.name == "posix":
                 parent = Path(filename).absolute().parent
                 row = parent.lstat()
                 descriptor = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -52,9 +158,11 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
             super().__init__(filename, maxBytes=maxBytes, backupCount=backupCount)
         except BaseException:
             stream = getattr(self, "stream", None)
-            if stream is not None:
-                stream.close()
-            self._directory_handles_owner.close()
+            try:
+                if stream is not None:
+                    stream.close()
+            finally:
+                self._directory_handles_owner.close()
             raise
         self._lock_owner = self.lock
         self._configuration = self._configuration_owner = (
@@ -82,6 +190,7 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
         if (
             self._directory is not self._directory_owner
             or self._directory_handles is not self._directory_handles_owner
+            or self._recovery is not self._recovery_owner
         ):
             self._work_owner.mark_failed()
             raise RuntimeError("Logging directory ownership changed")
@@ -89,6 +198,8 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
             return
         parent, descriptor, identity, uid = self._directory_owner
         try:
+            if self._recovery_owner is not None:
+                self._recovery_owner.require_directory(descriptor, identity)
             _require_directory(parent, descriptor, identity)
             row = os.fstat(descriptor)
             if row.st_uid != uid or stat.S_IMODE(row.st_mode) & 0o022:
@@ -108,6 +219,7 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
             or self._stream_owner is not self._stream_reference
             or self._directory is not self._directory_owner
             or self._directory_handles is not self._directory_handles_owner
+            or self._recovery is not self._recovery_owner
             or type(self._active_calls) is not int or self._active_calls < 0
             or self._configuration != (
                 self.baseFilename, self.mode, self.encoding, self.errors, self.delay,
@@ -189,6 +301,14 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
             except FileNotFoundError:
                 named = None
                 flags |= os.O_CREAT | os.O_EXCL
+            expected = None
+            if self._initializing and self._recovery_owner is not None:
+                expected = self._recovery_owner.signature(filename.name)
+                if (
+                    (named is None) != (expected is None)
+                    or (named is not None and _signature(named) != expected)
+                ):
+                    raise DurableFileError("Initial logging file differs from recovered history")
             descriptor = os.open(filename.name, flags, 0o600, dir_fd=directory)
             try:
                 row = os.fstat(descriptor)
@@ -196,6 +316,7 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
                     not stat.S_ISREG(row.st_mode) or row.st_nlink != 1
                     or row.st_uid != self._directory_owner[3] or stat.S_IMODE(row.st_mode) & 0o022
                     or (named is not None and _signature(row) != _signature(named))
+                    or (expected is not None and _signature(row) != expected)
                 ):
                     raise RuntimeError("Logging opened candidate ownership changed")
                 self._require_directory_owner()

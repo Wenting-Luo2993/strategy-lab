@@ -33,7 +33,7 @@ from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublishe
 from vibe.common.indicators.engine import IncrementalIndicatorEngine, IndicatorState
 from vibe.trading_bot.core import owned_indicator_state as indicator_module
 from vibe.trading_bot.core import durable_files
-from vibe.trading_bot.core.owned_logging import OwnedLoggingSource, OwnedRotatingFileHandler
+from vibe.trading_bot.core.owned_logging import LoggingRecoveryBinding, OwnedLoggingSource, OwnedRotatingFileHandler
 from vibe.trading_bot.core import owned_logging as logging_module
 
 
@@ -255,6 +255,135 @@ async def test_native_logging_parent_disposal_failure_cannot_gain_closure_on_ret
     finally:
         actual_close()
         handler._disposed = True
+
+
+@pytest.fixture
+def recovered_logging_owner(logging_source):
+    previous, output = logging_source
+    root = logging.getLogger()
+    path = Path(previous.handler.baseFilename)
+    root.removeHandler(previous.handler)
+    previous.handler.close()
+    with ExitStack() as handles:
+        descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        handles.callback(os.close, descriptor)
+        row = os.fstat(descriptor)
+        binding = LoggingRecoveryBinding(
+            path.parent, path.parent, descriptor, (row.st_dev, row.st_ino), (row.st_dev, row.st_ino),
+            ((path.name, durable_files._signature(path.stat())),), os.getuid(),
+        )
+        handler = OwnedRotatingFileHandler(str(path), maxBytes=64, backupCount=5, recovery=binding)
+        root.addHandler(handler)
+        source = OwnedLoggingSource(handler)
+        try:
+            yield source, output
+        finally:
+            root.removeHandler(handler)
+            handler.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered logging first-file authority")
+@pytest.mark.parametrize("change", ["identical", "different", "missing", "unadopted"])
+async def test_recovered_logging_constructor_refuses_changed_missing_or_unadopted_file(
+    logging_source, tmp_path, change,
+):
+    root, directory = tmp_path / "recovered-logs", tmp_path / "recovered-logs" / "production"
+    directory.mkdir(parents=True)
+    path, retained = directory / "trading_bot.log", tmp_path / "original-active.log"
+    path.write_bytes(b"original retained history\n")
+    with ExitStack() as handles:
+        descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        handles.callback(os.close, descriptor)
+        row, parent = os.fstat(descriptor), directory.stat()
+        binding = LoggingRecoveryBinding(
+            directory, root, descriptor, (row.st_dev, row.st_ino), (parent.st_dev, parent.st_ino),
+            () if change == "unadopted" else ((path.name, durable_files._signature(path.stat())),),
+            os.getuid(),
+        )
+        original = path.read_bytes()
+        if change != "unadopted":
+            path.rename(retained)
+            if change != "missing":
+                path.write_bytes(original if change == "identical" else b"foreign history\n")
+        history = {item: item.read_bytes() for item in tmp_path.rglob("*") if item.is_file()}
+        with pytest.raises(durable_files.DurableFileError, match="recovered history"):
+            OwnedRotatingFileHandler(str(path), maxBytes=64, backupCount=5, recovery=binding)
+        assert {item: item.read_bytes() for item in tmp_path.rglob("*") if item.is_file()} == history
+        assert os.fstat(descriptor)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native borrowed recovered logging root")
+@pytest.mark.parametrize("change", ["intact", "foreign_dup", "restored_root"])
+async def test_recovered_logging_root_acquisition_retains_original_borrowed_authority(
+    logging_source, tmp_path, monkeypatch, change,
+):
+    previous, _ = logging_source
+    root = tmp_path / "recovered-logs"
+    root.mkdir()
+    path = root / "trading_bot.log"
+    path.write_bytes(b"original retained history\n")
+    foreign, displaced = tmp_path / "foreign-logs", tmp_path / "original-logs"
+    shutil.copytree(root, foreign)
+    history = (foreign / path.name).read_bytes()
+    with ExitStack() as handles:
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        handles.callback(os.close, root_fd)
+        row = os.fstat(root_fd)
+        binding = LoggingRecoveryBinding(
+            root, root, root_fd, (row.st_dev, row.st_ino), (row.st_dev, row.st_ino),
+            ((path.name, durable_files._signature(path.stat())),), os.getuid(),
+        )
+        acquired, actual_dup = [], os.dup
+
+        def duplicate(descriptor):
+            if descriptor != root_fd:
+                return actual_dup(descriptor)
+            if change == "foreign_dup":
+                owned = os.open(foreign, os.O_RDONLY | os.O_DIRECTORY)
+            elif change == "restored_root":
+                root.rename(displaced)
+                foreign.rename(root)
+                try:
+                    owned = actual_dup(descriptor)
+                finally:
+                    root.rename(foreign)
+                    displaced.rename(root)
+            else:
+                owned = actual_dup(descriptor)
+            acquired.append(owned)
+            return owned
+
+        monkeypatch.setattr(logging_module.os, "dup", duplicate)
+        if change == "foreign_dup":
+            with pytest.raises(durable_files.DurableFileError, match="authority"):
+                OwnedRotatingFileHandler(str(path), maxBytes=64, backupCount=5, recovery=binding)
+            with pytest.raises(OSError) as closed:
+                os.fstat(acquired[0])
+            assert closed.value.errno == errno.EBADF
+            assert path.read_bytes() == history
+        else:
+            handler = OwnedRotatingFileHandler(str(path), maxBytes=64, backupCount=5, recovery=binding)
+            logging.getLogger().removeHandler(previous.handler)
+            previous.handler.close()
+            logging.getLogger().addHandler(handler)
+            source = OwnedLoggingSource(handler)
+            stream_fd = handler.stream.fileno()
+            try:
+                handler.handle(logging.makeLogRecord({"msg": "owned recovered write"}))
+                await source.close(1)
+                source.assert_closed()
+                for descriptor in (acquired[0], stream_fd):
+                    with pytest.raises(OSError) as closed:
+                        os.fstat(descriptor)
+                    assert closed.value.errno == errno.EBADF
+                assert b"owned recovered write" in path.read_bytes()
+            finally:
+                logging.getLogger().removeHandler(handler)
+                handler.close()
+        assert (foreign / path.name).read_bytes() == history
+        assert os.fstat(root_fd)
 
 
 @pytest.mark.asyncio
@@ -629,13 +758,15 @@ async def test_actual_sdk_stop_refuses_legacy_log_writer_before_disposal(fixture
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["none", "source", "route", "lock", "directory", "directory_disposer"])
+@pytest.mark.parametrize("change", ["none", "source", "route", "lock", "directory", "directory_disposer", "recovery"])
 async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal(
-    fixture, monkeypatch, tmp_path, logging_source, change,
+    fixture, monkeypatch, tmp_path, logging_source, change, request,
 ):
     from vibe.tests.trading_bot.test_azure_session import actual_stop_driver
 
     driver, runtime, broker, transport, _ = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    if change == "recovery" and os.name == "posix":
+        logging_source = request.getfixturevalue("recovered_logging_owner")
     source, output = logging_source
     driver.logging_source = source
     descriptor = source.handler.stream.fileno()
@@ -643,6 +774,7 @@ async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal
     original_lock = source.handler.lock
     original_directory = source.handler._directory
     original_disposer = source.handler._directory_handles
+    original_recovery = source.handler._recovery
     parent_descriptor = original_directory[1] if original_directory is not None else None
     replacement_disposer = ExitStack()
     stopping = None
@@ -656,6 +788,8 @@ async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal
         source.handler._directory = object()
     elif change == "directory_disposer":
         source.handler._directory_handles = replacement_disposer
+    elif change == "recovery":
+        source.handler._recovery = object()
     try:
         if change == "none":
             stopping = asyncio.create_task(driver.shutdown())
@@ -689,6 +823,7 @@ async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal
             if change == "directory_disposer":
                 replacement_disposer.close()
             source.handler._directory_handles = original_disposer
+            source.handler._recovery = original_recovery
             if change == "route":
                 logging.getLogger().addHandler(source.handler)
             with pytest.raises(RuntimeError, match="logging|Logging"):
@@ -700,6 +835,7 @@ async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal
         if change == "directory_disposer":
             replacement_disposer.close()
         source.handler._directory_handles = original_disposer
+        source.handler._recovery = original_recovery
         transport.finish()
         if driver._shutdown_task is not None:
             await asyncio.gather(driver._shutdown_task, return_exceptions=True)
@@ -1245,17 +1381,20 @@ def test_recovered_indicator_first_directory_failure_retains_history_and_closes_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["source", "runtime", "directory_disposer"])
+@pytest.mark.parametrize("change", ["source", "runtime", "directory_disposer", "recovery"])
 async def test_actual_sdk_logging_join_rechecks_original_application_before_native_disposal(
-    fixture, monkeypatch, tmp_path, logging_source, change,
+    fixture, monkeypatch, tmp_path, logging_source, change, request,
 ):
     from vibe.tests.trading_bot.test_azure_session import actual_stop_driver
 
     driver, runtime, broker, transport, _ = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    if change == "recovery" and os.name == "posix":
+        logging_source = request.getfixturevalue("recovered_logging_owner")
     source, _ = logging_source
     driver.logging_source = source
     original_disposer, replacement_disposer = source.handler._directory_handles, ExitStack()
     original_directory = source.handler._directory_owner
+    original_recovery = source.handler._recovery
     for name, logger in logging.root.manager.loggerDict.copy().items():
         if isinstance(logger, logging.Logger) and name.startswith(("vibe.", "ib_insync.")):
             monkeypatch.setattr(logger, "disabled", True)
@@ -1289,8 +1428,10 @@ async def test_actual_sdk_logging_join_rechecks_original_application_before_nati
             driver.logging_source = None
         elif change == "runtime":
             driver.azure_runtime = None
-        else:
+        elif change == "directory_disposer":
             source.handler._directory_handles = replacement_disposer
+        else:
+            source.handler._recovery = object()
         with pytest.raises(RuntimeError, match="ownership"):
             await asyncio.wait_for(stopping, 1)
         assert broker.ib.isConnected() and not transport.close_started.is_set()
@@ -1300,6 +1441,7 @@ async def test_actual_sdk_logging_join_rechecks_original_application_before_nati
             assert (row.st_dev, row.st_ino) == original_directory[2]
         driver.logging_source, driver.azure_runtime = source, runtime
         source.handler._directory_handles = original_disposer
+        source.handler._recovery = original_recovery
         release.set()
         await writer
         with pytest.raises(RuntimeError):
@@ -1308,6 +1450,7 @@ async def test_actual_sdk_logging_join_rechecks_original_application_before_nati
     finally:
         driver.logging_source, driver.azure_runtime = source, runtime
         source.handler._directory_handles = original_disposer
+        source.handler._recovery = original_recovery
         replacement_disposer.close()
         release.set()
         await asyncio.gather(*(item for item in (writer, stopping) if item is not None), return_exceptions=True)

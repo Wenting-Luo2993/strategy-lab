@@ -210,30 +210,35 @@ class TestJSONFormatter:
         assert data["meta"]["number"] == 42
 
 
+@pytest.fixture
+def restored_logging():
+    root = logging.getLogger()
+    vibe_logger = logging.getLogger("vibe")
+    root_state = (list(root.handlers), root.level)
+    vibe_state = (
+        list(vibe_logger.handlers),
+        vibe_logger.level,
+        vibe_logger.propagate,
+        vibe_logger.disabled,
+    )
+    yield
+    saved_handlers = set(root_state[0] + vibe_state[0])
+    for handler in set(root.handlers + vibe_logger.handlers) - saved_handlers:
+        handler.close()
+    root.handlers = root_state[0]
+    root.setLevel(root_state[1])
+    vibe_logger.handlers = vibe_state[0]
+    vibe_logger.setLevel(vibe_state[1])
+    vibe_logger.propagate = vibe_state[2]
+    vibe_logger.disabled = vibe_state[3]
+
+
 class TestLoggingConfig:
     """Tests for logging configuration."""
 
     @pytest.fixture(autouse=True)
-    def restore_logging_state(self):
-        root = logging.getLogger()
-        vibe_logger = logging.getLogger("vibe")
-        root_state = (list(root.handlers), root.level)
-        vibe_state = (
-            list(vibe_logger.handlers),
-            vibe_logger.level,
-            vibe_logger.propagate,
-            vibe_logger.disabled,
-        )
-        yield
-        saved_handlers = set(root_state[0] + vibe_state[0])
-        for handler in set(root.handlers + vibe_logger.handlers) - saved_handlers:
-            handler.close()
-        root.handlers = root_state[0]
-        root.setLevel(root_state[1])
-        vibe_logger.handlers = vibe_state[0]
-        vibe_logger.setLevel(vibe_state[1])
-        vibe_logger.propagate = vibe_state[2]
-        vibe_logger.disabled = vibe_state[3]
+    def restore_logging_state(self, restored_logging):
+        pass
 
     def test_get_logging_config(self, tmp_path):
         """Test getting logging configuration."""

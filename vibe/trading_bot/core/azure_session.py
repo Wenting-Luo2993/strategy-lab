@@ -25,6 +25,7 @@ from vibe.trading_bot.core.durable_files import (
     DurableFileBinding, DurableFileError, _require_directory, read_regular_file,
 )
 from vibe.trading_bot.core.owned_indicator_state import IndicatorRecoveryBinding
+from vibe.trading_bot.core.owned_logging import LoggingRecoveryBinding
 from vibe.trading_bot.core.recovery_sets import (
     MAX_COMPONENTS, MAX_MANIFEST_BYTES, VerifiedRecoverySets, parse_manifest,
 )
@@ -183,6 +184,7 @@ class AzureSessionRuntime:
         self._store_bindings: dict[Path, SQLiteFileBinding] = {}
         self._state_bindings: dict[Path, DurableFileBinding] = {}
         self._indicator_bindings: dict[Path, IndicatorRecoveryBinding] = {}
+        self._logging_bindings: dict[Path, LoggingRecoveryBinding] = {}
         self._work: set[asyncio.Task] = set()
         self._stopping = False
         self._entry_close_requested = False
@@ -748,6 +750,71 @@ class AzureSessionRuntime:
             return binding
         except (DurableFileError, OSError):
             raise LifecycleBlocked("Recovered indicator directory/file authority is unavailable") from None
+
+    def bind_logging(self, directory: Path) -> LoggingRecoveryBinding:
+        selected, root = directory.absolute(), ROOTS["logs/trading-bot"]
+        if (
+            self._binding is None or self._stopping or root not in self._roots
+            or (selected != root and selected.parent != root)
+        ):
+            raise LifecycleBlocked("Logging requires its explicitly recovered persistent root")
+        binding = self._logging_bindings.get(selected)
+        if binding is None:
+            root_descriptor, device, inode = self._roots[root]
+            binding = LoggingRecoveryBinding(
+                selected, root, root_descriptor, (device, inode),
+                (device, inode) if selected == root else self._directories.get(selected),
+                tuple(sorted(
+                    (path.name, signature) for path, signature in self._files.items()
+                    if path.parent == selected
+                )), 1000,
+            )
+        try:
+            binding.require_root()
+            if binding.directory_identity is None:
+                try:
+                    os.stat(selected.name, dir_fd=binding.root_descriptor, follow_symlinks=False)
+                except FileNotFoundError:
+                    self._logging_bindings[selected] = binding
+                    return binding
+                raise LifecycleBlocked("Unadopted logging directory cannot be rebound")
+            with ExitStack() as handles:
+                descriptor = (
+                    os.dup(binding.root_descriptor) if selected == root else os.open(
+                        selected.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                        dir_fd=binding.root_descriptor,
+                    )
+                )
+                handles.callback(os.close, descriptor)
+                identity = binding.directory_identity
+                names = sorted(
+                    [name for name, _ in binding.files]
+                    + [path.name for path in self._directories if path.parent == selected]
+                )
+
+                def require_directory():
+                    binding.require_directory(descriptor, identity)
+
+                require_directory()
+                if sorted(os.listdir(descriptor)) != names:
+                    raise LifecycleBlocked("Recovered logging directory contains changed history")
+                for name, signature in binding.files:
+                    row = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+                    if row.st_uid != binding.expected_uid or stat.S_IMODE(row.st_mode) & 0o022:
+                        raise LifecycleBlocked("Recovered logging files require restricted ownership")
+                    actual, _, _ = _file_fingerprint(selected / name, descriptor, require_directory)
+                    if actual != signature:
+                        raise LifecycleBlocked("Recovered logging file authority changed")
+                require_directory()
+                if sorted(os.listdir(descriptor)) != names:
+                    raise LifecycleBlocked("Recovered logging directory changed during binding")
+                for name, signature in binding.files:
+                    if file_signature(os.stat(name, dir_fd=descriptor, follow_symlinks=False)) != signature:
+                        raise LifecycleBlocked("Recovered logging history changed during binding")
+            self._logging_bindings[selected] = binding
+            return binding
+        except (DurableFileError, OSError):
+            raise LifecycleBlocked("Recovered logging root/directory/file authority is unavailable") from None
 
     async def _drain_bootstrap_work(self) -> None:
         pending = tuple(self._work)

@@ -660,10 +660,24 @@ Acquired candidates close on validation or wrapper-construction refusal; the
 original parent and stream descriptors close only after known calls join.
 Substituted directory/disposer owners refuse before SDK disposal, including
 during an actual pending writer. Windows keeps the existing pathname behavior.
-This is constructor-owned parent authority, not a recovered logging-tree binding:
-the factory still creates its log directory by pathname. Recovered namespace/file
-provenance, log durability/inventory/latest projection, external handlers/writers
-and complete snapshot coverage remain unverified. It does not fix the unresolved
+Explicit Azure bootstrap additionally binds the selected log directory to the
+original verified-recovery root descriptor before calling the logging factory.
+`LoggingRecoveryBinding` retains original root/directory identities and initial
+file signatures. Root-level development logs and one direct environment
+subdirectory are supported. Binding rechecks original directory membership and
+known-file readback; the constructor duplicates/opens through that borrowed root,
+never re-adopting a pathname. Missing/changed known active files and unadopted
+existing files refuse before append. An absent active file may be exclusively
+created; a genuinely absent environment directory may be exclusively created
+and parent-flushed with mode0700. An unadopted existing directory cannot seed.
+The selected factory no longer performs a separate pathname mkdir; legacy and
+unbound defaults retain it. Production binding requires UID1000, not a test UID.
+The original recovery owner is retained by application shutdown; substitution
+before/during joining refuses before SDK disposal. Owned directory/stream FDs
+close without disposing the borrowed recovery root.
+This validates initial recovered authority only. Subsequent external file changes,
+log durability/inventory/latest projection, complete recovered/external source
+coverage and private snapshots remain unverified. It does not fix the unresolved
 backup-before-SDK order or certify arbitrary concurrent namespace mutation.
 
 After actual owning-IB terminal projections and real publisher closure, Azure

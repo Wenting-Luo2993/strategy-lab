@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import errno
 import hashlib
 import json
 import os
@@ -22,6 +23,7 @@ import pytest
 from vibe.common.ruleset import RuleSetLoader
 from vibe.tests.trading_bot.test_daily_lifecycle import calendar, fixture, ready_warmup
 from vibe.tests.trading_bot.test_remote_data_publisher import supabase_http
+from vibe.tests.trading_bot.test_config import restored_logging
 from vibe.trading_bot.config.settings import AppSettings
 from vibe.trading_bot.core import azure_session as module
 from vibe.trading_bot.core.azure_coordination import AzureOwnerReader
@@ -3078,6 +3080,87 @@ async def test_inherited_working_entry_is_not_cancelled_or_flattened_at_startup(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered logging factory authority")
+@pytest.mark.parametrize("change", [
+    "intact", "intact_root", "new_active", "new_directory", "foreign_root",
+    "foreign_directory", "identical", "different", "missing", "unknown",
+])
+async def test_prepared_logging_factory_retains_recovered_root_directory_and_first_file(
+    bootstrap, monkeypatch, tmp_path, change, restored_logging,
+):
+    from vibe.trading_bot.config.logging_config import setup_owned_logging
+    from vibe.trading_bot.core.owned_logging import LoggingRecoveryBinding
+    import logging
+
+    root = bootstrap.roots["logs/trading-bot"]
+    directory = root if change == "intact_root" else root / "production"
+    if directory != root and change != "new_directory":
+        directory.mkdir()
+    path = directory / "trading_bot.log"
+    if change not in {"new_active", "new_directory"}:
+        path.write_bytes(b"original recovered log\n")
+    bootstrap.adopt_current_files()
+    runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+
+    def bound(*args):
+        assert args[-1] == 1000
+        return LoggingRecoveryBinding(*args[:-1], os.getuid())
+
+    monkeypatch.setattr(module, "LoggingRecoveryBinding", bound)
+    monkeypatch.chdir(root.parent)
+    source, swapped = None, None
+    foreign, displaced = tmp_path / "foreign-logs", tmp_path / "original-logs"
+    original_root_fd = runtime._roots[root][0]
+    try:
+        if change in {"foreign_root", "foreign_directory"}:
+            swapped = root if change == "foreign_root" else directory
+            shutil.copytree(swapped, foreign)
+            swapped.rename(displaced)
+            foreign.rename(swapped)
+        elif change in {"identical", "different", "missing"}:
+            original = path.read_bytes()
+            path.rename(tmp_path / "original-active.log")
+            if change != "missing":
+                path.write_bytes(original if change == "identical" else b"foreign recovered log\n")
+        elif change == "unknown":
+            (directory / "foreign.log").write_bytes(b"unknown history")
+        if change not in {"intact", "intact_root", "new_active", "new_directory"}:
+            history = {item: item.read_bytes() for item in tmp_path.rglob("*") if item.is_file()}
+            with pytest.raises(LifecycleBlocked, match="authority|history"):
+                runtime.bind_logging(directory)
+            assert {item: item.read_bytes() for item in tmp_path.rglob("*") if item.is_file()} == history
+            assert directory not in runtime._logging_bindings
+        else:
+            binding = runtime.bind_logging(directory)
+            assert runtime.bind_logging(directory) is binding
+            assert binding.root_descriptor == original_root_fd
+            source = setup_owned_logging(
+                environment="development" if directory == root else "production", recovery=binding,
+            )
+            assert source.handler._recovery_owner is binding
+            descriptor, stream = source.handler._directory_owner[1], source.handler.stream.fileno()
+            logging.getLogger("vibe.test").info("actual bound structured write")
+            await source.close(1)
+            source.assert_closed()
+            for owned in (descriptor, stream):
+                with pytest.raises(OSError) as closed:
+                    os.fstat(owned)
+                assert closed.value.errno == errno.EBADF
+            assert b"actual bound structured write" in path.read_bytes()
+            if change == "new_directory":
+                assert directory.stat().st_mode & 0o777 == 0o700
+        assert os.fstat(original_root_fd)
+    finally:
+        if source is not None:
+            source.handler.close()
+        if swapped is not None:
+            swapped.rename(foreign)
+            displaced.rename(swapped)
+        await runtime.close()
+        runtime._handles.close()
+
+
+@pytest.mark.asyncio
 async def test_cli_rejects_bootstrap_before_logging_or_store_constructor(monkeypatch, tmp_path, caplog):
     from vibe.trading_bot import main
 
@@ -3159,7 +3242,11 @@ async def test_cli_retains_one_signal_shutdown_and_joins_before_runtime_close(
         request_shutdown=Mock(),
     )
     monkeypatch.setattr(main, "TradingOrchestrator", Mock(return_value=driver))
-    runtime = SimpleNamespace(close=AsyncMock(side_effect=lambda: sequence.append("runtime")))
+    recovery = object()
+    runtime = SimpleNamespace(
+        close=AsyncMock(side_effect=lambda: sequence.append("runtime")),
+        bind_logging=Mock(return_value=recovery),
+    )
     monkeypatch.setattr(module.AzureSessionRuntime, "prepare", AsyncMock(return_value=runtime))
     app = main.TradingBotCLI()
     app._send_error_alert = AsyncMock()
@@ -3174,6 +3261,7 @@ async def test_cli_retains_one_signal_shutdown_and_joins_before_runtime_close(
         if azure_enabled:
             owned_logging.assert_called_once_with(
                 level=settings.log_level, environment=settings.environment,
+                recovery=recovery,
             )
             main.TradingOrchestrator.assert_called_once_with(
                 config=settings, azure_runtime=runtime, logging_source=log_source,
@@ -3199,7 +3287,7 @@ async def test_logging_failure_terminally_closes_bootstrap_before_orchestrator(m
 
     settings = settings_for(tmp_path)
     monkeypatch.setattr(main, "get_settings", lambda: settings)
-    runtime = SimpleNamespace(close=AsyncMock())
+    runtime = SimpleNamespace(close=AsyncMock(), bind_logging=Mock(return_value=object()))
     monkeypatch.setattr(module.AzureSessionRuntime, "prepare", AsyncMock(return_value=runtime))
     monkeypatch.setattr(main, "setup_owned_logging", Mock(side_effect=OSError("synthetic")))
     constructor = Mock()
@@ -3208,6 +3296,23 @@ async def test_logging_failure_terminally_closes_bootstrap_before_orchestrator(m
     runtime.close.assert_awaited_once()
     constructor.assert_not_called()
 
+
+@pytest.mark.asyncio
+async def test_cli_logging_binding_failure_precedes_factory_and_orchestrator(monkeypatch, tmp_path):
+    from vibe.trading_bot import main
+
+    monkeypatch.setattr(main, "get_settings", lambda: settings_for(tmp_path))
+    runtime = SimpleNamespace(
+        close=AsyncMock(), bind_logging=Mock(side_effect=LifecycleBlocked("synthetic authority failure")),
+    )
+    monkeypatch.setattr(module.AzureSessionRuntime, "prepare", AsyncMock(return_value=runtime))
+    factory, constructor = Mock(), Mock()
+    monkeypatch.setattr(main, "setup_owned_logging", factory)
+    monkeypatch.setattr(main, "TradingOrchestrator", constructor)
+    assert await main.TradingBotCLI().run(azure_bootstrap=tmp_path / "binding.json") == 1
+    factory.assert_not_called()
+    constructor.assert_not_called()
+    runtime.close.assert_awaited_once()
 
 def test_cli_restores_partial_signal_installation_without_touching_unowned_handler(monkeypatch, tmp_path):
     from vibe.trading_bot import main
