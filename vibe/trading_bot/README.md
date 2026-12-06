@@ -449,8 +449,11 @@ store/registry/path/binding and publisher/outbox owners are rechecked. A foreign
 handle or pending transaction keeps registered-set closure unverified without
 rolling back or partially disposing the other sets.
 Closed-store read-only inventory hashes every retained table/schema, including
-unknown history, blobs and WITHOUT ROWID tables. Known local metadata,
-unverified sources and unsupported tables are distinguished; absent stores and
+unknown history, blobs and WITHOUT ROWID tables.
+Native nonfinite REAL values use explicit signed source-digest tags, preserving
+unknown history without weakening the publisher's finite-JSON validation.
+Known local metadata, unverified sources and unsupported tables are
+distinguished; absent stores and
 unidentified trade/metric rows remain explicit. Inventory readback validates
 the actual adopted candidate and never reopens a sealed writer. Closed-journal
 fingerprinting likewise remains read-only and requires the registered set closed.

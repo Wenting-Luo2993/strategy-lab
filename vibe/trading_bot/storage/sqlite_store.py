@@ -231,7 +231,9 @@ def retained_sqlite_inventory(path: Path, binding: SQLiteFileBinding | None) -> 
                 if monotonic() >= deadline:
                     raise TimeoutError("Retained SQLite inventory timed out")
                 values = [
-                    {"sqlite_blob": value.hex()} if isinstance(value, bytes) else value
+                    {"sqlite_blob": value.hex()} if isinstance(value, bytes)
+                    else {"sqlite_real": value.hex()} if isinstance(value, float) and not math.isfinite(value)
+                    else value
                     for value in row
                 ]
                 rows.append(hashlib.sha256(json.dumps(

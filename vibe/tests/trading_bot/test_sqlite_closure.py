@@ -6,6 +6,7 @@ import sqlite3
 import shutil
 import threading
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
@@ -54,6 +55,41 @@ def test_strict_trade_reconciliation_preserves_unidentified_rows_without_numeric
 
 
 @pytest.mark.parametrize("store_index", range(6))
+def test_closed_inventory_losslessly_hashes_both_nonfinite_native_real_signs(tmp_path, store_index):
+    store = actual_store_classes()[store_index](str(tmp_path / "store.db"))
+    connection = _connection(store)
+    connection.execute("CREATE TABLE unknown_history(value REAL)")
+    connection.executemany("INSERT INTO unknown_history VALUES (?)", [(float("inf"),), (float("-inf"),)])
+    connection.commit()
+    store.seal_and_close(1)
+    inventory = store.retained_inventory()
+    assert inventory == store.retained_inventory()
+    assert inventory["tables"]["unknown_history"]["row_count"] == 2
+    assert not store._connections._owners
+    with pytest.raises(RuntimeError, match="sealed"):
+        _connection(store)
+    with closing(sqlite3.connect(Path(store.db_path).absolute().as_uri() + "?mode=ro", uri=True)) as readback:
+        assert [row[0] for row in readback.execute("SELECT value FROM unknown_history ORDER BY rowid")] == [
+            float("inf"), float("-inf"),
+        ]
+    positive = actual_store_classes()[store_index](str(tmp_path / "positive.db"))
+    negative = actual_store_classes()[store_index](str(tmp_path / "negative.db"))
+    try:
+        for other, value in ((positive, float("inf")), (negative, float("-inf"))):
+            other_connection = _connection(other)
+            other_connection.execute("CREATE TABLE unknown_history(value REAL)")
+            other_connection.execute("INSERT INTO unknown_history VALUES (?)", (value,))
+            other_connection.commit()
+            other.seal_and_close(1)
+        assert positive.retained_inventory()["tables"]["unknown_history"]["rows_sha"] != (
+            negative.retained_inventory()["tables"]["unknown_history"]["rows_sha"]
+        )
+    finally:
+        positive.close()
+        negative.close()
+
+
+@pytest.mark.parametrize("store_index", range(6))
 def test_closed_inventory_accounts_for_unknown_blob_and_without_rowid_history(tmp_path, store_index):
     store = actual_store_classes()[store_index](str(tmp_path / "store.db"))
     connection = _connection(store)
@@ -98,6 +134,8 @@ async def test_application_closes_registered_set_only_after_real_publisher_and_i
     for connection in handles:
         connection.execute("CREATE TABLE unexplained_history(value TEXT)")
         connection.execute("INSERT INTO unexplained_history VALUES ('retained-synthetic')")
+        connection.execute("CREATE TABLE unknown_real_history(value REAL)")
+        connection.executemany("INSERT INTO unknown_real_history VALUES (?)", [(float("inf"),), (float("-inf"),)])
         connection.commit()
     target = driver.dashboard_store
     foreign_entered, foreign_dispose = threading.Event(), threading.Event()
@@ -147,6 +185,10 @@ async def test_application_closes_registered_set_only_after_real_publisher_and_i
                 assert inventory["stores"][name]["tables"]["unexplained_history"]["publication_role"] == (
                     "unsupported_unverified"
                 )
+                assert inventory["stores"][name]["tables"]["unknown_real_history"] == {
+                    **store.retained_inventory()["tables"]["unknown_real_history"],
+                    "publication_role": "unsupported_unverified",
+                }
             api.assert_closure_current(driver._azure_broker_closure)
     finally:
         transport.finish()

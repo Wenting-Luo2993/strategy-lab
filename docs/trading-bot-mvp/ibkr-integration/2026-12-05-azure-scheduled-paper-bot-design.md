@@ -1954,6 +1954,23 @@ consistent bot/private Gateway backup and stop-receipt proof.
 No main promotion, resource/private/source/broker/host action, valuation/replay
 waiver or arming approval is implied.
 
+The coordinator independently accepted the supported direct-managed-cursor
+correction, including native reader disposal and rebinding refusal. Bounded
+application/inventory linkage remained pending a source codec correction:
+valid native SQLite REAL positive/negative infinity in unknown historical
+tables reached finite-only JSON encoding and raised instead of being inventoried.
+The inventory now explicitly encodes nonfinite native REAL values as signed
+source-digest tags, without changing strict publisher payload validation or
+rewriting any row. Six actual-store regressions preserve both signs, stable
+digests, distinct one-sign hashes, sealed writer registration and independent
+read-only readback. Actual SDK/application coverage retains these unknown
+tables as unsupported/unverified, not publishable. Initial affected Windows
+checks passed 180 with eight native-only skips; corresponding native checks
+passed 188/no skips, explicit exit 0. Exact committed CI and independent
+correction review remain pending. This does not establish complete external
+writer/source closure, publication/replay, consistent backup, stop receipts
+or any operational acceptance.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
