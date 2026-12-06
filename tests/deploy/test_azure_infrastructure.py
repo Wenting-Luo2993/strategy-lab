@@ -31,6 +31,19 @@ def test_no_ingress_and_one_explicit_public_host_are_supported(parameters):
     inputs.validate(parameters)
 
 
+@pytest.mark.parametrize("selection", [True, False])
+def test_heartbeat_commissioning_selection_has_explicit_boolean_shape(parameters, selection):
+    parameters["deployHeartbeatAlert"] = {"value": selection}
+    inputs.validate(parameters)
+
+
+@pytest.mark.parametrize("selection", ["true", "false", 0, 1, None])
+def test_truthy_or_ambiguous_heartbeat_selection_is_rejected(parameters, selection):
+    parameters["deployHeartbeatAlert"] = {"value": selection}
+    with pytest.raises(inputs.InputBlocked, match="boolean"):
+        inputs.validate(parameters)
+
+
 @pytest.mark.parametrize("key,value", [
     ("operatorIpv4Cidr", "0.0.0.0/0"),
     ("operatorIpv4Cidr", "8.8.8.0/24"),

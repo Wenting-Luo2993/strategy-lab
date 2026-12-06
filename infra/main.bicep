@@ -29,6 +29,9 @@ param adminUsername string = 'ubuntu'
 @description('First day of the approved budget month in UTC.')
 param budgetStartDate string
 
+@description('Separate heartbeat-only commissioning: set only after AzureDiagnostics and the live table-first query are verified and alert creation is approved. Does not arm trading.')
+param deployHeartbeatAlert bool = false
+
 resource group 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   name: resourceGroupName
   location: location
@@ -50,6 +53,7 @@ module paper 'modules/paper.bicep' = {
     ubuntuImageVersion: ubuntuImageVersion
     adminUsername: adminUsername
     budgetStartDate: budgetStartDate
+    deployHeartbeatAlert: deployHeartbeatAlert
   }
 }
 

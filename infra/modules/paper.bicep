@@ -14,6 +14,8 @@ param ubuntuImageVersion string
 param adminUsername string
 @description('First day of the approved budget month.')
 param budgetStartDate string
+@description('Omit the query rule until the actual diagnostics table/query are commissioned. Never skip query validation.')
+param deployHeartbeatAlert bool
 
 var suffix = take(uniqueString(resourceGroup().id), 8)
 var tags = {
@@ -391,14 +393,14 @@ resource alerts 'Microsoft.Insights/actionGroups@2023-01-01' = {
     }]
   }
 }
-resource heartbeat 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
+resource heartbeat 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = if (deployHeartbeatAlert) {
   name: 'alert-strategylab-controller-absent'
   location: location
   tags: tags
   properties: {
     displayName: 'Paper controller missing heartbeat or failed job'
-    description: 'Enable after heartbeat-only commissioning; independent of VM and arming state.'
-    enabled: false
+    description: 'Create after live heartbeat-only query commissioning; independent of VM and trading arming.'
+    enabled: true
     severity: 1
     evaluationFrequency: 'PT15M'
     windowSize: 'PT2H'
@@ -407,16 +409,13 @@ resource heartbeat 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
     skipQueryValidation: false
     criteria: {
       allOf: [{
-        query: '''
-let streams = union isfuzzy=true
-  (datatable(TimeGenerated:datetime, ResourceId:string, Category:string, ResultDescription:string, ResultType:string)[]),
-  AzureDiagnostics;
-let jobs = streams | where ResourceId =~ '${automation.id}';
-let lastHeartbeat = toscalar(jobs | where Category == 'JobStreams' and ResultDescription startswith 'SL_HEARTBEAT ' | summarize max(TimeGenerated));
-let failures = toscalar(jobs | where Category == 'JobLogs' and TimeGenerated > ago(90m) and ResultType in ('Failed', 'Suspended', 'Stopped') | count);
-print alert = iff(isnull(lastHeartbeat) or lastHeartbeat < ago(90m) or failures > 0, 1, 0)
-| where alert > 0
-'''
+        query: format('''
+AzureDiagnostics
+| where ResourceId =~ '{0}'
+| summarize lastHeartbeat = maxif(TimeGenerated, Category == 'JobStreams' and ResultDescription startswith 'SL_HEARTBEAT '),
+            failures = countif(Category == 'JobLogs' and TimeGenerated > ago(90m) and ResultType in ('Failed', 'Suspended', 'Stopped'))
+| where isnull(lastHeartbeat) or lastHeartbeat < ago(90m) or failures > 0
+''', automation.id)
         timeAggregation: 'Count'
         operator: 'GreaterThan'
         threshold: 0

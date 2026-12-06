@@ -35,12 +35,17 @@ def positive_mpint(value: bytes) -> int:
 
 def validate(parameters: dict) -> None:
     required = {"operatorSshPublicKey", "alertEmail", "ubuntuImageVersion", "budgetStartDate"}
-    optional = {"operatorIpv4Cidr", "resourceGroupName", "location", "adminUsername"}
+    optional = {"operatorIpv4Cidr", "resourceGroupName", "location", "adminUsername", "deployHeartbeatAlert"}
     if set(parameters) - required - optional or not required <= set(parameters):
         raise InputBlocked("Missing or unreviewed deployment input")
     values = {}
     for key, item in parameters.items():
-        if not isinstance(item, dict) or set(item) != {"value"} or not isinstance(item["value"], str):
+        if not isinstance(item, dict) or set(item) != {"value"}:
+            raise InputBlocked("Only explicit reviewed parameter values are supported")
+        if key == "deployHeartbeatAlert":
+            if type(item["value"]) is not bool:
+                raise InputBlocked("Heartbeat deployment selection must be an explicit boolean")
+        elif not isinstance(item["value"], str):
             raise InputBlocked("Only explicit string parameter values are supported")
         values[key] = item["value"]
     for key, approved in (

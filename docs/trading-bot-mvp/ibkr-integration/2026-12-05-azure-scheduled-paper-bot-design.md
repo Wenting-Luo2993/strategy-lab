@@ -554,7 +554,9 @@ $0.002/minute, Analytics ingestion $2.30/GB and Standard Key Vault operations
 $0.03/10,000. Hot LRS Blob capacity is conservatively $0.0208/GB-month,
 write/list/create $0.05/10,000 and read/other operations $0.004/10,000.
 Do not assume unused shared free allowances or volume discounts. The exact
-15-minute Monitor meter is still unverified. Full recovery-set size and growth,
+15-minute System Log Monitored meter was subsequently refreshed at $0.50/month
+plus Resource Monitored $0.05/month each; applicability/resource count and actual
+query-rule acceptance/delivery remain unverified. Full recovery-set size and growth,
 retained/soft-deleted/interrupted bytes, multipart/full readback/pruning and
 coordination/lease requests, disk transactions, egress and bounded job minutes
 are still needed: the $2 Blob allowance is not a verified conclusion.
@@ -620,8 +622,22 @@ Microsoft.Compute/EncryptionAtHost was initially NotRegistered, then Registered
 after specific user approval; Compute was re-registered and verified Registered.
 No existing VM encryption setting was changed. Preserve encryptionAtHost=true
 in the template; actual allocation remains unverified.
-No schedules are linked, no runnable controller is published, and the external
-heartbeat alert remains disabled until heartbeat-only commissioning.
+No schedules are linked and no runnable controller is published. The cold
+template now omits the heartbeat rule (`deployHeartbeatAlert=false`) until
+heartbeat-only commissioning creates the diagnostics table and validates the live
+table-first query. Current Monitor rules reject new/modified non-cross-resource
+`union`/`search` queries, so the fuzzy-union absent-table fallback was removed.
+An enabled query rule is a separately approved later additive step, not trading
+arming; `skipQueryValidation=false` remains mandatory. Ungrouped `summarize`
+can detect absence in an existing empty table, not establish a missing table.
+No generic KQL test or compilation result establishes alert API acceptance/delivery.
+Compiled output also exposed a literal multiline `${automation.id}` placeholder;
+the query now uses ARM `format` for the actual resource ID. The cold default
+condition, table-first query and compiled resource binding were inspected, not
+treated as live alert acceptance. Linux guardrails for the reporting/recovery
+revision `c8462f344a46e299eced4abf1c941b76ac2810d1` passed
+[162 checks](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47597818450),
+including synthetic filesystem cases and actual SDK/Compose transports.
 Infrastructure, lifecycle integration and three complete-session observations
 are separate unfinished gates. Code has not reached a host or been deployed.
 

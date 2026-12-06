@@ -11,7 +11,7 @@ Ubuntu 24.04 x64/Gen2 uses an explicit image version; the example uses the
 coordinator-observed `24.04.202612030`. The template keeps application ports
 unpublished, denies inbound access except an optional operator SSH /32, uses
 managed identities and container-scoped Blob roles, retains disks on VM
-deletion, and configures independent monitoring **disabled until commissioning**.
+deletion, and omits the heartbeat query rule **until live commissioning**.
 The VM Agent/Action Run Command is a privileged trust boundary, not a sandbox.
 No cloud-init or other code starts the trading stack.
 
@@ -83,9 +83,22 @@ Platform-key `encryptionAtHost` is requested for VM caches/temp disks.
 Coordinator preflight verified D2as_v5 support and completed separately
 user-approved EncryptionAtHost feature registration/Compute re-registration.
 The actual VM has not been allocated; preserve this flag with no silent fallback.
-Independent heartbeat-query commissioning must test the initially absent
-diagnostics table, ingestion delay, absent jobs and paused/unarmed no-op jobs.
-No current test establishes real alert delivery.
+The cold deployment defaults `deployHeartbeatAlert=false`: even a disabled
+rule can require a table that does not yet exist, so no query-rule resource is
+created before diagnostics ingestion. First commission heartbeat-only jobs with
+no trading/guest actions, verify the actual `AzureDiagnostics` table/schema and
+table-first query through Azure, then obtain separate approval to deploy the
+enabled rule with `deployHeartbeatAlert=true`. Never use `skipQueryValidation=true`.
+[Current Monitor constraints](https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-log-query)
+reject new/modified non-cross-resource `union`/`search` alerts; the draft fuzzy
+union fallback was removed. `summarize` without grouping retains an absence
+result for an existing empty table; it cannot create a missing table.
+The actual Bicep compilation also revealed that multiline strings keep
+`${automation.id}` literally. The query now uses ARM `format` to bind the actual
+Automation resource ID; the compiled condition/reference was checked directly.
+Test ingestion delay, absent jobs, initially empty table, paused/unarmed no-op
+jobs and actual email delivery before trading arming. Local KQL reasoning,
+input validation and Bicep compilation do not prove alert API acceptance or delivery.
 
 Before creation, obtain a reviewed-main release, final honest estimate below
 $50, names/image/network/quota/feature checks, an additive subscription what-if
