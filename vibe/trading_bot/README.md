@@ -384,6 +384,17 @@ publication/backup/ordered-stop receipt evidence. Reader/fence joining is not
 all-writer shutdown proof; process/directory descriptors remain held until
 process exit. Controller, complete snapshot/Gateway classification, final publisher proof
 and safe-stop receipts are still unfinished.
+Application `run()` owns its main body and one shielded cleanup worker.
+`request_shutdown()` synchronously fences Azure admission/reader registration;
+`shutdown()` joins the body, retained runtime work, the current REST poll,
+local order-manager producers and the gracefully stopped API server before
+provider/exchange closure. The publisher remains open for final projections
+and closes afterward. This does not use the manager's venue cancel-all path.
+Cleanup failures/timeouts stay explicit and do not establish safe-stop proof.
+The embedded Uvicorn server does not take the CLI's signals or cancel active
+requests to simulate joining. CLI signals retain one shutdown task and restore
+only owned handlers; replacements are preserved and rejected. These joins do
+not certify all writers, broker terminal closure, source completeness or backup.
 Warmup outcomes and MARKET_START embeds distinguish preparation/E0/exit management
 from entry readiness: healthy CAD preparation with verified E0 is still degraded
 for entry admission and reports its actual uncommissioned reason. The legacy

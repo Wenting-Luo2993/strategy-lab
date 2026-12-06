@@ -562,11 +562,14 @@ class AzureSessionRuntime:
         elif task.exception() is not None:
             logger.error("Azure terminal worker close failed (%s)", type(task.exception()).__name__)
 
-    async def close(self) -> None:
+    def begin_close(self) -> None:
         self._stopping = True
         self.invalidate_admission("Azure runtime is terminally stopping")
         if hasattr(self, "reader"):
             self.reader.begin_close()
+
+    async def close(self) -> None:
+        self.begin_close()
         if self._close_task is None:
             self._close_task = asyncio.create_task(self._close_workers())
             self._close_task.add_done_callback(self._close_done)

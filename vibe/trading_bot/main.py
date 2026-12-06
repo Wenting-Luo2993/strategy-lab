@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import signal
+import sqlite3
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +32,9 @@ class TradingBotCLI:
         self.orchestrator: Optional[TradingOrchestrator] = None
         self.azure_runtime = None
         self._shutdown_event = asyncio.Event()
+        self._signal_shutdown_task: Optional[asyncio.Task] = None
+        self._signal_handler = None
+        self._previous_signal_handlers = {}
 
     async def run(self, dry_run: bool = False, azure_bootstrap: Optional[Path] = None) -> int:
         """Run the trading bot.
@@ -139,12 +143,29 @@ class TradingBotCLI:
             )
             return 1
         finally:
-            if self.azure_runtime is not None:
+            cleanup_failed = False
+            try:
                 try:
-                    await self.azure_runtime.close()
-                except Exception as error:
-                    logger.error("Azure entry fence/drain failed (%s); no shutdown receipt", type(error).__name__)
-                    return 1
+                    if self._signal_shutdown_task is not None:
+                        await asyncio.wait_for(
+                            asyncio.shield(self._signal_shutdown_task),
+                            timeout=self.settings.shutdown_timeout_seconds,
+                        )
+                    elif self.orchestrator is not None:
+                        await self.orchestrator.shutdown()
+                except (RuntimeError, OSError, sqlite3.Error, ValueError, TypeError) as error:
+                    cleanup_failed = True
+                    logger.error("CLI retained application cleanup failed (%s); no shutdown receipt", type(error).__name__)
+                if self.azure_runtime is not None and not cleanup_failed:
+                    try:
+                        await self.azure_runtime.close()
+                    except (RuntimeError, OSError, sqlite3.Error, ValueError, TypeError) as error:
+                        cleanup_failed = True
+                        logger.error("Azure entry fence/drain failed (%s); no shutdown receipt", type(error).__name__)
+            finally:
+                self._restore_signal_handlers()
+            if cleanup_failed:
+                return 1
 
     async def _send_error_alert(
         self,
@@ -277,12 +298,40 @@ class TradingBotCLI:
 
     def _setup_signal_handlers(self) -> None:
         """Setup signal handlers for graceful shutdown."""
+        if self._previous_signal_handlers:
+            raise RuntimeError("CLI signal handlers are already owned")
+
         def handle_signal(signum, frame):
             logger.info(f"Received signal {signum}, shutting down...")
-            asyncio.create_task(self.orchestrator.shutdown())
+            if self.orchestrator is None:
+                raise RuntimeError("CLI signal shutdown requires its orchestrator")
+            self.orchestrator.request_shutdown()
+            if self._signal_shutdown_task is None:
+                self._signal_shutdown_task = asyncio.create_task(self.orchestrator.shutdown())
+                self._signal_shutdown_task.add_done_callback(self._signal_shutdown_done)
 
-        signal.signal(signal.SIGTERM, handle_signal)
-        signal.signal(signal.SIGINT, handle_signal)
+        self._signal_handler = handle_signal
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            previous = signal.getsignal(signum)
+            if previous is None:
+                raise RuntimeError("CLI native signal handler cannot be safely restored")
+            signal.signal(signum, handle_signal)
+            self._previous_signal_handlers[signum] = previous
+
+    @staticmethod
+    def _signal_shutdown_done(task: asyncio.Task) -> None:
+        if task.cancelled():
+            logger.error("Retained CLI signal shutdown was unexpectedly cancelled")
+        elif task.exception() is not None:
+            logger.error("Retained CLI signal shutdown failed (%s)", type(task.exception()).__name__)
+
+    def _restore_signal_handlers(self) -> None:
+        for signum, previous in self._previous_signal_handlers.items():
+            if signal.getsignal(signum) is not self._signal_handler:
+                raise RuntimeError("CLI signal handler ownership changed; replacement preserved")
+            signal.signal(signum, previous)
+        self._previous_signal_handlers.clear()
+        self._signal_handler = None
 
 
 @click.group()

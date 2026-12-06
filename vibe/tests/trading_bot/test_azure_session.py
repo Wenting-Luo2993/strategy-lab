@@ -645,6 +645,46 @@ async def test_actual_runtime_admission_uses_durable_e0_and_owning_broker(fixtur
     with pytest.raises(LifecycleBlocked, match="not completed"):
         runtime.require_admission()
 
+
+@pytest.mark.asyncio
+async def test_application_shutdown_request_immediately_blocks_actual_runtime_readmission_and_sdk_entry(
+    fixture, monkeypatch, tmp_path,
+):
+    from vibe.trading_bot.brokers.base import BrokerOrder
+    from vibe.trading_bot.core.orchestrator import TradingOrchestrator
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+    driver = TradingOrchestrator(config=settings_for(tmp_path), testing_mode=True)
+    driver.azure_runtime = runtime
+    try:
+        await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+        runtime.require_admission()
+        original_risk = fixture.risk.state_path.read_bytes()
+        driver.request_shutdown()
+        assert runtime._stopping and driver._shutdown_event.is_set()
+        with pytest.raises(LifecycleBlocked):
+            runtime.require_admission()
+        with pytest.raises(LifecycleBlocked, match="terminally stopping"):
+            await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+        with pytest.raises(LifecycleBlocked):
+            await fixture.broker.submit_order(
+                BrokerOrder("QQQ", "buy", 1, order_role="entry"), qualified_contract=object(),
+            )
+        fixture.broker.ib.placeOrder.assert_not_called()
+        fixture.broker.ib.cancelOrder.assert_not_called()
+        assert fixture.risk.state_path.read_bytes() == original_risk
+    finally:
+        await runtime.close()
+        for store in (
+            driver.trade_store, driver.operational_metrics_store, driver.dashboard_store,
+            driver.dashboard_price_store, driver.dashboard_outbox_store,
+        ):
+            if store is not None:
+                store.close()
+        if driver._shared_ib_broker is not None:
+            driver._shared_ib_broker.execution_store.close()
+
+
 @pytest.mark.asyncio
 async def test_invalid_recovery_owner_cannot_preserve_previous_admission(fixture, monkeypatch, tmp_path):
     from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
@@ -1190,7 +1230,7 @@ async def test_generic_cloud_setting_does_not_select_azure_bootstrap(monkeypatch
     monkeypatch.setattr(main, "setup_logging", Mock())
     prepare = AsyncMock()
     monkeypatch.setattr(module.AzureSessionRuntime, "prepare", prepare)
-    orchestrator = SimpleNamespace(run=AsyncMock())
+    orchestrator = SimpleNamespace(run=AsyncMock(), shutdown=AsyncMock())
     constructor = Mock(return_value=orchestrator)
     monkeypatch.setattr(main, "TradingOrchestrator", constructor)
     app = main.TradingBotCLI()
@@ -1198,6 +1238,67 @@ async def test_generic_cloud_setting_does_not_select_azure_bootstrap(monkeypatch
     assert await app.run() == 0
     prepare.assert_not_awaited()
     constructor.assert_called_once_with(config=settings)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("azure_enabled", [False, True])
+@pytest.mark.parametrize("shutdown_failure", [False, True])
+async def test_cli_retains_one_signal_shutdown_and_joins_before_runtime_close(
+    monkeypatch, tmp_path, azure_enabled, shutdown_failure,
+):
+    from vibe.trading_bot import main
+
+    settings = settings_for(tmp_path)
+    monkeypatch.setattr(main, "get_settings", lambda: settings)
+    monkeypatch.setattr(main, "setup_logging", Mock())
+    handlers = {main.signal.SIGTERM: main.signal.SIG_DFL, main.signal.SIGINT: main.signal.SIG_IGN}
+    previous = dict(handlers)
+    monkeypatch.setattr(main.signal, "signal", lambda signum, handler: handlers.__setitem__(signum, handler))
+    monkeypatch.setattr(main.signal, "getsignal", lambda signum: handlers[signum])
+    entered, release = asyncio.Event(), asyncio.Event()
+    sequence, workers = [], []
+
+    async def shutdown():
+        workers.append(asyncio.current_task())
+        entered.set()
+        await release.wait()
+        sequence.append("shutdown")
+        if shutdown_failure:
+            raise RuntimeError("Synthetic signal shutdown failure")
+
+    async def run():
+        handlers[main.signal.SIGTERM](main.signal.SIGTERM, None)
+        handlers[main.signal.SIGINT](main.signal.SIGINT, None)
+        await asyncio.sleep(0)
+
+    driver = SimpleNamespace(
+        run=AsyncMock(side_effect=run), shutdown=AsyncMock(side_effect=shutdown),
+        request_shutdown=Mock(),
+    )
+    monkeypatch.setattr(main, "TradingOrchestrator", Mock(return_value=driver))
+    runtime = SimpleNamespace(close=AsyncMock(side_effect=lambda: sequence.append("runtime")))
+    monkeypatch.setattr(module.AzureSessionRuntime, "prepare", AsyncMock(return_value=runtime))
+    app = main.TradingBotCLI()
+    app._send_error_alert = AsyncMock()
+    running = asyncio.create_task(app.run(azure_bootstrap=tmp_path / "binding.json" if azure_enabled else None))
+    try:
+        await entered.wait()
+        await asyncio.sleep(0)
+        assert not running.done()
+        runtime.close.assert_not_awaited()
+        assert driver.request_shutdown.call_count == 2
+        assert driver.shutdown.await_count == 1
+        release.set()
+        assert await asyncio.wait_for(running, 2) == (1 if azure_enabled or shutdown_failure else 0)
+        assert driver.shutdown.await_count == 1
+        assert handlers == previous
+        assert sequence == (["shutdown", "runtime"] if azure_enabled and not shutdown_failure else ["shutdown"])
+        app._send_error_alert.assert_not_awaited()
+        if shutdown_failure:
+            runtime.close.assert_not_awaited()
+    finally:
+        release.set()
+        await asyncio.gather(running, *workers, return_exceptions=True)
 
 
 @pytest.mark.asyncio
@@ -1214,6 +1315,38 @@ async def test_logging_failure_terminally_closes_bootstrap_before_orchestrator(m
     assert await main.TradingBotCLI().run(azure_bootstrap=tmp_path / "binding.json") == 1
     runtime.close.assert_awaited_once()
     constructor.assert_not_called()
+
+
+def test_cli_restores_partial_signal_installation_without_touching_unowned_handler(monkeypatch, tmp_path):
+    from vibe.trading_bot import main
+
+    monkeypatch.setattr(main, "get_settings", lambda: settings_for(tmp_path))
+    handlers = {main.signal.SIGTERM: main.signal.SIG_DFL, main.signal.SIGINT: None}
+    previous = dict(handlers)
+    monkeypatch.setattr(main.signal, "getsignal", lambda signum: handlers[signum])
+    monkeypatch.setattr(main.signal, "signal", lambda signum, handler: handlers.__setitem__(signum, handler))
+    app = main.TradingBotCLI()
+    with pytest.raises(RuntimeError, match="cannot be safely restored"):
+        app._setup_signal_handlers()
+    app._restore_signal_handlers()
+    assert handlers == previous
+
+
+def test_cli_preserves_conflicting_signal_replacement_and_rejects_restoration(monkeypatch, tmp_path):
+    from vibe.trading_bot import main
+
+    monkeypatch.setattr(main, "get_settings", lambda: settings_for(tmp_path))
+    handlers = {main.signal.SIGTERM: main.signal.SIG_DFL, main.signal.SIGINT: main.signal.SIG_IGN}
+    monkeypatch.setattr(main.signal, "getsignal", lambda signum: handlers[signum])
+    monkeypatch.setattr(main.signal, "signal", lambda signum, handler: handlers.__setitem__(signum, handler))
+    app = main.TradingBotCLI()
+    app._setup_signal_handlers()
+    replacement = lambda *_args: None
+    handlers[main.signal.SIGTERM] = replacement
+    with pytest.raises(RuntimeError, match="ownership changed"):
+        app._restore_signal_handlers()
+    assert handlers[main.signal.SIGTERM] is replacement
+    assert handlers[main.signal.SIGINT] is app._signal_handler
 
 
 def test_root_binding_rejects_missing_gateway_provenance_without_treating_null_as_evidence(tmp_path, monkeypatch):

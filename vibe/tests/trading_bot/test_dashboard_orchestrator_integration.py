@@ -1,9 +1,10 @@
 """Tests for live dashboard persistence integration in the orchestrator."""
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -127,10 +128,9 @@ async def test_failed_azure_initialization_never_starts_health_or_trading_loop(
     )
     orchestrator.initialize = AsyncMock(return_value=False)
     orchestrator.shutdown = AsyncMock()
-    orchestrator._shutdown_event.set()
     if azure_enabled:
         orchestrator.azure_runtime = SimpleNamespace()
-    health_start = AsyncMock()
+    health_start = AsyncMock(side_effect=lambda **kwargs: orchestrator._shutdown_event.set())
     monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", health_start)
     try:
         if azure_enabled:
@@ -149,6 +149,290 @@ async def test_failed_azure_initialization_never_starts_health_or_trading_loop(
             orchestrator.operational_metrics_store,
         ):
             store.close()
+
+
+def _shutdown_driver(tmp_path):
+    driver = TradingOrchestrator(
+        config=_dashboard_config(tmp_path), ruleset=_ruleset(),
+        market_scheduler=_scheduler(), testing_mode=True,
+    )
+    driver.azure_runtime = SimpleNamespace(
+        close=AsyncMock(), invalidate_admission=Mock(),
+        session_finished=Mock(return_value=False),
+    )
+    driver.azure_runtime.begin_close = Mock(
+        side_effect=lambda: driver.azure_runtime.invalidate_admission("stopping"),
+    )
+    driver.initialize = AsyncMock(return_value=True)
+    driver._warmup_ready = True
+    driver._check_and_send_daily_summary = AsyncMock()
+    driver._calculate_sleep_interval = lambda: 0
+    driver.exchange = SimpleNamespace(close=AsyncMock())
+    driver.trade_executor = SimpleNamespace(order_manager=SimpleNamespace(
+        stop_local_producers=AsyncMock(), shutdown=AsyncMock(),
+    ))
+    driver.remote_data_publisher = SimpleNamespace(close=AsyncMock(), stop=AsyncMock())
+    return driver
+
+
+def _close_driver_stores(driver):
+    for store in (
+        driver.trade_store, driver.dashboard_store, driver.dashboard_price_store,
+        driver.dashboard_outbox_store, driver.operational_metrics_store,
+    ):
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_shutdown_joins_active_main_body_once_and_keeps_final_projection_sink_alive(tmp_path, monkeypatch):
+    driver = _shutdown_driver(tmp_path)
+    entered, release = asyncio.Event(), asyncio.Event()
+    sequence = []
+
+    async def cycle():
+        entered.set()
+        await release.wait()
+        sequence.append("cycle")
+        return True
+
+    async def exchange_close():
+        driver._ingest_durable_ib_execution(_synthetic_ib_execution())
+        sequence.append("exchange")
+
+    async def publisher_close():
+        assert driver.dashboard_outbox_store.get_event("order_event:EXECUTION:separate-entry")
+        sequence.append("publisher")
+
+    driver._trading_cycle = cycle
+    driver.exchange.close.side_effect = exchange_close
+    driver.remote_data_publisher.close.side_effect = publisher_close
+    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", AsyncMock(return_value=None))
+    running = asyncio.create_task(driver.run())
+    stopping = []
+    try:
+        await entered.wait()
+        stopping = [asyncio.create_task(driver.shutdown()), asyncio.create_task(driver.shutdown())]
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not any(task.done() for task in stopping)
+        driver.exchange.close.assert_not_awaited()
+        assert driver._main_task is running and not running.cancelled()
+        driver.azure_runtime.invalidate_admission.assert_called()
+        release.set()
+        await asyncio.wait_for(asyncio.gather(running, *stopping), 2)
+        assert sequence == ["cycle", "exchange", "publisher"]
+        driver.azure_runtime.close.assert_awaited_once()
+        driver.trade_executor.order_manager.stop_local_producers.assert_awaited_once()
+        driver.trade_executor.order_manager.shutdown.assert_not_awaited()
+        driver.exchange.close.assert_awaited_once()
+        driver.remote_data_publisher.stop.assert_not_awaited()
+    finally:
+        release.set()
+        driver._shutdown_event.set()
+        await asyncio.gather(running, *stopping, return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("waiter_failure", ["cancelled", "timeout"])
+async def test_shutdown_waiter_failure_retains_the_same_live_cleanup(tmp_path, waiter_failure):
+    driver = _shutdown_driver(tmp_path)
+    driver.config.shutdown_timeout_seconds = 1
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def close_runtime():
+        entered.set()
+        await release.wait()
+
+    driver.azure_runtime.close.side_effect = close_runtime
+    first = asyncio.create_task(driver.shutdown())
+    try:
+        await entered.wait()
+        if waiter_failure == "cancelled":
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+        else:
+            with pytest.raises(RuntimeError, match="retained cleanup"):
+                await asyncio.wait_for(first, 1.2)
+        retained = getattr(driver, "_shutdown_task", None)
+        assert retained is not None and not retained.done()
+        second = asyncio.create_task(driver.shutdown())
+        await asyncio.sleep(0)
+        assert driver._shutdown_task is retained and not second.done()
+        release.set()
+        await asyncio.wait_for(second, 2)
+        driver.azure_runtime.close.assert_awaited_once()
+        driver.exchange.close.assert_awaited_once()
+    finally:
+        release.set()
+        await asyncio.gather(first, return_exceptions=True)
+        task = getattr(driver, "_shutdown_task", None)
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_failed_exchange_close_is_retained_and_does_not_close_the_final_sink(tmp_path):
+    driver = _shutdown_driver(tmp_path)
+    driver._running = True
+    driver.exchange.close.side_effect = RuntimeError("Synthetic exchange close failure")
+    try:
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="exchange close failure"):
+                await driver.shutdown()
+        driver.exchange.close.assert_awaited_once()
+        driver.remote_data_publisher.close.assert_not_awaited()
+        driver.remote_data_publisher.stop.assert_not_awaited()
+    finally:
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_initialization_exception_still_joins_application_cleanup(tmp_path, monkeypatch):
+    driver = _shutdown_driver(tmp_path)
+    driver.initialize.side_effect = RuntimeError("Synthetic initialization failure")
+    health = AsyncMock()
+    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", health)
+    try:
+        with pytest.raises(RuntimeError, match="initialization failure"):
+            await driver.run()
+        health.assert_not_awaited()
+        driver.azure_runtime.close.assert_awaited_once()
+        driver.exchange.close.assert_awaited_once()
+        driver.trade_executor.order_manager.shutdown.assert_not_awaited()
+    finally:
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["initialize", "health_start"])
+async def test_shutdown_during_startup_cannot_create_or_resurrect_main_producers(tmp_path, monkeypatch, phase):
+    driver = _shutdown_driver(tmp_path)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def blocked(**kwargs):
+        entered.set()
+        await release.wait()
+        return True if phase == "initialize" else None
+
+    health = AsyncMock(return_value=None)
+    if phase == "initialize":
+        driver.initialize.side_effect = blocked
+    else:
+        health.side_effect = blocked
+    driver._trading_cycle = AsyncMock(return_value=True)
+    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", health)
+    running = asyncio.create_task(driver.run())
+    stopping = None
+    try:
+        await entered.wait()
+        driver.request_shutdown()
+        stopping = asyncio.create_task(driver.shutdown())
+        await asyncio.sleep(0)
+        assert not stopping.done()
+        release.set()
+        await asyncio.wait_for(asyncio.gather(running, stopping), 2)
+        assert not driver._running
+        driver._trading_cycle.assert_not_awaited()
+        assert health.await_count == (1 if phase == "health_start" else 0)
+        driver.exchange.close.assert_awaited_once()
+    finally:
+        release.set()
+        driver._shutdown_event.set()
+        await asyncio.gather(running, *([stopping] if stopping is not None else []), return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_shutdown_joins_actual_poll_loop_without_canceling_inflight_source_work(tmp_path):
+    from vibe.trading_bot.data.providers.types import RESTDataProvider
+
+    driver = _shutdown_driver(tmp_path)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def bars(**kwargs):
+        entered.set()
+        await release.wait()
+        driver.operational_metrics_store.record_metric(
+            "health", "final-poll", 1.0, idempotency_key="synthetic:final-poll",
+        )
+        return {}
+
+    provider = Mock(spec=RESTDataProvider)
+    provider.provider_name = "synthetic-rest"
+    provider.get_multiple_latest_bars = AsyncMock(side_effect=bars)
+    provider.disconnect = AsyncMock()
+    driver.active_provider = provider
+    driver._report_dependency_failure = AsyncMock()
+    driver._running = True
+    polling = driver._polling_task = asyncio.create_task(driver._start_rest_polling())
+    stopping = None
+    try:
+        await entered.wait()
+        stopping = asyncio.create_task(driver.shutdown())
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not stopping.done() and not polling.done()
+        provider.disconnect.assert_not_awaited()
+        release.set()
+        await asyncio.wait_for(stopping, 2)
+        assert not polling.cancelled()
+        assert driver.operational_metrics_store.get_metrics(metric_name="final-poll")[0]["metric_value"] == 1.0
+        provider.disconnect.assert_awaited_once()
+        provider.get_multiple_latest_bars.assert_awaited_once()
+    finally:
+        release.set()
+        driver._shutdown_event.set()
+        driver._running = False
+        await asyncio.gather(polling, *([stopping] if stopping is not None else []), return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["complete", "failed", "cancelled"])
+async def test_shutdown_joins_health_producer_before_resources_and_retains_failure(tmp_path, outcome):
+    driver = _shutdown_driver(tmp_path)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def health_work():
+        entered.set()
+        await release.wait()
+        if outcome == "failed":
+            raise RuntimeError("Synthetic health producer failure")
+        driver.operational_metrics_store.record_metric(
+            "health", "final-request", 1.0, idempotency_key="synthetic:final-request",
+        )
+
+    server = driver._health_server_task = asyncio.create_task(health_work())
+    stopping = None
+    try:
+        await entered.wait()
+        stopping = asyncio.create_task(driver.shutdown())
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not stopping.done() and not server.done()
+        driver.exchange.close.assert_not_awaited()
+        if outcome == "cancelled":
+            server.cancel()
+        else:
+            release.set()
+        if outcome == "complete":
+            await asyncio.wait_for(stopping, 2)
+            assert not server.cancelled()
+            assert driver.operational_metrics_store.get_metrics(metric_name="final-request")
+            driver.exchange.close.assert_awaited_once()
+        else:
+            for _ in range(2):
+                with pytest.raises(RuntimeError, match="health producer|Health server"):
+                    await driver.shutdown()
+            driver.exchange.close.assert_not_awaited()
+            driver.remote_data_publisher.close.assert_not_awaited()
+    finally:
+        release.set()
+        await asyncio.gather(server, *([stopping] if stopping is not None else []), return_exceptions=True)
+        _close_driver_stores(driver)
 
 
 @pytest.mark.parametrize("configured_broker", [None, "DU-SYNTHETIC"])
@@ -343,7 +627,7 @@ async def test_rest_polling_reports_missing_symbol_then_clears_on_recovery(tmp_p
         if len(states) == 2:
             orchestrator._running = False
 
-    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.asyncio.sleep", next_poll)
+    monkeypatch.setattr(orchestrator, "_sleep_until_shutdown", next_poll)
     try:
         await orchestrator._start_rest_polling()
         assert "market_data:AAPL" in states[0]

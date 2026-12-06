@@ -1598,6 +1598,58 @@ All five reject with zero outbox/ledger/watermark rows and sticky terminal
 producer failure. This is common source-envelope validation, not destination
 schema, synchronized marks or complete source coverage. Legacy non-strict
 consumers are unchanged; no original history/identity is coerced or rewritten.
+Exact typed-source correction
+`801ad2ef673b53ae90f18fec91b7aa7f69919d56` passed
+[run 47647468104](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47647468104):
+261 deployment/627 runtime, no skips, with shell syntax, ShellCheck,
+dummy-secret Compose and the full build-only runtime image. Its offline image
+ID was
+`sha256:b2a24d538b201358522d7777d3974616f4777f51c4fe17dc51effc206a600f32`,
+not a deployed registry manifest.
+
+The subsequent application ownership correction retains the actual `run()`
+body and a singleton shielded cleanup worker. Stop requests synchronously close
+Azure admission/reader registration before any await, including in-flight
+warmup readmission. Initialization and health-start boundaries cannot resurrect
+the loop after stop. Main-body completion precedes cleanup; caller cancellation
+or timeout does not cancel the retained worker or authorize a receipt.
+REST polling completes its current source operation and joins naturally.
+Order-manager local producer stopping is used instead of its cancel-all
+shutdown path; no venue cancellation or flattening is introduced.
+
+Installed Uvicorn `serve()` was verified to replace CLI signal handlers.
+The embedded health server now leaves process signals with the CLI and uses
+the owner's stop event for graceful server/request joining. It does not start
+after a stop request, suppress server failures or count cancellation as joined
+request work. CLI signal delivery retains one shutdown task, joins before
+runtime closure, and restores only its own handlers; a conflicting replacement
+is preserved and rejected. Application cleanup failures retain the final
+publication sink instead of silently closing dependencies underneath unfinished
+work. Cleanup keeps that sink alive through exchange final projections.
+
+This is partial application ownership, not all provider/aggregator/thread/store
+writer closure, owning broker terminal proof, complete source export, a
+consistent WAL/SHM backup or ordered Gateway/receipt evidence. All separate
+valuation/replay, main-promotion, resource/private cutover and arming gates
+remain closed. The unchanged HTTPX harness backlog is not part of this
+server-ownership evidence; the new tests use an actual synthetic loopback
+server/client, not `TestClient`.
+Twenty-one focused ownership cases are covered, including the actual owning
+runtime/IB/EntryGuard stop fence, retained caller failure, initialization races,
+active request/poll completion, signal restoration and cleanup failure.
+The affected Windows publication/application/CLI scope passed 288 checks
+(328 warnings); the final combined native runtime scope passed 695/no skips
+(485 warnings plus the existing fixture-scope deprecation). Existing compressed
+lifecycle simulations now intercept the owner-local interruptible sleep and
+use isolated temporary SQLite paths; no production `:memory:` handling was
+changed. Exact CI/image evidence for this ownership revision remains pending
+until the committed revision's workflow is inspected.
+Windows deployment checks passed 194 with 67 native-only skips. The local WSL
+deployment attempt is not green: 243 passed/18 failed, comprising nine
+Windows-worktree Git-metadata checks, eight unavailable WSL Compose checks and
+one SDK transport-fixture `Chunks.response` failure. Those failures were not
+masked or changed; exact native CI with its configured SDK and real checkout/
+Compose remains the deployment validation gate.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -1647,7 +1699,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; detailed versioned evidence is preserved in canonical history. Cold-start exposure rejection, connection-incarnation revocation and management-only recovery retain E0/journal/fence and exits/protection without cancellation, rebasing or readmission. Strict immutable acknowledgements and actual SQLite main-file/initial named sidecar authority passed exact261/609 CI at2dc013d. Retained publication classification, original-key metric reconstruction, strict supplied-source validation and failed-Azure-initialization rejection passed exact run47646299858 at9fe5ed0:261deployment/622runtime, no skips; Windows261. Full image build, shell syntax/ShellCheck/dummy-secret Compose passed without starting a trading container. Legacy publication/metric identities remain explicitly unverified, never invented or rewritten; local successor presence and retained failure history are not delivery. Main-file authority and calling-thread close are not complete WAL/SHM consistency or all-writer proof. Complete source/journal export and historical-unknown coverage, application/signal ownership, final publisher closure, consistent private snapshots/Gateway classification, ordered stop/receipt and trusted launcher/controller remain unfinished. SOFTWARE_USD observed-CAD-total admission/loss flattening remains uncommissioned; full mixed-currency replay is unaccepted/unwaived. No main promotion, resources, private/source/broker/host action or arming; preparation/health/drains never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; detailed versioned evidence is preserved in canonical history. Cold-start rejection, reconnect revocation and management-only recovery preserve E0/journal/fence and protection without cancellation/rebasing/readmission. Strict supplied typed-source correction passed exact run47647468104 at801ad2e:261deployment/627runtime, no skips, full build-only image/shell/Compose. Application main-body/REST/local-manager/API/CLI ownership correction passes combined native695/no skips and affected Windows288; exact committed CI/image evidence pending. The embedded API preserves CLI signals and joins active requests; failures/timeouts retain worker/sink ownership rather than claiming safe stop. Legacy publication/metric identities remain unverified and unchanged; local successors/failure history are not delivery. Main-file/initial sidecar authority and calling-thread close are not complete WAL/SHM consistency or all-writer proof. Complete source/journal export/historical-unknown coverage, owning broker terminal/final publisher integration, private snapshots/Gateway classification, ordered stop/receipt and launcher/controller remain unfinished. CAD observed-total admission/loss flattening is uncommissioned; mixed-currency replay is unaccepted/unwaived. No main promotion, resources, private/source/broker/host action or arming; preparation/health/drains never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

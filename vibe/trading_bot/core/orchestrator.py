@@ -244,6 +244,9 @@ class TradingOrchestrator:
 
         # Main loop task
         self._main_task: Optional[asyncio.Task] = None
+        self._run_body_finished = asyncio.Event()
+        self._run_body_finished.set()
+        self._shutdown_task: Optional[asyncio.Task] = None
 
         # Health API server task
         self._health_server_task: Optional[asyncio.Task] = None
@@ -3161,7 +3164,7 @@ class TradingOrchestrator:
                             self.logger.warning(f"No bar data received for {symbol}")
 
                     # Wait before next poll
-                    await asyncio.sleep(poll_interval)
+                    await self._sleep_until_shutdown(poll_interval)
 
                 except Exception as e:
                     self.logger.error(f"Error during REST polling: {e}", exc_info=True)
@@ -3171,16 +3174,20 @@ class TradingOrchestrator:
                         )
 
                     # Try fallback to secondary provider
+                    if self._shutdown_event.is_set():
+                        break
                     if self.secondary_provider and self.active_provider != self.secondary_provider:
                         await self._switch_to_secondary_provider()
 
                     # Wait before retry
-                    await asyncio.sleep(30)
+                    await self._sleep_until_shutdown(30)
 
         except asyncio.CancelledError:
             self.logger.info("REST polling task cancelled")
+            raise
         except Exception as e:
             self.logger.error(f"Fatal error in REST polling: {e}", exc_info=True)
+            raise
 
     async def _switch_to_secondary_provider(self):
         """Switch from primary to secondary provider on failure."""
@@ -3238,6 +3245,25 @@ class TradingOrchestrator:
             await self._switch_to_secondary_provider()
 
     async def run(self) -> None:
+        """Own the main body and join retained cleanup, without self-joining."""
+        if self._main_task is not None:
+            raise RuntimeError("The trading main body cannot be started more than once")
+        self._main_task = asyncio.current_task()
+        self._run_body_finished.clear()
+        try:
+            if not self._shutdown_event.is_set():
+                await self._run_trading_loop()
+        finally:
+            self._run_body_finished.set()
+            await self.shutdown()
+
+    async def _sleep_until_shutdown(self, seconds: float) -> None:
+        try:
+            await asyncio.wait_for(self._shutdown_event.wait(), timeout=seconds)
+        except asyncio.TimeoutError:
+            pass
+
+    async def _run_trading_loop(self) -> None:
         """Run main trading loop.
 
         Continuously checks market hours, fetches data, generates signals,
@@ -3247,12 +3273,17 @@ class TradingOrchestrator:
         if self.azure_runtime is not None and not initialized:
             set_readiness_blocker("azure_admission", "Azure component initialization failed")
             raise RuntimeError("Azure initialization failed; no trading loop is authorized")
+        if self._shutdown_event.is_set():
+            return
 
         # Start health API server for Docker healthcheck
         self._health_server_task = await start_health_server_task(
             host="0.0.0.0",
-            port=self.config.health_check_port
+            port=self.config.health_check_port,
+            shutdown_event=self._shutdown_event,
         )
+        if self._shutdown_event.is_set():
+            return
         self.logger.info(f"Health API server started on port {self.config.health_check_port}")
 
         # Mark bot as alive for healthcheck
@@ -3365,7 +3396,7 @@ class TradingOrchestrator:
                                 )
                                 # Use shorter sleep in testing mode
                                 max_sleep = 1 if self._testing_mode else sleep_until_open
-                                await asyncio.sleep(max_sleep)
+                                await self._sleep_until_shutdown(max_sleep)
 
                         continue
 
@@ -3390,7 +3421,7 @@ class TradingOrchestrator:
                                 self.logger.error(
                                     "Warm-up failed; trading cycle is blocked until dependencies recover"
                                 )
-                                await asyncio.sleep(1 if self._testing_mode else 60)
+                                await self._sleep_until_shutdown(1 if self._testing_mode else 60)
                                 continue
 
                         # Run trading cycle
@@ -3414,7 +3445,7 @@ class TradingOrchestrator:
                             f"sleeping for {sleep_interval}s before retry"
                         )
 
-                    await asyncio.sleep(sleep_interval)
+                    await self._sleep_until_shutdown(sleep_interval)
 
                 except asyncio.CancelledError:
                     self.logger.info("Trading loop cancelled")
@@ -3426,10 +3457,10 @@ class TradingOrchestrator:
                     # Use exponential backoff on errors too
                     backoff = min(5 * (2 ** min(self._consecutive_failures, 5)), 300)
                     self.logger.info(f"Backing off for {backoff}s after error")
-                    await asyncio.sleep(backoff)
+                    await self._sleep_until_shutdown(backoff)
 
         finally:
-            await self.shutdown()
+            self._running = False
 
     def _has_active_positions(self) -> bool:
         """Check if we have any active positions.
@@ -4755,92 +4786,69 @@ class TradingOrchestrator:
         except Exception as e:
             self.logger.error(f"Signal execution error: {e}", exc_info=True)
 
-    async def shutdown(self) -> None:
-        """Gracefully shutdown all components.
-
-        Closes positions, syncs data, and cleans up resources.
-        """
+    def request_shutdown(self) -> None:
+        """Fence admission synchronously; joining must happen outside the run body."""
+        self._shutdown_event.set()
+        self._running = False
         if self.azure_runtime is not None:
             set_readiness_blocker("azure_admission", "Azure runtime is terminally stopping")
-            await self.azure_runtime.close()
-        if not self._running:
-            return
+            self.azure_runtime.begin_close()
 
-        self.logger.info("Initiating graceful shutdown...")
-        self._running = False
-        self._shutdown_event.set()
+    @staticmethod
+    def _shutdown_done(task: asyncio.Task) -> None:
+        if task.cancelled():
+            logging.getLogger(__name__).error("Retained application cleanup was unexpectedly cancelled")
+        elif task.exception() is not None:
+            logging.getLogger(__name__).error(
+                "Retained application cleanup failed (%s); no safe-stop evidence",
+                type(task.exception()).__name__,
+            )
 
+    async def shutdown(self) -> None:
+        """Join retained application cleanup; this does not certify safe shutdown."""
+        self.request_shutdown()
+        if asyncio.current_task() is self._main_task and not self._run_body_finished.is_set():
+            raise RuntimeError("The owned run body cannot join itself; request shutdown instead")
+        if self._shutdown_task is None:
+            self._shutdown_task = asyncio.create_task(self._shutdown_application())
+            self._shutdown_task.add_done_callback(self._shutdown_done)
         try:
-            # Cancel main task if still running
-            if self._main_task and not self._main_task.done():
-                self._main_task.cancel()
-                try:
-                    await asyncio.wait_for(
-                        self._main_task,
-                        timeout=self.config.shutdown_timeout_seconds
-                    )
-                except (asyncio.TimeoutError, asyncio.CancelledError):
-                    self.logger.warning("Main task did not complete gracefully")
+            await asyncio.wait_for(
+                asyncio.shield(self._shutdown_task), timeout=self.config.shutdown_timeout_seconds,
+            )
+        except asyncio.TimeoutError:
+            raise RuntimeError("Application retained cleanup did not join; reconciliation is required") from None
 
-            # Cancel polling task if running
-            if self._polling_task and not self._polling_task.done():
-                self._polling_task.cancel()
-                try:
-                    await self._polling_task
-                except asyncio.CancelledError:
-                    self.logger.debug("Polling task cancelled")
-                except Exception as e:
-                    self.logger.error(f"Error cancelling polling task: {e}")
-
-            # Disconnect from data providers
+    async def _shutdown_application(self) -> None:
+        await self._run_body_finished.wait()
+        self.logger.info("Joining application cleanup...")
+        if self.azure_runtime is not None:
+            await self.azure_runtime.close()
+        if self._polling_task is not None:
+            await asyncio.shield(self._polling_task)
+        if self.trade_executor is not None:
+            await self.trade_executor.order_manager.stop_local_producers()
+        set_health_state(is_alive=False, websocket_connected=False)
+        if self._health_server_task is not None:
             try:
-                if self.remote_data_publisher is not None:
-                    await self.remote_data_publisher.stop()
-                    self.logger.info("Dashboard RemoteDataPublisher stopped")
-            except Exception as e:
-                self.logger.error(f"Error stopping dashboard publisher: {e}")
-
-            # Disconnect from data providers
-            try:
-                if self.active_provider:
-                    await self.active_provider.disconnect()
-                    self.logger.info(f"Disconnected from {self.active_provider.provider_name}")
-            except Exception as e:
-                self.logger.error(f"Error disconnecting active provider: {e}")
-
-            try:
-                if self.secondary_provider and self.secondary_provider != self.active_provider:
-                    await self.secondary_provider.disconnect()
-                    self.logger.info(f"Disconnected from {self.secondary_provider.provider_name}")
-            except Exception as e:
-                self.logger.error(f"Error disconnecting secondary provider: {e}")
-
-            # Update health state before shutdown
-            set_health_state(is_alive=False, websocket_connected=False)
-
-            # Stop health server
-            if self._health_server_task and not self._health_server_task.done():
-                self._health_server_task.cancel()
-                try:
-                    await self._health_server_task
-                except asyncio.CancelledError:
-                    self.logger.debug("Health server task cancelled")
-                except Exception as e:
-                    self.logger.error(f"Error stopping health server: {e}")
-
-            # Close components
-            try:
-                await self.exchange.close()
-            except Exception as e:
-                self.logger.error(f"Error closing exchange: {e}")
-
-            if self.trade_store:
-                self.trade_store.close()
-
-            self.logger.info("Graceful shutdown complete")
-
-        except Exception as e:
-            self.logger.error(f"Shutdown error: {e}", exc_info=True)
+                await asyncio.shield(self._health_server_task)
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling() or not self._health_server_task.cancelled():
+                    raise
+                raise RuntimeError("Health server was cancelled; request producers did not join") from None
+        if self.active_provider is not None:
+            await self.active_provider.disconnect()
+        if self.secondary_provider is not None and self.secondary_provider is not self.active_provider:
+            await self.secondary_provider.disconnect()
+        await self.exchange.close()
+        if self.remote_data_publisher is not None:
+            await self.remote_data_publisher.close()
+        if self.trade_store is not None:
+            self.trade_store.close()
+        self.logger.info(
+            "Application cleanup joined; safe-stop evidence remains incomplete"
+            if self.azure_runtime is not None else "Graceful shutdown complete"
+        )
 
     def get_health(self) -> Dict[str, Any]:
         """Get current system health status."""

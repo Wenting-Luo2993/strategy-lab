@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+from contextlib import contextmanager
 from typing import Optional, Dict, Any
 from datetime import datetime
 from fastapi import FastAPI, HTTPException
@@ -244,14 +245,28 @@ app = create_health_app()
 async def run_health_server(
     host: str = "0.0.0.0",
     port: int = 8080,
+    *,
+    shutdown_event: Optional[asyncio.Event] = None,
 ) -> None:
     """Run health check server.
 
     Args:
         host: Server host
         port: Server port
+        shutdown_event: Embedded owner stop request; leaves signals with the CLI.
     """
+    if shutdown_event is not None and shutdown_event.is_set():
+        return
     import uvicorn
+
+    class EmbeddedServer(uvicorn.Server):
+        @contextmanager
+        def capture_signals(self):
+            yield
+
+        def install_signal_handlers(self):
+            # Compatibility with Uvicorn before capture_signals was introduced.
+            pass
 
     config = uvicorn.Config(
         app=app,
@@ -260,28 +275,45 @@ async def run_health_server(
         log_level="error",  # Suppress WARNING-level logs (invalid HTTP requests from scanners)
         access_log=False,  # Disable access logs completely (health checks spam)
     )
-    server = uvicorn.Server(config)
+    server = EmbeddedServer(config) if shutdown_event is not None else uvicorn.Server(config)
 
     logger.info(f"Starting health check server on {host}:{port}")
 
+    async def request_stop(event: asyncio.Event) -> None:
+        await event.wait()
+        server.should_exit = True
+
+    stop_task = asyncio.create_task(request_stop(shutdown_event)) if shutdown_event is not None else None
     try:
         await server.serve()
     except Exception as e:
         logger.error(f"Health server error: {e}")
+        raise
+    finally:
+        if stop_task is not None:
+            stop_task.cancel()
+            try:
+                await stop_task
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling() or not stop_task.cancelled():
+                    raise
 
 
 async def start_health_server_task(
     host: str = "0.0.0.0",
     port: int = 8080,
+    *,
+    shutdown_event: Optional[asyncio.Event] = None,
 ) -> asyncio.Task:
     """Start health server as background task.
 
     Args:
         host: Server host
         port: Server port
+        shutdown_event: Embedded owner stop request; joins through the returned task.
 
     Returns:
         Asyncio task running the server
     """
-    task = asyncio.create_task(run_health_server(host, port))
+    task = asyncio.create_task(run_health_server(host, port, shutdown_event=shutdown_event))
     return task
