@@ -311,6 +311,7 @@ class TradingOrchestrator:
         self._azure_broker_closure: Optional[BrokerClosureEvidence] = None
         self._registered_stores_closed = False
         self._retained_source_inventory: Optional[Dict[str, Any]] = None
+        self._final_publication_report: Optional[Dict[str, Any]] = None
 
         # Health API server task
         self._health_server_task: Optional[asyncio.Task] = None
@@ -5106,9 +5107,20 @@ class TradingOrchestrator:
         await self._close_exchange_owner()
         self._require_shutdown_owner()
         if self.remote_data_publisher is not None:
-            await self.remote_data_publisher.close(
-                timeout_seconds=self.config.shutdown_timeout_seconds,
-            )
+            if runtime is not None and isinstance(owner.publisher, RemoteDataPublisher):
+                sources = [
+                    binding.store for binding in owner.stores
+                    if binding.name in {"trades", "metrics", "prices", "dashboard"}
+                    and binding.store is not None
+                ]
+                self._final_publication_report = await owner.publisher.finalize_sources(
+                    sources, timeout_seconds=self.config.shutdown_timeout_seconds,
+                    max_batches=5,
+                )
+            else:
+                await self.remote_data_publisher.close(
+                    timeout_seconds=self.config.shutdown_timeout_seconds,
+                )
         self._require_shutdown_owner()
         if runtime is not None and self._azure_broker_closure is not None:
             self._close_registered_stores(owner)

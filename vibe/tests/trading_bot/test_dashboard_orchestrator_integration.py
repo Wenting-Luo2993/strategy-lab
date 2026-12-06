@@ -15,7 +15,7 @@ from vibe.trading_bot.config.settings import AppSettings
 from vibe.trading_bot.core.market_schedulers import MockMarketScheduler
 from vibe.trading_bot.core.orchestrator import TradingOrchestrator
 from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublisher
-from vibe.trading_bot.storage.dashboard_store import EquitySnapshot
+from vibe.trading_bot.storage.dashboard_store import EquitySnapshot, PriceBar, PublicationAcknowledgement
 from vibe.common.models import AccountState, Position, Trade
 from vibe.trading_bot.brokers.base import BrokerPosition
 from vibe.common.risk import PositionSizer
@@ -72,6 +72,18 @@ def _synthetic_ib_execution(execution_id="separate-entry", side="buy", price=100
         "trade_currency": "USD", "commission": 0.5, "commission_currency": "USD",
         "order_metadata": {"strategy_stop_price": 95, "exit_reason": "eod" if side == "sell" else None},
     }
+
+
+def _synthetic_publication_ack(event):
+    digest = PublicationAcknowledgement.digest
+    return PublicationAcknowledgement(
+        outcome="applied", operation="upsert",
+        publication_version=event["publication_version"], returned_version=event["publication_version"],
+        event_id_sha=digest(event["event_id"]), event_sha=PublicationAcknowledgement.event_digest(event),
+        payload_sha=digest(event["payload"]), identity_sha=digest(event["aggregate_id"]),
+        endpoint_sha=digest("synthetic-destination"), request_sha=digest(event),
+        code_revision="synthetic", validated_at=datetime.now(timezone.utc),
+    )
 
 
 @pytest.mark.asyncio
@@ -212,7 +224,17 @@ async def test_application_shutdown_requires_actual_owning_ib_terminal_boundary(
     driver.active_provider = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=False)
     destination = SimpleNamespace(publish=AsyncMock(side_effect=AssertionError("No remote service")))
     if failure is None:
+        destination.publish.side_effect = _synthetic_publication_ack
         driver.remote_data_publisher = RemoteDataPublisher(driver.dashboard_outbox_store, destination)
+        driver.dashboard_price_store.upsert_bar(PriceBar(
+            "AAPL", "5m", "2026-07-20T14:30:00+00:00", 100, 101, 99, 100, 1000,
+            "synthetic", "2026-07-20T14:35:00+00:00",
+        ))
+        driver.operational_metrics_store.record_metric(
+            "trade", "commission", .75, timestamp="2026-07-20T14:35:00+00:00",
+            idempotency_key="synthetic:enqueue-gap",
+        )
+        assert driver.dashboard_outbox_store.get_event("metric:synthetic:enqueue-gap") is None
     api.execution_store.upsert_execution(_synthetic_ib_execution())
     if failure == "nonflat":
         monkeypatch.setattr(api.ib, "reqPositionsAsync", AsyncMock(return_value=[
@@ -255,14 +277,20 @@ async def test_application_shutdown_requires_actual_owning_ib_terminal_boundary(
                     assert readback.execute(
                         "SELECT status FROM publish_outbox WHERE event_id = ?",
                         ("order_event:EXECUTION:separate-entry",),
-                    ).fetchone()[0] == "pending"
+                    ).fetchone()[0] == "published"
                     assert readback.execute(
-                        "SELECT COUNT(*) FROM publish_outbox WHERE status != 'pending'"
+                        "SELECT COUNT(*) FROM publish_outbox WHERE status NOT IN ('published', 'superseded')"
                     ).fetchone()[0] == 0
+                    assert readback.execute(
+                        "SELECT status FROM publish_outbox WHERE event_id = 'metric:synthetic:enqueue-gap'"
+                    ).fetchone()[0] == "published"
                 publisher = driver.remote_data_publisher
                 assert publisher._closing and publisher._close_task.done()
                 assert driver._retained_source_inventory["publication_coverage"] == "unverified"
-                destination.publish.assert_not_awaited()
+                assert driver._final_publication_report["outbox"]["classifications"]["applied_upsert"] > 0
+                assert driver._final_publication_report["reconciled_events"] >= 2
+                assert driver._final_publication_report["source_coverage"] == "unverified"
+                assert destination.publish.await_count > 0
         if failure is not None:
             assert getattr(driver, "_azure_broker_closure", None) is None
             driver.remote_data_publisher.close.assert_not_awaited()

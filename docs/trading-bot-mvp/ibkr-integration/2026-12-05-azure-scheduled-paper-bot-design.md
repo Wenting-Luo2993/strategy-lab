@@ -1975,9 +1975,45 @@ ShellCheck, dummy-secret Compose and the full build-only runtime image.
 The offline image ID was
 `sha256:a07fb7ba7f9dbc43d3aa2331a2f337513dff01e10458ce711e389ba62035c92d`,
 not a deployed registry manifest; no trading container was started.
-Independent correction review remains pending. This does not establish complete external
+The coordinator independently accepted the native REAL correction and its
+bounded frozen-owner/registered-set/closed-inventory linkage. This does not establish complete external
 writer/source closure, publication/replay, consistent backup, stop receipts
 or any operational acceptance.
+
+The next publisher boundary seals the actual final sink, joins existing loop,
+flush and destination-child work, repairs its frozen supplied trade/metric/
+price/dashboard readers, then performs a final bounded flush before registered
+store disposal. It uses the configured shutdown wait and existing five-batch
+cooldown limit. Cancellation/timeout retains the original finalization worker;
+failed source capture cannot recapture after repair. All typed source envelopes
+validate before enqueue; malformed suffixes preserve zero enqueue/version
+effects and sticky failure. Final reconciliation does not automatically revive
+an unchanged dead letter. Legacy enqueue/export behavior and explicit metric
+maintenance remain unchanged.
+
+Flush work retains its original monotonic deadline across queue waiting and
+stale-claim reset, with bounded destination awaits and explicit timeout failure
+history. Destination children cannot join their own terminal closure. Supplied
+reader counts, strict acknowledgement classifications, retryable/publishing/
+dead-letter/unverified rows remain distinct; complete source coverage is still
+unverified. Native cold-outbox replay preserves payload, allocated version,
+failure history and a single immutable successor lineage. This is outbox replay,
+not full CAD/account replay or consistent backup. Actual owning-SDK/application
+coverage repairs missing price/metric enqueues after final projections;
+synthetic acknowledgements are not a live service test. The elapsed-bar source
+test now checks its durable failed publication when its synthetic destination
+refuses transport, rather than incorrectly expecting an untouched pending row.
+
+Thirteen new publisher cases bring the full native runtime scope to
+871/no skips (621 warnings plus the existing fixture deprecation), explicit
+exit 0. Initial affected Windows checks passed 292/eight native-only skips
+before the final failed-capture case and elapsed-bar assertion adjustment.
+Final affected Windows source/store/application/publisher checks passed
+329 with eight native-only skips (324 warnings).
+Exact committed CI and independent scoped review remain pending. This does
+not resolve the existing SDK-before-backup ordering, nonflat management,
+complete external writer/source coverage, consistent bot/Gateway snapshot,
+stop receipt/controller, currency/replay or any operational gate.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -2027,7 +2063,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; detailed versioned evidence is preserved in canonical history. Failed-first-capture correction at53fe49cc passed exact run47661222179:261deployment/797runtime, no skips/full build-only image, independently accepted and clears the historical/cache/aggregator front-half blocker. SQLite primitive at1cd65a passed exact run47661748091:261deployment/831runtime; direct managed-cursor WAL-reader gap corrected at67e39ff. Original store/publisher fencing, whole-set preflight after actual publisher joining and read-only structural inventory preserve every table and unidentified legacy row. Exact run47663718573 at67e39ff passed261deployment/852runtime, no skips/full build-only image; native852/no skips/exit0 and final affected native305/no skips/exit0, Windows297/eight native-only skips. Scoped review pending. Inventory/registered closure does not prove all external writers/readers, source-to-outbox coverage, strict delivery, WAL/SHM/private backup or receipt readiness. Remaining nonflat/failure-management policy, backup/Gateway/receipt/controller integration and CAD commissioning/full replay are unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; versioned evidence is preserved in canonical history. Failed-first-capture and native managed-cursor corrections are independently accepted. Native REAL inventory correction at5f5c22f passed exact47665395158:261deployment/858runtime, no skips/full build-only image, independently accepted and clears the bounded registered-store/closed-inventory linkage review from67e39ff. Final publisher source repair now joins its original workers, repairs supplied readers, preserves unchanged dead letters and performs a bounded monotonic flush with explicit acknowledgement/backlog counts. Thirteen cases include durable cold-outbox replay without version/history rewriting; full native871/no skips/exit0. Exact committed CI/scoped review pending for this new publisher boundary. Complete external writer/source coverage remains unverified. SDK-before-backup ordering, nonflat management, consistent bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

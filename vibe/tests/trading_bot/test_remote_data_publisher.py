@@ -1006,6 +1006,225 @@ async def test_invalid_terminal_wait_does_not_seal_publisher(tmp_path, timeout):
     outbox.close()
 
 
+@pytest.mark.asyncio
+async def test_final_source_repair_uses_actual_destination_and_retains_strict_acknowledgements(tmp_path, supabase_http):
+    from vibe.trading_bot.storage.metrics_store import MetricsStore
+
+    source = MetricsStore(str(tmp_path / "metrics.db"))
+    source.record_metric("trade", "commission", 0.75, timestamp="2026-07-20T13:30:00+00:00",
+                         idempotency_key="synthetic:commission")
+    source.record_metric("health", "legacy", 1)
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    session, _ = supabase_http
+    session.post.side_effect = lambda _url, *, json, **_kwargs: _http_response([{
+        "metric_id": json["metric_id"], "publication_version": json["publication_version"],
+    }])
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    try:
+        assert outbox.get_event("metric:synthetic:commission") is None
+        report = await publisher.finalize_sources([source], 1, 2)
+        assert report["reconciled_events"] == 1 and report["supplied_readers"] == 1
+        assert report["source_coverage"] == "unverified"
+        assert report["outbox"]["classifications"]["applied_upsert"] == 1
+        assert source.unidentified_publication_rows() == 1
+        row = outbox.get_event("metric:synthetic:commission")
+        acknowledgement = outbox.get_publication_acknowledgement(row["event_id"])
+        acknowledgement.require_event(row, "applied")
+        await publisher.close(1)
+        with pytest.raises(RuntimeError, match="terminally closed"):
+            publisher.reconcile_sources([source], None, strict=True)
+    finally:
+        source.close()
+        outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_final_retryable_backlog_cold_replays_original_version_and_failure_history(tmp_path, supabase_http):
+    from vibe.trading_bot.storage.metrics_store import MetricsStore
+
+    source_path, outbox_path = str(tmp_path / "metrics.db"), str(tmp_path / "outbox.db")
+    source, outbox = MetricsStore(source_path), PublishOutboxStore(outbox_path)
+    source.record_metric("trade", "commission", .75, timestamp="2026-07-20T13:30:00+00:00",
+                         idempotency_key="synthetic:commission")
+    _, response = supabase_http
+    response.status = 503
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"), retry_base_seconds=0,
+    )
+    report = await publisher.finalize_sources([source], 1, 1)
+    assert report["outbox"]["classifications"]["failed"] == 1
+    original = outbox.get_event("metric:synthetic:commission")
+    failures = outbox.get_failures()
+    source.seal_and_close(1)
+    outbox.seal_and_close(1)
+    source, outbox = MetricsStore(source_path), PublishOutboxStore(outbox_path)
+    response.status = 200
+    response.json.return_value = [{"metric_id": "synthetic:commission",
+                                  "publication_version": original["publication_version"]}]
+    restarted = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    try:
+        assert outbox.get_event(original["event_id"]) == original
+        report = await restarted.finalize_sources([source], 1, 1)
+        assert report["reconciled_events"] == 0
+        assert report["outbox"]["classifications"]["applied_upsert"] == 1
+        row = outbox.get_event(original["event_id"])
+        assert row["payload"] == original["payload"] and row["publication_version"] == original["publication_version"]
+        outbox.get_publication_acknowledgement(row["event_id"]).require_event(row, "applied")
+        assert outbox.get_failures() == failures
+        assert len(outbox.get_event_successors(original["event_id"])) == 1
+    finally:
+        source.close()
+        outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interruption", ["cancel", "timeout"])
+async def test_final_source_repair_retains_joined_worker_after_interrupted_wait(tmp_path, interruption):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event("trade:old"))
+    source = Mock()
+    source.iter_publish_events.return_value = [_event("trade:repaired")]
+    destination = BlockingDestination()
+    publisher = RemoteDataPublisher(outbox, destination, batch_size=1)
+    await publisher.start()
+    await destination.started.wait()
+    finalizing = asyncio.create_task(publisher.finalize_sources(
+        [source], .1 if interruption == "timeout" else 1, 2,
+    ))
+    await asyncio.sleep(0)
+    if interruption == "cancel":
+        finalizing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await finalizing
+    else:
+        with pytest.raises(RuntimeError, match="retained close"):
+            await finalizing
+    assert publisher._closing and not publisher._close_task.done()
+    assert outbox.get_event("trade:repaired") is None
+    with pytest.raises(RuntimeError, match="terminally closed"):
+        await publisher.flush_pending(1, 1)
+    destination.release.set()
+    await publisher.close(1)
+    assert publisher._close_task.result()["outbox"]["classifications"]["published_unverified"] == 2
+    assert outbox.get_event("trade:repaired")["status"] == "published"
+    assert not publisher._flush_tasks and not publisher._loop_tasks and not publisher._destination_tasks
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [None, {"value": float("inf")}])
+async def test_final_source_malformed_suffix_has_zero_enqueue_and_sticky_failure(tmp_path, payload):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    source = Mock()
+    source.iter_publish_events.return_value = [_event(), replace(_event("trade:bad"), payload=payload)]
+    destination = FakeDestination()
+    publisher = RemoteDataPublisher(outbox, destination)
+    try:
+        with pytest.raises(ValueError):
+            await publisher.finalize_sources([source], 1, 1)
+        assert publisher._producer_failed and publisher._closing
+        assert outbox.status_counts() == {} and destination.published == []
+        assert outbox._get_connection().execute("SELECT COUNT(*) FROM publication_version_watermarks").fetchone()[0] == 0
+        with pytest.raises(ValueError):
+            await publisher.close(1)
+    finally:
+        outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_destination_timeout_is_durable_unacknowledged_failure_and_releases_owned_child(tmp_path):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    destination = BlockingDestination()
+    publisher = RemoteDataPublisher(outbox, destination)
+    try:
+        try:
+            await publisher.flush_pending(.02, 1)
+        except RuntimeError as exc:
+            assert "retained worker" in str(exc)
+        await publisher.close(1)
+        assert outbox.get_event("trade:1")["status"] == "failed"
+        assert outbox.get_publication_acknowledgement("trade:1") is None
+        assert outbox.get_failures("trade:1")[0]["error"] == "TimeoutError"
+        assert not publisher._destination_tasks and not publisher._flush_tasks
+    finally:
+        outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_queued_flush_cannot_renew_original_monotonic_budget_after_join(tmp_path):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event("trade:first"))
+    outbox.enqueue_event(_event("trade:second"))
+    destination = BlockingDestination()
+    publisher = RemoteDataPublisher(outbox, destination, batch_size=1)
+    first = asyncio.create_task(publisher.flush_pending(1, 1))
+    await destination.started.wait()
+    with pytest.raises(RuntimeError, match="retained worker"):
+        await publisher.flush_pending(.01, 1)
+    await asyncio.sleep(.02)
+    destination.release.set()
+    await first
+    await publisher.close(1)
+    assert [event["event_id"] for event in destination.published] == ["trade:first"]
+    assert outbox.get_event("trade:second")["status"] == "pending"
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timeout,batches", [(0, 1), (1, True), (1, 0)])
+async def test_invalid_final_flush_limits_leave_original_publisher_live(tmp_path, timeout, batches):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+    with pytest.raises(ValueError, match="finite positive"):
+        await publisher.finalize_sources([], timeout, batches)
+    assert not publisher._closing and publisher._close_task is None
+    await publisher.close(1)
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_final_source_repair_does_not_automatically_revive_unchanged_dead_letter(tmp_path):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    event = _event()
+    outbox.enqueue_event(event)
+    claim = outbox.claim_pending(1, "synthetic")[0]
+    outbox.mark_dead_letter(claim["event_id"], "synthetic", expected_payload_version=claim["payload_version"])
+    original = outbox.get_event(event.event_id)
+    source = Mock()
+    source.iter_publish_events.return_value = [event]
+    destination = FakeDestination()
+    publisher = RemoteDataPublisher(outbox, destination)
+    try:
+        report = await publisher.finalize_sources([source], 1, 1)
+        assert report["reconciled_events"] == 0 and report["outbox"]["classifications"]["dead_letter"] == 1
+        assert outbox.get_event(event.event_id) == original and destination.published == []
+        assert len(outbox.get_event_successors(event.event_id)) == 1
+    finally:
+        outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_failed_final_source_capture_cannot_rebind_after_repair(tmp_path):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+
+    def broken_sources():
+        yield Mock(iter_publish_events=Mock(return_value=[_event()]))
+        raise RuntimeError("Synthetic incomplete source capture")
+
+    try:
+        with pytest.raises(RuntimeError, match="incomplete source capture"):
+            await publisher.finalize_sources(broken_sources(), 1, 1)
+        with pytest.raises(RuntimeError, match="terminally closed"):
+            await publisher.finalize_sources([], 1, 1)
+        with pytest.raises(RuntimeError, match="worker failed"):
+            await publisher.close(1)
+        assert publisher._producer_failed and outbox.status_counts() == {}
+    finally:
+        outbox.close()
+
+
 def _failed_metric(outbox, name="metric:AMZN", error=None):
     observed = datetime(2026, 11, 16, 21, 6)
     event = PublishOutboxEvent(

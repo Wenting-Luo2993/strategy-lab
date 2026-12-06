@@ -1557,6 +1557,7 @@ class PublishOutboxStore(SQLiteStore):
 
     def enqueue_event(
         self, event: PublishOutboxEvent, *, expected_dead_letter_id: Optional[str] = None,
+        retry_unchanged_dead_letter: bool = True,
     ) -> bool:
         """Append an immutable payload version for a logical remote upsert."""
         now = _utc_now_iso()
@@ -1608,7 +1609,7 @@ class PublishOutboxStore(SQLiteStore):
                 latest_is_outbox
                 and latest is not None
                 and latest["payload_json"] == payload_json
-                and latest["status"] != "dead_letter"
+                and (latest["status"] != "dead_letter" or not retry_unchanged_dead_letter)
             ) or (
                 not latest_is_outbox
                 and latest_ledger is not None
@@ -2222,5 +2223,9 @@ class PublishOutboxStore(SQLiteStore):
             conn.commit()
             return cursor.rowcount
 
-    def enqueue_many(self, events: Sequence[PublishOutboxEvent]) -> int:
-        return sum(1 for event in events if self.enqueue_event(event))
+    def enqueue_many(
+        self, events: Sequence[PublishOutboxEvent], *, retry_unchanged_dead_letter: bool = True,
+    ) -> int:
+        return sum(1 for event in events if self.enqueue_event(
+            event, retry_unchanged_dead_letter=retry_unchanged_dead_letter,
+        ))

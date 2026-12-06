@@ -407,6 +407,18 @@ Azure exchange cleanup requires its actual adopted IB/guard/account/client
 identity, a fresh flat/settled observation and the SDK's joined terminal
 transport closure; it has no generic-disconnect fallback. Durable final
 execution/commission projections are repaired before publisher closure.
+Azure cleanup then seals the actual publisher, joins existing drains, repairs
+its frozen supplied trade/metric/price/dashboard readers and performs a final
+bounded flush (the existing five-batch cooldown limit and configured shutdown
+wait). `finalize_sources(...)` retains this worker across caller interruption;
+`close(...)` joins the same worker. Strict acknowledgement classifications and
+retryable/publishing/dead-letter/unverified counts remain explicit; supplied
+readers do not establish complete source coverage. Unchanged dead letters are
+not automatically retried by final reconciliation. Native outbox cold-replay
+coverage preserves payload/version/failure history; it is not full account replay
+or backup proof. Flush budgets retain their original monotonic deadline across
+lock waiting and bound destination awaits; self-joining destination children
+are refused and unjoined workers cannot count as completed closure.
 The retained broker evidence is scoped: even a joined publisher may leave
 new projections pending, and nonflat failure does not promise a still-running
 application management loop. Full stop/recovery policy remains unfinished.
@@ -453,8 +465,8 @@ unknown history, blobs and WITHOUT ROWID tables.
 Native nonfinite REAL values use explicit signed source-digest tags, preserving
 unknown history without weakening the publisher's finite-JSON validation.
 Known local metadata, unverified sources and unsupported tables are
-distinguished; absent stores and
-unidentified trade/metric rows remain explicit. Inventory readback validates
+distinguished; absent stores and unidentified trade/metric rows remain explicit.
+Inventory readback validates
 the actual adopted candidate and never reopens a sealed writer. Closed-journal
 fingerprinting likewise remains read-only and requires the registered set closed.
 Strict trade reconciliation uses retained trade/account identities, not numeric

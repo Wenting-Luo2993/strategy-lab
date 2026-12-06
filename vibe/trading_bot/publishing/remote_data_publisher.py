@@ -341,6 +341,7 @@ class RemoteDataPublisher:
         self._flush_lock = asyncio.Lock()
         self._flush_tasks: set[asyncio.Task] = set()
         self._loop_tasks: set[asyncio.Task] = set()
+        self._destination_tasks: set[asyncio.Future] = set()
         self._closing = False
         self._producer_failed = False
         self._close_task: Optional[asyncio.Task] = None
@@ -374,7 +375,7 @@ class RemoteDataPublisher:
 
     async def _close_owned(self) -> None:
         while True:
-            workers = self._flush_tasks | self._loop_tasks
+            workers = self._flush_tasks | self._loop_tasks | self._destination_tasks
             if self._task is not None:
                 workers = workers | {self._task}
             pending = tuple(task for task in workers if not task.done())
@@ -401,29 +402,73 @@ class RemoteDataPublisher:
         backup, or receipt readiness. Failed/retryable/dead-letter/stale rows
         require independent publication/recovery evidence.
         """
+        self._begin_close(timeout_seconds)
+        if self._close_task is None:
+            self._close_task = asyncio.create_task(self._close_owned())
+            self._close_task.add_done_callback(self._close_done)
+        await self._join_close(timeout_seconds)
+
+    def _begin_close(self, timeout_seconds: float) -> None:
         if (
             isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
             or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
         ):
             raise ValueError("A finite positive publisher close wait is required")
         current = asyncio.current_task()
-        if current is self._task or current in self._flush_tasks or current in self._loop_tasks:
+        if (
+            current is self._task or current is self._close_task
+            or current in self._flush_tasks or current in self._loop_tasks
+            or current in self._destination_tasks
+        ):
             self._producer_failed = True
             raise RuntimeError("A publisher worker cannot join its own terminal closure")
         self._closing = True
         self._stop_event.set()
         self.wake_event.set()
-        if self._close_task is None:
-            self._close_task = asyncio.create_task(self._close_owned())
-            self._close_task.add_done_callback(self._close_done)
+
+    async def _join_close(self, timeout_seconds: float) -> None:
+        assert self._close_task is not None
         try:
             await asyncio.wait_for(asyncio.shield(self._close_task), timeout=timeout_seconds)
         except asyncio.TimeoutError as exc:
             if self._close_task.done():
                 raise RuntimeError("Dashboard terminal close failed; no shutdown proof") from exc
             raise RuntimeError("Dashboard writers did not drain; retained close still requires joining") from None
-        if self._producer_failed or self._flush_tasks or self._loop_tasks:
+        if self._producer_failed or self._flush_tasks or self._loop_tasks or self._destination_tasks:
             raise RuntimeError("Dashboard terminal closure was invalidated")
+
+    async def finalize_sources(
+        self, source_stores: Iterable[Any], timeout_seconds: float, max_batches: int,
+    ) -> Dict[str, Any]:
+        """Seal/join, repair supplied readers and drain with explicit delivery evidence.
+
+        This is not complete source inventory, consistent backup or receipt proof.
+        Interrupted callers retain the original finalization worker; close() joins it.
+        """
+        self._require_live()
+        self._require_flush_limits(timeout_seconds, max_batches)
+        self._begin_close(timeout_seconds)
+        try:
+            sources = tuple(source_stores)
+        except BaseException:
+            self._producer_failed = True
+            raise
+        self._close_task = asyncio.create_task(self._finalize_owned(sources, timeout_seconds, max_batches))
+        self._close_task.add_done_callback(self._close_done)
+        await self._join_close(timeout_seconds)
+        return self._close_task.result()
+
+    async def _finalize_owned(
+        self, sources: tuple[Any, ...], timeout_seconds: float, max_batches: int,
+    ) -> Dict[str, Any]:
+        await self._close_owned()
+        enqueued = self._reconcile_sources(sources, None, strict=True, retry_unchanged_dead_letter=False)
+        await self._flush_pending_unlocked(time.monotonic() + timeout_seconds, max_batches)
+        return {
+            "supplied_readers": len(sources), "reconciled_events": enqueued,
+            "source_coverage": "unverified",
+            "outbox": self.outbox_store.publication_evidence_report(),
+        }
 
     async def _run(self) -> None:
         while not self._stop_event.is_set():
@@ -453,26 +498,38 @@ class RemoteDataPublisher:
     async def flush_pending(self, timeout_seconds: float, max_batches: int) -> PublishBatchResult:
         """Serialize drains so an older remote write cannot overtake a newer one."""
         self._require_live()
-        task = asyncio.create_task(self._flush_owned(timeout_seconds, max_batches))
+        self._require_flush_limits(timeout_seconds, max_batches)
+        task = asyncio.create_task(self._flush_owned(time.monotonic() + timeout_seconds, max_batches))
         self._flush_tasks.add(task)
         task.add_done_callback(lambda worker: self._worker_done(worker, self._flush_tasks))
-        return await asyncio.shield(task)
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), timeout_seconds)
+        except asyncio.TimeoutError:
+            raise RuntimeError("Dashboard flush did not join; retained worker requires reconciliation") from None
 
-    async def _flush_owned(self, timeout_seconds: float, max_batches: int) -> PublishBatchResult:
+    @staticmethod
+    def _require_flush_limits(timeout_seconds: float, max_batches: int) -> None:
+        if (
+            isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
+            or type(max_batches) is not int or max_batches <= 0
+        ):
+            raise ValueError("Publisher flush requires a finite positive wait and positive integer batch limit")
+
+    async def _flush_owned(self, deadline: float, max_batches: int) -> PublishBatchResult:
         async with self._flush_lock:
-            return await self._flush_pending_unlocked(timeout_seconds, max_batches)
+            return await self._flush_pending_unlocked(deadline, max_batches)
 
     async def _flush_pending_unlocked(
         self,
-        timeout_seconds: float,
+        deadline: float,
         max_batches: int,
     ) -> PublishBatchResult:
         self._reset_stale_claims()
         result = PublishBatchResult()
-        deadline = datetime.now(timezone.utc) + timedelta(seconds=timeout_seconds)
         batches = 0
 
-        while batches < max_batches and datetime.now(timezone.utc) < deadline:
+        while batches < max_batches and time.monotonic() < deadline:
             if self._circuit_is_open():
                 break
             batch = self.outbox_store.claim_pending(limit=self.batch_size, claimed_by=self.claimed_by)
@@ -481,8 +538,16 @@ class RemoteDataPublisher:
             batches += 1
             result.claimed += len(batch)
             for event in batch:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
                 try:
-                    response = await self.destination.publish(event)
+                    task = asyncio.ensure_future(self.destination.publish(event))
+                    self._destination_tasks.add(task)
+                    try:
+                        response = await asyncio.wait_for(task, remaining)
+                    finally:
+                        self._destination_tasks.discard(task)
                     acknowledgement = response if isinstance(response, PublicationAcknowledgement) else None
                     outcome = PublishOutcome(acknowledgement.outcome) if acknowledgement else response
                     # Backward-compatible custom destinations historically
@@ -509,7 +574,7 @@ class RemoteDataPublisher:
                     if marked:
                         result.published += 1
                 except Exception as exc:
-                    error = str(exc)
+                    error = str(exc) or type(exc).__name__
                     attempts_after_failure = int(event.get("attempts") or 0) + 1
                     self.outbox_store.record_failure(event, error)
                     self._consecutive_failures += 1
@@ -554,6 +619,12 @@ class RemoteDataPublisher:
     def reconcile_sources(self, source_stores: Iterable[Any], trading_day: Any, *, strict: bool = False) -> int:
         """Validate supplied readers before strict enqueue; counts are not delivery proof."""
         self._require_live()
+        return self._reconcile_sources(source_stores, trading_day, strict=strict)
+
+    def _reconcile_sources(
+        self, source_stores: Iterable[Any], trading_day: Any, *, strict: bool,
+        retry_unchanged_dead_letter: bool = True,
+    ) -> int:
         if not strict:
             enqueued = 0
             for source_store in source_stores:
@@ -584,7 +655,9 @@ class RemoteDataPublisher:
                         raise ValueError("Strict publication reconciliation requires typed source events")
                     event.require_source_contract()
                 validated_events.extend(events)
-            enqueued = self.outbox_store.enqueue_many(validated_events)
+            enqueued = self.outbox_store.enqueue_many(
+                validated_events, retry_unchanged_dead_letter=retry_unchanged_dead_letter,
+            )
             if enqueued:
                 self.wake_event.set()
             completed = True

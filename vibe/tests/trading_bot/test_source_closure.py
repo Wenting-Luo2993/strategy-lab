@@ -576,8 +576,9 @@ async def test_actual_application_finishes_elapsed_bar_on_owner_loop_or_refuses_
                 driver.dashboard_outbox_store.db_path.absolute().as_uri() + "?mode=ro", uri=True,
             )) as readback:
                 assert readback.execute(
-                    "SELECT COUNT(*) FROM publish_outbox WHERE status = 'pending'"
+                    "SELECT COUNT(*) FROM publish_outbox WHERE status = 'failed'"
                 ).fetchone()[0] == 1
+            assert driver._final_publication_report["outbox"]["classifications"]["failed"] == 1
     finally:
         transport.finish()
         await asyncio.gather(caller, return_exceptions=True)
