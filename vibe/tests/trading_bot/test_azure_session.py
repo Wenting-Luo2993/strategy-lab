@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import os
+import pickle
 import shutil
 import sqlite3
 import subprocess
@@ -207,6 +208,74 @@ def bootstrap(tmp_path, calendar, monkeypatch, file_authority_extension):
         now=now, path=tmp_path / "binding.json",
         adopt_current_files=adopt_current_files,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native descriptor/recovery verification")
+@pytest.mark.parametrize("change", ["intact", "absent", "foreign_directory", "missing_file", "unknown", "nested"])
+async def test_prepared_recovery_binds_original_indicator_directory_and_first_file_signatures(
+    bootstrap, monkeypatch, change, tmp_path,
+):
+    from vibe.trading_bot.core import durable_files
+    from vibe.trading_bot.core.owned_indicator_state import IndicatorState, OwnedIndicatorStateStore
+
+    root = bootstrap.roots["data/trading-bot"]
+    directory, risk = root / "local" / "indicator_state", root / "local" / "session_risk_state.json"
+    durable_files.atomic_write_durable(risk, b"{}")
+    state = IndicatorState("ema", {"length": 2}, "QQQ", "5m")
+    path = directory / "retained.pkl"
+    if change != "absent":
+        directory.mkdir()
+        durable_files.atomic_write_durable(path, pickle.dumps(state))
+        if change == "nested":
+            (directory / "unsupported").mkdir()
+    bootstrap.adopt_current_files()
+    runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    native_binding = module.DurableFileBinding
+
+    def bound(*args):
+        assert args[-1] == 1000
+        return native_binding(*args[:-1], os.getuid())
+
+    monkeypatch.setattr(module, "DurableFileBinding", bound)
+    source = None
+    try:
+        if change == "foreign_directory":
+            clone = tmp_path / "foreign-indicators"
+            shutil.copytree(directory, clone)
+            directory.rename(tmp_path / "original-indicators")
+            clone.rename(directory)
+        elif change == "missing_file":
+            path.rename(tmp_path / "original-indicator.pkl")
+        elif change == "unknown":
+            durable_files.atomic_write_durable(directory / "foreign.pkl", pickle.dumps(state))
+        if change not in {"intact", "absent"}:
+            history = {item: item.read_bytes() for item in tmp_path.rglob("*") if item.is_file()}
+            with pytest.raises(LifecycleBlocked, match="authority|history"):
+                runtime.bind_indicator_state(directory)
+            assert {item: item.read_bytes() for item in tmp_path.rglob("*") if item.is_file()} == history
+            assert directory not in runtime._indicator_bindings
+        else:
+            binding = runtime.bind_indicator_state(directory)
+            assert runtime.bind_indicator_state(directory) is binding
+            assert binding.parent is runtime._state_bindings[risk]
+            if change == "intact":
+                assert binding.directory_identity == runtime._directories[directory]
+                assert binding.signature("retained") == runtime._files[path]
+            else:
+                assert binding.directory_identity is None and not directory.exists()
+            source = OwnedIndicatorStateStore(directory, expected_uid=os.getuid(), recovery=binding)
+            assert source.load("retained") == (state if change == "intact" else None)
+            source.save("new_seed", state)
+            assert source.load("new_seed") == state
+            await source.close(1)
+            source.assert_closed()
+            assert os.fstat(binding.parent.parent_descriptor)
+    finally:
+        if source is not None:
+            source._handles_owner.close()
+        await runtime.close()
+        runtime._handles.close()
 
 
 @pytest.mark.asyncio
@@ -2911,6 +2980,8 @@ async def test_flat_azure_initialization_never_starts_legacy_restore_or_expiry_c
             root = os.fstat(descriptor)
             runtime._roots[tmp_path] = (descriptor, root.st_dev, root.st_ino)
             runtime._files[risk_path] = durable_files._signature(risk_path.stat())
+            parent_row = parent.stat()
+            runtime._directories[parent] = parent_row.st_dev, parent_row.st_ino
             runtime._binding = {"synthetic": True}
             monkeypatch.setitem(module.ROOTS, "data/trading-bot", tmp_path)
             native_binding = module.DurableFileBinding
@@ -2947,14 +3018,22 @@ async def test_flat_azure_initialization_never_starts_legacy_restore_or_expiry_c
     if os.name == "posix":
         native_indicator_store = orchestration.OwnedIndicatorStateStore
 
-        def indicator_store(path, *, expected_uid):
+        def indicator_store(path, *, expected_uid, recovery):
             assert expected_uid == 1000
-            return native_indicator_store(path, expected_uid=os.getuid())
+            return native_indicator_store(path, expected_uid=os.getuid(), recovery=recovery)
 
         monkeypatch.setattr(orchestration, "OwnedIndicatorStateStore", indicator_store)
     else:
         # This remains a semantic initialization control, not native persistence evidence.
         monkeypatch.setattr(orchestration, "OwnedIndicatorStateStore", Mock(return_value=None))
+        metadata_parent = durable_files.DurableFileBinding(
+            risk_path, tmp_path, 0, (0, 0), 0, (0, 0), (0, 0, 0, 0, 0), 1000,
+        )
+        monkeypatch.setattr(runtime, "bind_indicator_state", Mock(return_value=(
+            orchestration.IndicatorRecoveryBinding(
+                parent / "indicator_state", metadata_parent, None, (),
+            )
+        )))
     try:
         if recovery == "missing":
             with pytest.raises(LifecycleBlocked, match="explicitly recovered"):

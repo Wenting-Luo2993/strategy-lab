@@ -63,7 +63,7 @@ from vibe.common.risk import PositionSizer
 from vibe.common.strategies import ORBStrategy
 from vibe.common.strategies.orb import ORBStrategyConfig, take_profit_settings
 from vibe.common.indicators.engine import IncrementalIndicatorEngine
-from vibe.trading_bot.core.owned_indicator_state import OwnedIndicatorStateStore
+from vibe.trading_bot.core.owned_indicator_state import IndicatorRecoveryBinding, OwnedIndicatorStateStore
 from vibe.trading_bot.core.owned_logging import OwnedLoggingSource
 from vibe.trading_bot.notifications.discord import DiscordNotifier
 from vibe.trading_bot.notifications.payloads import (
@@ -126,6 +126,8 @@ class _IndicatorStopOwner:
     thread: Optional[object]
     authority: Optional[object]
     disposer: Optional[object]
+    recovery: Optional[object]
+    verified_keys: Optional[object]
 
 
 @dataclass(frozen=True, repr=False)
@@ -2239,10 +2241,16 @@ class TradingOrchestrator:
             # 4. Initialize indicator engine
             try:
                 indicator_state_dir = Path(self.config.database_path).parent / "indicator_state"
-                indicator_store = (
-                    OwnedIndicatorStateStore(indicator_state_dir, expected_uid=1000)
-                    if self.azure_runtime is not None else None
-                )
+                indicator_store = None
+                if self.azure_runtime is not None:
+                    indicator_recovery = await self.azure_runtime._off_loop(
+                        self.azure_runtime.bind_indicator_state, indicator_state_dir,
+                    )
+                    if type(indicator_recovery) is not IndicatorRecoveryBinding:
+                        raise RuntimeError("Azure indicator initialization requires original recovery binding")
+                    indicator_store = OwnedIndicatorStateStore(
+                        indicator_state_dir, expected_uid=1000, recovery=indicator_recovery,
+                    )
                 self.indicator_engine = IncrementalIndicatorEngine(
                     state_dir=indicator_state_dir, state_store=indicator_store,
                 )
@@ -5044,6 +5052,8 @@ class TradingOrchestrator:
                 getattr(indicator_store, "_source_thread", None),
                 getattr(indicator_store, "_authority_owner", None),
                 getattr(indicator_store, "_handles_owner", None),
+                getattr(indicator_store, "_recovery_owner", None),
+                getattr(indicator_store, "_verified_keys_owner", None),
             ),
             _LoggingStopOwner(
                 logging_source, log_handler, getattr(logging_source, "_routes_owner", None),
@@ -5169,6 +5179,10 @@ class TradingOrchestrator:
             or getattr(indicator.store, "_authority", None) is not indicator.authority
             or getattr(indicator.store, "_handles", None) is not indicator.disposer
             or getattr(indicator.store, "_handles_owner", None) is not indicator.disposer
+            or getattr(indicator.store, "_recovery", None) is not indicator.recovery
+            or getattr(indicator.store, "_recovery_owner", None) is not indicator.recovery
+            or getattr(indicator.store, "_verified_keys", None) is not indicator.verified_keys
+            or getattr(indicator.store, "_verified_keys_owner", None) is not indicator.verified_keys
         ):
             if isinstance(indicator.store, OwnedIndicatorStateStore):
                 indicator.store.mark_failed()

@@ -593,10 +593,22 @@ The actual constructor `ExitStack` remains the disposal owner: substitution
 before/during joining fails before native/SDK cleanup, and restoring the old
 pointer cannot erase that failure. Completed retained workers are reconciled
 directly before waiting so queued done callbacks cannot make joining spin.
-This is constructor-owned directory
-authority, not recovered-file provenance: its initial signature is explicitly
-unverified, and it cannot initialize strict recovered risk state. Inventory
-leaves indicator files, recovered-source coverage and latest projection unverified.
+Unbound helper mode retains constructor-owned directory authority with unverified
+initial file signatures. Explicit Azure initialization instead retains the
+verified recovery-tree directory identities and each original indicator file
+signature. Its backend duplicates the already recovered local-parent descriptor,
+borrowing the runtime's original data-root/parent lineage rather than adopting a
+new pathname owner. Known recovered files must match on their first read or
+first write; changed, missing or unadopted existing history is refused and
+preserved. Absent keys may seed normally. A missing recovered directory is
+created exclusively relative to the original parent and that parent is flushed;
+an intervening directory or a failed flush cannot become a fallback.
+Native entry/exit parent guards remain inside the original registered call,
+including self-joining refusal. The application freezes recovery/initialization
+owners as well as the original disposer across stopping. These initial-file
+checks do not certify subsequent external mutations, pickle trust, signing,
+complete inventory or latest projection. Inventory still leaves indicator files,
+complete recovered-source coverage and latest projection unverified.
 UID1000 is required by the production initializer; test-process UID substitutions
 are not commissioning. Ordinary non-Azure indicator behavior is unchanged.
 

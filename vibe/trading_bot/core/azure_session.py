@@ -24,6 +24,7 @@ from vibe.trading_bot.core.daily_lifecycle import (
 from vibe.trading_bot.core.durable_files import (
     DurableFileBinding, DurableFileError, _require_directory, read_regular_file,
 )
+from vibe.trading_bot.core.owned_indicator_state import IndicatorRecoveryBinding
 from vibe.trading_bot.core.recovery_sets import (
     MAX_COMPONENTS, MAX_MANIFEST_BYTES, VerifiedRecoverySets, parse_manifest,
 )
@@ -178,8 +179,10 @@ class AzureSessionRuntime:
         self._handles = ExitStack()
         self._roots = {}
         self._files = {}
+        self._directories: dict[Path, tuple[int, int]] = {}
         self._store_bindings: dict[Path, SQLiteFileBinding] = {}
         self._state_bindings: dict[Path, DurableFileBinding] = {}
+        self._indicator_bindings: dict[Path, IndicatorRecoveryBinding] = {}
         self._work: set[asyncio.Task] = set()
         self._stopping = False
         self._entry_close_requested = False
@@ -357,6 +360,7 @@ class AzureSessionRuntime:
         except (DurableFileError, OSError):
             raise LifecycleBlocked("Recovery directory/file authority is unavailable") from None
         self._files.update(fingerprints)
+        self._directories.update({path: identity for path, _, identity, _ in directories})
 
     @classmethod
     async def prepare(cls, path: Path, settings: AppSettings) -> AzureSessionRuntime:
@@ -685,6 +689,65 @@ class AzureSessionRuntime:
         self._handles.callback(os.close, parent_descriptor)
         self._state_bindings[selected] = binding
         return binding
+
+    def bind_indicator_state(self, directory: Path) -> IndicatorRecoveryBinding:
+        selected, root = directory.absolute(), ROOTS["data/trading-bot"]
+        if (
+            self._binding is None or self._stopping
+            or selected != root / "local" / "indicator_state" or root not in self._roots
+        ):
+            raise LifecycleBlocked("Indicator state requires its explicitly recovered persistent parent")
+        parent = self.bind_risk_state(selected.parent / "session_risk_state.json")
+        if self._directories.get(selected.parent) != parent.parent_identity:
+            raise LifecycleBlocked("Indicator local parent was not adopted from the original recovery tree")
+        binding = self._indicator_bindings.get(selected)
+        if binding is None:
+            binding = IndicatorRecoveryBinding(
+                selected, parent, self._directories.get(selected),
+                tuple(sorted(
+                    (path.name.removesuffix(".pkl"), signature)
+                    for path, signature in self._files.items() if path.parent == selected
+                )),
+            )
+        if binding.parent is not parent:
+            raise LifecycleBlocked("Original recovered indicator parent binding changed")
+        binding.require_parent()
+        try:
+            if binding.directory_identity is None:
+                try:
+                    os.stat(selected.name, dir_fd=parent.parent_descriptor, follow_symlinks=False)
+                except FileNotFoundError:
+                    self._indicator_bindings[selected] = binding
+                    return binding
+                raise LifecycleBlocked("An unadopted indicator directory cannot be rebound")
+            with ExitStack() as handles:
+                descriptor = os.open(
+                    selected.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                    dir_fd=parent.parent_descriptor,
+                )
+                handles.callback(os.close, descriptor)
+                _require_directory(selected, descriptor, binding.directory_identity)
+                names = sorted(f"{key}.pkl" for key, _ in binding.files)
+                if sorted(os.listdir(descriptor)) != names:
+                    raise LifecycleBlocked("Recovered indicator directory contains unsupported or changed history")
+                for key, signature in binding.files:
+                    file_binding = DurableFileBinding(
+                        selected / f"{key}.pkl", selected.parent,
+                        parent.parent_descriptor, parent.parent_identity,
+                        descriptor, binding.directory_identity, signature, 1000,
+                    )
+                    read_regular_file(
+                        file_binding.path, file_binding=file_binding, initial=True, forbidden_write_bits=0o022,
+                    )
+                    binding.require_parent()
+                    _require_directory(selected, descriptor, binding.directory_identity)
+                if sorted(os.listdir(descriptor)) != names:
+                    raise LifecycleBlocked("Recovered indicator directory changed during binding")
+                binding.require_parent()
+            self._indicator_bindings[selected] = binding
+            return binding
+        except (DurableFileError, OSError):
+            raise LifecycleBlocked("Recovered indicator directory/file authority is unavailable") from None
 
     async def _drain_bootstrap_work(self) -> None:
         pending = tuple(self._work)

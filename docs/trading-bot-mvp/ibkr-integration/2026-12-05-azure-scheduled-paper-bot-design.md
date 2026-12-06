@@ -2952,6 +2952,64 @@ visibility/default/shared-engine scopes remain separate. Independent logging
 re-review is pending; exact CI does not itself grant stage acceptance, recovered
 source/snapshot/backup proof or any operational gate.
 
+The parent now independently accepts the bounded known-logging call/native-
+handle/route/disposer/original application-ownership correction at `aa10cb5`,
+including `186ba77` visibility. It independently executes all four exact guard
+controls against committed `186ba77` (four expected refusal assertions fail),
+then those four plus three invalid-count controls and the actual rotation/
+console/native closure/late-call positive on `aa10cb5` (eight native passes).
+Actual AST-loaded fixture/test/helper bodies are not whole-module decorator
+dispatch or a new independent application/SDK/session failure. Original
+callers/threads/FDs/routes/history are cleaned. The parent personally inspects
+both exact `47708437764` and `47706802370`, and verifies canonical-only `396d3a4`.
+Acceptance excludes recovered logging namespace/permissions/durability/
+provenance/inventory/latest projection, unknown external handlers/readers/
+writers, complete source/sidecar/tree/snapshot, signing/tamper, backup-before-SDK/
+private bot+Gateway backup/receipts/controller, CAD/replay and operational gates.
+
+The next bounded source extension carries known indicator recovery into actual
+initialization. Successful native recovery verification retains directory
+identities alongside file signatures. The indicator binding reuses the already
+verified risk file's local-parent/data-root descriptor lineage without reading
+risk policy into shared calculations. It validates original directory membership
+and known file readbacks before returning metadata; unsupported/nested/unadopted
+history is preserved and refused. Source construction duplicates that original
+local-parent descriptor, retains the expected indicator-directory identity and
+borrows the runtime root/parent lifetime. A verified absence permits exclusive
+relative directory creation and original-parent fsync; an intervening directory
+or failed flush cannot be adopted on retry.
+
+Known recovered indicator files consume their verified signature on first load
+or first save. Different/identical-byte replacements, missing known files and
+unadopted existing keys refuse before read/overwrite and remain sticky after
+repair. Missing new keys may seed; ordinary shared/default behavior is unchanged.
+Native parent guards remain registered through entry/exit classification,
+including actual-fstat self-joining refusal before native handle disposal.
+The actual application freezes the original recovery object and initialized-key
+owner; substitution/restoration refuses before installed-SDK disposal.
+These are initial-file/parent/call ownership boundaries, not all subsequent
+external file mutations, pickle trust/signing, latest projection, complete file/
+source inventory or snapshot/backup acceptance.
+
+Eight first-IO controls fail when the actual `396d3a4` load/save method bodies are
+substituted into the new recovery constructor/owner implementation in an isolated
+native process. This intentionally isolates the previous first-IO behavior;
+it is **not** an executed whole original-head/application baseline. No workspace
+source is reverted. The complete new native source/bootstrap/logging/shared-
+indicator scope passes 303/no skips (323 warnings); Windows passes 186/
+117 native-only skips (233 warnings). Existing 13 shared-engine/default/backend
+cases are included, not all new cases. The stage adds 24 native cases covering
+first read/write, root/dup/borrowed lifetime, directory creation/flush,
+entry/exit self-joining, actual recovery metadata factory and two installed-SDK
+owner controls. The final two directory-failure controls are in the complete
+scope, beyond the prior 45-case focused run. Production UID1000 is asserted before
+test-process UID substitution; the portable initialization fixture is metadata/
+mock semantics, not native persistence commissioning.
+Exact committed CI/build and independent source re-review remain pending.
+Complete source/inventory/snapshot, private backup before SDK, receipts/controller,
+CAD/replay and all main/resource/private/source/broker/host/session/arming gates
+remain unfinished. No operational action.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -3000,7 +3058,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded7743bf8/839f528/7ca6369/0cb9587/1f9dad8 acceptances and exact CI/build evidence preserved. Incompatible local deployment252/18 failures, indicator stalled/124 and recovery EISDIR diagnostics remain separate. Known logging26db568 exact47705813410 success280/1214/no skips does not close its independently reproduced complete-call guard race. Redacted IO visibility186ba77 exact47706802370 success280/1215/no skips; parent independently executed7 native controls, not a complete fixture/application/session. Entry/exit correctionaa10cb5 passes native266/Windows173with93native-only skips and exact47708437764 success280/1222/no skips, shell/Compose/full build-only image. Actual committed186ba77 fails all4 new guard controls;7 new handler guard/count controls are not whole-session evidence. Independent logging re-review pending. File inventory, recovered provenance/latest projection and all external logging remain unverified. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator acceptances preserved; loggingaa10cb5/186ba77 now independently accepted with exact47708437764 success280/1222/no skips and47706802370 success280/1215/no skips. Parent independently executes8 native logging controls, not a new whole application fault; prior7 visibility/config cases remain separate. Recovered indicator initial-file/native parent/factory/creation/complete-call/application-owner extension passes303 native/no skips and186 Windows/117 native-only skips.8 prior-method first-IO refusal controls fail with new constructor retained; not a whole old-head baseline.24 new native cases; exact committed source CI/re-review pending. File inventory, subsequent external mutation, recovered logging provenance/latest projection and all external logging remain unverified. Historical incompatible deployment252/18, indicator stalled/124, recovery EISDIR and logging guard diagnostics remain separate. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

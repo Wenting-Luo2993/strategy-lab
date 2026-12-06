@@ -11,6 +11,7 @@ import sqlite3
 import threading
 from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pandas as pd
@@ -502,6 +503,241 @@ def indicator_source(tmp_path):
         store._handles_owner.close()
 
 
+@pytest.fixture
+def recovered_indicator_source(tmp_path):
+    from vibe.trading_bot.core import durable_files
+
+    root = tmp_path / "recovered"
+    parent, directory = root / "local", root / "local" / "indicator_state"
+    directory.mkdir(parents=True)
+    state = IndicatorState("ema", {"length": 2}, "QQQ", "5m")
+    path, risk = directory / "retained.pkl", parent / "session_risk_state.json"
+    durable_files.atomic_write_durable(risk, b"{}")
+    durable_files.atomic_write_durable(path, pickle.dumps(state))
+    with ExitStack() as handles:
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        handles.callback(os.close, root_fd)
+        parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+        handles.callback(os.close, parent_fd)
+        root_row, parent_row, directory_row = root.stat(), parent.stat(), directory.stat()
+        binding = durable_files.DurableFileBinding(
+            risk, root, root_fd, (root_row.st_dev, root_row.st_ino),
+            parent_fd, (parent_row.st_dev, parent_row.st_ino),
+            durable_files._signature(risk.stat()), os.getuid(),
+        )
+        assert durable_files.read_regular_file(risk, file_binding=binding, initial=True) == b"{}"
+        recovery = indicator_module.IndicatorRecoveryBinding(
+            directory, binding, (directory_row.st_dev, directory_row.st_ino),
+            (("retained", durable_files._signature(path.stat())),),
+        )
+        source = indicator_module.OwnedIndicatorStateStore(
+            directory, expected_uid=os.getuid(), recovery=recovery,
+        )
+        try:
+            yield SimpleNamespace(
+                source=source, root=root, parent=parent, directory=directory,
+                path=path, state=state, recovery=recovery,
+            )
+        finally:
+            source._handles_owner.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered indicator file authority")
+@pytest.mark.parametrize("operation", ["load", "save"])
+@pytest.mark.parametrize("change", ["identical", "different", "missing", "unadopted"])
+async def test_recovered_indicator_first_io_refuses_changed_missing_or_unadopted_history(
+    recovered_indicator_source, tmp_path, change, operation,
+):
+    fixture = recovered_indicator_source
+    source, key, path = fixture.source, "retained", fixture.path
+    original = path.read_bytes()
+    displaced = tmp_path / "original-indicator.pkl"
+    if change == "unadopted":
+        key, path = "foreign", fixture.directory / "foreign.pkl"
+        indicator_module.atomic_write_durable(path, pickle.dumps(fixture.state))
+    else:
+        path.rename(displaced)
+        if change != "missing":
+            raw = original if change == "identical" else pickle.dumps(
+                IndicatorState("ema", {"length": 3}, "QQQ", "5m"),
+            )
+            indicator_module.atomic_write_durable(path, raw)
+    history = {item: item.read_bytes() for item in tmp_path.rglob("*") if item.is_file()}
+    with pytest.raises(RuntimeError, match="failed"):
+        source.load(key) if operation == "load" else source.save(key, fixture.state)
+    assert {item: item.read_bytes() for item in tmp_path.rglob("*") if item.is_file()} == history
+    if change != "unadopted":
+        if path.exists():
+            path.rename(tmp_path / "foreign-indicator.pkl")
+        displaced.rename(path)
+        assert path.read_bytes() == original
+    with pytest.raises(RuntimeError, match="source failed"):
+        await source.close(1)
+    assert not source._handles_closed
+    assert os.fstat(source._authority[0]) and os.fstat(source._authority[2])
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered indicator file authority")
+@pytest.mark.parametrize("first", ["load", "save"])
+async def test_recovered_indicator_first_read_updates_and_new_seeds_keep_borrowed_parent_open(
+    recovered_indicator_source, first,
+):
+    fixture = recovered_indicator_source
+    source = fixture.source
+    if first == "save":
+        source.save("retained", fixture.state)
+    assert source.load("retained") == fixture.state
+    assert source.load("new_seed") is None
+    changed = IndicatorState("ema", {"length": 3}, "QQQ", "5m")
+    source.save("retained", changed)
+    source.save("new_seed", fixture.state)
+    assert source.load("retained") == changed and source.load("new_seed") == fixture.state
+    borrowed = fixture.recovery.parent.parent_descriptor
+    assert source._authority[0] != borrowed
+    await source.close(1)
+    source.assert_closed()
+    for descriptor in (source._authority[0], source._authority[2]):
+        with pytest.raises(OSError) as closed:
+            os.fstat(descriptor)
+        assert closed.value.errno == errno.EBADF
+    assert os.fstat(borrowed).st_ino == fixture.recovery.parent.parent_identity[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered indicator complete IO guards")
+@pytest.mark.parametrize("phase", ["entry", "exit"])
+async def test_recovered_indicator_call_remains_registered_through_native_parent_guards(
+    recovered_indicator_source, monkeypatch, phase,
+):
+    fixture = recovered_indicator_source
+    source = fixture.source
+    real_fstat, real_read = os.fstat, indicator_module.read_regular_file
+    read_completed, invoked = False, False
+
+    def read(*args, **kwargs):
+        nonlocal read_completed
+        result = real_read(*args, **kwargs)
+        read_completed = True
+        return result
+
+    def fstat(descriptor):
+        nonlocal invoked
+        result = real_fstat(descriptor)
+        if (
+            descriptor == fixture.recovery.parent.root_descriptor and not invoked
+            and source._calls and (phase == "entry" or read_completed)
+        ):
+            invoked = True
+            closing = source.close(1)
+            try:
+                closing.send(None)
+            finally:
+                closing.close()
+        return result
+
+    monkeypatch.setattr(indicator_module, "read_regular_file", read)
+    monkeypatch.setattr(indicator_module.os, "fstat", fstat)
+    history = fixture.path.read_bytes()
+    with pytest.raises(RuntimeError, match="cannot join itself"):
+        source.load("retained")
+    assert invoked and source._calls == 0 and source._work_owner._failed
+    assert not source._handles_closed and fixture.path.read_bytes() == history
+    assert real_fstat(source._authority[0]) and real_fstat(source._authority[2])
+    with pytest.raises(RuntimeError, match="source failed"):
+        await source.close(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered indicator parent authority")
+async def test_recovered_indicator_root_swap_refuses_io_and_preserves_restored_histories(
+    recovered_indicator_source, tmp_path,
+):
+    fixture = recovered_indicator_source
+    clone, displaced = tmp_path / "foreign-root", tmp_path / "displaced-root"
+    shutil.copytree(fixture.root, clone)
+    original = fixture.path.read_bytes()
+    fixture.root.rename(displaced)
+    clone.rename(fixture.root)
+    try:
+        with pytest.raises(indicator_module.DurableFileError):
+            indicator_module.OwnedIndicatorStateStore(
+                fixture.directory, expected_uid=os.getuid(), recovery=fixture.recovery,
+            )
+        with pytest.raises(RuntimeError, match="parent authority"):
+            fixture.source.load("retained")
+    finally:
+        fixture.root.rename(clone)
+        displaced.rename(fixture.root)
+    assert fixture.path.read_bytes() == (clone / "local" / "indicator_state" / "retained.pkl").read_bytes() == original
+    with pytest.raises(RuntimeError, match="source failed"):
+        await fixture.source.close(1)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered indicator acquired descriptor")
+def test_recovered_indicator_constructor_closes_foreign_dup_without_closing_borrowed_parent(
+    recovered_indicator_source, tmp_path, monkeypatch,
+):
+    fixture = recovered_indicator_source
+    foreign = tmp_path / "foreign-directory"
+    foreign.mkdir()
+    descriptor = os.open(foreign, os.O_RDONLY | os.O_DIRECTORY)
+    monkeypatch.setattr(indicator_module.os, "dup", lambda original: descriptor)
+    with pytest.raises(indicator_module.DurableFileError):
+        indicator_module.OwnedIndicatorStateStore(
+            fixture.directory, expected_uid=os.getuid(), recovery=fixture.recovery,
+        )
+    with pytest.raises(OSError) as closed:
+        os.fstat(descriptor)
+    assert closed.value.errno == errno.EBADF
+    assert os.fstat(fixture.recovery.parent.parent_descriptor)
+    assert fixture.source.load("retained") == fixture.state
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered indicator first directory creation")
+@pytest.mark.parametrize("failure", ["late_candidate", "flush"])
+def test_recovered_indicator_first_directory_failure_retains_history_and_closes_acquired_root(
+    recovered_indicator_source, monkeypatch, failure,
+):
+    fixture = recovered_indicator_source
+    directory = fixture.parent / "first_state"
+    recovery = indicator_module.IndicatorRecoveryBinding(directory, fixture.recovery.parent, None, ())
+    history = fixture.path.read_bytes()
+    acquired = []
+    real_dup, real_flush = os.dup, os.fsync
+
+    def dup(descriptor):
+        result = real_dup(descriptor)
+        acquired.append(result)
+        return result
+
+    def flush(descriptor):
+        real_flush(descriptor)
+        raise OSError(errno.EIO, "synthetic original-parent flush failure")
+
+    monkeypatch.setattr(indicator_module.os, "dup", dup)
+    if failure == "late_candidate":
+        directory.mkdir()
+        (directory / "unknown").write_bytes(b"retained unknown history")
+    else:
+        monkeypatch.setattr(indicator_module.os, "fsync", flush)
+    with pytest.raises((indicator_module.DurableFileError, OSError)):
+        indicator_module.OwnedIndicatorStateStore(directory, expected_uid=os.getuid(), recovery=recovery)
+    assert len(acquired) == 1
+    with pytest.raises(OSError) as closed:
+        os.fstat(acquired[0])
+    assert closed.value.errno == errno.EBADF
+    assert os.fstat(recovery.parent.parent_descriptor) and fixture.path.read_bytes() == history
+    if failure == "late_candidate":
+        assert (directory / "unknown").read_bytes() == b"retained unknown history"
+    else:
+        assert list(directory.iterdir()) == []
+        monkeypatch.setattr(indicator_module.os, "fsync", real_flush)
+        with pytest.raises(indicator_module.DurableFileError, match="Unadopted"):
+            indicator_module.OwnedIndicatorStateStore(directory, expected_uid=os.getuid(), recovery=recovery)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("change", ["source", "runtime"])
 async def test_actual_sdk_logging_join_rechecks_original_application_before_native_disposal(
@@ -823,7 +1059,7 @@ async def test_indicator_io_refuses_foreign_constructor_parent_and_preserves_bot
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native actual indicator/application ownership")
-@pytest.mark.parametrize("change", ["none", "backend", "states", "handles", "failed_io"])
+@pytest.mark.parametrize("change", ["none", "backend", "states", "handles", "recovery", "verified_keys", "failed_io"])
 async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_before_disposal(
     fixture, monkeypatch, tmp_path, change,
 ):
@@ -846,13 +1082,19 @@ async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_befor
         engine.states = {}
     elif change == "handles":
         source._handles = ExitStack()
+    elif change == "recovery":
+        source._recovery = object()
+    elif change == "verified_keys":
+        source._verified_keys = set(source._verified_keys)
     try:
-        if change in {"backend", "states", "handles"}:
+        if change in {"backend", "states", "handles", "recovery", "verified_keys"}:
             with pytest.raises(RuntimeError, match="indicator stop ownership"):
                 await driver.shutdown()
             assert driver._shutdown_task is None and not transport.close_started.is_set()
             engine.state_store = source
             engine.states = driver._shutdown_owner.indicators.states
+            source._recovery = driver._shutdown_owner.indicators.recovery
+            source._verified_keys = driver._shutdown_owner.indicators.verified_keys
             if change == "handles":
                 source._handles.close()
                 source._handles = driver._shutdown_owner.indicators.disposer
@@ -882,6 +1124,8 @@ async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_befor
     finally:
         engine.state_store = source
         engine.states = driver._shutdown_owner.indicators.states
+        source._recovery = driver._shutdown_owner.indicators.recovery
+        source._verified_keys = driver._shutdown_owner.indicators.verified_keys
         if change == "handles":
             source._handles.close()
             source._handles = driver._shutdown_owner.indicators.disposer
