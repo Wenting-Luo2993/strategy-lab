@@ -7,6 +7,7 @@ import errno
 import logging
 import math
 import os
+import sys
 import threading
 from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
@@ -143,6 +144,7 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
 
     def handleError(self, record: logging.LogRecord) -> None:
         self._work_owner.mark_failed()
+        sys.stderr.write("Owned logging persistence failed; closure requires reconciliation\n")
         super().handleError(record)
 
     def _dispose(self) -> None:

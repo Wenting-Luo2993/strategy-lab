@@ -610,6 +610,8 @@ open and rotation calls are counted, including real thread writers; a shielded
 original `OwnedSourceWork` worker joins them after timeout/caller cancellation.
 Self-joining, actual IO/disposal failure or substituted owners cannot earn
 closure after restoration. Attached unknown file handlers are refused.
+IO failure emits a redacted stderr notice even when standard logging exception
+verbosity is disabled; sticky state does not replace immediate error visibility.
 At terminal cleanup the original file routes detach, while console diagnostics
 remain available. Owner/route/application checks run during joining and before
 native handle disposal; original handles close before SDK disposal. Cached late

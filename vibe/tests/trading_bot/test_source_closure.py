@@ -248,8 +248,9 @@ async def test_logging_route_substitution_during_actual_join_refuses_before_hand
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("verbose_errors", [True, False])
 async def test_owned_logging_actual_write_failure_is_visible_and_cannot_earn_closure(
-    logging_source, monkeypatch, capsys,
+    logging_source, monkeypatch, capsys, verbose_errors,
 ):
     source, _ = logging_source
     stream = source.handler.stream
@@ -258,10 +259,11 @@ async def test_owned_logging_actual_write_failure_is_visible_and_cannot_earn_clo
         raise OSError("synthetic actual stream write failure")
 
     with monkeypatch.context() as context:
+        context.setattr(logging, "raiseExceptions", verbose_errors)
         context.setattr(stream, "write", failed)
         source.handler.handle(logging.makeLogRecord({"msg": "failed writer"}))
     assert source.handler._work_owner._failed
-    assert "synthetic actual stream write failure" in capsys.readouterr().err
+    assert "logging" in capsys.readouterr().err.lower()
     with pytest.raises(RuntimeError, match="writer failed"):
         await source.close(1)
     assert not stream.closed
