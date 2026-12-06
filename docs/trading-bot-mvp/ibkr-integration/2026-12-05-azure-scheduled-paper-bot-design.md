@@ -784,7 +784,13 @@ backtester lacks the CAD cash/FX account path. Report that replay unsupported,
 retain recorded-input/FX and price-R diagnostics, and do not present them as an
 independent full-account simulation. No parity waiver or historical FX/research
 download is approved. The final affected offline scope passes 625 checks with
-17 Windows skips for native Linux IO; native Linux validation is pending.
+17 Windows skips for native Linux IO. Native Linux guardrails pass all 189 checks
+at `3fe14ef87025259390e0ccbcfc993012af352543`
+([run 47610612001](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47610612001)).
+The first native run exposed global `os.fstat` fault injection leaking into
+pytest's Linux descriptor capture; the fixture now restores it before capture
+resumes. Production durability assertions were not weakened. This CI scope
+validates deployment/native IO, not the entire application's currency tests.
 The lifecycle, controller, resource and arming gates remain unfinished.
 
 **Uncommissioned observed-total gate.** Normalization above means
@@ -873,7 +879,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Account/credential/calendar/fence/owner/broker, reporting/recovery-set and opt-in durable-E0 contracts have offline coverage (625 passes, 17 native Linux IO skips). Superseding SOFTWARE_USD normalizes observed whole CAD NLV/funds with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without a bypass flag. Native Linux validation is pending. USD E0 does not solve CAD cash/FX replay; no waiver is approved. Complete mount/adoption, consistent snapshots/Gateway classification, daily-harness admission, publication proof, ordered stop and receipts remain unfinished. No resources, upload or deployment; cooldown/logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Current affected offline scope: 625 passes/17 Windows native-IO skips; Linux deployment/native IO: 189 passes at 3fe14ef (run 47610612001). Superseding SOFTWARE_USD normalizes observed whole CAD NLV/funds with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without a bypass flag. USD E0 does not solve CAD cash/FX replay; no waiver is approved. Complete mount/adoption, consistent snapshots/Gateway classification, daily-harness admission, publication proof, ordered stop and receipts remain unfinished. No resources, upload or deployment; cooldown/logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
