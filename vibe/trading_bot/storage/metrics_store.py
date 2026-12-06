@@ -1,11 +1,10 @@
 """SQLite-based metrics storage."""
 
 import sqlite3
-import threading
-from pathlib import Path
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timezone
 from enum import Enum
+from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding, SQLiteStore
 
 
 class MetricType(str, Enum):
@@ -16,41 +15,16 @@ class MetricType(str, Enum):
     HEALTH = "health"
 
 
-class MetricsStore:
+class MetricsStore(SQLiteStore):
     """Thread-safe SQLite store for metrics."""
 
-    def __init__(self, db_path: str = "./data/metrics.db"):
+    def __init__(self, db_path: str = "./data/metrics.db", *, file_binding: SQLiteFileBinding | None = None):
         """Initialize metrics store.
 
         Args:
             db_path: Path to SQLite database file
         """
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Connection pooling using thread-local storage
-        self._local = threading.local()
-        self._lock = threading.Lock()
-
-        # Initialize schema
-        self._init_schema()
-
-    def _get_connection(self) -> sqlite3.Connection:
-        """Get thread-local database connection with WAL mode for better concurrency.
-
-        Returns:
-            SQLite connection for current thread
-        """
-        if not hasattr(self._local, 'connection') or self._local.connection is None:
-            self._local.connection = sqlite3.connect(
-                f"file:{self.db_path}?mode=rwc",
-                uri=True,
-                timeout=30.0,
-            )
-            self._local.connection.row_factory = sqlite3.Row
-            # Enable WAL mode for better concurrent read/write performance
-            self._local.connection.execute("PRAGMA journal_mode=WAL")
-        return self._local.connection
+        super().__init__(db_path, file_binding=file_binding, busy_timeout_ms=None)
 
     def _init_schema(self) -> None:
         """Initialize database schema."""
@@ -365,9 +339,3 @@ class MetricsStore:
             conn.commit()
 
             return cursor.rowcount
-
-    def close(self) -> None:
-        """Close database connection."""
-        if hasattr(self._local, 'connection') and self._local.connection:
-            self._local.connection.close()
-            self._local.connection = None

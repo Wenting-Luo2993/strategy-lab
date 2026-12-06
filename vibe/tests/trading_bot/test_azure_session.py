@@ -5,12 +5,14 @@ import copy
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
+from urllib.parse import unquote, urlsplit
 
 import pytest
 
@@ -231,6 +233,208 @@ async def test_replaced_journal_is_refused_before_any_orchestrator_store_opens(b
     finally:
         await runtime.close()
         runtime._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered database connection races")
+@pytest.mark.parametrize("store_index", range(6))
+@pytest.mark.parametrize("fault", ["missing", "replacement"])
+async def test_actual_store_connect_window_cannot_replace_verified_recovery(
+    bootstrap, monkeypatch, store_index, fault,
+):
+    from vibe.tests.trading_bot.test_interactive_brokers_api import AccountBoundIB
+    from vibe.trading_bot.brokers import interactive_brokers as broker_module
+    from vibe.trading_bot.core.orchestrator import TradingOrchestrator
+
+    monkeypatch.setattr(broker_module, "IB", AccountBoundIB)
+    runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    path = module._required_stores(bootstrap.settings)[store_index]
+    connect, connections = sqlite3.connect, []
+    injected = False
+
+    def replace_before_connect(database, *args, **kwargs):
+        nonlocal injected
+        if Path(unquote(urlsplit(str(database)).path)) == path and not injected:
+            injected = True
+            if fault == "missing":
+                path.unlink()
+            else:
+                clone = path.with_suffix(".clone")
+                shutil.copy2(path, clone)
+                clone.replace(path)
+        connection = connect(database, *args, **kwargs)
+        connections.append(connection)
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", replace_before_connect)
+    try:
+        with pytest.raises((LifecycleBlocked, RuntimeError, OSError, sqlite3.Error)):
+            TradingOrchestrator(config=bootstrap.settings, azure_runtime=runtime)
+        assert injected
+        if fault == "missing":
+            assert not path.exists(), "A missing adopted database must never be recreated"
+        else:
+            with connect(path) as connection:
+                assert connection.execute("SELECT value FROM inherited").fetchone()[0] == "synthetic-history"
+                assert connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall() == [("inherited",)], "Replacement cannot acquire an active schema"
+    finally:
+        for connection in connections:
+            connection.close()
+        await runtime.close()
+        runtime._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native pre-construction recovery state binding")
+@pytest.mark.parametrize("store_index", range(6))
+async def test_actual_store_constructor_rechecks_original_verified_file_state(
+    bootstrap, monkeypatch, store_index,
+):
+    from vibe.tests.trading_bot.test_interactive_brokers_api import AccountBoundIB
+    from vibe.trading_bot.brokers import interactive_brokers as broker_module
+    from vibe.trading_bot.core import orchestrator as orchestrator_module
+
+    monkeypatch.setattr(broker_module, "IB", AccountBoundIB)
+    runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    path = module._required_stores(bootstrap.settings)[store_index]
+    original_trade_store = orchestrator_module.TradeStore
+    connect, connections = sqlite3.connect, []
+
+    def record_connection(*args, **kwargs):
+        connection = connect(*args, **kwargs)
+        connections.append(connection)
+        return connection
+
+    def change_after_global_preflight(*args, **kwargs):
+        # A valid in-place SQLite update preserves the inode but invalidates
+        # the independently verified recovery state.
+        with connect(path) as connection:
+            connection.execute("UPDATE inherited SET value='changed-synthetic-history'")
+        return original_trade_store(*args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", record_connection)
+    monkeypatch.setattr(orchestrator_module, "TradeStore", change_after_global_preflight)
+    try:
+        with pytest.raises((LifecycleBlocked, RuntimeError), match="(verified|adopted|recovery|Recovery)"):
+            orchestrator_module.TradingOrchestrator(config=bootstrap.settings, azure_runtime=runtime)
+    finally:
+        for connection in connections:
+            connection.close()
+        await runtime.close()
+        runtime._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native thread-local adopted database replacement")
+@pytest.mark.parametrize("store_index", range(6))
+async def test_adopted_thread_connection_cannot_rebind_valid_checkpointed_clone(
+    bootstrap, monkeypatch, store_index,
+):
+    from vibe.tests.trading_bot.test_interactive_brokers_api import AccountBoundIB
+    from vibe.trading_bot.brokers import interactive_brokers as broker_module
+    from vibe.trading_bot.core.orchestrator import TradingOrchestrator
+
+    monkeypatch.setattr(broker_module, "IB", AccountBoundIB)
+    runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    orchestrator = TradingOrchestrator(config=bootstrap.settings, azure_runtime=runtime)
+    stores = [
+        orchestrator.trade_store, orchestrator._shared_ib_broker.execution_store,
+        orchestrator.operational_metrics_store, orchestrator.dashboard_price_store,
+        orchestrator.dashboard_store, orchestrator.dashboard_outbox_store,
+    ]
+    store = stores[store_index]
+    get_connection = store._connection if store_index == 1 else store._get_connection
+    path, clone = store.db_path.absolute(), store.db_path.with_suffix(".clone")
+    connect = sqlite3.connect
+    with connect(clone) as target:
+        get_connection().backup(target)
+    candidates, results = [], []
+
+    def replace_in_second_thread(database, *args, **kwargs):
+        if Path(unquote(urlsplit(str(database)).path)) == path:
+            clone.replace(path)
+        candidate = connect(database, *args, **kwargs)
+        candidates.append(candidate)
+        return candidate
+
+    def worker():
+        try:
+            get_connection()
+        except RuntimeError as error:
+            results.append(str(error))
+        else:
+            results.append("unexpected-success")
+        results.append(getattr(store._local, "connection", None))
+        if candidates:
+            try:
+                candidates[-1].execute("SELECT 1")
+            except sqlite3.ProgrammingError:
+                results.append("candidate-closed")
+            else:
+                results.append("candidate-open")
+
+    monkeypatch.setattr(sqlite3, "connect", replace_in_second_thread)
+    try:
+        thread = threading.Thread(target=worker)
+        thread.start()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+        assert results == ["Adopted SQLite file was replaced or aliased", None, "candidate-closed"]
+        assert len(candidates) == 1
+        binding = store.file_binding
+        assert (os.fstat(binding.descriptor).st_dev, os.fstat(binding.descriptor).st_ino) == binding.signature[:2]
+        with pytest.raises(RuntimeError, match="replaced"):
+            get_connection()  # The already-open main-thread connection also fails closed.
+    finally:
+        for selected in stores:
+            selected.close()
+        await runtime.close()
+        runtime._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native persistent-root connection-window replacement")
+@pytest.mark.parametrize("store_index", [0, 1])
+async def test_actual_store_connect_window_rejects_replaced_persistent_root(
+    bootstrap, monkeypatch, store_index,
+):
+    from vibe.tests.trading_bot.test_interactive_brokers_api import AccountBoundIB
+    from vibe.trading_bot.brokers import interactive_brokers as broker_module
+    from vibe.trading_bot.core.orchestrator import TradingOrchestrator
+
+    monkeypatch.setattr(broker_module, "IB", AccountBoundIB)
+    runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    path = module._required_stores(bootstrap.settings)[store_index]
+    root = bootstrap.roots["data/trading-bot"]
+    connect, connections = sqlite3.connect, []
+    injected = False
+
+    def replace_root_before_connect(database, *args, **kwargs):
+        nonlocal injected
+        if Path(unquote(urlsplit(str(database)).path)) == path and not injected:
+            injected = True
+            displaced = root.with_name("displaced-data")
+            root.rename(displaced)
+            shutil.copytree(displaced, root)
+        candidate = connect(database, *args, **kwargs)
+        connections.append(candidate)
+        return candidate
+
+    monkeypatch.setattr(sqlite3, "connect", replace_root_before_connect)
+    try:
+        with pytest.raises(RuntimeError, match="Verified recovery root was replaced"):
+            TradingOrchestrator(config=bootstrap.settings, azure_runtime=runtime)
+        assert injected
+    finally:
+        for connection in connections:
+            connection.close()
+        try:
+            with pytest.raises(LifecycleBlocked, match="terminal reconciliation"):
+                await runtime.close()  # The old daily fence cannot follow the replacement root.
+        finally:
+            runtime._handles.close()
 
 
 def runtime_for(fixture, monkeypatch):

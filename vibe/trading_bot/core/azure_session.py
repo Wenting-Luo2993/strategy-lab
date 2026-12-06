@@ -27,6 +27,7 @@ from vibe.trading_bot.core.recovery_sets import (
 )
 from vibe.trading_bot.core.release_identity import require_image_release
 from vibe.trading_bot.storage.sync import AzureRecoveryStorage
+from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding, file_signature
 
 if TYPE_CHECKING:
     from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
@@ -158,6 +159,7 @@ class AzureSessionRuntime:
         self._handles = ExitStack()
         self._roots = {}
         self._files = {}
+        self._store_bindings: dict[Path, SQLiteFileBinding] = {}
         self._work: set[asyncio.Task] = set()
         self._stopping = False
         self._admitted_identity: str | None = None
@@ -486,9 +488,34 @@ class AzureSessionRuntime:
             if path not in self._files:
                 raise LifecycleBlocked("An inherited durable store is missing; a fresh journal is forbidden")
             row = path.lstat()
-            current = (row.st_dev, row.st_ino, row.st_size, row.st_mtime_ns, row.st_ctime_ns)
+            current = file_signature(row)
             if current != self._files[path]:
                 raise LifecycleBlocked("An inherited store changed after recovery verification")
+
+    def bind_store(self, path: str) -> SQLiteFileBinding:
+        """Carry independently verified file/root identity into actual opening."""
+        selected, root = Path(path).absolute(), ROOTS["data/trading-bot"]
+        if self._binding is None or self._stopping or selected not in self._files:
+            raise LifecycleBlocked("No verified inherited store binding is available")
+        if root not in selected.parents or root not in self._roots:
+            raise LifecycleBlocked("Inherited SQLite stores require the verified persistent data root")
+        if selected in self._store_bindings:
+            binding = self._store_bindings[selected]
+            binding.require_current(selected, initial=False)
+            return binding
+        root_descriptor, device, inode = self._roots[root]
+        descriptor = os.open(selected, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            binding = SQLiteFileBinding(
+                selected, self._files[selected], descriptor, root, root_descriptor, (device, inode),
+            )
+            binding.require_current(selected, initial=True)
+        except BaseException:
+            os.close(descriptor)
+            raise
+        self._handles.callback(os.close, descriptor)
+        self._store_bindings[selected] = binding
+        return binding
 
     async def _drain_bootstrap_work(self) -> None:
         pending = tuple(self._work)

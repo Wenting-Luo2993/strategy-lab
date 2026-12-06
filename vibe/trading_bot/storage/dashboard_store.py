@@ -6,12 +6,11 @@ import json
 import hashlib
 import logging
 import sqlite3
-import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
+from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding, SQLiteStore
 
 
 logger = logging.getLogger(__name__)
@@ -25,38 +24,6 @@ def _iso(value: datetime | str) -> str:
     if isinstance(value, datetime):
         return value.isoformat()
     return value
-
-
-class _SQLiteStore:
-    """Small local SQLite helper matching the existing storage pattern."""
-
-    def __init__(self, db_path: str, timeout: float = 30.0):
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.timeout = timeout
-        self._local = threading.local()
-        self._lock = threading.Lock()
-        self._init_schema()
-
-    def _get_connection(self) -> sqlite3.Connection:
-        if not hasattr(self._local, "connection") or self._local.connection is None:
-            self._local.connection = sqlite3.connect(
-                f"file:{self.db_path}?mode=rwc",
-                uri=True,
-                timeout=self.timeout,
-            )
-            self._local.connection.row_factory = sqlite3.Row
-            self._local.connection.execute("PRAGMA journal_mode=WAL")
-            self._local.connection.execute("PRAGMA busy_timeout=5000")
-        return self._local.connection
-
-    def _init_schema(self) -> None:
-        raise NotImplementedError
-
-    def close(self) -> None:
-        if hasattr(self._local, "connection") and self._local.connection:
-            self._local.connection.close()
-            self._local.connection = None
 
 
 @dataclass(frozen=True)
@@ -74,11 +41,11 @@ class PriceBar:
     is_complete: bool = True
 
 
-class PriceBarStore(_SQLiteStore):
+class PriceBarStore(SQLiteStore):
     """Local idempotent OHLCV bar store for dashboard charts."""
 
-    def __init__(self, db_path: str = "./data/market_data.db"):
-        super().__init__(db_path)
+    def __init__(self, db_path: str = "./data/market_data.db", *, file_binding: SQLiteFileBinding | None = None):
+        super().__init__(db_path, file_binding=file_binding)
 
     def _init_schema(self) -> None:
         conn = self._get_connection()
@@ -294,11 +261,11 @@ class StrategyAnnotation:
     enabled: bool = True
 
 
-class DashboardStore(_SQLiteStore):
+class DashboardStore(SQLiteStore):
     """Local account, position, equity, and order-event store."""
 
-    def __init__(self, db_path: str = "./data/dashboard.db"):
-        super().__init__(db_path)
+    def __init__(self, db_path: str = "./data/dashboard.db", *, file_binding: SQLiteFileBinding | None = None):
+        super().__init__(db_path, file_binding=file_binding)
 
     def _init_schema(self) -> None:
         conn = self._get_connection()
@@ -1359,11 +1326,11 @@ class PublicationAcknowledgement:
         return cls(**values)
 
 
-class PublishOutboxStore(_SQLiteStore):
+class PublishOutboxStore(SQLiteStore):
     """Durable queue of dashboard remote-publication events."""
 
-    def __init__(self, db_path: str = "./data/local/publish_outbox.db"):
-        super().__init__(db_path, timeout=5.0)
+    def __init__(self, db_path: str = "./data/local/publish_outbox.db", *, file_binding: SQLiteFileBinding | None = None):
+        super().__init__(db_path, timeout=5.0, file_binding=file_binding)
 
     def _init_schema(self) -> None:
         conn = self._get_connection()

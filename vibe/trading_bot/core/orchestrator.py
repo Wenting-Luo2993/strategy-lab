@@ -171,10 +171,15 @@ class TradingOrchestrator:
         else:
             self.market_scheduler: BaseMarketScheduler = market_scheduler
         self.health_monitor = HealthMonitor()
-        self.trade_store = TradeStore(db_path=self.config.database_path)
+        self.trade_store = TradeStore(
+            db_path=self.config.database_path, file_binding=self._store_binding(self.config.database_path),
+        )
         self.operational_metrics_store: Optional[MetricsStore] = None
         if self.config.operational_metrics.enabled:
-            self.operational_metrics_store = MetricsStore(db_path=self.config.operational_metrics.local_database_path)
+            self.operational_metrics_store = MetricsStore(
+                db_path=self.config.operational_metrics.local_database_path,
+                file_binding=self._store_binding(self.config.operational_metrics.local_database_path),
+            )
         self.dashboard_price_store: Optional[PriceBarStore] = None
         self.dashboard_store: Optional[DashboardStore] = None
         self.dashboard_outbox_store: Optional[PublishOutboxStore] = None
@@ -191,9 +196,18 @@ class TradingOrchestrator:
         self._position_publication_process_id = uuid.uuid4().hex
         self._positions_published_this_process: set[str] = set()
         if self.config.dashboard.enabled:
-            self.dashboard_price_store = PriceBarStore(db_path=self.config.dashboard.local_price_db_path)
-            self.dashboard_store = DashboardStore(db_path=self.config.dashboard.local_dashboard_db_path)
-            self.dashboard_outbox_store = PublishOutboxStore(db_path=self.config.dashboard.local_outbox_db_path)
+            self.dashboard_price_store = PriceBarStore(
+                db_path=self.config.dashboard.local_price_db_path,
+                file_binding=self._store_binding(self.config.dashboard.local_price_db_path),
+            )
+            self.dashboard_store = DashboardStore(
+                db_path=self.config.dashboard.local_dashboard_db_path,
+                file_binding=self._store_binding(self.config.dashboard.local_dashboard_db_path),
+            )
+            self.dashboard_outbox_store = PublishOutboxStore(
+                db_path=self.config.dashboard.local_outbox_db_path,
+                file_binding=self._store_binding(self.config.dashboard.local_outbox_db_path),
+            )
 
         # Retry/backoff state
         self._consecutive_failures = 0
@@ -284,6 +298,9 @@ class TradingOrchestrator:
             f"Timeframe: {self.ruleset.instruments.timeframe}"
         )
 
+    def _store_binding(self, path: str):
+        return self.azure_runtime.bind_store(path) if self.azure_runtime is not None else None
+
     def _create_execution_engine(self):
         """Create the configured execution engine and shared IB broker if needed."""
         broker_config = getattr(self.config, "broker", None)
@@ -305,6 +322,7 @@ class TradingOrchestrator:
                 connect_retry_delay_seconds=broker_config.ib_connect_retry_delay_seconds,
                 execution_db_path=broker_config.ib_execution_db_path,
                 entry_guard=self.azure_runtime.entry_guard if self.azure_runtime is not None else None,
+                execution_file_binding=self._store_binding(broker_config.ib_execution_db_path),
             )
             self._shared_ib_broker.ib.errorEvent += self._on_ib_connectivity_error
             if hasattr(self._shared_ib_broker.ib, "disconnectedEvent"):

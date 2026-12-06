@@ -13,6 +13,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding
 
 def permanent_order_identity(account_id: Any, permanent_order_id: Any) -> Optional[str]:
     """IB's permanent ID, unlike its API order number, identifies an order lifetime."""
@@ -97,15 +98,32 @@ def dedupe_corrections(executions: Iterable[Dict[str, Any]]) -> List[Dict[str, A
 class IBExecutionStore:
     """Persist IB callback data before exposing it to in-process consumers."""
 
-    def __init__(self, db_path: str = "./data/local/ib_executions.db"):
+    def __init__(self, db_path: str = "./data/local/ib_executions.db", *, file_binding: SQLiteFileBinding | None = None):
         self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.file_binding = file_binding
+        if file_binding is None:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            file_binding.require_current(self.db_path, initial=True)
         self._lock = threading.Lock()
+        self._connection_lock = threading.Lock()
         self._local = threading.local()
-        self._file_identity: Optional[tuple[int, int]] = None
+        self._file_identity: Optional[tuple[int, int]] = (
+            file_binding.signature[:2] if file_binding is not None else None
+        )
+        self._adoption_opened = False
         self._init_schema()
 
     def _connection(self) -> sqlite3.Connection:
+        with self._connection_lock:
+            return self._open_connection()
+
+    def _require_binding(self, *, initial: bool) -> None:
+        if self.file_binding is not None:
+            self.file_binding.require_current(self.db_path, initial=initial)
+
+    def _open_connection(self) -> sqlite3.Connection:
+        self._require_binding(initial=not self._adoption_opened)
         bound = self._file_identity
         if bound is not None:
             info = self.db_path.lstat()
@@ -117,6 +135,7 @@ class IBExecutionStore:
                 uri=True, timeout=5.0,
             )
             try:
+                self._require_binding(initial=not self._adoption_opened)
                 info = self.db_path.lstat()
                 opened = (info.st_dev, info.st_ino)
                 if (
@@ -131,11 +150,13 @@ class IBExecutionStore:
                 current = self.db_path.lstat()
                 if (current.st_dev, current.st_ino) != opened:
                     raise RuntimeError("Execution journal changed during connection setup")
+                self._require_binding(initial=False)
                 if self._file_identity is None:
                     self._file_identity = opened
                 elif self._file_identity != opened:
                     raise RuntimeError("Execution journal cannot rebind its first identity")
                 self._local.connection = candidate
+                self._adoption_opened = True
             except BaseException:
                 candidate.close()
                 raise

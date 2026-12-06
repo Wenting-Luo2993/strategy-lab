@@ -340,6 +340,18 @@ status counts retain their legacy meanings, not strict Azure delivery proof.
 Joining is not remote-delivery, explained-backlog,
 source-writer, recovery-backup or shutdown-receipt evidence.
 
+Azure construction carries each of the six recovered SQLite files' verified
+device/inode/size/mtime/ctime and retained file/data-root descriptors into the
+actual store and owning IB adapter. First opening checks that original state
+before and after `sqlite3.connect`, before any schema/PRAGMA write, and uses
+`mode=rw`: missing stores cannot become new databases. Later thread connections
+and accesses recheck the original file/root identities and reject replacement
+or aliasing without rebinding. Own schema/data writes may change size/times
+after the verified first opening. Local non-Azure creation/WAL/timeout defaults
+remain supported. The common helper's `close()` still closes only the calling
+thread's connection; adoption binding is not all-writer joining, a consistent
+snapshot or safe-stop evidence.
+
 The daily process does not roll into another session. It exits nonzero without
 publication/backup/ordered-stop receipt evidence. Reader/fence joining is not
 all-writer shutdown proof; process/directory descriptors remain held until

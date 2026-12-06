@@ -27,6 +27,7 @@ from vibe.trading_bot.brokers.base import (
     FillEvent,
 )
 from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore, permanent_order_identity
+from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding
 
 try:
     from ib_insync import IB, Forex, LimitOrder, MarketOrder, Stock, StopOrder, Trade
@@ -153,6 +154,7 @@ class InteractiveBrokersAPI:
         execution_db_path: str = "./data/local/ib_executions.db",
         readonly: bool = False,
         entry_guard: Optional[BrokerEntryGuard] = None,
+        execution_file_binding: SQLiteFileBinding | None = None,
     ):
         if IB is None:
             raise ImportError("ib_insync is required for InteractiveBrokersAPI")
@@ -173,7 +175,7 @@ class InteractiveBrokersAPI:
         self.model_code = model_code
         self.readonly = readonly
         self.entry_guard = entry_guard
-        self.execution_store = IBExecutionStore(execution_db_path)
+        self.execution_store = IBExecutionStore(execution_db_path, file_binding=execution_file_binding)
         self.ib = IB()
         self._fx_lock = asyncio.Lock()
         self._fx_update = asyncio.Event()

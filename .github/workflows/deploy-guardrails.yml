@@ -16,6 +16,10 @@ on:
       - "vibe/trading_bot/execution/order_manager.py"
       - "vibe/trading_bot/publishing/**"
       - "vibe/trading_bot/storage/dashboard_store.py"
+      - "vibe/trading_bot/storage/sqlite_store.py"
+      - "vibe/trading_bot/storage/trade_store.py"
+      - "vibe/trading_bot/storage/metrics_store.py"
+      - "vibe/trading_bot/storage/ib_execution_store.py"
       - "vibe/trading_bot/main.py"
       - "vibe/tests/trading_bot/test_azure_session.py"
       - "vibe/tests/trading_bot/test_azure_coordination.py"
@@ -25,6 +29,7 @@ on:
       - "vibe/tests/trading_bot/test_resting_stop_entry.py"
       - "vibe/tests/trading_bot/test_remote_data_publisher.py"
       - "vibe/tests/trading_bot/test_dashboard_storage.py"
+      - "vibe/tests/trading_bot/test_storage.py"
       - "vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py"
       - "vibe/tests/trading_bot/test_interactive_brokers_api.py"
   pull_request:
@@ -40,6 +45,10 @@ on:
       - "vibe/trading_bot/execution/order_manager.py"
       - "vibe/trading_bot/publishing/**"
       - "vibe/trading_bot/storage/dashboard_store.py"
+      - "vibe/trading_bot/storage/sqlite_store.py"
+      - "vibe/trading_bot/storage/trade_store.py"
+      - "vibe/trading_bot/storage/metrics_store.py"
+      - "vibe/trading_bot/storage/ib_execution_store.py"
       - "vibe/trading_bot/main.py"
       - "vibe/tests/trading_bot/test_azure_session.py"
       - "vibe/tests/trading_bot/test_azure_coordination.py"
@@ -49,6 +58,7 @@ on:
       - "vibe/tests/trading_bot/test_resting_stop_entry.py"
       - "vibe/tests/trading_bot/test_remote_data_publisher.py"
       - "vibe/tests/trading_bot/test_dashboard_storage.py"
+      - "vibe/tests/trading_bot/test_storage.py"
       - "vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py"
       - "vibe/tests/trading_bot/test_interactive_brokers_api.py"
   workflow_dispatch:
@@ -117,4 +127,5 @@ jobs:
             vibe/tests/trading_bot/test_resting_stop_entry.py \
             vibe/tests/trading_bot/test_remote_data_publisher.py \
             vibe/tests/trading_bot/test_dashboard_storage.py \
+            vibe/tests/trading_bot/test_storage.py \
             vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py::test_equity_retention_waits_for_remote_upsert_and_delete

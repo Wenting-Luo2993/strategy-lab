@@ -1451,6 +1451,38 @@ consistent backup/receipt and controller integration, plus every separately
 approved valuation/replay/promotion/resource/cutover/arming gate, remain unfinished.
 No live service/source/broker/host action occurred.
 
+The recovered-store construction follow-up reproduced 18 actual orchestrator
+failures before its fix: missing or valid cloned SQLite files were adopted
+inside the connect window for all six stores, and a valid same-inode update
+after the global preflight was accepted by each constructor. The prior
+preflight did not carry its independently verified state into actual opening.
+
+The runtime now supplies retained original file/data-root descriptors and the
+verified device/inode/size/mtime/ctime to the trades, owning IB journal, metrics,
+price, dashboard and outbox stores. Initial state is rechecked before and after
+`sqlite3.connect`, before application PRAGMA/schema writes. Adopted openings use
+`mode=rw`, never create missing files/directories, and retain their original
+identities for later thread connections/accesses without rebinding.
+Common local SQLite setup is shared without changing non-Azure creation,
+WAL or busy-timeout defaults. Once the verified first connection is established,
+own schema/data changes may legitimately alter size/times; subsequent checks
+retain identity, not an obsolete pre-write content signature.
+
+The 18 regressions now pass. Six second-thread valid-checkpointed-clone tests
+also verify refused connections close without being published or changing the
+first binding, and the existing main-thread connection refuses the replaced
+path. Two persistent-root connect-window faults reject before active-schema
+publication; attempted daily-fence cleanup also fails explicitly with terminal
+reconciliation required, rather than following a replacement root.
+Windows local storage/dashboard/publisher checks pass 172 (141 warnings);
+combined native runtime/broker/publisher/storage scope passes 596/no skips
+(302 warnings plus the existing fixture-scope deprecation). Exact CI is pending.
+Descriptor/identity binding and calling-thread `close()` are not all-writer
+sealing/joining, consistent snapshots, source/publication coverage or safe-stop
+receipt proof. Those integrations and every separately approved
+valuation/replay/promotion/resource/private cutover/arming gate remain unfinished.
+No live service/source/broker/host operation occurred.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
