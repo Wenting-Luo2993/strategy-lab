@@ -1227,6 +1227,25 @@ class PublishOutboxEvent:
     original_event_timestamp: datetime | str
     next_retry_at: Optional[datetime | str] = None
 
+    def require_source_contract(self) -> None:
+        """Validate a source envelope before allocation, without coercing legacy rows."""
+        for value in (
+            self.event_id, self.event_type, self.aggregate_type, self.aggregate_id, self.destination,
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("Source publication requires nonempty string identities/type/destination")
+        if self.event_type not in {"upsert", "delete"}:
+            raise ValueError("Source publication operation is unsupported")
+        if not isinstance(self.payload, dict):
+            raise ValueError("Source publication payload must be an object")
+        json.dumps(self.payload, sort_keys=True, default=_iso, allow_nan=False)
+        timestamps = [self.original_event_timestamp]
+        if self.next_retry_at is not None:
+            timestamps.append(self.next_retry_at)
+        for value in timestamps:
+            if not isinstance(value, (datetime, str)) or isinstance(value, str) and not value.strip():
+                raise ValueError("Source publication requires explicit timestamp representations")
+
 
 @dataclass(frozen=True)
 class PublicationAcknowledgement:

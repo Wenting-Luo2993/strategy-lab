@@ -574,8 +574,10 @@ class RemoteDataPublisher:
                 if not callable(reader):
                     raise ValueError("Strict publication reconciliation requires every source reader")
                 events = list(reader(trading_day))
-                if any(not isinstance(event, PublishOutboxEvent) for event in events):
-                    raise ValueError("Strict publication reconciliation requires typed source events")
+                for event in events:
+                    if not isinstance(event, PublishOutboxEvent):
+                        raise ValueError("Strict publication reconciliation requires typed source events")
+                    event.require_source_contract()
                 validated_events.extend(events)
             enqueued = self.outbox_store.enqueue_many(validated_events)
             if enqueued:

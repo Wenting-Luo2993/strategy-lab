@@ -1586,6 +1586,19 @@ image ID was
 `sha256:81536b50b2f82cfa13812d9d0f0f4f0cfaeb6b03c3acf7c27647cf6fddc0cd4e`,
 not a deployed registry manifest; no trading container was started.
 
+Review found that the dataclass instance check at `9fe5ed0` did not validate
+its fields. A typed `payload=None` was accepted, and a typed required-field
+failure committed the good prefix before SQLite rejected the suffix.
+Five new actual publisher/store regressions reproduce this boundary, including
+unsupported payload serialization and a missing timestamp. Strict supplied
+reconciliation now checks nonempty string identities/type/destination, supported
+operation, object/serializable finite JSON payload and explicit timestamp
+representations for every typed item before any enqueue/version allocation.
+All five reject with zero outbox/ledger/watermark rows and sticky terminal
+producer failure. This is common source-envelope validation, not destination
+schema, synchronized marks or complete source coverage. Legacy non-strict
+consumers are unchanged; no original history/identity is coerced or rewritten.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

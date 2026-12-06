@@ -1266,6 +1266,32 @@ async def test_reconciled_metrics_keep_remote_identity_corrections_and_legacy_un
     outbox.close()
 
 
+@pytest.mark.parametrize("invalid_field", [
+    {"payload": None}, {"event_type": None}, {"aggregate_id": ""},
+    {"payload": {"unsupported": object()}}, {"original_event_timestamp": None},
+])
+def test_strict_typed_source_contract_refuses_a_malformed_suffix_without_allocating_versions(
+    tmp_path, invalid_field,
+):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+    source = Mock()
+    source.iter_publish_events.return_value = [
+        _event("trade:valid-prefix"), replace(_event("trade:invalid-suffix"), **invalid_field),
+    ]
+    with pytest.raises((ValueError, TypeError)):
+        publisher.reconcile_sources([source], "2026-07-20", strict=True)
+    assert publisher._producer_failed
+    assert not publisher.wake_event.is_set()
+    conn = outbox._get_connection()
+    for table in ("publish_outbox", "publication_ledger", "publication_version_watermarks"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+    source.iter_publish_events.return_value = [_event("trade:valid-prefix")]
+    assert publisher.reconcile_sources([source], "2026-07-20", strict=True) == 1
+    assert publisher._producer_failed
+    outbox.close()
+
+
 def test_strict_metric_reconciliation_refuses_corrupt_durable_dimensions(tmp_path):
     from vibe.trading_bot.storage.metrics_store import MetricsStore
 

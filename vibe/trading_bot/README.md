@@ -348,6 +348,10 @@ is counted separately and unchanged; pruning does not erase retained evidence
 or turn unknown history into delivery. Conflicting evidence fails explicitly.
 The report does not establish complete source/export coverage or shutdown safety.
 Azure startup validates every required source reader/event before any enqueue.
+Each source envelope must have nonempty string identities/type/destination, a
+supported operation, an object/serializable finite JSON payload and explicit
+timestamp representations. No version is invented before local allocation.
+This is common envelope validation, not destination schema or market-as-of proof.
 Identified durable execution/parity metrics are reconstructed using their
 existing idempotency key as the unchanged remote `metric_id`, including corrected
 commissions. Metrics without that retained identity remain local/unverified,
