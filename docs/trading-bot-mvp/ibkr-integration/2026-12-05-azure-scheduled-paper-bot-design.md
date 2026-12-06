@@ -2162,7 +2162,13 @@ trading-cycle surrogate. Synthetic broker observations prove prompt
 reconciliation, management continuity and flat cleanup without a live source.
 Affected Windows checks passed 174 with 52 native-only skips (375 warnings);
 the full native runtime selector passed 933/no skips (697 warnings).
-Committed correction CI and combined management-stop review remain pending.
+Committed correction `0fdac56c0ad756adce7cccdc5df3aa46a8db935c` passed exact
+[Deploy Guardrails 47674701512](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47674701512):
+261 deployment checks (1 warning) and 933 runtime checks (34 warnings), no
+skips; shell syntax, ShellCheck, dummy-secret Compose validation and the actual
+build-only image passed. Image
+`sha256:f6df5eac462844cd366a8fc78e1cef40f04d7e48df3fe81623afc9a3fa2ad9e3`
+was not deployed or started. Combined management-stop review remains pending.
 No complete daily reporting, backup/receipt/source coverage, currency or
 operational gate is cleared by this wakeup correction.
 
