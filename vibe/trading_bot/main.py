@@ -11,7 +11,7 @@ from typing import Optional
 
 import click
 
-from vibe.trading_bot.config.logging_config import setup_logging
+from vibe.trading_bot.config.logging_config import setup_logging, setup_owned_logging
 from vibe.trading_bot.config.settings import get_settings
 from vibe.trading_bot.brokers.interactive_brokers import IBConnectionFailed, IBOperatorActionRequired
 from vibe.trading_bot.core.orchestrator import TradingOrchestrator
@@ -31,6 +31,7 @@ class TradingBotCLI:
         self.settings = get_settings()
         self.orchestrator: Optional[TradingOrchestrator] = None
         self.azure_runtime = None
+        self.logging_source = None
         self._shutdown_event = asyncio.Event()
         self._signal_shutdown_task: Optional[asyncio.Task] = None
         self._signal_handler = None
@@ -56,10 +57,14 @@ class TradingBotCLI:
                 return 1
 
         try:
-            setup_logging(
-                level=self.settings.log_level,
-                environment=self.settings.environment,
-            )
+            if self.azure_runtime is None:
+                setup_logging(
+                    level=self.settings.log_level, environment=self.settings.environment,
+                )
+            else:
+                self.logging_source = setup_owned_logging(
+                    level=self.settings.log_level, environment=self.settings.environment,
+                )
         except Exception as error:
             if self.azure_runtime is None:
                 raise
@@ -87,6 +92,7 @@ class TradingBotCLI:
             else:
                 self.orchestrator = TradingOrchestrator(
                     config=self.settings, azure_runtime=self.azure_runtime,
+                    logging_source=self.logging_source,
                 )
 
             # Setup signal handlers for graceful shutdown

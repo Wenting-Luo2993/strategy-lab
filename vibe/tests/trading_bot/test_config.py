@@ -24,6 +24,7 @@ from vibe.trading_bot.config.logging_config import (
     JSONFormatter,
     get_logging_config,
     configure_logging,
+    setup_owned_logging,
 )
 import logging
 
@@ -278,3 +279,23 @@ class TestLoggingConfig:
                 data = json.loads(content.split('\n')[0])
                 assert "level" in data
                 assert "message" in data
+
+    @pytest.mark.asyncio
+    async def test_owned_logging_factory_keeps_json_and_seals_actual_shared_handler(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        source = setup_owned_logging(level="INFO", environment="paper-guardrail")
+        logger = logging.getLogger("vibe.test")
+        logger.info("owned structured record")
+        descriptor = source.handler.stream.fileno()
+        path = tmp_path / "logs" / "paper-guardrail" / "trading_bot.log"
+        record = json.loads(path.read_text().splitlines()[0])
+        assert record["message"] == "owned structured record" and record["level"] == "INFO"
+        assert source.handler in logging.getLogger().handlers
+        assert source.handler in logging.getLogger("vibe").handlers
+        await source.close(1)
+        source.assert_closed()
+        with pytest.raises(OSError):
+            os.fstat(descriptor)
+        raw = path.read_bytes()
+        logger.error("terminal console continuation")
+        assert path.read_bytes() == raw

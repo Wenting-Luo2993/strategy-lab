@@ -3007,10 +3007,13 @@ async def test_cli_rejects_bootstrap_before_logging_or_store_constructor(monkeyp
     logging = Mock()
     constructor = Mock()
     monkeypatch.setattr(main, "setup_logging", logging)
+    owned_logging = Mock()
+    monkeypatch.setattr(main, "setup_owned_logging", owned_logging)
     monkeypatch.setattr(main, "TradingOrchestrator", constructor)
     monkeypatch.setattr(module.AzureSessionRuntime, "prepare", AsyncMock(side_effect=LifecycleBlocked("synthetic")))
     assert await main.TradingBotCLI().run(azure_bootstrap=tmp_path / "binding.json") == 1
     logging.assert_not_called()
+    owned_logging.assert_not_called()
     constructor.assert_not_called()
     assert "pre-store bootstrap rejected" in caplog.text
 
@@ -3023,6 +3026,8 @@ async def test_generic_cloud_setting_does_not_select_azure_bootstrap(monkeypatch
     settings.cloud.cloud_provider = "azure"
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(main, "setup_logging", Mock())
+    owned_logging = Mock(return_value=None)
+    monkeypatch.setattr(main, "setup_owned_logging", owned_logging)
     prepare = AsyncMock()
     monkeypatch.setattr(module.AzureSessionRuntime, "prepare", prepare)
     orchestrator = SimpleNamespace(run=AsyncMock(), shutdown=AsyncMock())
@@ -3032,6 +3037,7 @@ async def test_generic_cloud_setting_does_not_select_azure_bootstrap(monkeypatch
     monkeypatch.setattr(app, "_setup_signal_handlers", Mock())
     assert await app.run() == 0
     prepare.assert_not_awaited()
+    owned_logging.assert_not_called()
     constructor.assert_called_once_with(config=settings)
 
 
@@ -3046,6 +3052,9 @@ async def test_cli_retains_one_signal_shutdown_and_joins_before_runtime_close(
     settings = settings_for(tmp_path)
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(main, "setup_logging", Mock())
+    log_source = object()
+    owned_logging = Mock(return_value=log_source)
+    monkeypatch.setattr(main, "setup_owned_logging", owned_logging)
     handlers = {main.signal.SIGTERM: main.signal.SIG_DFL, main.signal.SIGINT: main.signal.SIG_IGN}
     previous = dict(handlers)
     monkeypatch.setattr(main.signal, "signal", lambda signum, handler: handlers.__setitem__(signum, handler))
@@ -3083,6 +3092,15 @@ async def test_cli_retains_one_signal_shutdown_and_joins_before_runtime_close(
         runtime.close.assert_not_awaited()
         assert driver.request_shutdown.call_count == 2
         assert driver.shutdown.await_count == 1
+        if azure_enabled:
+            owned_logging.assert_called_once_with(
+                level=settings.log_level, environment=settings.environment,
+            )
+            main.TradingOrchestrator.assert_called_once_with(
+                config=settings, azure_runtime=runtime, logging_source=log_source,
+            )
+        else:
+            owned_logging.assert_not_called()
         release.set()
         assert await asyncio.wait_for(running, 2) == (1 if azure_enabled or shutdown_failure else 0)
         assert driver.shutdown.await_count == 1
@@ -3104,7 +3122,7 @@ async def test_logging_failure_terminally_closes_bootstrap_before_orchestrator(m
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     runtime = SimpleNamespace(close=AsyncMock())
     monkeypatch.setattr(module.AzureSessionRuntime, "prepare", AsyncMock(return_value=runtime))
-    monkeypatch.setattr(main, "setup_logging", Mock(side_effect=OSError("synthetic")))
+    monkeypatch.setattr(main, "setup_owned_logging", Mock(side_effect=OSError("synthetic")))
     constructor = Mock()
     monkeypatch.setattr(main, "TradingOrchestrator", constructor)
     assert await main.TradingBotCLI().run(azure_bootstrap=tmp_path / "binding.json") == 1

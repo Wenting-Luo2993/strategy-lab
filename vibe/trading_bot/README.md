@@ -599,6 +599,26 @@ unverified, and it cannot initialize strict recovered risk state. Inventory
 leaves indicator files, recovered-source coverage and latest projection unverified.
 UID1000 is required by the production initializer; test-process UID substitutions
 are not commissioning. Ordinary non-Azure indicator behavior is unchanged.
+
+Explicit Azure CLI bootstrap selects `OwnedLoggingSource` after recovery
+verification; generic cloud settings and ordinary logging remain unchanged.
+The existing logging configuration constructs its owned rotating handler inside
+the logging factory, after old-handler cleanup. JSON/console formats, 10-MB
+rotation and five backups are preserved. Original handler/stream-reference/
+lock/configuration and file-route owners are retained. Synchronous emit, flush,
+open and rotation calls are counted, including real thread writers; a shielded
+original `OwnedSourceWork` worker joins them after timeout/caller cancellation.
+Self-joining, actual IO/disposal failure or substituted owners cannot earn
+closure after restoration. Attached unknown file handlers are refused.
+At terminal cleanup the original file routes detach, while console diagnostics
+remain available. Owner/route/application checks run during joining and before
+native handle disposal; original handles close before SDK disposal. Cached late
+file emits/opens cannot reopen the sealed handler. Missing logging ownership is
+explicitly `missing_unverified`, not full source coverage.
+This joins known logging calls/handles only: recovered file/directory provenance,
+log durability, latest projection, external handlers/writers and complete snapshot
+coverage remain unverified. It does not fix the unresolved backup-before-SDK order.
+
 After actual owning-IB terminal projections and real publisher closure, Azure
 cleanup preflights every retained store set before disposing any. Original
 store/registry/path/binding and publisher/outbox owners are rechecked. A foreign

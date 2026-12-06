@@ -1,6 +1,8 @@
 """Offline retained historical work, cache and aggregation closure regressions."""
 
 import asyncio
+import logging
+import io
 import os
 import pickle
 import shutil
@@ -26,9 +28,356 @@ from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEng
 from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublisher
 from vibe.common.indicators.engine import IncrementalIndicatorEngine, IndicatorState
 from vibe.trading_bot.core import owned_indicator_state as indicator_module
+from vibe.trading_bot.core.owned_logging import OwnedLoggingSource, OwnedRotatingFileHandler
 
 
 NOW = datetime(2026, 7, 20, 13, 35, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def logging_source(tmp_path, monkeypatch):
+    loggers = (logging.getLogger(), *(
+        item for item in logging.root.manager.loggerDict.values()
+        if isinstance(item, logging.Logger)
+    ))
+    for logger in loggers:
+        monkeypatch.setattr(logger, "handlers", [
+            item for item in logger.handlers if not isinstance(item, logging.FileHandler)
+        ])
+    output = io.StringIO()
+    console = logging.StreamHandler(output)
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", [console])
+    monkeypatch.setattr(root, "level", logging.INFO)
+    handler = OwnedRotatingFileHandler(str(tmp_path / "retained.log"), maxBytes=64, backupCount=5)
+    root.addHandler(handler)
+    source = OwnedLoggingSource(handler)
+    try:
+        yield source, output
+    finally:
+        root.removeHandler(handler)
+        handler.close()
+
+
+@pytest.mark.asyncio
+async def test_owned_logging_keeps_rotation_and_console_but_seals_actual_handle(logging_source, tmp_path):
+    source, output = logging_source
+    logging.info("first retained record %s", "x" * 40)
+    logging.info("second retained record %s", "y" * 40)
+    descriptor = source.handler.stream.fileno()
+    assert "second retained record" in (tmp_path / "retained.log").read_text()
+    assert "first retained record" in (tmp_path / "retained.log.1").read_text()
+    await source.close(1)
+    source.assert_closed()
+    with pytest.raises(OSError):
+        os.fstat(descriptor)
+    history = {path.name: path.read_bytes() for path in tmp_path.glob("retained.log*")}
+    logging.error("console remains available after sealing")
+    assert "console remains available" in output.getvalue()
+    with pytest.raises(RuntimeError, match="sealed"):
+        source.handler.handle(logging.makeLogRecord({"msg": "forbidden late file emit"}))
+    with pytest.raises(RuntimeError, match="owned operation"):
+        source.handler._open()
+    assert {path.name: path.read_bytes() for path in tmp_path.glob("retained.log*")} == history
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("abandon", ["timeout", "cancel"])
+async def test_owned_logging_joins_actual_thread_emit_after_caller_abandons(logging_source, abandon, tmp_path):
+    source, _ = logging_source
+    entered, release = threading.Event(), threading.Event()
+
+    class BlockingFormatter(logging.Formatter):
+        def format(self, record):
+            entered.set()
+            if not release.wait(2):
+                raise RuntimeError("Test writer was not released")
+            return super().format(record)
+
+    source.handler.setFormatter(BlockingFormatter())
+    writer = asyncio.create_task(asyncio.to_thread(
+        source.handler.handle, logging.makeLogRecord({"msg": "actual delayed writer"}),
+    ))
+    closing = None
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        descriptor = source.handler.stream.fileno()
+        closing = asyncio.create_task(source.close(.02 if abandon == "timeout" else 1))
+        if abandon == "timeout":
+            with pytest.raises(RuntimeError, match="did not join"):
+                await closing
+        else:
+            await asyncio.sleep(.01)
+            closing.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await closing
+        retained = source.handler._join_caller
+        assert retained is not None and not retained.done()
+        assert os.fstat(descriptor).st_ino == source.handler._stream_owner[3]
+        with pytest.raises(RuntimeError, match="unverified"):
+            source.assert_closed()
+        release.set()
+        await writer
+        await source.close(1)
+        assert source.handler._join_caller is retained
+        source.assert_closed()
+        assert (tmp_path / "retained.log").read_text() == "actual delayed writer\n"
+        with pytest.raises(OSError):
+            os.fstat(descriptor)
+    finally:
+        release.set()
+        await asyncio.gather(*(item for item in (writer, closing) if item is not None), return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["stream", "lock", "routes", "disposer"])
+async def test_owned_logging_refuses_owner_substitution_and_restoration_credit(
+    logging_source, tmp_path, change,
+):
+    source, _ = logging_source
+    handler = source.handler
+    handler.handle(logging.makeLogRecord({"msg": "retained original"}))
+    raw = (tmp_path / "retained.log").read_bytes()
+    stream, descriptor, _, inode = handler._stream_owner
+    original_lock, original_routes = handler.lock, source._routes
+    original_disposer = handler._stream_owner
+    foreign = (tmp_path / "foreign.log").open("a")
+    try:
+        if change == "stream":
+            handler.stream = foreign
+        elif change == "lock":
+            handler.lock = threading.RLock()
+        elif change == "disposer":
+            handler._stream_owner = tuple(list(handler._stream_owner))
+        else:
+            source._routes = tuple(list(source._routes))
+        with pytest.raises(RuntimeError, match="ownership"):
+            await source.close(1)
+        assert os.fstat(descriptor).st_ino == inode and not foreign.closed
+        handler.stream, handler.lock, source._routes = stream, original_lock, original_routes
+        handler._stream_owner = original_disposer
+        with pytest.raises(RuntimeError):
+            await source.close(1)
+        with pytest.raises(RuntimeError):
+            source.assert_closed()
+        assert (tmp_path / "retained.log").read_bytes() == raw
+        assert (tmp_path / "foreign.log").read_bytes() == b""
+    finally:
+        handler.stream, handler.lock, source._routes = stream, original_lock, original_routes
+        handler._stream_owner = original_disposer
+        foreign.close()
+
+
+@pytest.mark.asyncio
+async def test_logging_disposal_failure_preserves_original_handle_and_cannot_be_retried(
+    logging_source, monkeypatch,
+):
+    source, _ = logging_source
+    stream = source.handler.stream
+    descriptor = stream.fileno()
+    try:
+        with monkeypatch.context() as context:
+            context.setattr(stream, "close", lambda: None)
+            with pytest.raises(RuntimeError, match="did not close"):
+                await source.close(1)
+        assert not stream.closed and os.fstat(descriptor)
+        source.handler.stream = stream
+        with pytest.raises(RuntimeError):
+            await source.close(1)
+        with pytest.raises(RuntimeError):
+            source.assert_closed()
+    finally:
+        source.handler.stream = stream
+
+
+@pytest.mark.asyncio
+async def test_invalid_logging_join_does_not_detach_or_close_original_writer(logging_source):
+    source, _ = logging_source
+    descriptor = source.handler.stream.fileno()
+    with pytest.raises(ValueError, match="positive timeout"):
+        await source.close(0)
+    assert source.handler in logging.getLogger().handlers
+    assert not source._detached and os.fstat(descriptor)
+    assert not source.handler._work_owner._closing
+    await source.close(1)
+    source.assert_closed()
+
+
+@pytest.mark.asyncio
+async def test_logging_route_substitution_during_actual_join_refuses_before_handle_disposal(
+    logging_source, tmp_path,
+):
+    source, _ = logging_source
+    entered, release = threading.Event(), threading.Event()
+
+    class BlockingFormatter(logging.Formatter):
+        def format(self, record):
+            entered.set()
+            if not release.wait(2):
+                raise RuntimeError("Test writer was not released")
+            return super().format(record)
+
+    source.handler.setFormatter(BlockingFormatter())
+    writer = asyncio.create_task(asyncio.to_thread(
+        source.handler.handle, logging.makeLogRecord({"msg": "original pending writer"}),
+    ))
+    closing = None
+    foreign = logging.FileHandler(tmp_path / "foreign.log")
+    foreign.setLevel(logging.CRITICAL)
+    root = logging.getLogger()
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        descriptor = source.handler.stream.fileno()
+        closing = asyncio.create_task(source.close(1))
+        await asyncio.sleep(.01)
+        root.addHandler(foreign)
+        with pytest.raises(RuntimeError, match="routes"):
+            await asyncio.wait_for(closing, 1)
+        assert not source.handler.stream.closed and os.fstat(descriptor)
+        root.removeHandler(foreign)
+        release.set()
+        await writer
+        with pytest.raises(RuntimeError):
+            await source.close(1)
+        assert (tmp_path / "foreign.log").read_bytes() == b""
+    finally:
+        root.removeHandler(foreign)
+        release.set()
+        await asyncio.gather(*(item for item in (writer, closing) if item is not None), return_exceptions=True)
+        foreign.close()
+
+
+@pytest.mark.asyncio
+async def test_owned_logging_actual_write_failure_is_visible_and_cannot_earn_closure(
+    logging_source, monkeypatch, capsys,
+):
+    source, _ = logging_source
+    stream = source.handler.stream
+
+    def failed(message):
+        raise OSError("synthetic actual stream write failure")
+
+    with monkeypatch.context() as context:
+        context.setattr(stream, "write", failed)
+        source.handler.handle(logging.makeLogRecord({"msg": "failed writer"}))
+    assert source.handler._work_owner._failed
+    assert "synthetic actual stream write failure" in capsys.readouterr().err
+    with pytest.raises(RuntimeError, match="writer failed"):
+        await source.close(1)
+    assert not stream.closed
+
+
+@pytest.mark.asyncio
+async def test_owned_logging_self_seal_refuses_before_actual_write(logging_source, tmp_path, capsys):
+    source, _ = logging_source
+
+    class SelfSealingFormatter(logging.Formatter):
+        def format(self, record):
+            closing = source.handler.close_source(1)
+            try:
+                closing.send(None)
+            finally:
+                closing.close()
+            return super().format(record)
+
+    source.handler.setFormatter(SelfSealingFormatter())
+    source.handler.handle(logging.makeLogRecord({"msg": "must not be written"}))
+    assert "cannot join itself" in capsys.readouterr().err
+    assert (tmp_path / "retained.log").read_bytes() == b""
+    with pytest.raises(RuntimeError, match="writer failed"):
+        await source.close(1)
+    assert not source.handler.stream.closed
+
+
+@pytest.mark.asyncio
+async def test_actual_sdk_stop_refuses_legacy_log_writer_before_disposal(fixture, monkeypatch, tmp_path):
+    from vibe.tests.trading_bot.test_azure_session import actual_stop_driver
+
+    driver, runtime, broker, transport, _ = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    handler = logging.FileHandler(tmp_path / "retained.log")
+    driver.logging_source = handler
+    handler.handle(logging.makeLogRecord({"msg": "retained history", "levelno": logging.INFO}))
+    raw = (tmp_path / "retained.log").read_bytes()
+    stopping = asyncio.create_task(driver.shutdown())
+    try:
+        async def stopped_or_refused():
+            while not stopping.done() and not transport.close_started.is_set():
+                await asyncio.sleep(.001)
+
+        await asyncio.wait_for(stopped_or_refused(), 2)
+        assert not transport.close_started.is_set()
+        with pytest.raises(RuntimeError, match="logging"):
+            await stopping
+        assert broker.ib.isConnected() and (tmp_path / "retained.log").read_bytes() == raw
+        assert driver._retained_source_inventory is None
+    finally:
+        transport.finish()
+        await asyncio.gather(stopping, return_exceptions=True)
+        await runtime.close()
+        await driver.remote_data_publisher.close(1)
+        handler.close()
+        broker.ib.disconnect()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["none", "source", "route", "lock"])
+async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal(
+    fixture, monkeypatch, tmp_path, logging_source, change,
+):
+    from vibe.tests.trading_bot.test_azure_session import actual_stop_driver
+
+    driver, runtime, broker, transport, _ = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    source, output = logging_source
+    driver.logging_source = source
+    descriptor = source.handler.stream.fileno()
+    driver.request_shutdown()
+    original_lock = source.handler.lock
+    stopping = None
+    if change == "source":
+        driver.logging_source = None
+    elif change == "route":
+        logging.getLogger().removeHandler(source.handler)
+    elif change == "lock":
+        source.handler.lock = threading.RLock()
+    try:
+        if change == "none":
+            stopping = asyncio.create_task(driver.shutdown())
+            await asyncio.wait_for(transport.close_started.wait(), 2)
+            source.assert_closed()
+            with pytest.raises(OSError):
+                os.fstat(descriptor)
+            logging.warning("SDK terminal continuation remains visible")
+            assert "SDK terminal continuation" in output.getvalue()
+            transport.finish()
+            await asyncio.wait_for(stopping, 2)
+            assert driver._retained_source_inventory["logging"] == {
+                "status": "joined_known_logging_calls", "file_inventory": "unverified",
+                "recovered_source_coverage": "unverified", "final_projection": "unverified",
+            }
+        else:
+            with pytest.raises(RuntimeError, match="logging|Logging"):
+                await driver.shutdown()
+            assert broker.ib.isConnected() and not transport.close_started.is_set()
+            assert driver._retained_source_inventory is None
+            assert os.fstat(descriptor).st_ino == source.handler._stream_owner[3]
+            driver.logging_source, source.handler.lock = source, original_lock
+            if change == "route":
+                logging.getLogger().addHandler(source.handler)
+            with pytest.raises(RuntimeError, match="logging|Logging"):
+                await driver.shutdown()
+        driver.remote_data_publisher.destination.publish.assert_not_awaited()
+    finally:
+        driver.logging_source, source.handler.lock = source, original_lock
+        transport.finish()
+        if driver._shutdown_task is not None:
+            await asyncio.gather(driver._shutdown_task, return_exceptions=True)
+        await runtime.close()
+        await driver.remote_data_publisher.close(1)
+        broker.ib.disconnect()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
 
 
 @pytest.fixture
@@ -40,6 +389,73 @@ def indicator_source(tmp_path):
         yield store
     finally:
         store._handles_owner.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["source", "runtime"])
+async def test_actual_sdk_logging_join_rechecks_original_application_before_native_disposal(
+    fixture, monkeypatch, tmp_path, logging_source, change,
+):
+    from vibe.tests.trading_bot.test_azure_session import actual_stop_driver
+
+    driver, runtime, broker, transport, _ = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    source, _ = logging_source
+    driver.logging_source = source
+    for name, logger in logging.root.manager.loggerDict.copy().items():
+        if isinstance(logger, logging.Logger) and name.startswith(("vibe.", "ib_insync.")):
+            monkeypatch.setattr(logger, "disabled", True)
+    entered, release = threading.Event(), threading.Event()
+
+    class BlockingFormatter(logging.Formatter):
+        def format(self, record):
+            entered.set()
+            if not release.wait(2):
+                raise RuntimeError("Test writer was not released")
+            return super().format(record)
+
+    source.handler.setFormatter(BlockingFormatter())
+    writer = asyncio.create_task(asyncio.to_thread(
+        source.handler.handle, logging.makeLogRecord({"msg": "actual original application writer"}),
+    ))
+    stopping = None
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        descriptor = source.handler.stream.fileno()
+        stopping = asyncio.create_task(driver.shutdown())
+
+        async def joining():
+            while not source._detached:
+                if stopping.done():
+                    await stopping
+                await asyncio.sleep(.001)
+
+        await asyncio.wait_for(joining(), 1)
+        if change == "source":
+            driver.logging_source = None
+        else:
+            driver.azure_runtime = None
+        with pytest.raises(RuntimeError, match="ownership"):
+            await asyncio.wait_for(stopping, 1)
+        assert broker.ib.isConnected() and not transport.close_started.is_set()
+        assert not source.handler.stream.closed and os.fstat(descriptor)
+        driver.logging_source, driver.azure_runtime = source, runtime
+        release.set()
+        await writer
+        with pytest.raises(RuntimeError):
+            await driver.shutdown()
+        assert driver._retained_source_inventory is None
+    finally:
+        driver.logging_source, driver.azure_runtime = source, runtime
+        release.set()
+        await asyncio.gather(*(item for item in (writer, stopping) if item is not None), return_exceptions=True)
+        transport.finish()
+        if driver._shutdown_task is not None:
+            await asyncio.gather(driver._shutdown_task, return_exceptions=True)
+        await runtime.close()
+        await driver.remote_data_publisher.close(1)
+        broker.ib.disconnect()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
 
 
 @pytest.mark.asyncio

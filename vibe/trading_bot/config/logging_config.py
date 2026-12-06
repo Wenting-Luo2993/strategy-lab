@@ -2,8 +2,11 @@
 
 import logging.config
 import json
-from typing import Any, Dict
+from typing import TYPE_CHECKING, Any, Callable, Dict
 from pathlib import Path
+
+if TYPE_CHECKING:
+    from vibe.trading_bot.core.owned_logging import OwnedLoggingSource
 
 
 class JSONFormatter(logging.Formatter):
@@ -32,12 +35,15 @@ class JSONFormatter(logging.Formatter):
 def get_logging_config(
     log_level: str = "INFO",
     log_dir: str = "./logs",
+    *,
+    file_handler_factory: Callable[[], logging.FileHandler] | None = None,
 ) -> Dict[str, Any]:
     """Get logging configuration dictionary.
 
     Args:
         log_level: Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
         log_dir: Directory for log files
+        file_handler_factory: Explicit selected file-handler factory, otherwise legacy rotation
 
     Returns:
         Logging configuration dictionary for logging.config.dictConfig
@@ -45,7 +51,7 @@ def get_logging_config(
     # Create log directory if it doesn't exist
     Path(log_dir).mkdir(parents=True, exist_ok=True)
 
-    return {
+    config = {
         "version": 1,
         "disable_existing_loggers": False,
         "formatters": {
@@ -84,16 +90,25 @@ def get_logging_config(
             "handlers": ["console", "file"],
         },
     }
+    if file_handler_factory is not None:
+        config["handlers"]["file"] = {
+            "()": file_handler_factory, "level": "DEBUG", "formatter": "json",
+        }
+    return config
 
 
-def configure_logging(log_level: str = "INFO", log_dir: str = "./logs") -> None:
+def configure_logging(
+    log_level: str = "INFO", log_dir: str = "./logs", *,
+    file_handler_factory: Callable[[], logging.FileHandler] | None = None,
+) -> None:
     """Configure logging system.
 
     Args:
         log_level: Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
         log_dir: Directory for log files
+        file_handler_factory: Explicit selected file-handler factory, otherwise legacy rotation
     """
-    config = get_logging_config(log_level, log_dir)
+    config = get_logging_config(log_level, log_dir, file_handler_factory=file_handler_factory)
     logging.config.dictConfig(config)
 
 
@@ -107,3 +122,25 @@ def setup_logging(level: str = "INFO", environment: str = "development") -> None
     """
     log_dir = "./logs" if environment == "development" else f"./logs/{environment}"
     configure_logging(log_level=level, log_dir=log_dir)
+
+
+def setup_owned_logging(level: str = "INFO", environment: str = "development") -> "OwnedLoggingSource":
+    from vibe.trading_bot.core.owned_logging import OwnedLoggingSource, OwnedRotatingFileHandler
+
+    log_dir = Path("./logs" if environment == "development" else f"./logs/{environment}")
+    created: list[OwnedRotatingFileHandler] = []
+
+    def create_handler() -> OwnedRotatingFileHandler:
+        handler = OwnedRotatingFileHandler(
+            str(log_dir / "trading_bot.log"), maxBytes=10 * 1024 * 1024, backupCount=5,
+        )
+        created.append(handler)
+        return handler
+
+    try:
+        configure_logging(level, str(log_dir), file_handler_factory=create_handler)
+        return OwnedLoggingSource(created[0])
+    except BaseException:
+        for handler in created:
+            handler.close()
+        raise

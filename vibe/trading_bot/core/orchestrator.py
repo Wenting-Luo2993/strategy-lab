@@ -64,6 +64,7 @@ from vibe.common.strategies import ORBStrategy
 from vibe.common.strategies.orb import ORBStrategyConfig, take_profit_settings
 from vibe.common.indicators.engine import IncrementalIndicatorEngine
 from vibe.trading_bot.core.owned_indicator_state import OwnedIndicatorStateStore
+from vibe.trading_bot.core.owned_logging import OwnedLoggingSource
 from vibe.trading_bot.notifications.discord import DiscordNotifier
 from vibe.trading_bot.notifications.payloads import (
     OrderNotificationPayload,
@@ -128,6 +129,18 @@ class _IndicatorStopOwner:
 
 
 @dataclass(frozen=True, repr=False)
+class _LoggingStopOwner:
+    source: Optional[OwnedLoggingSource]
+    handler: Optional[object]
+    routes: Optional[object]
+    work: Optional[object]
+    lock: Optional[object]
+    context: Optional[object]
+    count_lock: Optional[object]
+    configuration: Optional[object]
+
+
+@dataclass(frozen=True, repr=False)
 class _ApplicationStopOwner:
     runtime: Optional["AzureSessionRuntime"]
     broker: Optional[InteractiveBrokersAPI]
@@ -152,6 +165,7 @@ class _ApplicationStopOwner:
     risk_mode: Optional[bool]
     risk_file_binding: Optional[object]
     indicators: _IndicatorStopOwner
+    logging: _LoggingStopOwner
     executor: Optional[TradeExecutor]
     order_manager: Optional[OrderManager]
     strategy: Optional[ORBStrategy]
@@ -218,6 +232,7 @@ class TradingOrchestrator:
         testing_mode: bool = False,
         bar_interval: str = "5m",
         azure_runtime=None,
+        logging_source: Optional[OwnedLoggingSource] = None,
     ):
         """Initialize trading orchestrator.
 
@@ -231,6 +246,7 @@ class TradingOrchestrator:
         """
         self.config = config or get_settings()
         self.azure_runtime = azure_runtime
+        self.logging_source = logging_source
         if azure_runtime is not None:
             from vibe.trading_bot.core.azure_session import AzureSessionRuntime
 
@@ -347,6 +363,7 @@ class TradingOrchestrator:
         self._retained_source_inventory: Optional[Dict[str, Any]] = None
         self._risk_source_inventory: Optional[Dict[str, Any]] = None
         self._indicator_source_inventory: Optional[Dict[str, Any]] = None
+        self._logging_source_inventory: Optional[Dict[str, Any]] = None
         self._final_publication_report: Optional[Dict[str, Any]] = None
 
         # Health API server task
@@ -4965,6 +4982,8 @@ class TradingOrchestrator:
         fence = getattr(runtime, "fence", None)
         engine = self.indicator_engine
         indicator_store = getattr(engine, "_state_store_owner", None)
+        logging_source = self.logging_source
+        log_handler = getattr(logging_source, "_handler_owner", None)
         return _ApplicationStopOwner(
             runtime, self._shared_ib_broker, self.exchange,
             getattr(runtime, "entry_guard", None),
@@ -5025,6 +5044,12 @@ class TradingOrchestrator:
                 getattr(indicator_store, "_source_thread", None),
                 getattr(indicator_store, "_authority_owner", None),
                 getattr(indicator_store, "_handles_owner", None),
+            ),
+            _LoggingStopOwner(
+                logging_source, log_handler, getattr(logging_source, "_routes_owner", None),
+                getattr(log_handler, "_work_owner", None), getattr(log_handler, "_lock_owner", None),
+                getattr(log_handler, "_context_owner", None), getattr(log_handler, "_count_owner", None),
+                getattr(log_handler, "_configuration", None),
             ),
             self.trade_executor, getattr(self.trade_executor, "order_manager", None), self.strategy,
             self.cooldown_manager, getattr(self.cooldown_manager, "_source_work", None),
@@ -5109,6 +5134,29 @@ class TradingOrchestrator:
             raise RuntimeError("Application stop ownership changed; reconciliation is required")
         if owner.runtime is None:
             return
+        logging_owner = owner.logging
+        if (
+            self.logging_source is not logging_owner.source
+            or getattr(logging_owner.source, "handler", None) is not logging_owner.handler
+            or getattr(logging_owner.source, "_handler_owner", None) is not logging_owner.handler
+            or getattr(logging_owner.source, "_routes", None) is not logging_owner.routes
+            or getattr(logging_owner.source, "_routes_owner", None) is not logging_owner.routes
+            or getattr(logging_owner.handler, "_source_work", None) is not logging_owner.work
+            or getattr(logging_owner.handler, "_work_owner", None) is not logging_owner.work
+            or getattr(logging_owner.handler, "lock", None) is not logging_owner.lock
+            or getattr(logging_owner.handler, "_lock_owner", None) is not logging_owner.lock
+            or getattr(logging_owner.handler, "_calls", None) is not logging_owner.context
+            or getattr(logging_owner.handler, "_context_owner", None) is not logging_owner.context
+            or getattr(logging_owner.handler, "_count_lock", None) is not logging_owner.count_lock
+            or getattr(logging_owner.handler, "_count_owner", None) is not logging_owner.count_lock
+            or getattr(logging_owner.handler, "_configuration", None) is not logging_owner.configuration
+        ):
+            if type(logging_owner.source) is OwnedLoggingSource:
+                logging_owner.source._failed = True
+                logging_owner.handler._work_owner.mark_failed()
+            raise RuntimeError("Application logging stop ownership changed; reconciliation is required")
+        if type(logging_owner.source) is OwnedLoggingSource:
+            logging_owner.source.require_current()
         indicator = owner.indicators
         if (
             self.indicator_engine is not indicator.engine
@@ -5296,6 +5344,7 @@ class TradingOrchestrator:
             if owner.risk is not None:
                 self._preflight_risk_state_source(owner)
             self._preflight_indicator_source(owner)
+            self._preflight_logging_source(owner)
         if runtime is not None:
             await runtime.close()
         self._require_shutdown_owner()
@@ -5333,6 +5382,7 @@ class TradingOrchestrator:
             self._preflight_risk_state_source(owner)
         if runtime is not None:
             await self._close_indicator_state_source(owner)
+            await self._close_logging_source(owner)
         await self._close_exchange_owner()
         self._require_shutdown_owner()
         if runtime is not None:
@@ -5361,6 +5411,31 @@ class TradingOrchestrator:
             "Application cleanup joined; safe-stop evidence remains incomplete"
             if runtime is not None else "Graceful shutdown complete"
         )
+
+    def _preflight_logging_source(self, owner: _ApplicationStopOwner) -> None:
+        self._require_azure_stop_owner()
+        if owner.logging.source is None:
+            return
+        if type(owner.logging.source) is not OwnedLoggingSource:
+            raise RuntimeError("Azure logging closure requires the actual original owned logging source")
+        owner.logging.source.require_current()
+        if owner.logging.handler._work_owner._failed:
+            raise RuntimeError("Logging writer failed; reconciliation is required before SDK closure")
+
+    async def _close_logging_source(self, owner: _ApplicationStopOwner) -> None:
+        self._preflight_logging_source(owner)
+        if owner.logging.source is None:
+            self._logging_source_inventory = {"status": "missing_unverified"}
+            return
+        await owner.logging.source.close(
+            self.config.shutdown_timeout_seconds, self._require_azure_stop_owner,
+        )
+        self._require_azure_stop_owner()
+        owner.logging.source.assert_closed()
+        self._logging_source_inventory = {
+            "status": "joined_known_logging_calls", "file_inventory": "unverified",
+            "recovered_source_coverage": "unverified", "final_projection": "unverified",
+        }
 
     def _preflight_risk_state_source(self, owner: _ApplicationStopOwner) -> None:
         self._require_azure_stop_owner()
@@ -5526,6 +5601,7 @@ class TradingOrchestrator:
             "daily_fence": fence_inventory,
             "risk_state": self._risk_source_inventory,
             "indicator_state": self._indicator_source_inventory,
+            "logging": self._logging_source_inventory,
             "publication_coverage": "unverified",
         }
         self._registered_stores_closed = True

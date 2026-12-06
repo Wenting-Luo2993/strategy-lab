@@ -2803,6 +2803,68 @@ No image started; independent re-review remains pending.
 Separate known-logging work is paused outside this revision; its initial
 application bypass and unfinished controls do not extend source closure credit.
 
+The parent independently accepts the bounded original recovery-root/tree/
+candidate/readback stage with acquired-file correction at `1f9dad8`, after
+executing both exact native refusal cases and an additional original-parent
+positive. Actual acquired FDs close once, original signature/size/hash/history
+remain intact and borrowed parent handles remain usable; no wrapper ownership
+transfer occurs. The earlier eight native prepare cases were read and inspected
+through exact CI, not independently rerun locally. Parent personally inspected
+exact `47704040051` and canonical-only `3e160a41e78997c50a6858091480943cef61a048`.
+Acceptance does not extend to every cross-call consumer, complete external
+writer/reader/sidecar/snapshot/latest projection, signing/arbitrary tamper,
+snapshot production, SDK-after-backup/private backup/receipt/controller,
+CAD/replay or any operational gate. The original EISDIR leak remains historical.
+
+The next bounded source stage handles actual file logging. At `8195ed0`, an
+actual application/installed-SDK/in-memory-transport driver supplied a real
+legacy append `FileHandler`; shutdown reached SDK disposal with that unowned
+source still open. This baseline failed the expected refusal assertion. It is
+synthetic session/broker reconciliation plus actual native file and installed
+SDK lifecycle evidence, not a complete admitted session or live source action.
+
+Explicit CLI Azure initialization now selects `OwnedLoggingSource`, preserving
+ordinary non-Azure setup. The existing configuration creates its selected
+owned rotating handler inside the factory, after global old-handler cleanup.
+JSON, console output, 10-MB rotation and five backups remain unchanged.
+Original handler/work/thread-local/count-lock/configuration/stream-reference/
+disposal-lock and file-route ownership are retained. Counted synchronous IO
+includes actual thread emit and rotation; the original shielded work joins after
+caller timeout/cancellation. Native stream disposal requires the original stream
+closed and descriptor EBADF, not a mutable closed flag. IO/disposal/owner failures
+are sticky; restoration cannot earn closure. Invalid close inputs do not detach
+routes or close handles. The original application captures and rechecks these
+owners across joins. A retained original-context guard checks routes/application
+during actual waiting and before/after native disposal, not only after an await.
+
+Terminal file routes detach without removing console diagnostics. Unknown
+attached file handlers, stream/disposer/lock/source/context changes and failed
+writers refuse before SDK cleanup; late cached owned emits/opens cannot reopen
+the sealed handler. Known handler joining occurs before SDK disposal, but the
+existing broader SDK-before-private-backup order is **still unresolved**.
+Inventory reports `joined_known_logging_calls` with file inventory, recovered
+source coverage and final projection unverified; absent source ownership remains
+`missing_unverified`. This is not recovered log namespace/permissions/durability,
+arbitrary-tamper, unregistered/external logger/writer or complete-snapshot credit.
+Failure diagnostics through unknown external routes are not verified source
+coverage and must not be mistaken for a globally sealed logging system.
+
+Initial uncommitted logging controls exposed an undefined stream-token variable
+and an overly strict comparison that rejected legitimate added console capture
+handlers. The typo was corrected; retained route comparison now covers actual
+file handlers without suppressing console additions. One intermediate unknown
+route test received ordinary failure diagnostics in its deliberately attached
+foreign file handler; the test sets that unknown route to CRITICAL to isolate
+the original pending INFO writer rather than claim suppression of global
+diagnostics. Both unsupported route detection and original handle retention
+remain exercised. Interim native 255/Windows 162 with 93 native-only skips are
+separate from final original-disposer/failed-disposal/input controls.
+Final focused scope: 24 passed/no skips; full native source/bootstrap/logging
+configuration scope: 258 passed/no skips (319 warnings); Windows: 165 passed/
+93 native-only skips (233 warnings). Exact committed CI/build and independent
+logging review remain pending. No operational action or broader migration gate
+is completed by these checks.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -2851,7 +2913,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded acceptances preserved;7743bf8/839f528/7ca6369/0cb9587 independently accepted with exact CI/build evidence. Incompatible local deployment252/18 tooling/SDK failures and initial indicator stalled/124 diagnostics remain separate. Accepted indicator known persistence/native disposer/application/coupled joining does not verify recovered files/latest projection. Recovery-root a4bfe4a exact47702132831 success280/1188/no skips independently inspected, but review confirmed acquired-FD leakage before wrapper construction, blocking stage acceptance. Correction1f9dad8 owns candidates before validation and uses non-owning wrappers; native5/full177 no skips, Windows104/73 native skips, personally inspected exact47704040051 success280/1190/no skips and shell/Compose/full build-only image; independent re-review pending. Separate unfinished logging work outside this revision. No legacy mkdir/recovery signature or source coverage invented. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded acceptances preserved;7743bf8/839f528/7ca6369/0cb9587/1f9dad8 independently accepted with exact CI/build evidence. Incompatible local deployment252/18 tooling/SDK failures and initial indicator stalled/124 diagnostics remain separate. Recovery-root EISDIR leak corrected with native177/Windows104with73native-only skips and personally inspected exact47704040051 success280/1190/no skips; parent executed actual original FD refusal/disposal/positive helpers, not whole prepare/admission. Known logging handler/route/call/disposer/application joining implemented after actual SDK legacy-source baseline failure; focused24/full native258/no skips, Windows165/93native-only skips; committed exact CI/build/review pending. File inventory, recovered provenance/latest projection and all external logging remain unverified. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
