@@ -1,7 +1,12 @@
 <!-- taskboard
-{"id":"laptop-paper-handoff","title":"Dedicated Windows laptop paper-bot setup and cutover","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"reference","reviewed":"2026-11-24"}
+{"id":"laptop-paper-handoff","title":"Dedicated Windows laptop paper-bot setup and cutover","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"historical","kind":"reference","reviewed":"2026-12-05"}
 -->
 # Dedicated laptop paper-bot handoff
+
+**Historical destination:** on December 5 the user abandoned the slow laptop.
+Current planning is the [scheduled Azure design](2026-12-05-azure-scheduled-paper-bot-design.md).
+The original assignment and observations below are preserved; they are not
+current setup instructions or evidence of a completed cutover.
 
 ## Assignment and stop point
 

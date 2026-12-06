@@ -120,6 +120,9 @@ This is not a shared-capital portfolio backtest. All is unavailable across
 different candidates, walk-forward folds, roles, or repeated ticker accounts;
 fixed-rule symbol membership ordinals are not temporal folds. Missing
 member observations remain unavailable instead of being filled with zero.
+Exported member calendars are bounded by their retained equity/trade/exit
+observations, never the enclosing experiment's full dates. Without retained
+equity, that conservative span does not claim coverage before/after the trades.
 Benchmark and
 closed-trade equity rebase to each account's recorded capital at the first
 selected daily close. Closed-trade equity uses complete retained exit-session

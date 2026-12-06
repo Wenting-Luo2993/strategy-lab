@@ -25,6 +25,7 @@ from vibe.backtester.core.execution_realism import (
 )
 from vibe.backtester.core.fill_simulator import FillResult
 from vibe.backtester.core.portfolio import PortfolioManager
+from vibe.backtester.runner import RuleSetRunner
 from vibe.common.models.bar import Bar
 from vibe.common.ruleset.loader import RuleSetLoader
 
@@ -205,6 +206,9 @@ class _StubRunner:
 
     def __init__(self, ruleset, reject_retraced_wick: bool = False) -> None:
         self._fired: set = set()
+        self.strategy = RuleSetRunner(
+            ruleset, reject_retraced_wick=reject_retraced_wick
+        ).strategy
 
     def reset_daily_state(self, symbol: str) -> None:
         pass

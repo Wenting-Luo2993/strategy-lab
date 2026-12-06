@@ -197,6 +197,10 @@ source file checksums are exported. No dividend cash flows or benchmark fees
 are explicitly added. Existing source prices are continuous across the checked
 AMZN, GOOGL and TSLA split dates; the viewer does not apply a second adjustment.
 Stored intraday equity/risk remains distinct from these derived daily curves.
+Each exported calendar stays within that member's retained equity/trade/exit
+observation span, not the enclosing study dates; without equity retention it
+does not claim coverage outside the observed trades. Named and unnamed
+timezone-aware parquet timestamp indices are supported.
 `/api/experiments/:id/daily-series` reads an explicitly prepared daily snapshot
 from `daily-series\<experiment-id>.json` beside the selected research SQLite
 file. This avoids price-reader stalls in Node-launched Windows processes.

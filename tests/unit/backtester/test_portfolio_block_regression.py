@@ -201,3 +201,18 @@ def test_backtest_without_portfolio_block_is_unchanged(tmp_path, case):
 
 def test_existing_ruleset_serialization_is_unchanged():
     assert ruleset_dump_sha256() == PINNED_RULESET_DUMP_SHA256
+
+
+@pytest.mark.parametrize("mode", ["python", "json"])
+def test_opt_in_entry_filters_survive_ruleset_serialization(mode):
+    ruleset = RuleSetLoader.from_yaml(
+        Path("config/research/variants/orb_edge_2026/entry_stack_15m.yaml")
+    )
+    payload = ruleset.model_dump(mode=mode)
+    assert payload["strategy"]["range_atr_filter"] == (
+        ruleset.strategy.range_atr_filter.model_dump(mode=mode)
+    )
+    assert payload["trade_filter"]["entry_confirmation"] == (
+        ruleset.trade_filter.entry_confirmation.model_dump(mode=mode)
+    )
+    assert StrategyRuleSet.model_validate(payload).model_dump(mode=mode) == payload

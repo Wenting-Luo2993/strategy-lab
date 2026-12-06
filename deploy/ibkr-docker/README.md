@@ -25,6 +25,17 @@ Every host and every coding agent deploys the same way: merge to `main`, then ru
 
 `deploy.sh` refuses to change anything Mon–Fri 09:25–16:05 ET unless `--allow-market-hours` is given, and prompts before changing production unless `--yes` is given.
 
+For the proposed daily-start Azure destination, read the
+[scheduled VM design](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md).
+The user approved implementation/preflight in a fresh branch after the backtest
+squash. Daily resume, session admission, shutdown receipts and the Key Vault
+adapter are not implemented. Supabase persistence is retained; secrets/private
+IDs, including the expected IB paper account, come from Key Vault and non-secret
+values from reviewed host configuration. Compose account precedence and explicit
+outbound IB account binding also require offline tests before host use.
+Specific Azure creation, private credential import, Oracle cutover and scheduler
+arming remain separate approval gates.
+
 ## Layout
 
 ```text
@@ -71,7 +82,7 @@ bash deploy.sh gateway        # first start: brings up ib-gateway, then the bot
 
 ## Windows PC / WSL2 cutover
 
-For the dedicated laptop assignment, preparation-only stop point and dated
+For the historical dedicated laptop assignment, preparation-only stop point and dated
 handoff evidence, read the
 [November 24 laptop handoff](../../docs/trading-bot-mvp/ibkr-integration/2026-11-24-laptop-paper-bot-handoff.md).
 The user deferred the research-PC cutover and will approve the Oracle stop

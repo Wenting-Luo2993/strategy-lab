@@ -40,10 +40,24 @@ def _prices(directory: Path | None, symbol: str, start: str, end: str) -> tuple[
     if not path.is_file():
         return [], ""
     import pandas as pd
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    schema = pq.ParquetFile(path).schema_arrow
+    metadata = schema.pandas_metadata
+    if metadata is None:
+        raise ValueError("Benchmark parquet must retain timestamp-index metadata")
+    indices = metadata.get("index_columns", [])
+    if len(indices) != 1 or not isinstance(indices[0], str):
+        raise ValueError("Benchmark parquet must have one stored timestamp index")
+    key = indices[0]
+    timestamp_type = schema.field(key).type
+    if not pa.types.is_timestamp(timestamp_type) or timestamp_type.tz is None:
+        raise ValueError("Benchmark timestamps must be timezone-aware")
     first = datetime.fromisoformat(start).replace(tzinfo=MARKET_ZONE)
     last = datetime.fromisoformat(end).replace(tzinfo=MARKET_ZONE) + timedelta(days=1)
     frame = pd.read_parquet(path, columns=["close"], filters=[
-        ("ts_event", ">=", first), ("ts_event", "<", last),
+        (key, ">=", pa.scalar(first, type=timestamp_type)),
+        (key, "<", pa.scalar(last, type=timestamp_type)),
     ]).sort_index()
     if frame.index.tz is None:
         raise ValueError("Benchmark timestamps must be timezone-aware")
@@ -74,11 +88,6 @@ def build_daily_series(db_path: Path, experiment_id: str, price_dir: Path | None
         ).fetchone()
         if not experiment or experiment["state"] == "running":
             raise ValueError("Daily series requires an existing finalized experiment")
-        columns = {r[1] for r in db.execute("PRAGMA table_info(research_experiments)")}
-        definition = json.loads(db.execute(
-            "SELECT definition_json FROM research_experiments WHERE experiment_id = ?",
-            (experiment_id,),
-        ).fetchone()[0]) if "definition_json" in columns else {}
         trade_columns = {r[1] for r in db.execute("PRAGMA table_info(run_trades)")}
         exit_column = "exit_time" if "exit_time" in trade_columns else "NULL AS exit_time"
         members = db.execute(
@@ -140,10 +149,10 @@ def build_daily_series(db_path: Path, experiment_id: str, price_dir: Path | None
             metadata = json.loads(evidence["payload_json"])
             capital = metadata.get("starting_equity")
             prices, price_checksum = [], ""
-            dates = sorted(set(daily) | set(realized))
+            dates = sorted(set(daily) | set(realized) | set(equity))
             if len(symbols) == 1 and dates:
                 prices, price_checksum = _prices(price_dir, next(iter(symbols)),
-                    definition.get("start", dates[0]), definition.get("end", dates[-1]))
+                    dates[0], dates[-1])
             closed = []
             if exits_complete and trade_count == evidence["trade_count"] and capital is not None and _number(capital) > 0:
                 balance = _number(capital)

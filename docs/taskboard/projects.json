@@ -10,22 +10,22 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Dedicated laptop preparation",
-    "next_action": "Follow the November 24 Windows/WSL2 laptop handoff: prepare main-only images without broker login, then arrange separately approved Oracle stop, private-state transfer and laptop startup. Preserve five-symbol risk settings; require complete-session evidence before reviewing ten-symbol expansion. Continue auditing existing matched fills."
+    "stage": "Azure implementation approved",
+    "next_action": "Land the approved December 5 design and backtest continuation by squash into main, then prepare Azure in a fresh branch: scheduled D2as_v5/two SSDs under the $50 estimate, existing Supabase, Key Vault secrets/private expected account ID and non-secret host configuration. Fault-test account binding/bootstrap, publication recovery, safe lifecycle and controller; run authorized current preflight. Creation/private import/Oracle cutover/arming retain specific approvals. Preserve five-symbol risk/history and require session evidence before ten-symbol review."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
     "stage": "Operational assurance",
-    "next_action": "Prepare the dedicated laptop without stopping Oracle or starting a competing login. After approved cutover, observe complete reconciled sessions and retain unresolved upstream/parity findings. More compute and process liveness alone do not establish collection readiness; unattended recording still requires approval."
+    "next_action": "Implement the approved Azure lifecycle in the fresh post-squash branch: explicit expected-account/outbound-order binding, Key Vault boot ordering/redaction, Supabase acknowledgements/outbox replay, session admission, durable entry fencing and broker/data-backed stop receipts. Cooldown markers are not shutdown proof. Keep Oracle unchanged until specific cutover approval; require three complete cold-start sessions before arming. Retain unresolved upstream/parity findings."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Planned gates",
-    "next_action": "Fix the known test-harness incompatibility, then wire existing bot regressions into required CI."
+    "stage": "Azure preparation approved",
+    "next_action": "Squash validated backtest/design work into main before fresh-branch Azure implementation. Require offline lifecycle/controller fault tests, secure additive IaC validation and current price/quota/network preflight, then specific creation/cutover/arming approvals. Existing HTTPX test-harness and required-regression-gate backlog remains separate and unresolved."
   },
   {
     "id": "taskboard",

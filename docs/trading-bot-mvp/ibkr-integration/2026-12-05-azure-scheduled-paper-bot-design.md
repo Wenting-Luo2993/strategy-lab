@@ -1,0 +1,596 @@
+<!-- taskboard
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-05"}
+-->
+# Scheduled Azure paper-trading design
+
+## Decision and authorization boundary
+
+**Recommendation: one D2as_v5 Linux VM, persistent Docker deployment, and an
+external Azure Automation controller.** Start approximately one hour before
+the exchange opens; deallocate only after verified session completion.
+The approved **draft resource selection** is 2 sustained vCPUs / 8 GiB RAM,
+two 64-GiB Standard SSDs, restricted networking, Automation, Blob storage and
+small external monitoring. The user chose a **strict $50 monthly estimate**
+and declined further subscription inventory.
+
+**User-directed update:** continue using the existing **Supabase project for
+persisting trading data**, and add **Azure Key Vault for credentials**.
+Blob storage is for lifecycle coordination and recovery backups, not a
+replacement trading database. Key Vault is the credential source of record.
+
+**Execution approval:** the user accepted this design and requested end-to-end
+preparation: update this document, squash the current backtest continuation into
+`main`, then prepare Azure code in a fresh branch. Implement and validate the
+runtime/controller/infrastructure before resource creation. Current subscription,
+price, quota and network preflight is now part of that authorized preparation.
+Specific resource creation, private credential import, source stop/destination
+login and unattended-operation arming retain their separate approval gates.
+
+This is an approved design, not evidence of provisioning or operation.
+No Azure resources, scheduler, new runtime commands or shutdown permit have
+been implemented. Oracle has not been stopped or freshly inspected.
+The laptop destination is no longer selected; its
+[November handoff](2026-11-24-laptop-paper-bot-handoff.md) remains historical
+evidence. Preserve Oracle and its complete durable history.
+
+Confirmed scope: individual **paper testing**, existing five-symbol strategy
+and risk limits, daily rather than 24/7 compute. No real-money trading,
+ten-symbol expansion, research reruns, automatic failover or increased risk.
+Implementation is selected; resource creation, exclusive-host cutover and
+unattended operation have separate approval/evidence gates.
+
+Before the squash, verify the backtest continuation's regression gates,
+including legacy ruleset content hashes and seeded execution/equity digests.
+Absent new opt-in entry-filter blocks must not alter existing ruleset identities;
+configured blocks must survive serialization and round-trip validation.
+Preserve historical experiment records rather than rewriting their identities.
+
+### VM versus App Service
+
+The user confirmed the **scheduled VM** after comparing App Service.
+App Service supports Linux custom-container sidecars and convenient application
+settings; hosting Gateway and the bot there is possible, not categorically
+unsupported. It would require adapting the existing Compose network, persistent
+local journals/Gateway settings, single-owner deployment behavior and ordered
+lifecycle. App Service persistent storage is not the existing managed data disk.
+
+Stopping an app does not stop charges for its paid App Service plan; deallocating
+the VM stops its compute billing. That difference matters for daily-window
+savings. Both services support managed identity and Key Vault. App Service
+remains a possible independent future dashboard/API host, not the selected
+trading host.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Operator["Operator: approvals and email alerts"]
+    Calendar["Pinned exchange calendar<br/>New York session boundaries"]
+    Controller["Azure Automation cloud runbook<br/>Managed identity; bounded jobs"]
+    State["Private Blob containers<br/>Owner lease, stop receipts, recovery backups"]
+    Vault["Azure Key Vault Standard<br/>IBKR, Supabase and notification credentials"]
+    Supabase["Existing Supabase project<br/>Persisted trading data and dashboard tables"]
+    Monitor["Azure Monitor<br/>Job failures and missing controller heartbeat"]
+    ARM["Azure control plane<br/>Start, Run Command, deallocate"]
+    subgraph Host["Single Azure Linux VM: D2as_v5"]
+        Guard["Reviewed lifecycle harness<br/>Entry fence and fresh shutdown permit"]
+        Gateway["Pinned IB Gateway + IBC<br/>Paper login only"]
+        Bot["Existing five-symbol bot<br/>Execution journal and cooldown"]
+        Publisher["Existing RemoteDataPublisher<br/>Durable outbox to Supabase"]
+        Disk["Separate persistent data SSD<br/>SQLite, Gateway state and bounded logs"]
+        Guard --> Gateway
+        Guard --> Bot
+        Bot --> Disk
+        Bot --> Publisher
+        Publisher --> Disk
+        Gateway --> Disk
+    end
+    Oracle["Existing Oracle instance<br/>Retain; stop only at approved cutover"]
+    Broker["IBKR paper account"]
+    Calendar --> Controller
+    Calendar --> Guard
+    Controller <--> State
+    Controller --> ARM
+    ARM --> Guard
+    ARM --> Host
+    Controller --> Monitor
+    Monitor --> Operator
+    Guard --> State
+    Guard -. "VM managed identity: retrieve approved secret versions" .-> Vault
+    Publisher --> Supabase
+    Gateway <--> Broker
+    Oracle -. "Private consistent transfer; never two active owners" .-> Disk
+```
+
+The controller must be hosted **outside the VM**: a deallocated VM cannot run
+its own wake-up cron. VM allocation, Linux boot, Docker readiness, broker
+login, data readiness and trading authorization are different states.
+Automation is not an order-execution service and receives no trading secrets.
+
+## Resources and security
+
+Proposed region is **East US**, based on verified public prices, not verified
+subscription capacity or a data-residency decision. Provisioning must check
+quota, subscription restrictions, names, image compatibility and actual
+SKU availability. A deallocated VM may fail to reacquire capacity.
+
+| Resource | Selection and reason |
+| --- | --- |
+| Resource group | Dedicated paper-test resources and cost tags; no changes to existing Azure resources |
+| Linux VM | D2as_v5, x86-64, non-Spot, non-burstable; supported Ubuntu LTS image, SSH keys, Trusted Launch where compatible |
+| OS SSD | 64 GiB StandardSSD_LRS; OS, Docker and reviewed checkout; user retained the two-disk layout |
+| Data SSD | 64 GiB StandardSSD_LRS; persistent runtime state separate from OS/rebuilds, not a redundant copy |
+| Network | One VNet/subnet, NIC, NSG and Standard static IPv4; explicit outbound connectivity |
+| Automation | Basic account, supported cloud PowerShell runtime, system-assigned identity; no Hybrid Worker on the sleeping VM |
+| Supabase, existing | Retain the existing project, trading tables, publisher identity and dashboard integration; no replacement Azure database |
+| Key Vault | Standard vault, Entra/RBAC, soft delete and purge protection; VM identity can read required credentials |
+| Blob storage | StorageV2 Standard_LRS for coordination/recovery only, HTTPS/TLS 1.2+, anonymous/shared-key access disabled, identity-based access |
+| Monitoring | Small PerGB2018 Log Analytics workspace, Automation diagnostics, independent scheduled-query alert and email action group |
+| Budget | Dedicated resource-group $50 budget with alerts; **not a spending cap** |
+
+Use names such as `vm-strategylab-paper-eus`, `aa-strategylab-paper-eus`
+and `stslpaper` plus an eight-character lowercase alphanumeric suffix.
+Storage names are globally unique and limited to 24 characters; verify
+availability at provisioning. The machine-readable resource draft is
+[`.azure/infrastructure-plan.json`](../../../.azure/infrastructure-plan.json).
+Empty [insights](../../../.azure/insights.json) means **inventory was declined**,
+not that the subscription has no resources. Preserve that historical meaning
+until the newly authorized preflight records actual observations.
+
+One managed disk would also preserve data through deallocation. Two were
+selected for OS/data recovery separation, not because daily shutdown requires
+two disks. Combining them on one 64-GiB disk would save $4.80/month but couple
+OS rebuilds to journal recovery; one 128-GiB disk has the same disk subtotal as
+the selected pair without that separation.
+
+Only SSH TCP 22 from an explicitly supplied operator `/32` is permitted;
+otherwise leave inbound access denied. No public broker API, health API,
+VNC or Docker socket. The bot API stays `127.0.0.1:8080` and Gateway ports
+remain inside Compose. Use an SSH tunnel for operator diagnostics.
+Run Command uses Azure VM Agent/control-plane connectivity, not public SSH.
+Constrain its scripts to reviewed lifecycle operations with fixed arguments.
+It is root-capable: run-command RBAC is powerful, not a security sandbox.
+
+Automation identity gets a custom role scoped to **this VM only**: read VM
+and instance state, start, invoke Action Run Command and deallocate.
+It has no create/delete/resize/role-assignment permission. Give separate
+container-scoped Blob permissions for controller state, not backups.
+The VM identity can write lifecycle receipts/backups but cannot deallocate
+or grant roles. Define distinct `control`, `receipts` and `backups` containers;
+only the controller can arm the active-owner record.
+The owner lease is a cooperative fence, not proof that Oracle is stopped.
+
+Use platform encryption at rest and HTTPS in transit. Customer-managed
+disk/storage encryption keys, Bastion, NAT Gateway, private endpoints, ACR,
+AKS and a second trading VM remain intentionally omitted.
+Blob endpoints are network-public but **data is private and authenticated**;
+cloud Automation needs access. This is a documented tradeoff, not a
+private-network architecture. Protect monitor access similarly with RBAC.
+
+### Credentials: Key Vault to the Docker runtime
+
+Use a dedicated vault per application/environment, such as
+`kv-slpaper-eus` plus a unique suffix, within the 3-24-character vault limit.
+Store the IBKR paper username/password, Supabase publisher service-role key,
+Discord webhook, **expected IB paper account ID** and other existing private
+configuration there. The account ID is a private identifier, not a login
+credential; the user nevertheless selected Key Vault as its source of record.
+Non-secret configuration such as the Supabase project URL, service ports,
+client ID, symbols and ruleset selection remains reviewed VM application
+configuration. Schemas, non-sensitive defaults and safety constraints can remain
+in Git; a VM has no App-Service-style application-settings store.
+Host configuration must not weaken the reviewed paper-only/risk/lifecycle guards.
+No new Supabase project or credential is created by this design.
+
+The **VM's managed identity** receives `Key Vault Secrets User` on this
+dedicated vault; it can read secret values but cannot change/delete them or
+grant access. `Key Vault Reader` alone does not permit reading values.
+The approved operator has separate secret-management access.
+Automation is given no Key Vault data-plane role and never transports secret
+values in job parameters/output. Its root-capable Run Command permission
+still makes it a privileged host-management trust boundary.
+
+Enable RBAC explicitly, soft delete and purge protection with 90-day retention.
+Use a Key Vault service endpoint on the VM subnet and a default-deny vault
+firewall permitting that subnet and the approved operator IP. No blanket
+trusted-services bypass or paid private endpoint is required.
+Record metadata-only vault access diagnostics in the existing workspace.
+This is a firewall-restricted public service endpoint, not a private endpoint.
+
+Before containers can start, a reviewed host-side adapter retrieves the
+**approved secret versions** using managed identity, validates the complete
+set, then atomically prepares permission-restricted files compatible with the
+existing Compose configuration. Preserve its UID 1000 and `600`/`400` rules.
+Secret files are runtime working copies, not the authoritative store.
+They and Docker's environment/container metadata may contain credentials on
+the encrypted host disks; Key Vault does not magically remove local copies.
+Never include values in Git, images, cloud-init, CLI arguments, debug logs,
+runbook output or recovery backups.
+
+Failed authorization, network access, retrieval, missing/disabled/expired
+versions or partial file preparation blocks startup and alerts; never silently
+fall back to stale files. Boot ordering must prevent `unless-stopped` container
+recovery after an unexpected reboot from bypassing credential/mount checks.
+Credential rotation and version promotion are separate approved maintenance;
+do not hot-swap an IB login during a trading session. Retain rollback/version
+metadata without printing values. These adapters and tests are **not implemented**.
+
+### Expected paper-account selection and binding
+
+The operator privately identifies the intended account in the paper Gateway/IBKR
+account list and stores its ID in Key Vault. The vault does not create an account
+or choose one automatically. Account prefix, API port and client ID alone do not
+prove paper authorization.
+
+`BROKER__IB_ACCOUNT_ID` feeds the broker connection/account-summary configuration;
+warm-up checks the returned account against the configured expectation. Without
+an explicit ID, the current summary fallback accepts one account and rejects
+multiple accounts. The Azure runtime requires an explicit expected paper account
+and successful broker visibility/match checks before entries.
+`DASHBOARD__ACCOUNT_ID` is a separate reporting/persistence identity, not the
+trading-account selector. Preserve the existing Supabase account mapping.
+
+Two implementation prerequisites remain:
+
+- Compose currently overrides `BROKER__IB_ACCOUNT_ID` explicitly. Its
+  `environment` values take precedence over `env_file`, so hydrating Key Vault
+  files alone cannot replace that value. Remove the private hard-coded override
+  and verify the approved value actually reaches the bot without exposing it.
+- `_to_ib_order` currently does not set the outbound IB order's actual `account`
+  field. Connection/summary checks and internal account metadata are not complete
+  order-account binding. Bind and verify regular market/limit/stop orders and all
+  bracket/OCA parents/children in focused offline tests.
+
+Missing, ambiguous or mismatched account state must prevent new entries with
+explicit diagnostics. These changes need a reviewed-main release before use;
+this design is not evidence that the guards are implemented or deployed.
+
+## Normal day and controller behavior
+
+| Time, America/New_York | Proposed behavior |
+| --- | --- |
+| 08:30 | Cloud dispatcher checks the approved owner/session/calendar, then starts the VM |
+| 08:30-09:15 | Boot; verify data mount; retrieve approved Key Vault credentials; resume pinned containers; verify Gateway login, expected paper identity and durable state |
+| 09:15 | Independent cloud readiness checkpoint; alert if boot/login/state readiness failed |
+| 09:25 | Existing warm-up and fresh session-equity snapshot; entry authorization still depends on all strategy readiness checks |
+| 09:30-16:00 | Existing strategy runs with unchanged five-symbol/full-day settings |
+| 15:55 | Existing EOD exits; verify actual fills/order reconciliation, not just submission |
+| 16:00 onward | Actual cooldown, reports, durable flush, backup and shutdown reconciliation |
+| 16:30 | Cloud dispatcher requests guarded stop; deallocates only with a fresh stop receipt |
+| Later hourly checks | Reconcile a pending safe shutdown; otherwise alert and leave allocated |
+
+Use an hourly Automation schedule at `:30` and a weekday 09:15 checkpoint.
+Most hourly invocations, including weekends/holidays, cheaply do nothing.
+Use a supported local timezone and independently convert with
+`America/New_York`; verify Automation's exact timezone identifier in an
+integration test rather than assuming fixed UTC offsets. Scheduling supports
+DST; neither cloud job launch nor VM start is an exact-time guarantee.
+Newer APIs also support minute schedules, but this design needs only hourly
+dispatch plus the readiness checkpoint.
+
+Both components must consume the **same pinned exchange-session manifest**,
+including calendar version/hash, open/close and early-close classification.
+Refresh future manifests during reviewed maintenance. Missing, stale,
+conflicting or unsupported calendar data blocks new entries and alerts.
+Do not use Monday-Friday alone as the market calendar.
+
+**Initial rollout skips early-close sessions.** The current ruleset has
+15:00 cutoff/15:55 EOD, and the deployment guard protects weekdays through
+16:05. Merely changing the scheduler would be unsafe on a 13:00 close.
+Trading half-days needs a separately reviewed session-aware EOD/cutoff and
+lifecycle guard, tests, and explicit approval for automated closed-market
+operations during that otherwise protected interval. No existing guard is
+bypassed by this plan. Holiday/half-day no-ops still emit controller heartbeats.
+
+Every invocation reads persistent `paused/armed/owner` state, takes a short
+Blob lease, and reconciles VM state plus the current session record.
+Duplicate/concurrent jobs must not double-start, reopen entries or reuse a
+stop receipt. ARM transitions are reconciled before retry; after a timeout,
+do not assume either success or failure. Bound retries and job execution.
+Long cloud polling is avoided; later dispatches reconcile pending operations.
+
+Never automatically start a missed session after its reviewed boot window.
+A late boot/restart cannot make historical signals actionable or reset
+one-attempt/daily-loss accounting. Entries require a fresh session admission
+record, successful warm-up and existing strategy blockers cleared.
+Without owner/state services, fail closed for **new entries**, while existing
+broker-protected positions continue their approved management/EOD path.
+No automatic intraday VM restart, image update or forced deallocation.
+
+## Required runtime changes: not implemented
+
+The current [deploy harness](../../../deploy/ibkr-docker/deploy.sh) supports
+`stop`, but stopping is **not** broker flattening or a daily-start contract.
+Explicitly stopped `unless-stopped` containers do not resume just because
+the Docker daemon/VM restarts. The `gateway` operation also pulls/builds a
+release; it is unsuitable as a routine daily resume.
+
+Add tested, supported lifecycle operations to that harness, not handwritten
+cloud Compose commands. Names below describe proposed behavior, **not
+available commands**:
+
+| Contract | Required evidence |
+| --- | --- |
+| Daily resume | Clean reviewed main release; existing image digest/config hash unchanged; data mount and ownership correct; complete approved Key Vault credential set retrieved before container start; exclusive owner; no pull/build; paper/account/client identity reconciled; startup fence default closed |
+| Session admission | Current calendar/session/boot/revision identity, no stale permit, correct paper account, fresh broker/data and journal recovery, warm-up/E0 success |
+| Prepare shutdown | Entries durably fenced; normal strategy EOD left account flat and no working orders; actual cooldown/report work completed |
+| Final stop receipt | Fresh broker reconciliation, writers drained and stopped, durable data/backup verified, bot stopped before Gateway, both verified stopped, single-use receipt |
+
+Repository review found these specific gaps:
+
+- [`cooldown.py`](../../../vibe/trading_bot/core/phases/cooldown.py) uses elapsed
+  cooldown time for completion and logs completion before parity/publication
+  cleanup; some failures are caught/logged.
+- Local strategy positions are not fresh broker-confirmed account flatness.
+- [`/api/health` and `/health/ready`](../../../vibe/trading_bot/api/health.py)
+  establish other health layers, not successful durable end-of-session work.
+- There is no atomic, replay-safe shutdown-ready permit.
+
+Do not infer safety from a clock, log marker, API 200, empty local positions,
+absence of a callback or a VM power-state response.
+
+### Shutdown protocol
+
+1. Confirm the exchange session ended and the approved operation is outside
+   its applicable protection window. Persist an entry fence that survives
+   restart; serialize against resume/recovery/order callbacks.
+2. Complete ordinary EOD and cooldown. Use the execution client's fresh
+   account-scoped broker positions **and complete open-order visibility**,
+   including relevant other-client orders. Validate the expected paper account.
+   Unknown visibility, disconnects, nonzero positions, working/PendingCancel
+   orders or unresolved executions block shutdown. The cloud controller does
+   not place, cancel or flatten orders.
+3. Persist executions, commissions, reconciliation state, session bars and
+   reports; drain writers/callbacks. A failed data/journal write blocks shutdown.
+   Flush the existing publisher to Supabase and record acknowledged versions
+   plus pending/failed/dead-letter counts. A publisher outage may pass only if retryable publication is durably
+   represented by a tested outbox that survives tomorrow's replay; otherwise
+   block. Dead-letter rows or stale-version rejection are not proof of delivery;
+   explain/reconcile them rather than counting them as published.
+   A notification failure is recorded/alerted, not disguised as success.
+4. Produce a consistent private backup with manifest/checksums and verify upload
+   completion. Recheck broker state immediately before stopping; reject any
+   intervening event or identity change. Stop bot first, then Gateway through
+   the approved harness; verify both are stopped and no writer remains.
+5. Record a single-use receipt bound to session date, VM resource ID and boot
+   ID, release/config/calendar hash, owner generation, broker observation,
+   journal/backup manifest, stop results, nonce and short expiry (proposed
+   five minutes). Controller atomically claims it under the lease, checks
+   expiry/identity/closed fence, then requests ARM deallocation.
+6. Verify **Deallocated**, not just guest shutdown or Stopped/allocated.
+   Reconcile delayed ARM completion. An expired receipt requires a fresh
+   guarded verification, not extending its old expiry. Persist consumption
+   and final power state so duplicate jobs cannot restart the same session.
+
+A failed/unknown check leaves the VM running and alerts the operator; a cost
+limit never authorizes unsafe shutdown. Protect this invariant against the
+stop/deallocate race: durable fence remains closed, containers stay explicitly
+stopped, and manual/automatic resume cannot bypass the owner generation.
+Any manual interference invalidates the receipt.
+
+## Persistence, backups and recovery
+
+**Supabase remains the cloud persistence destination for trading data.**
+Reuse the existing
+[`SupabaseRestDestination` and `RemoteDataPublisher`](../../../vibe/trading_bot/publishing/remote_data_publisher.py):
+the current mappings include accounts, trades, order events, price bars,
+equity snapshots, positions, operational metrics and strategy annotations.
+Preserve account/strategy/publisher identities and version-fenced writes;
+do not create an Azure SQL database or move these tables into Blob storage.
+
+Supabase persistence does **not** replace local execution/risk journals or
+the SQLite publication outbox. They support crash recovery, reconciliation
+and retries while Supabase is unavailable. Existing outbox machinery is
+implemented, but complete export coverage and shutdown/reboot replay must
+still be verified. Successful transport alone is not proof that every journal
+field/commission/reconciliation record has been published.
+Observe acknowledgements and retained backlog explicitly.
+
+Keep the checkout at `/opt/strategy-lab`, with persistent runtime directories
+on the data disk and existing Compose paths resolved to them.
+Mount by filesystem UUID and **refuse startup if the correct data mount is
+missing**; never create an empty replacement journal on the OS disk.
+Preserve UID 1000 ownership, account/client ID 201 and publisher identity.
+
+Retain SQLite databases and their consistent WAL state, execution/commission
+journals, risk/session state, Gateway settings and deployment history.
+Do not copy a live database naively: use SQLite online backup or stopped-writer
+copy with verified integrity and a complete manifest.
+Daily private Blob recovery backups exclude credentials; they supplement
+Supabase and preserve local restart state, not a second trading database.
+Verify the existing Supabase plan's retention, backups/export recovery and
+usage limits separately; no destructive cleanup or plan upgrade is authorized.
+Bound local Docker/file logs
+and backup versions; proposed initial retention is 14 daily backups, plus
+separately retained research evidence. Apply lifecycle rules to backups only,
+never active leases/receipts. Archive or revise the budget before discarding
+irreplaceable research data.
+
+Target recovery point: last verified completed session; recovery time:
+operator-led before a future session, **not guaranteed automatic failover**.
+LRS and a single VM are not regional disaster protection. Test restore on an
+isolated, non-trading destination, with entries disabled and no broker login.
+Restore approved credential versions through Key Vault, not backup archives.
+Stop/deallocate retains disks; configure disk
+retention on VM deletion and review any resource-group deletion separately.
+
+## Budget: estimate, not a hard cloud cap
+
+Public East US Linux consumption prices checked December 5, 2026:
+D2as_v5 $0.086/hour; D4as_v5 $0.172/hour; 64-GiB Standard SSD $4.80/month;
+Standard static IPv4 $0.005/hour. Disks/IP are retained for the whole month.
+These are list prices, not a subscription-specific quote.
+
+| Component | Monthly planning amount |
+| --- | ---: |
+| D2as_v5, 22 sessions x 8 hours = 176 hours | $15.14 |
+| Two 64-GiB Standard SSDs | $9.60 |
+| Static IPv4, normalized 730 hours | $3.65 |
+| **Known compute/disk/IP subtotal** | **$28.39** |
+| Automation allowance: <=2,500 job-minutes, without assuming free allowance | $5.00 |
+| Blob backups, operations and disk transactions allowance | $2.00 |
+| Small diagnostics/query-alert/email allowance | $3.00 |
+| Key Vault Standard secret operations/audit allowance | $1.00 |
+| Contingency for extra allocated hours/egress | $6.00 |
+| **Azure planning envelope** | **$45.39** |
+
+Automation public pricing includes 500 job-minutes/month on eligible offers,
+then $0.002/minute. Included minutes are shared across the subscription.
+About 744 hourly jobs plus 22 checkpoints at one minute would be ~$0.53
+with the full allowance available; do not assume one-minute runtimes or
+unused subscription benefits. Measure them and keep polling bounded.
+
+The ancillary allowances are **engineering budgets, not verified consumption
+ceilings**. Price the actual monitor rule/query frequency, retained GB,
+operations and egress before provisioning. If their honest estimate exceeds
+$50, revise the design first; do not omit safety monitoring to fit the quote.
+No paid billing/spending-cap removal is authorized.
+
+The public Monitor API lists a 15-minute system-log alert at $0.50/month and
+a 15-minute monitored-resource meter at $0.05/month. Confirm which meters
+apply to the actual rule; ingestion and other usage are additional.
+This supports a small alert allowance, not a complete monitoring quote.
+
+Public Key Vault secret-operation pricing is $0.03 per 10,000 operations.
+The $1 allowance is conservative for a few daily credential reads; no HSM,
+premium key operations or managed secret-renewal service is selected.
+Existing **Supabase charges are separate from this Azure estimate** and cannot
+be paid with Azure credits; retain the current plan and verify any usage change.
+
+With these allowances held constant, 23 eight-hour sessions estimate $46.07.
+At 730 allocated hours, the same D2 VM alone makes the compute/disk/IP
+subtotal $76.03: a stuck-running VM breaks the budget. D4 with two disks has
+a $43.52 base subtotal at 176 hours, before ancillary services, so it is not
+the selected strict-budget design.
+
+Set resource-group budget emails at $30/$40/$45/$50 and monitor controller
+runtime, retained storage and allocated-hour estimates independently.
+At a projected overrun, pause **future session admissions** pending operator
+review; finish/manage existing exposure safely. Actual Azure budgets evaluate
+delayed costs and do not stop consumption. Platform outages, unsafe exposure
+or credit exhaustion can still defeat a spending/availability target.
+There is no defensible promise of both an absolute $50 cap and unconditional
+safe continuous operation.
+
+The user confirmed **individual paper testing** with this subscription, not
+real-money trading or a production service. That stated purpose is consistent
+with the offer's dev/test intent, not a legal certification of eligibility.
+The detected Visual Studio credit offer is for individual dev/test use,
+**not production**, with no financially backed SLA and suspension/spending
+restrictions. Daily shutdown reduces runtime; it does not change those terms
+or guarantee capacity. Verify applicable subscription restrictions during preflight
+before creating resources. If a production SLA becomes required, this design
+and subscription must change.
+
+## Monitoring and rollout gates
+
+Cloud-side monitoring must survive a stopped VM and a failed/missing runbook.
+Export bounded Automation JobLogs/JobStreams to the workspace; omit trading
+secrets and raw account data. Emit a structured heartbeat even for a no-op,
+and configure an independent scheduled-query alert for failed/suspended jobs
+or stale/absent controller heartbeat. Handle the initially empty table and
+log-ingestion delay explicitly; test a deliberately absent run.
+Do not claim Activity Log alerts alone detect runbook failures/absence.
+Commission heartbeat-only cloud jobs before enabling the freshness alert;
+these can run with power/trading actions unarmed. An unarmed controller still
+emits no-op heartbeats, so pausing trading does not disable failure detection.
+
+The 09:15 checkpoint checks host/mount/Gateway startup, not the existing
+trading-readiness endpoint that can normally be 503 before warm-up.
+Market-data freshness and E0 remain mandatory admission checks at warm-up.
+Existing bot notifications
+cover intraday failures, but do not replace cloud-controller monitoring.
+Alert on unknown shutdown, backup failure and still-allocated state.
+Email is the initial independent channel; no SMS or public webhook secret is
+required. A runbook notifying its own failure is useful but not independent.
+Any ingestion cap/retention choice must not silently disable this safety signal.
+
+| Stage | Exit evidence |
+| --- | --- |
+| Design review | Final policy/terms/budget accepted; quota/capacity left explicitly unverified until authorized preflight |
+| Offline lifecycle work | Resume, admission fence, fresh shutdown receipt and fault tests; full-day-only calendar handling; no broker/VM actions |
+| IaC/controller preparation | Approved design; Bicep under `infra/`, schema/security validation and additive what-if; real price/quota/network checks with permission |
+| Cold Azure preparation | Separately approved resource creation; build/cache reviewed main images, verify mount/boot/restore/monitoring without paper login |
+| Exclusive-host cutover | Fresh source/account checks; separately approve Oracle `stop`, consistent private transfer and Azure start; verify Oracle stopped before login |
+| Manual daily shakedown | Three complete five-symbol sessions including daily cold login, EOD, cooldown, durable backup and safe stop/deallocation |
+| Scheduled-operation arming | Explicit operator approval for the exact lifecycle policy; test controller-only dry runs, then observe scheduled starts/stops |
+
+Oracle remains intact. If Azure fails before login, keep it unarmed; do not
+automatically revive Oracle. Failback requires fresh broker reconciliation,
+exclusive ownership and private transfer of the **newest** Azure state after
+verified Azure stop. Never roll back to the old Oracle journal after new fills.
+Routine deployment still reaches the host only through reviewed `main` and
+the [deployment skill](../../../.claude/skills/deploy-trading-bot/SKILL.md).
+Daily operation must not pull/build changing images; updates are separate
+approved maintenance outside protected hours.
+
+Tests must cover DST transitions, holidays/early-close skip, missing calendar,
+duplicate/overlapping jobs, lease loss, missed/late boot, absent data mount,
+wrong account/client/revision, failed E0, disconnects, positions/partial fills/
+PendingCancel, late callbacks after fencing, journal/report/outbox/backup
+failure, stale/replayed receipts, stop failure, ARM timeout, missing cloud
+heartbeat, Key Vault denial/unavailability/expired versions/partial retrieval,
+credential boot ordering/redaction, Supabase outage/replay/dead letters,
+cost overrun and restore/failback. Simulated broker/ARM failures
+must be exercised before any real scheduled trading.
+
+Implementation/deployment tasks are on the
+[execution roadmap](../../taskboard/execution-quality.md) and the explicit
+records below. More RAM can remove one constraint; only complete-session
+evidence establishes improved collection.
+
+### Tracked work
+
+```taskboard-task
+{"id":"execution-azure-design-review","title":"Review the scheduled Azure paper-test design","project":"execution-quality","status":"done","milestone":"Daily collection design","note":"User accepted the design and requested end-to-end preparation after squashing backtest work into main. Confirmed scheduled D2as_v5, two SSDs, existing Supabase, Key Vault secrets/private account ID, non-secret host configuration and individual paper testing. Current preflight is authorized; creation/private import/cutover/arming still have specific approval gates.","acceptance":"Explicitly accept daily-start/full-day-only safety, Supabase/outbox recovery and Key Vault bootstrap/rotation policies, credit-use eligibility, budget and staged authorization boundaries; retain unresolved provisioning checks as gates.","reviewed":"2026-12-05","depends_on":[],"refs":["azure-scheduled-paper-design","execution-roadmap","gateway-evidence"]}
+```
+
+```taskboard-task
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"ready","milestone":"Safe daily lifecycle","note":"Implementation approved for a fresh branch after the backtest squash. Existing cooldown/logs/health cannot authorize shutdown. Key Vault adapter, Compose account precedence, explicit outbound order binding and publication-aware shutdown remain unimplemented.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Await approved design and tested lifecycle contract. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"ready","milestone":"Infrastructure readiness","note":"Design/IaC preparation and current subscription preflight approved after the backtest squash. Prior inventory was declined; replace empty insights only with actual observations. Existing Supabase must be integrated, not recreated. No deployable IaC exists; specific creation approval remains a gate.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Await offline gates and separate creation/secret-import approvals. Preserve Oracle and existing Supabase; no paper login/private source transfer during preparation.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-05","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
+
+```taskboard-task
+{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"Await destination readiness and separate approvals for source stop, complete consistent private-state transfer and destination startup. Old account-flat/liveness observations are not current evidence.","acceptance":"Fresh source/account checks, verified approved Oracle stop, integrity-checked complete journals/identity restoration and separately approved Azure paper start establish one active owner without deleting Oracle or losing execution history.","reviewed":"2026-12-05","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
+```
+
+```taskboard-task
+{"id":"execution-azure-shakedown","title":"Observe three complete daily-cold-start Azure sessions","project":"execution-quality","status":"waiting","milestone":"Forward collection readiness","note":"Not observed. Keep five symbols/full-day risk settings and existing Supabase identity; skip half-days initially. More compute and liveness do not close upstream/parity incidents.","acceptance":"Retain three consecutive complete eligible sessions with approved Key Vault bootstrap, cold login, warm-up/E0, fresh data, reconciled fills/commissions/benchmarks, verified Supabase persistence and explained outbox backlog, EOD/cooldown, recovery backup, guarded stop and deallocation; explain every exclusion.","reviewed":"2026-12-05","depends_on":["execution-azure-cutover"],"refs":["azure-scheduled-paper-design","portfolio-paper","gateway-evidence"]}
+```
+
+```taskboard-task
+{"id":"reliability-azure-arming","title":"Approve and verify scheduled daily operation","project":"live-reliability","status":"waiting","milestone":"Unattended collection authorization","note":"No schedule is armed. Manual shakedown, complete failure evidence and explicit operator authorization for the exact lifecycle policy are prerequisites; no automatic Oracle failover.","acceptance":"Operator approves the named VM/account/release, calendar/boot/shutdown/failure/budget policy and maintenance boundaries; controller dry runs and observed scheduled starts/safe stops prove monitoring and pause work. Retain the actual observed release and costs.","reviewed":"2026-12-05","depends_on":["execution-azure-shakedown"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
+
+## Sources
+
+- [VM billing states](https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing)
+- [App Service plan billing](https://learn.microsoft.com/en-us/azure/app-service/overview-hosting-plans#how-much-does-my-app-service-plan-cost)
+- [App Service sidecars](https://learn.microsoft.com/en-us/azure/app-service/configure-sidecar)
+- [App Service custom-container storage](https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container)
+- [Automation schedules and DST](https://learn.microsoft.com/en-us/azure/automation/shared-resources/schedules)
+- [Automation managed identity](https://learn.microsoft.com/en-us/azure/automation/enable-managed-identity-for-automation)
+- [Automation pricing](https://azure.microsoft.com/en-us/pricing/details/automation/)
+- [Action Run Command restrictions](https://learn.microsoft.com/en-us/azure/virtual-machines/linux/run-command)
+- [Automation job diagnostics and alerts](https://learn.microsoft.com/en-us/azure/automation/automation-manage-send-joblogs-log-analytics)
+- [VM WAF guidance](https://learn.microsoft.com/en-us/azure/well-architected/service-guides/virtual-machines)
+- [Blob WAF guidance](https://learn.microsoft.com/en-us/azure/well-architected/service-guides/azure-blob-storage)
+- [Key Vault RBAC and secret-reading roles](https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide)
+- [Key Vault soft delete and purge protection](https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview)
+- [Key Vault firewall and subnet service endpoints](https://learn.microsoft.com/en-us/azure/key-vault/general/network-security)
+- [Key Vault pricing](https://azure.microsoft.com/en-us/pricing/details/key-vault/)
+- [Resource naming rules](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules)
+- [Azure budget limitations](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets)
+- [Visual Studio credit terms](https://azure.microsoft.com/en-us/pricing/member-offers/credit-for-visual-studio-subscribers/)
+- [Public Retail Prices API](https://prices.azure.com/api/retail/prices)

@@ -693,10 +693,17 @@ class StrategyRuleSet(BaseModel):
         return self
 
     @model_serializer(mode="wrap")
-    def _omit_absent_portfolio(self, handler):
-        # Run identities hash the serialized ruleset. Omitting the key when the
-        # block is absent keeps every existing ruleset's hash unchanged.
+    def _omit_absent_optional_blocks(self, handler):
+        # Run identities hash the serialized ruleset. New opt-in blocks must
+        # not change those identities when their configuration is absent.
         data = handler(self)
-        if self.portfolio is None and isinstance(data, dict):
-            data.pop("portfolio", None)
+        if isinstance(data, dict):
+            if self.portfolio is None:
+                data.pop("portfolio", None)
+            strategy = data.get("strategy")
+            if self.strategy.range_atr_filter is None and isinstance(strategy, dict):
+                strategy.pop("range_atr_filter", None)
+            trade_filter = data.get("trade_filter")
+            if self.trade_filter.entry_confirmation is None and isinstance(trade_filter, dict):
+                trade_filter.pop("entry_confirmation", None)
         return data
