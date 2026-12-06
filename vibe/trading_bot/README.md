@@ -182,6 +182,13 @@ Missing, mutable, unverified or mismatched artifacts fail the strict API.
 This is a bootstrap prerequisite only: actual image digest/clean-main/read-only
 runtime verification and pre-store selection are not yet wired, and no image
 artifact is cloud ownership, broker readiness or shutdown proof.
+`AzureOwnerReader` retains off-loop work when its caller is canceled or its
+12-second wait expires, rejects overlapping reads, and exposes bounded
+`await reader.drain()` for the eventual shutdown integration. Draining discards
+late results and surfaces unfinished/failed work; every subsequent admission
+read fetches authenticated state again. An empty reader queue does not prove
+broker, writer, publication or backup drain. This API is not yet selected by a
+complete Azure runtime/shutdown harness.
 Warmup outcomes and MARKET_START embeds distinguish preparation/E0/exit management
 from entry readiness: healthy CAD preparation with verified E0 is still degraded
 for entry admission and reports its actual uncommissioned reason. The legacy

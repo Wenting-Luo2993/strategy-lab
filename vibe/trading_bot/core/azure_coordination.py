@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import urllib.error
@@ -11,6 +12,8 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+OWNER_READ_TIMEOUT_SECONDS = 12
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -57,8 +60,10 @@ class AzureOwnerReader:
         if not re.fullmatch(r"[a-z0-9]{3,24}", storage_name):
             raise LifecycleBlocked("Explicit valid coordination storage account required")
         self.storage_name, self.request, self.clock = storage_name, request, clock
+        self._read_task: asyncio.Task | None = None
+        self._draining = False
 
-    def read(self) -> dict:
+    def _read(self) -> dict:
         token = self.request(
             "http://169.254.169.254/metadata/identity/oauth2/token"
             "?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F",
@@ -79,9 +84,30 @@ class AzureOwnerReader:
         return owner
 
     async def __call__(self) -> dict:
-        import asyncio
+        if self._draining or (self._read_task is not None and not self._read_task.done()):
+            raise LifecycleBlocked("A pending coordination read must drain before another read")
+        task = asyncio.create_task(asyncio.to_thread(self._read))
+        self._read_task = task
+        task.add_done_callback(lambda completed: None if completed.cancelled() else completed.exception())
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), timeout=OWNER_READ_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            raise LifecycleBlocked("Coordination read exceeded its bounded wait") from None
 
-        return await asyncio.to_thread(self.read)
+    async def drain(self) -> None:
+        """Join retained work; its result is discarded, never late admission evidence."""
+        if self._draining:
+            raise LifecycleBlocked("Coordination drain is already pending")
+        self._draining = True
+        try:
+            if self._read_task is not None:
+                await asyncio.wait_for(
+                    asyncio.shield(self._read_task), timeout=OWNER_READ_TIMEOUT_SECONDS,
+                )
+        except asyncio.TimeoutError:
+            raise LifecycleBlocked("Pending coordination read did not drain") from None
+        finally:
+            self._draining = False
 
 
 class StorageManagedIdentity:

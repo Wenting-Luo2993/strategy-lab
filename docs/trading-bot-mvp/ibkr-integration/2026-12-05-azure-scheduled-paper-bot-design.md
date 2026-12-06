@@ -999,7 +999,10 @@ support, read-only file modes, schema/time/owner faults, process-environment
 independence and post-open replacement/in-place changes. The combined native
 source/hydration/durable-IO scope passes 109 tests with eight explicitly
 deselected unchanged Compose cases; Windows deploy scope passes 186 tests with
-61 native-IO skips. Complete exact-revision Linux guardrails remain required.
+61 native-IO skips. Complete exact-revision Linux guardrails passed 247 tests/
+no skips at `18c2107c857f3fc1ddd1caf105cde994a068d86f`
+([run 47618986829](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47618986829)),
+with one unused-asyncio-plugin warning.
 The full Docker image has not been built/commissioned by this stage: a source
 artifact/OCI label is not independent proof of image digest, clean main or
 immutable running code. Actual cached-image inspection, read-only runtime and
@@ -1007,6 +1010,23 @@ pre-store mount/config/calendar/adoption selection remain unfinished, as do
 writer/readback drain, snapshots, receipts and controller. No host, source,
 broker or cloud action occurred; all commissioning/replay/creation/cutover/
 arming gates remain unchanged.
+
+**Retained owner-reader drain prerequisite (offline only).** The previous
+untracked `asyncio.to_thread` owner read could outlive caller cancellation and
+overlap a later read. The authenticated reader now retains/shields its worker,
+refuses overlap and uses a bounded 12-second wait for two five-second HTTP
+requests plus parsing/scheduling; this bound is not an ownership freshness or
+market-mark tolerance. `await reader.drain()` waits for retained completion and
+discards late data; timeout/failure is explicit, never a completed-shutdown
+result. New reads are excluded while draining and always refetch, with no
+previous result as fallback. Four offline threaded cases cover normal refetch,
+caller cancellation, timeout, failed drain and worker failure. Windows deploy
+scope passes 190 tests/61 native-IO skips; combined native owner/source/
+hydration/durable-IO scope passes 113 tests/eight explicitly deselected unchanged
+Compose cases. Exact-revision full Linux guardrails remain required.
+This is a reader prerequisite, not all-writer/executor drain or a shutdown
+receipt. Actual pre-store and stop integration remains unfinished; no cloud,
+host, broker or source operation occurred, and all prior gates are preserved.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -1056,7 +1076,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Baked source-revision prerequisite has native source/hydration/durable-IO 109 passes/8 explicitly deselected unchanged Compose cases; Windows deploy scope 186 passes/61 native-IO skips. Complete exact-revision Linux guardrails and full actual image inspection remain required. Docker's root/read-only artifact and strict expected-SHA reader reject process-env/import-time proxies; no pre-store runtime is selected yet. Exact-target/ownership cleanup correction passed Linux 226/no skips at 2c9c4e1; anchored hydration passed Linux 219/no skips at d83abead. Captured/promoted pointers must select the exact anchored staging generation; retained pointer/file/directory identities preserve conflicting replacements and require reconciliation without stale fallback. Bounded root manifest reads and retained descriptors prevent rebinding and OS-shadow writes/deletion. Prior journal correction: 703 affected passes/20 Windows native-IO skips; Linux 199/no skips at 2e6209c. First inode binding survives the connect window; off-loop readback preserves response availability, checks events/generation/age and cannot publish late or overlap after cancellation. Admission consumes structured warmup, durable E0/risk blockers and owning broker/current journal evidence; audit hashes survive fencing. SOFTWARE_USD normalizes observed whole CAD totals with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without bypass. Inherited working entries require fresh all-client reconciliation/approved cutover; guards do not cancel them. CAD cash/FX replay has no waiver. Actual mount/boot/adoption/runtime selection, consistent snapshots/Gateway classification, harness, publication proof, off-loop fence/drain, ordered stop/receipts and controller remain unfinished. No resources, upload or deployment; logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Baked source prerequisite passed Linux 247/no skips at 18c2107; actual image inspection and pre-store runtime remain unfinished. Retained owner-reader/drain prerequisite has combined native 113 passes/8 explicitly deselected unchanged Compose cases; Windows deploy scope 190 passes/61 native-IO skips. Exact full Linux guardrails remain required for it. Exact-target/ownership cleanup passed Linux 226/no skips at 2c9c4e1; anchored hydration passed Linux 219/no skips at d83abead. Retained descriptors preserve conflicting replacements, enforce exact staged-generation promotion and require reconciliation without stale fallback. Journal's first inode binding survives the connect window; off-loop readback preserves response availability, checks events/generation/age and cannot publish late or overlap after cancellation. Admission consumes actual structured warmup, durable E0/risk blockers and owning broker/current journal evidence; audit hashes survive fencing. SOFTWARE_USD uses observed whole CAD totals with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without bypass. Inherited working entries require fresh all-client reconciliation/approved cutover; guards do not cancel them. CAD cash/FX replay has no waiver. Actual mount/boot/adoption/runtime selection, consistent snapshots/Gateway classification, harness, publication proof, off-loop fence/all-writer drain, ordered stop/receipts and controller remain unfinished. No resources, upload or deployment; logs/health/reader drain never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
