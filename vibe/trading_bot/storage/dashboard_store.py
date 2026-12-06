@@ -1319,17 +1319,20 @@ class PublicationAcknowledgement:
             raise ValueError("Publication acknowledgement immutable event is invalid")
         return cls.digest({field: event[field] for field in fields})
 
-    def require_event(self, event: Dict[str, Any], outcome: str) -> None:
-        operation = (
+    @staticmethod
+    def operation_for_event(event: Dict[str, Any]) -> str:
+        return (
             ("delete" if event["payload"].get("snapshot_ids") else "noop")
             if event["aggregate_type"] == "equity_snapshot_delete" else "upsert"
         )
+
+    def require_event(self, event: Dict[str, Any], outcome: str) -> None:
         if (
             self.event_id_sha != self.digest(event["event_id"])
             or self.event_sha != self.event_digest(event)
             or self.payload_sha != self.digest(event["payload"])
             or self.publication_version != event["publication_version"]
-            or self.operation != operation or self.outcome != outcome
+            or self.operation != self.operation_for_event(event) or self.outcome != outcome
         ):
             raise ValueError("Publication acknowledgement does not match the immutable event")
 
@@ -1455,6 +1458,8 @@ class PublishOutboxStore(_SQLiteStore):
                 successor_version INTEGER NOT NULL DEFAULT 0,
                 payload_hash TEXT NOT NULL,
                 publication_version INTEGER,
+                immutable_event_sha TEXT,
+                publication_operation TEXT,
                 acknowledgement_json TEXT,
                 published_at TEXT NOT NULL
             )
@@ -1503,26 +1508,36 @@ class PublishOutboxStore(_SQLiteStore):
             cursor.execute("ALTER TABLE publication_ledger ADD COLUMN acknowledgement_json TEXT")
         if "publication_version" not in ledger_columns:
             cursor.execute("ALTER TABLE publication_ledger ADD COLUMN publication_version INTEGER")
+        for column in ("immutable_event_sha", "publication_operation"):
+            if column not in ledger_columns:
+                cursor.execute(f"ALTER TABLE publication_ledger ADD COLUMN {column} TEXT")
         cursor.execute("""
             CREATE INDEX IF NOT EXISTS idx_publication_ledger_logical_event
             ON publication_ledger(logical_event_id, successor_version)
         """)
         published_rows = cursor.execute(
             """
-            SELECT event_id, logical_event_id, successor_version,
-                   payload_json, published_at, publication_version, acknowledgement_json
+            SELECT *
             FROM publish_outbox
             WHERE status = 'published' AND published_at IS NOT NULL
             """
         ).fetchall()
         for row in published_rows:
             payload_hash = hashlib.sha256(row["payload_json"].encode("utf-8")).hexdigest()
+            event_sha, operation = None, None
+            if row["acknowledgement_json"] is not None:
+                event = {**dict(row), "payload": json.loads(row["payload_json"])}
+                acknowledgement = PublicationAcknowledgement.from_document(json.loads(row["acknowledgement_json"]))
+                acknowledgement.require_event(event, "applied")
+                event_sha = PublicationAcknowledgement.event_digest(event)
+                operation = PublicationAcknowledgement.operation_for_event(event)
             cursor.execute(
                 """
                 INSERT OR IGNORE INTO publication_ledger (
                     event_id, logical_event_id, successor_version,
-                    payload_hash, published_at, publication_version, acknowledgement_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    payload_hash, published_at, publication_version, acknowledgement_json,
+                    immutable_event_sha, publication_operation
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     row["event_id"],
@@ -1532,6 +1547,8 @@ class PublishOutboxStore(_SQLiteStore):
                     row["published_at"],
                     row["publication_version"] if row["acknowledgement_json"] is not None else None,
                     row["acknowledgement_json"],
+                    event_sha,
+                    operation,
                 ),
             )
         cursor.execute("""
@@ -1804,9 +1821,13 @@ class PublishOutboxStore(_SQLiteStore):
                 if row is None:
                     return False
                 evidence = self._acknowledgement_json(row, acknowledgement, "applied")
+                event = {**dict(row), "payload": json.loads(row["payload_json"])}
+                event_sha = PublicationAcknowledgement.event_digest(event)
+                operation = PublicationAcknowledgement.operation_for_event(event)
                 payload_hash = hashlib.sha256(row["payload_json"].encode("utf-8")).hexdigest()
                 prior = conn.execute(
-                    "SELECT payload_hash, publication_version, logical_event_id, successor_version "
+                    "SELECT payload_hash, publication_version, logical_event_id, successor_version, "
+                    "immutable_event_sha, publication_operation "
                     "FROM publication_ledger WHERE event_id = ?",
                     (event_id,),
                 ).fetchone()
@@ -1815,6 +1836,8 @@ class PublishOutboxStore(_SQLiteStore):
                     or prior["publication_version"] is not None and prior["publication_version"] != row["publication_version"]
                     or prior["logical_event_id"] is not None and prior["logical_event_id"] != row["logical_event_id"]
                     or prior["successor_version"] != row["successor_version"]
+                    or prior["immutable_event_sha"] is not None and prior["immutable_event_sha"] != event_sha
+                    or prior["publication_operation"] is not None and prior["publication_operation"] != operation
                 ):
                     raise ValueError("Publication contradicts immutable retained ledger history")
                 conn.execute("""
@@ -1828,13 +1851,14 @@ class PublishOutboxStore(_SQLiteStore):
                     """
                     INSERT INTO publication_ledger (
                         event_id, logical_event_id, successor_version,
-                        payload_hash, published_at, publication_version, acknowledgement_json
+                        payload_hash, published_at, publication_version, acknowledgement_json,
+                        immutable_event_sha, publication_operation
                     )
-                    SELECT event_id, logical_event_id, successor_version, ?, ?, publication_version, ?
+                    SELECT event_id, logical_event_id, successor_version, ?, ?, publication_version, ?, ?, ?
                     FROM publish_outbox WHERE event_id = ?
                     ON CONFLICT(event_id) DO NOTHING
                     """,
-                    (payload_hash, now, evidence, event_id),
+                    (payload_hash, now, evidence, event_sha, operation, event_id),
                 )
                 return True
 
@@ -1852,13 +1876,15 @@ class PublishOutboxStore(_SQLiteStore):
         """Return exact-event provenance; missing/legacy evidence stays unknown."""
         conn = self._get_connection()
         row = conn.execute(
-            "SELECT acknowledgement_json, payload_hash, publication_version FROM publication_ledger WHERE event_id = ?",
+            "SELECT acknowledgement_json, payload_hash, publication_version, immutable_event_sha, publication_operation "
+            "FROM publication_ledger WHERE event_id = ?",
             (event_id,),
         ).fetchone()
         expected_outcome = "applied"
+        outbox = None
         if row is None:
             outbox = conn.execute(
-                "SELECT acknowledgement_json, payload_json, publication_version, status FROM publish_outbox WHERE event_id = ?",
+                "SELECT * FROM publish_outbox WHERE event_id = ?",
                 (event_id,),
             ).fetchone()
             if outbox is None:
@@ -1868,6 +1894,8 @@ class PublishOutboxStore(_SQLiteStore):
                 "acknowledgement_json": outbox["acknowledgement_json"],
                 "payload_hash": hashlib.sha256(outbox["payload_json"].encode("utf-8")).hexdigest(),
                 "publication_version": outbox["publication_version"],
+                "immutable_event_sha": None,
+                "publication_operation": None,
             }
         if row["acknowledgement_json"] is None:
             return None
@@ -1879,6 +1907,17 @@ class PublishOutboxStore(_SQLiteStore):
             or acknowledgement.outcome != expected_outcome
         ):
             raise ValueError("Publication acknowledgement conflicts with retained history")
+        if row["immutable_event_sha"] is not None and row["publication_operation"] is not None:
+            if acknowledgement.event_sha != row["immutable_event_sha"] or acknowledgement.operation != row["publication_operation"]:
+                raise ValueError("Publication acknowledgement conflicts with retained immutable binding")
+        else:
+            if outbox is None:
+                outbox = conn.execute("SELECT * FROM publish_outbox WHERE event_id = ?", (event_id,)).fetchone()
+            if outbox is None:
+                return None
+            acknowledgement.require_event(
+                {**dict(outbox), "payload": json.loads(outbox["payload_json"])}, expected_outcome,
+            )
         return acknowledgement
 
     def is_published(self, event_id: str, payload: Optional[Dict[str, Any]] = None) -> bool:

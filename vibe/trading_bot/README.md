@@ -328,10 +328,13 @@ absence and explicit empty no-ops are separate operations; neither claims an
 upsert version. This is client-validated key/version evidence, not an independent
 remote payload checksum, synchronized market mark or writer-ownership proof.
 The acknowledgement and local completion state commit atomically; the ledger
-retains the original version/provenance after published-row pruning.
+retains the original version/provenance and independently computed immutable
+event digest/operation after published-row pruning.
 `get_publication_acknowledgement(event_id)` reads an exact immutable event,
-rejects conflicting/malformed evidence, and returns `None` for unavailable
-legacy evidence. Migration does not infer old acknowledged versions from
+rejects conflicting/malformed evidence against that retained binding. Missing
+legacy binding is checked against the complete original outbox event if still
+available; otherwise lookup returns `None`, even for a well-formed acknowledgement.
+Migration does not infer old acknowledged versions/bindings from
 watermarks or upgrade `None`/enum-only destinations. Generic `is_published()` and
 status counts retain their legacy meanings, not strict Azure delivery proof.
 Joining is not remote-delivery, explained-backlog,

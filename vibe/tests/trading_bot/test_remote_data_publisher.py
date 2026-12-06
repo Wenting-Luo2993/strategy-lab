@@ -586,8 +586,12 @@ def test_legacy_published_history_migration_does_not_manufacture_provenance(tmp_
     with sqlite3.connect(path) as conn:
         conn.execute("ALTER TABLE publication_ledger DROP COLUMN acknowledgement_json")
         conn.execute("ALTER TABLE publication_ledger DROP COLUMN publication_version")
+        conn.execute("ALTER TABLE publication_ledger DROP COLUMN immutable_event_sha")
+        conn.execute("ALTER TABLE publication_ledger DROP COLUMN publication_operation")
         conn.execute("ALTER TABLE publish_outbox DROP COLUMN acknowledgement_json")
     original["publication_version"] = None
+    original["immutable_event_sha"] = None
+    original["publication_operation"] = None
     reopened = PublishOutboxStore(path)
     assert dict(reopened._get_connection().execute("SELECT * FROM publication_ledger").fetchone()) == original
     assert reopened.is_published("trade:1")
@@ -613,6 +617,72 @@ def test_retained_ledger_conflict_is_not_rewritten(tmp_path, conflict):
         outbox.mark_published("trade:1")
     assert dict(conn.execute("SELECT * FROM publication_ledger").fetchone()) == original
     assert outbox.get_publication_acknowledgement("trade:1") is None
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pruned", [False, True])
+async def test_missing_retained_binding_uses_original_row_or_stays_unverified(
+    tmp_path, supabase_http, pruned,
+):
+    _, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    path = str(tmp_path / "outbox.db")
+    outbox = PublishOutboxStore(path)
+    outbox.enqueue_event(_event())
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic-key"),
+    )
+    assert (await publisher.flush_pending(5, 1)).published == 1
+    acknowledgement = outbox.get_publication_acknowledgement("trade:1")
+    await publisher.close(1)
+    if pruned:
+        assert outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(seconds=1)) == 1
+    outbox.close()
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE publication_ledger DROP COLUMN immutable_event_sha")
+        conn.execute("ALTER TABLE publication_ledger DROP COLUMN publication_operation")
+    reopened = PublishOutboxStore(path)
+    assert reopened.get_publication_acknowledgement("trade:1") == (None if pruned else acknowledgement)
+    binding = reopened._get_connection().execute(
+        "SELECT immutable_event_sha, publication_operation FROM publication_ledger WHERE event_id = ?",
+        ("trade:1",),
+    ).fetchone()
+    assert tuple(binding) == (None, None)
+    reopened.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pruned", [False, True])
+@pytest.mark.parametrize("conflict", ["foreign_event_sha", "self_consistent_delete"])
+async def test_consistent_foreign_binding_is_rejected_before_and_after_pruning(
+    tmp_path, supabase_http, pruned, conflict,
+):
+    _, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic-key"),
+    )
+    assert (await publisher.flush_pending(5, 1)).published == 1
+    acknowledgement = outbox.get_publication_acknowledgement("trade:1")
+    await publisher.close(1)
+    if pruned:
+        assert outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(seconds=1)) == 1
+        assert outbox.get_event("trade:1") is None
+    modified = (
+        replace(acknowledgement, event_sha="0" * 64)
+        if conflict == "foreign_event_sha"
+        else replace(acknowledgement, operation="delete", returned_version=None)
+    )
+    with outbox._get_connection() as conn:
+        conn.execute(
+            "UPDATE publication_ledger SET acknowledgement_json = ? WHERE event_id = ?",
+            (json.dumps(modified.as_document()), "trade:1"),
+        )
+    with pytest.raises(ValueError, match="binding|immutable event"):
+        outbox.get_publication_acknowledgement("trade:1")
     outbox.close()
 
 

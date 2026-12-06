@@ -1421,6 +1421,32 @@ writer closure, anchored consistent backups/private Gateway classification,
 ordered receipt, trusted launcher/controller and all separately approved
 valuation/replay/promotion/resource/cutover/arming gates remain unfinished.
 
+A further review reproduced four ledger-lookup failures: a well-formed foreign
+`event_sha`, or a self-consistent deletion operation on a trade-upsert
+acknowledgement, was returned both before and after pruning. The earlier checks
+bound event ID/payload/version/outcome and document shape, but not the full
+immutable context/operation checked by `require_event`.
+
+New ledger completions now retain an immutable context digest and operation
+computed independently from the actual original outbox row, not taken from
+the acknowledgement JSON. Lookup checks those fields through pruning. If an
+older ledger lacks them, the complete original outbox event must still be
+available for full validation; otherwise even well-formed metadata remains
+unverified (`None`). Missing historical bindings are not inferred from
+acknowledgement fields, statuses or watermarks, and lookup/migration does not
+rewrite the original unknown ledger cells. Contradictory retained context or
+operation also blocks a new completion. No secret signing, remote payload
+checksum or writer-ownership assertion is introduced.
+
+The four failure regressions now pass; two additional before/after-prune
+legacy-binding tests preserve unknown history. Windows publisher/storage/
+retention checks pass 127 (28 warnings); combined native scope passes 524/no skips
+(130 warnings plus the existing fixture-scope deprecation). Exact follow-up CI
+remains pending. Complete source/backlog, mount/adoption, application writer,
+consistent backup/receipt and controller integration, plus every separately
+approved valuation/replay/promotion/resource/cutover/arming gate, remain unfinished.
+No live service/source/broker/host action occurred.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
