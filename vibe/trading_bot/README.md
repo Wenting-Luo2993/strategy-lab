@@ -306,8 +306,13 @@ retention failures whose legacy maintenance API logs the error and returns zero.
 Ordinary `stop()` remains restartable. Terminal closure rejects future start,
 flush, reconciliation and retention maintenance, without deleting failure history.
 This is publisher-owned joining only: durable retryable failures can remain.
-Supabase upserts now require exactly one returned row with a matching conflict
-identity and valid integer version. The submitted version means applied; a
+Supabase upserts require an explicitly supplied positive uncoerced bigint version,
+and exactly one returned row with a matching conflict identity and valid integer
+version. Missing submitted versions are not defaulted. Price-bar `bar_start` must
+be a valid aware instant before HTTP; returned timestamps are validated even
+when their strings are equal. Equivalent aware representations are accepted,
+but naive/invalid legacy values remain unsupported without a timezone guess or
+history rewrite. The submitted version means applied; a
 strictly newer matching row means stale-rejected, never delivered. Missing,
 malformed, older or wrong-identity responses remain retryable failures rather
 than being silently superseded. Retention deletions require an authenticated

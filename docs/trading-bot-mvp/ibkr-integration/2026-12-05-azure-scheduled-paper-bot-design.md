@@ -1369,6 +1369,22 @@ Windows publisher/retention checks pass 82 (26 warnings). Exact implementation
 ShellCheck and actual dummy-secret Compose validation. This is still a publisher-local correction, not all-writer, durable
 acknowledgement-version/backlog, backup or receipt proof.
 
+Follow-up review reproduced two remaining strict-ack shortcuts: an absent
+submitted version was defaulted to one, and byte-identical naive/invalid
+price-bar timestamps bypassed instant validation. New actual-destination/outbox
+tests reproduced six failures before the correction. Supabase upserts now
+require an explicitly present positive uncoerced bigint. Submitted `bar_start`
+is validated as an aware valid instant before HTTP; returned `bar_start` is
+always parsed, even for equal strings. Equivalent aware representations remain
+valid. Unsupported legacy inputs and malformed acknowledgements follow durable
+failure handling without publishing, superseding or changing payload/history.
+No timezone is guessed and no historical evidence is upgraded. Windows
+publisher/retention checks pass 92 (26 warnings); the combined native scope passes
+489/no skips (128 warnings plus the existing fixture-scope deprecation).
+Exact follow-up CI remains pending. The provenance/backlog, application writer,
+backup/receipt, controller and all separately approved operational gates remain
+unfinished; this correction is not admission, deployment or arming readiness.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

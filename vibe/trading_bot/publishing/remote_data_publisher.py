@@ -157,7 +157,7 @@ class SupabaseRestDestination:
                 table = self.TABLE_BY_AGGREGATE[aggregate_type]
                 on_conflict = self.CONFLICT_BY_AGGREGATE[aggregate_type]
                 payload = self._payload_for_aggregate(aggregate_type, event["payload"])
-                version = event.get("publication_version", 1)
+                version = event.get("publication_version")
                 if type(version) is not int or not 0 < version <= 9223372036854775807:
                     raise RuntimeError("Supabase publication requires a positive bigint version")
                 payload["publication_version"] = version
@@ -168,6 +168,8 @@ class SupabaseRestDestination:
                 ):
                     raise RuntimeError("Supabase publication conflict identity is missing")
                 expected_identity = {column: payload[column] for column in identity_columns}
+                if "bar_start" in expected_identity:
+                    self._bar_start_instant(expected_identity["bar_start"])
                 endpoint = f"{self.url}/rest/v1/{table}?on_conflict={on_conflict}"
                 request = session.post(endpoint, json=payload, headers=headers)
             async with request as response:
@@ -210,8 +212,20 @@ class SupabaseRestDestination:
         return filtered
 
     @staticmethod
+    def _bar_start_instant(value: Any) -> datetime:
+        if not isinstance(value, str):
+            raise RuntimeError("Supabase timestamp identity must be an aware valid instant")
+        try:
+            instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            raise RuntimeError("Supabase timestamp identity must be an aware valid instant") from None
+        if instant.tzinfo is None or instant.utcoffset() is None:
+            raise RuntimeError("Supabase timestamp identity must be an aware valid instant")
+        return instant
+
+    @classmethod
     def _upsert_outcome(
-        rows: Any, expected_version: int, expected_identity: Dict[str, Any],
+        cls, rows: Any, expected_version: int, expected_identity: Dict[str, Any],
     ) -> PublishOutcome:
         if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
             raise RuntimeError("Supabase acknowledgement must contain exactly one row")
@@ -223,13 +237,8 @@ class SupabaseRestDestination:
             raise RuntimeError("Supabase acknowledgement conflict identity is incomplete")
         for column, expected in expected_identity.items():
             returned = row[column]
-            if column == "bar_start" and returned != expected:
-                try:
-                    wanted_time = datetime.fromisoformat(expected.replace("Z", "+00:00"))
-                    returned_time = datetime.fromisoformat(returned.replace("Z", "+00:00"))
-                except (AttributeError, TypeError, ValueError):
-                    raise RuntimeError("Supabase acknowledgement timestamp identity is invalid") from None
-                if wanted_time.tzinfo is None or returned_time.tzinfo is None or wanted_time != returned_time:
+            if column == "bar_start":
+                if cls._bar_start_instant(expected) != cls._bar_start_instant(returned):
                     raise RuntimeError("Supabase acknowledgement conflict identity does not match")
             elif type(returned) is not type(expected) or returned != expected:
                 raise RuntimeError("Supabase acknowledgement conflict identity does not match")

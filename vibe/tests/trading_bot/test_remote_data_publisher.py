@@ -229,6 +229,47 @@ async def test_supabase_upsert_rejects_invalid_version_or_missing_scope_before_r
 
 
 @pytest.mark.asyncio
+async def test_supabase_absent_version_is_not_defaulted(supabase_http):
+    session, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    destination = SupabaseRestDestination("https://example.supabase.co", "synthetic-key")
+    with pytest.raises(RuntimeError, match="bigint version"):
+        await destination.publish({"aggregate_type": "trade", "payload": {"trade_id": "1"}})
+    session.post.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_supabase_absent_version_claim_fails_durably_without_history_rewrite(
+    tmp_path, supabase_http, monkeypatch,
+):
+    session, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    claim_pending = outbox.claim_pending
+
+    def legacy_claim(**kwargs):
+        rows = claim_pending(**kwargs)
+        for row in rows:
+            row.pop("publication_version")
+        return rows
+
+    monkeypatch.setattr(outbox, "claim_pending", legacy_claim)
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic-key"),
+    )
+    result = await publisher.flush_pending(5, 1)
+    row = outbox.get_event("trade:1")
+    assert result.failed == 1 and result.published == result.stale_rejected == 0
+    assert row["status"] == "failed" and not outbox.is_published("trade:1")
+    assert row["payload"] == _event().payload and row["publication_version"] == 1
+    assert len(outbox.get_failures("trade:1")) == len(outbox.get_event_successors("trade:1")) == 1
+    session.post.assert_not_called()
+    await publisher.close(1)
+    outbox.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("version,expected_status", [(1, "published"), (2, "superseded")])
 async def test_supabase_ack_checks_claim_identity_and_remote_version(
     tmp_path, supabase_http, version, expected_status,
@@ -269,6 +310,53 @@ def test_supabase_price_bar_ack_does_not_guess_wrong_or_naive_identity(returned)
         SupabaseRestDestination._upsert_outcome(
             [{**identity, "bar_start": returned, "publication_version": 1}], 1, identity,
         )
+
+
+@pytest.mark.parametrize("timestamp", ["2026-07-20T13:30:00", "not-a-timestamp"])
+def test_supabase_equal_invalid_timestamp_evidence_is_not_an_instant(timestamp):
+    identity = {"symbol": "QQQ", "timeframe": "5m", "bar_start": timestamp}
+    with pytest.raises(RuntimeError, match="timestamp identity"):
+        SupabaseRestDestination._upsert_outcome(
+            [{**identity, "publication_version": 1}], 1, identity,
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("submitted,returned,posts,published", [
+    ("2026-07-20T13:30:00Z", "2026-07-20T13:30:00Z", 1, 1),
+    ("2026-07-20T13:30:00Z", "2026-07-20T09:30:00-04:00", 1, 1),
+    ("2026-07-20T13:30:00", "2026-07-20T13:30:00", 0, 0),
+    ("not-a-timestamp", "not-a-timestamp", 0, 0),
+    ("2026-07-20T13:30:00Z", "2026-07-20T13:30:00", 1, 0),
+    ("2026-07-20T13:30:00Z", "not-a-timestamp", 1, 0),
+])
+async def test_supabase_price_bar_timestamp_evidence_preserves_unsupported_history(
+    tmp_path, supabase_http, submitted, returned, posts, published,
+):
+    session, response = supabase_http
+    payload = {"symbol": "QQQ", "timeframe": "5m", "bar_start": submitted}
+    response.json.return_value = [{**payload, "bar_start": returned, "publication_version": 1}]
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(PublishOutboxEvent(
+        event_id="price:synthetic", event_type="upsert", aggregate_type="price_bar",
+        aggregate_id="synthetic", destination="supabase", payload=payload,
+        original_event_timestamp=datetime(2026, 7, 20, 13, 30),
+    ))
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic-key"),
+    )
+    result = await publisher.flush_pending(5, 1)
+    row = outbox.get_event("price:synthetic")
+    assert result.published == published and result.failed == 1 - published
+    assert result.stale_rejected == 0
+    assert row["status"] == ("published" if published else "failed")
+    assert outbox.is_published("price:synthetic") == bool(published)
+    assert row["payload"] == payload and row["publication_version"] == 1
+    assert len(outbox.get_event_successors("price:synthetic")) == 1
+    assert len(outbox.get_failures("price:synthetic")) == 1 - published
+    assert session.post.call_count == posts
+    await publisher.close(1)
+    outbox.close()
 
 
 @pytest.mark.asyncio
