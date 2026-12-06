@@ -2510,6 +2510,19 @@ explicitly still unfinished, not changed or credited by this extension.
 No main promotion, resource/private/source/broker/host/session or arming action
 occurred.
 
+Committed `839f5284e18145d889d5b04ca7ff14378bb4c5eb` passed exact
+[Deploy Guardrails 47691646106](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47691646106),
+personally inspected completed/success at that SHA: 270 deployment checks
+(1 warning), 1131 runtime checks (34 warnings), no skips. Shell syntax,
+ShellCheck, dummy-secret Compose and the actual build-only image
+`sha256:bcec87b01af3c890e22a08103ea9569bc0a9b027437ef62a092d622d0d75dbf0`
+passed using declared CI dependencies. The 30 new cases cover bounded known
+risk state/readback and six actual application/installed-SDK controls, not a
+complete admitted live session. Independent bounded review remains pending;
+file/root/final-projection/source coverage, SDK-after-backup/private consistent
+backup/receipt/controller and currency/operational gates remain unfinished.
+Nothing was deployed, started or armed.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -2558,7 +2571,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded publisher/management/reporting/fence/inventory acceptances and exact evidence are preserved in canonical history. Native durable-file7743bf8 independently accepted after exact47686842481:270/1036/no skips and full build-only image; local native deployment252/18 tooling/SDK failures remain separate. Retained known risk-state writer/readback joining and original application source ownership now pass final native1131/no skips and focused Windows92/5 native-only skips; committed declared-dependency CI/build-only image and independent review pending. File/root/final-projection and complete source coverage remain unverified. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded publisher/management/reporting/fence/inventory acceptances and exact evidence are preserved in canonical history. Native durable-file7743bf8 independently accepted after exact47686842481:270/1036/no skips and full build-only image; local native deployment252/18 tooling/SDK failures remain separate. Retained known risk-state writer/readback joining and original application source ownership at839f528 pass final native1131/no skips and focused Windows92/5 native-only skips; personally inspected exact47691646106 success270/1131/no skips, shell/ShellCheck/dummy Compose/full build-only image with declared dependencies. Independent bounded review pending. File/root/final-projection and complete source coverage remain unverified. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
