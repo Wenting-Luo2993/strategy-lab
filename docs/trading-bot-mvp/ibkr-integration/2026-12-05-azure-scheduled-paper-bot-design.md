@@ -1163,6 +1163,31 @@ checks pass 387 with 12 native-only skips. Exact revision
 261 deployment/no skips and 222 runtime/no skips (respectively one/18 warnings,
 plus the existing fixture-scope deprecation). This is verified offline
 correction evidence, not deployment, readmission or admission acceptance.
+The native-currency recovery fixture/evidence follow-up at
+`5b51e77e88584d6f66a25cd1bbe3a3fc21c84383` separately passed
+[run 47626291169](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47626291169),
+again 261 deployment/222 runtime with no skips.
+
+Independent shutdown work now adds an explicit terminal
+`OrderManager.stop_local_producers()` primitive. It closes manager inputs,
+wakes/joins monitoring without initiating venue cancellation, retains accepted
+in-flight operations and both detached/ordered lifecycle callbacks, and
+preserves per-order callback ordering when a monitor is cancelled. A finished
+callback's exception is checked directly even if its scheduled done hook has
+not run; an initial synthetic fault reproduced a success-shaped drain at that
+window and the corrected fault now rejects it. Failed/cancelled producers,
+self-joining callbacks, or unfinished bounded work block success; interrupted
+callers retain the joining task. The native eight-file
+runtime/execution/resting-stop scope passes 345/no skips (121 warnings plus the
+existing fixture-scope deprecation), and focused Windows execution checks pass
+37. Exact-revision CI for this primitive is
+pending. Recovery entry also revokes existing authority before rejecting a
+conflicting broker, so a failed owner check cannot preserve old admission.
+This is manager-local producer/callback joining only, not a complete
+Azure shutdown integration: external SDK/orchestrator writers, broker
+reconciliation, publication acknowledgements, consistent snapshot/private
+Gateway classification and ordered host/receipt work remain unfinished. The
+legacy cancel-all `OrderManager.shutdown()` is deliberately not substituted.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.

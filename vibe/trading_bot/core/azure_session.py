@@ -360,14 +360,15 @@ class AzureSessionRuntime:
         """Cold adoption runs once; an owned session can recover management only."""
         from vibe.trading_bot.api.health import set_readiness_blocker
 
-        if self._stopping or (self._startup_broker is not None and self._startup_broker is not broker):
-            raise LifecycleBlocked("Azure recovery cannot replace the owning session broker")
-        recovering = self._startup_broker is broker
-        if recovering:
+        if self._startup_broker is not None:
             self.invalidate_admission("Azure same-session recovery is management-only; entry readmission is not approved")
         else:
             set_readiness_blocker("azure_admission", "Azure daily entry admission is pending")
-        return recovering
+        if self._stopping or broker is None or (
+            self._startup_broker is not None and self._startup_broker is not broker
+        ):
+            raise LifecycleBlocked("Azure recovery cannot replace the owning session broker")
+        return self._startup_broker is broker
 
     def recovery_entry_blocked_reason(self) -> str:
         return self._admission_revoked_reason or "Azure entry admission has not completed"

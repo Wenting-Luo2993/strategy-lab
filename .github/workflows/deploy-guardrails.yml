@@ -13,10 +13,13 @@ on:
       - ".github/workflows/deploy-guardrails.yml"
       - "vibe/trading_bot/core/**"
       - "vibe/trading_bot/brokers/interactive_brokers.py"
+      - "vibe/trading_bot/execution/order_manager.py"
       - "vibe/trading_bot/main.py"
       - "vibe/tests/trading_bot/test_azure_session.py"
       - "vibe/tests/trading_bot/test_daily_lifecycle.py"
       - "vibe/tests/trading_bot/test_warmup_phase.py"
+      - "vibe/tests/trading_bot/test_execution.py"
+      - "vibe/tests/trading_bot/test_resting_stop_entry.py"
   pull_request:
     paths:
       - "deploy/ibkr-docker/**"
@@ -27,10 +30,13 @@ on:
       - ".github/workflows/deploy-guardrails.yml"
       - "vibe/trading_bot/core/**"
       - "vibe/trading_bot/brokers/interactive_brokers.py"
+      - "vibe/trading_bot/execution/order_manager.py"
       - "vibe/trading_bot/main.py"
       - "vibe/tests/trading_bot/test_azure_session.py"
       - "vibe/tests/trading_bot/test_daily_lifecycle.py"
       - "vibe/tests/trading_bot/test_warmup_phase.py"
+      - "vibe/tests/trading_bot/test_execution.py"
+      - "vibe/tests/trading_bot/test_resting_stop_entry.py"
   workflow_dispatch:
 
 permissions:
@@ -91,4 +97,6 @@ jobs:
             vibe/tests/trading_bot/test_interactive_brokers_api.py \
             vibe/tests/trading_bot/test_ib_exchange.py \
             vibe/tests/trading_bot/test_ib_shared_client.py \
-            vibe/tests/trading_bot/test_warmup_phase.py
+            vibe/tests/trading_bot/test_warmup_phase.py \
+            vibe/tests/trading_bot/test_execution.py \
+            vibe/tests/trading_bot/test_resting_stop_entry.py

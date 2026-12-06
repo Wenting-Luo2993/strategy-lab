@@ -6,6 +6,7 @@ Orchestrates order submission, monitoring, and notification.
 import asyncio
 import inspect
 import logging
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Awaitable, Callable, Dict, List, Optional
@@ -137,15 +138,16 @@ class OrderManager:
 
     CANCEL_ALERT_AFTER = 5
     CANCEL_RETRY_BASE_S = 2.0
+    LOCAL_DRAIN_TIMEOUT_S = 5.0
     """Unconfirmed deadline-cancel attempts before an operator alert."""
 
     def __init__(
         self,
         exchange: ExecutionEngine,
         retry_policy: Optional[OrderRetryPolicy] = None,
-        on_order_created: Optional[Callable[[str], Awaitable[None]]] = None,
-        on_order_filled: Optional[Callable[[str], Awaitable[None]]] = None,
-        on_order_cancelled: Optional[Callable[[str], Awaitable[None]]] = None,
+        on_order_created: Optional[Callable[[str], Awaitable[None] | None]] = None,
+        on_order_filled: Optional[Callable[[str], Awaitable[None] | None]] = None,
+        on_order_cancelled: Optional[Callable[[str], Awaitable[None] | None]] = None,
         on_alert: Optional[Callable[[str, str], Awaitable[None]]] = None,
     ):
         """
@@ -170,6 +172,57 @@ class OrderManager:
         # Order tracking
         self._orders: Dict[str, ManagedOrder] = {}
         self._monitoring_tasks: Dict[str, asyncio.Task] = {}
+        self._monitoring_workers: set[asyncio.Future] = set()
+        self._callback_tasks: set[asyncio.Future] = set()
+        self._callback_tails: dict[str, asyncio.Future] = {}
+        self._operations: dict[asyncio.Future, asyncio.Task | None] = {}
+        self._stopping = False
+        self._monitor_stop = asyncio.Event()
+        self._producer_failed = False
+        self._drain_task: asyncio.Task | None = None
+
+    def _require_live(self) -> None:
+        if self._stopping:
+            raise RuntimeError("OrderManager local producers are terminally closed")
+
+    @asynccontextmanager
+    async def _operation(self):
+        self._require_live()
+        completed = asyncio.get_running_loop().create_future()
+        self._operations[completed] = asyncio.current_task()
+        try:
+            yield
+        except BaseException:
+            self._producer_failed = True
+            raise
+        finally:
+            self._operations.pop(completed)
+            completed.set_result(None)
+
+    def _worker_done(self, worker: asyncio.Future, retained: set[asyncio.Future]) -> None:
+        if worker not in retained:
+            return
+        retained.discard(worker)
+        if worker.cancelled():
+            if retained is self._callback_tasks:
+                self._producer_failed = True
+                logger.error("Order lifecycle callback cancelled; local drain is blocked")
+        elif worker.exception() is not None:
+            self._producer_failed = True
+            logger.error("Order lifecycle task failed (%s); local drain is blocked", type(worker.exception()).__name__)
+
+    def _start_monitor(self, order_id: str) -> None:
+        task = asyncio.create_task(self._monitor_order(order_id))
+        self._monitoring_tasks[order_id] = task
+        self._monitoring_workers.add(task)
+        task.add_done_callback(lambda worker: self._worker_done(worker, self._monitoring_workers))
+
+    async def _monitor_pause(self, seconds: float) -> bool:
+        try:
+            await asyncio.wait_for(self._monitor_stop.wait(), timeout=seconds)
+            return True
+        except asyncio.TimeoutError:
+            return False
 
     def restore_open_orders(self, orders: List[Order]) -> int:
         """Hydrate recovered broker orders without replaying creation/fill events.
@@ -177,6 +230,7 @@ class OrderManager:
         The current filled quantity is the callback baseline. Only fills that
         arrive after recovery are emitted into the normal lifecycle callbacks.
         """
+        self._require_live()
         restored = 0
         for order in orders:
             if order.order_id in self._orders:
@@ -198,9 +252,7 @@ class OrderManager:
                 persistent=getattr(order, "order_role", None) == "protective_stop",
                 linked=getattr(order, "order_role", None) in {"entry", "protective_stop"},
             )
-            self._monitoring_tasks[order.order_id] = asyncio.create_task(
-                self._monitor_order(order.order_id)
-            )
+            self._start_monitor(order.order_id)
             restored += 1
         return restored
 
@@ -216,6 +268,7 @@ class OrderManager:
         Emits ORDER_SENT for each and then the normal fill/cancel callbacks.
         ``persistent`` orders are never cancelled on a timeout.
         """
+        self._require_live()
         for order in orders:
             managed = ManagedOrder(
                 order_id=order.order_id,
@@ -230,28 +283,58 @@ class OrderManager:
             )
             self._orders[order.order_id] = managed
             self._emit_callback(self._on_order_created, order.order_id)
-            self._monitoring_tasks[order.order_id] = asyncio.create_task(
-                self._monitor_order(order.order_id)
-            )
+            self._start_monitor(order.order_id)
 
-    def _emit_callback(self, callback: Optional[Callable[[str], Awaitable[None]]], order_id: str) -> None:
+    def _emit_callback(
+        self, callback: Optional[Callable[[str], Awaitable[None] | None]], order_id: str,
+    ) -> asyncio.Future | None:
+        if self._stopping:
+            current = asyncio.current_task()
+            if (
+                current not in self._operations.values()
+                and current not in self._monitoring_workers
+            ):
+                raise RuntimeError("New order callbacks are forbidden after local producer closure")
         if callback is None:
             return
-        result = callback(order_id)
-        if inspect.isawaitable(result):
-            asyncio.create_task(result)
+        previous = self._callback_tails.get(order_id)
+        if previous is not None and (
+            not previous.done() or previous.cancelled() or previous.exception() is not None
+        ):
+            async def after_previous():
+                await asyncio.shield(previous)
+                result = callback(order_id)
+                if inspect.isawaitable(result):
+                    await result
+
+            task = asyncio.create_task(after_previous())
+        else:
+            try:
+                result = callback(order_id)
+            except BaseException:
+                self._producer_failed = True
+                raise
+            if not inspect.isawaitable(result):
+                return None
+            task = asyncio.ensure_future(result)
+        self._callback_tails[order_id] = task
+        self._callback_tasks.add(task)
+        task.add_done_callback(lambda worker: self._worker_done(worker, self._callback_tasks))
+        return task
 
     async def _emit_callback_ordered(
         self,
-        callback: Optional[Callable[[str], Awaitable[None]]],
+        callback: Optional[Callable[[str], Awaitable[None] | None]],
         order_id: str,
     ) -> None:
         """Run lifecycle callbacks in order when terminal events race fills."""
-        if callback is None:
-            return
-        result = callback(order_id)
-        if inspect.isawaitable(result):
-            await result
+        if self._callback_tails.get(order_id) is asyncio.current_task():
+            self._producer_failed = True
+            raise RuntimeError("An order callback cannot wait for its own callback tail")
+        task = self._emit_callback(callback, order_id)
+        if task is not None:
+            # A canceled monitor must not discard an in-flight journal/outbox callback.
+            await asyncio.shield(task)
 
     async def submit_order(
         self,
@@ -281,52 +364,43 @@ class OrderManager:
         Returns:
             OrderResponse from initial submission
         """
-        # Submit to exchange
-        submission = dict(
-            symbol=symbol,
-            side=side,
-            quantity=quantity,
-            order_type=order_type,
-            price=price,
-            limit_price=limit_price,
-            stop_price=stop_price,
-        )
-        if lifecycle_metadata is not None:
-            submission["lifecycle_metadata"] = lifecycle_metadata
-        response = await self.exchange.submit_order(**submission)
-
-        # Track the order
-        managed = ManagedOrder(
-            order_id=response.order_id,
-            order=await self.exchange.get_order(response.order_id),
-            filled_qty=float(response.filled_qty or 0.0),
-            cancel_after_seconds=cancel_after_seconds,
-        )
-        self._orders[response.order_id] = managed
-
-        # Emit creation event
-        self._emit_callback(self._on_order_created, response.order_id)
-
-        logger.info(
-            f"Order submitted: {response.order_id} "
-            f"{side} {quantity} {symbol}"
-        )
-
-        # For immediately-filled orders (e.g. MockExchange market orders), fire
-        # on_order_filled here since _monitor_order never starts for them.
-        if response.status == OrderStatus.FILLED:
-            managed.completed_at = datetime.now()
-            managed.terminal_status = OrderStatus.FILLED
-            self._emit_callback(self._on_order_filled, response.order_id)
-        else:
-            if response.filled_qty > 0:
-                self._emit_callback(self._on_order_filled, response.order_id)
-            task = asyncio.create_task(
-                self._monitor_order(response.order_id)
+        async with self._operation():
+            submission = dict(
+                symbol=symbol,
+                side=side,
+                quantity=quantity,
+                order_type=order_type,
+                price=price,
+                limit_price=limit_price,
+                stop_price=stop_price,
             )
-            self._monitoring_tasks[response.order_id] = task
+            if lifecycle_metadata is not None:
+                submission["lifecycle_metadata"] = lifecycle_metadata
+            response = await self.exchange.submit_order(**submission)
 
-        return response
+            managed = ManagedOrder(
+                order_id=response.order_id,
+                order=await self.exchange.get_order(response.order_id),
+                filled_qty=float(response.filled_qty or 0.0),
+                cancel_after_seconds=cancel_after_seconds,
+            )
+            self._orders[response.order_id] = managed
+            self._emit_callback(self._on_order_created, response.order_id)
+            logger.info(
+                f"Order submitted: {response.order_id} "
+                f"{side} {quantity} {symbol}"
+            )
+
+            if response.status == OrderStatus.FILLED:
+                managed.completed_at = datetime.now()
+                managed.terminal_status = OrderStatus.FILLED
+                self._emit_callback(self._on_order_filled, response.order_id)
+            else:
+                if response.filled_qty > 0:
+                    self._emit_callback(self._on_order_filled, response.order_id)
+                self._start_monitor(response.order_id)
+
+            return response
 
     async def _monitor_order(self, order_id: str) -> None:
         """
@@ -337,7 +411,7 @@ class OrderManager:
         """
         managed = self._orders[order_id]
 
-        while True:
+        while not self._stopping:
             # Check elapsed time
             now = (
                 datetime.now(managed.submitted_at.tzinfo)
@@ -360,6 +434,8 @@ class OrderManager:
                     self._on_order_filled,
                     order_id,
                 )
+            if self._stopping:
+                return
 
             # Check if fully filled
             if current_filled >= order.quantity:
@@ -395,7 +471,8 @@ class OrderManager:
                 )
                 if due and await self._cancel_on_deadline(managed, order):
                     break
-                await asyncio.sleep(1.0)
+                if await self._monitor_pause(1.0):
+                    return
                 continue
 
             # Check if should retry
@@ -465,7 +542,8 @@ class OrderManager:
                     f"retrying in {delay}s"
                 )
 
-                await asyncio.sleep(delay)
+                if await self._monitor_pause(delay):
+                    return
 
                 try:
                     # Do not calculate a replacement from the pre-cancel
@@ -495,6 +573,8 @@ class OrderManager:
                             order_id,
                         )
                     managed.filled_qty = confirmed_filled
+                    if self._stopping:
+                        return
                     remaining = max(float(order.quantity) - confirmed_filled, 0.0)
                     if remaining <= 0:
                         managed.completed_at = datetime.now()
@@ -557,7 +637,8 @@ class OrderManager:
                 delay = self.retry_policy.get_delay(
                     managed.retry_count
                 )
-                await asyncio.sleep(min(delay, 5.0))  # Max 5s wait
+                if await self._monitor_pause(min(delay, 5.0)):
+                    return
 
     async def _cancel_on_deadline(self, managed: ManagedOrder, order: Order) -> bool:
         """Cancel a linked order at its deadline, honouring a racing fill.
@@ -567,6 +648,7 @@ class OrderManager:
         continues, so a fill that lands meanwhile is still seen; after
         ``CANCEL_ALERT_AFTER`` failures an alert is raised.
         """
+        self._require_live()
         order_id = managed.order_id
         try:
             cancellation = await self.exchange.cancel_order(order_id)
@@ -670,6 +752,11 @@ class OrderManager:
 
     async def cancel_order(self, order_id: str) -> bool:
         """Cancel one managed order and emit the terminal lifecycle callback."""
+        async with self._operation():
+            return await self._cancel_order(order_id)
+
+    async def _cancel_order(self, order_id: str) -> bool:
+        self._require_live()
         managed = self._orders.get(order_id)
         if managed is None or managed.terminal_status is not None:
             return False
@@ -718,6 +805,7 @@ class OrderManager:
         Returns:
             Number of orders cancelled
         """
+        self._require_live()
         cancelled_count = 0
         for managed in list(self._orders.values()):
             if managed.order.status in (
@@ -735,6 +823,49 @@ class OrderManager:
                     )
 
         return cancelled_count
+
+    async def _drain_local_producers(self) -> None:
+        while pending := tuple(
+            task for task in (*self._operations, *self._monitoring_workers, *self._callback_tasks)
+            if not task.done()
+        ):
+            await asyncio.gather(*pending, return_exceptions=True)
+        # A task can finish before its scheduled done callback has run.
+        for retained in (self._monitoring_workers, self._callback_tasks):
+            for worker in tuple(retained):
+                self._worker_done(worker, retained)
+        if self._producer_failed:
+            raise RuntimeError("An order producer/callback failed; reconciliation is required before shutdown proof")
+
+    @staticmethod
+    def _drain_done(task: asyncio.Task) -> None:
+        if task.cancelled():
+            logger.error("Local order-producer drain was unexpectedly cancelled")
+        elif task.exception() is not None:
+            logger.error("Local order-producer drain failed (%s)", type(task.exception()).__name__)
+
+    async def stop_local_producers(self) -> None:
+        """Seal and join this manager's tasks, without canceling any venue order.
+
+        This is not broker flatness, publication acknowledgement, or all-writer
+        proof. External SDK/orchestrator producers must be fenced separately.
+        """
+        self._stopping = True
+        self._monitor_stop.set()
+        current = asyncio.current_task()
+        if (
+            current in self._operations.values()
+            or current in self._monitoring_workers or current in self._callback_tasks
+        ):
+            self._producer_failed = True
+            raise RuntimeError("An order producer cannot drain itself")
+        if self._drain_task is None:
+            self._drain_task = asyncio.create_task(self._drain_local_producers())
+            self._drain_task.add_done_callback(self._drain_done)
+        try:
+            await asyncio.wait_for(asyncio.shield(self._drain_task), timeout=self.LOCAL_DRAIN_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            raise RuntimeError("Local order producers did not drain; retained work still requires joining") from None
 
     async def shutdown(self) -> None:
         """Cancel all monitoring tasks and orders."""

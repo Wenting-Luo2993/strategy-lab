@@ -239,6 +239,19 @@ with the event loop. Terminal closure stops this producer, not broker-held
 orders. Canceled workers are retained and joined; inherited reservation contexts
 cannot authorize after release. Daily-fence connections preserve their first
 inode and cannot silently recreate/rebind a lost adopted database.
+
+`await order_manager.stop_local_producers()` terminally rejects new manager
+submissions, tracking/restoration and cancellations, wakes/joins monitoring
+without cancelling venue orders, and joins accepted in-flight operations and
+retained lifecycle callbacks. Per-order callback tails preserve fill-before-
+terminal ordering even if a monitor is cancelled. Failed callbacks/producers,
+including completed tasks whose done hooks have not run, prevent a successful
+drain; a timeout/cancelled caller retains the joining task for a later retry.
+This API is not yet wired into complete Azure stop/snapshot orchestration.
+It proves neither broker flatness, remote acknowledgements, nor closure of
+external SDK/orchestrator writers. The legacy `shutdown()` still cancels
+pending venue orders and must not be substituted for this non-trading primitive.
+
 The daily process does not roll into another session. It exits nonzero without
 publication/backup/ordered-stop receipt evidence. Reader/fence joining is not
 all-writer shutdown proof; process/directory descriptors remain held until

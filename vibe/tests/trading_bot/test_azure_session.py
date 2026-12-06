@@ -274,6 +274,26 @@ async def test_actual_runtime_admission_uses_durable_e0_and_owning_broker(fixtur
         runtime.require_admission()
 
 @pytest.mark.asyncio
+async def test_invalid_recovery_owner_cannot_preserve_previous_admission(fixture, monkeypatch, tmp_path):
+    from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+    from vibe.trading_bot.api import health
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+    await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+    other = InteractiveBrokersAPI(
+        account_id=fixture.broker.account_id, execution_db_path=str(tmp_path / "other.db"),
+    )
+    try:
+        with pytest.raises(LifecycleBlocked, match="owning session broker"):
+            runtime.begin_warmup(other)
+        with pytest.raises(LifecycleBlocked):
+            runtime.require_admission()
+        assert "azure_admission" in health.get_health_state().readiness_blockers
+    finally:
+        other.execution_store.close()
+        await runtime.close()
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("loss", ["disconnect", 1100, 2110, 1101])
 async def test_connection_loss_revokes_actual_admission_and_api_readiness(fixture, monkeypatch, loss):
     from fastapi import HTTPException
