@@ -81,6 +81,28 @@ class _ProviderStopOwner:
 
 
 @dataclass(frozen=True, repr=False)
+class _AggregatorStopOwner:
+    aggregator: BarAggregator
+    mutation_lock: object
+    callback: Optional[object]
+
+
+@dataclass(frozen=True, repr=False)
+class _DataStopOwner:
+    manager: Optional[DataManager]
+    provider: Optional[object]
+    cache: Optional[object]
+    manager_aggregator: Optional[BarAggregator]
+    aggregators: tuple[tuple[str, BarAggregator], ...]
+    manager_work: Optional[object]
+    manager_callbacks: tuple[Optional[object], ...]
+    provider_work: Optional[object]
+    cache_lock: Optional[object]
+    cache_path: Optional[object]
+    aggregator_work: tuple[_AggregatorStopOwner, ...]
+
+
+@dataclass(frozen=True, repr=False)
 class _ApplicationStopOwner:
     runtime: Optional["AzureSessionRuntime"]
     broker: Optional[InteractiveBrokersAPI]
@@ -90,6 +112,7 @@ class _ApplicationStopOwner:
     account_id: Optional[str]
     client_id: int
     providers: tuple[_ProviderStopOwner, ...]
+    data: _DataStopOwner
 
 
 def _iso_datetime(value: datetime | str) -> str:
@@ -1489,7 +1512,7 @@ class TradingOrchestrator:
             if bar_start is None:
                 return
             provider = self.active_provider.provider_name if self.active_provider else "unknown"
-            ingestion_time = datetime.utcnow()
+            ingestion_time = datetime.now(timezone.utc)
             price_bar = PriceBar(
                 symbol=symbol,
                 timeframe=self._bar_interval,
@@ -1525,9 +1548,12 @@ class TradingOrchestrator:
                     "is_complete": True,
                 },
                 original_event_timestamp=bar_start,
+                strict=self.azure_runtime is not None,
             )
         except Exception as exc:
             self.logger.warning("Dashboard price bar persistence failed for %s: %s", symbol, exc)
+            if self.azure_runtime is not None:
+                raise
 
     async def _persist_dashboard_account_and_positions(
         self,
@@ -3093,6 +3119,8 @@ class TradingOrchestrator:
 
         except Exception as e:
             self.logger.error(f"Error handling completed bar for {symbol}: {e}", exc_info=True)
+            if self.azure_runtime is not None:
+                raise
 
     async def _flush_elapsed_bars(self) -> None:
         """
@@ -4812,32 +4840,66 @@ class TradingOrchestrator:
         except Exception as e:
             self.logger.error(f"Signal execution error: {e}", exc_info=True)
 
+    def _capture_stop_owner(self) -> _ApplicationStopOwner:
+        runtime = self.azure_runtime
+        return _ApplicationStopOwner(
+            runtime, self._shared_ib_broker, self.exchange,
+            getattr(runtime, "entry_guard", None),
+            getattr(runtime, "_startup_broker", None),
+            self.config.broker.ib_account_id, self.config.broker.ib_client_id,
+            tuple(
+                _ProviderStopOwner(
+                    provider,
+                    provider.broker if isinstance(provider, InteractiveBrokersDataProvider) else None,
+                    provider.owns_broker_lifecycle if isinstance(provider, InteractiveBrokersDataProvider) else None,
+                )
+                for provider in (self.primary_provider, self.active_provider, self.secondary_provider)
+            ),
+            _DataStopOwner(
+                self.data_manager,
+                self.data_manager.provider if self.data_manager is not None else None,
+                self.data_manager.cache if self.data_manager is not None else None,
+                self.data_manager.aggregator if self.data_manager is not None else None,
+                tuple(self.bar_aggregators.items()),
+                getattr(self.data_manager, "_source_work", None),
+                tuple(
+                    getattr(self.data_manager, name, None)
+                    for name in ("_on_data_update", "_on_data_gap", "_on_quality_check")
+                ),
+                getattr(getattr(self.data_manager, "provider", None), "_source_work", None),
+                getattr(getattr(self.data_manager, "cache", None), "_mutation_lock", None),
+                getattr(getattr(self.data_manager, "cache", None), "cache_dir", None),
+                tuple(
+                    _AggregatorStopOwner(
+                        aggregator, getattr(aggregator, "_mutation_lock", None),
+                        getattr(aggregator, "_on_bar_complete", None),
+                    )
+                    for aggregator in (
+                        *self.bar_aggregators.values(),
+                        *((self.data_manager.aggregator,) if (
+                            self.data_manager is not None and self.data_manager.aggregator is not None
+                        ) else ()),
+                    )
+                ),
+            ),
+        )
+
     def request_shutdown(self) -> None:
-        """Fence admission synchronously; joining must happen outside the run body."""
+        """Fence admission even if synchronous owner capture itself fails."""
         self._shutdown_event.set()
         self._running = False
-        if self._shutdown_owner is None:
-            self._shutdown_owner = _ApplicationStopOwner(
-                self.azure_runtime, self._shared_ib_broker, self.exchange,
-                getattr(self.azure_runtime, "entry_guard", None),
-                getattr(self.azure_runtime, "_startup_broker", None),
-                self.config.broker.ib_account_id, self.config.broker.ib_client_id,
-                tuple(
-                    _ProviderStopOwner(
-                        provider,
-                        provider.broker if isinstance(provider, InteractiveBrokersDataProvider) else None,
-                        provider.owns_broker_lifecycle if isinstance(provider, InteractiveBrokersDataProvider) else None,
-                    )
-                    for provider in (self.primary_provider, self.active_provider, self.secondary_provider)
-                ),
-            )
-        if self._shutdown_owner.runtime is not None:
-            set_readiness_blocker("azure_admission", "Azure runtime is terminally stopping")
-            self._shutdown_owner.runtime.begin_close()
-        if self.azure_runtime is not self._shutdown_owner.runtime:
-            set_readiness_blocker("azure_admission", "Application stop runtime ownership changed")
-            if self.azure_runtime is not None:
-                self.azure_runtime.begin_close()
+        runtime = self._shutdown_owner.runtime if self._shutdown_owner is not None else self.azure_runtime
+        try:
+            if self._shutdown_owner is None:
+                self._shutdown_owner = self._capture_stop_owner()
+        finally:
+            if runtime is not None:
+                set_readiness_blocker("azure_admission", "Azure runtime is terminally stopping")
+                runtime.begin_close()
+            if self.azure_runtime is not runtime:
+                set_readiness_blocker("azure_admission", "Application stop runtime ownership changed")
+                if self.azure_runtime is not None:
+                    self.azure_runtime.begin_close()
         self._require_shutdown_owner()
 
     def _require_shutdown_owner(self) -> None:
@@ -4870,6 +4932,33 @@ class TradingOrchestrator:
                 )
             ):
                 raise RuntimeError("Application stop ownership changed; reconciliation is required")
+        data = owner.data
+        if (
+            self.data_manager is not data.manager
+            or (data.manager is not None and (
+                data.manager.provider is not data.provider or data.manager.cache is not data.cache
+                or data.manager.aggregator is not data.manager_aggregator
+                or getattr(data.manager, "_source_work", None) is not data.manager_work
+                or any(
+                    getattr(data.manager, name, None) is not callback
+                    for name, callback in zip(
+                        ("_on_data_update", "_on_data_gap", "_on_quality_check"),
+                        data.manager_callbacks, strict=True,
+                    )
+                )
+                or getattr(data.provider, "_source_work", None) is not data.provider_work
+                or getattr(data.cache, "_mutation_lock", None) is not data.cache_lock
+                or getattr(data.cache, "cache_dir", None) != data.cache_path
+            ))
+            or len(self.bar_aggregators) != len(data.aggregators)
+            or any(self.bar_aggregators.get(symbol) is not aggregator for symbol, aggregator in data.aggregators)
+            or any(
+                getattr(binding.aggregator, "_mutation_lock", None) is not binding.mutation_lock
+                or getattr(binding.aggregator, "_on_bar_complete", None) is not binding.callback
+                for binding in data.aggregator_work
+            )
+        ):
+            raise RuntimeError("Application data stop ownership changed; reconciliation is required")
 
     def _require_azure_stop_owner(self) -> None:
         self._require_shutdown_owner()
@@ -4950,6 +5039,9 @@ class TradingOrchestrator:
                 self._require_shutdown_owner()
                 await provider.disconnect()
                 self._require_shutdown_owner()
+        if runtime is not None:
+            await self._close_data_sources(owner.data)
+            self._require_shutdown_owner()
         await self._close_exchange_owner()
         self._require_shutdown_owner()
         if self.remote_data_publisher is not None:
@@ -4963,6 +5055,43 @@ class TradingOrchestrator:
             "Application cleanup joined; safe-stop evidence remains incomplete"
             if runtime is not None else "Graceful shutdown complete"
         )
+
+    async def _close_data_sources(self, data: _DataStopOwner) -> None:
+        """Join retained historical work and elapsed-bar callbacks, not all writers."""
+        self._require_shutdown_owner()
+        if data.manager is not None and (
+            not isinstance(data.manager, DataManager) or not isinstance(data.provider, YahooDataProvider)
+        ):
+            raise RuntimeError("Azure data closure requires the reviewed historical source owner")
+        aggregators = list(aggregator for _, aggregator in data.aggregators)
+        if data.manager_aggregator is not None and all(
+            aggregator is not data.manager_aggregator for aggregator in aggregators
+        ):
+            aggregators.append(data.manager_aggregator)
+        if any(not isinstance(aggregator, BarAggregator) for aggregator in aggregators):
+            raise RuntimeError("Azure data closure requires the reviewed bar aggregator owners")
+        timeout = self.config.shutdown_timeout_seconds
+        if data.manager is not None:
+            await data.manager.close(timeout)
+            self._require_shutdown_owner()
+            data.manager.assert_closed()
+            assert isinstance(data.provider, YahooDataProvider)
+            await data.provider.close(timeout)
+            self._require_shutdown_owner()
+            data.provider.assert_closed()
+            await asyncio.to_thread(data.manager.cache.close, timeout)
+            self._require_shutdown_owner()
+            data.manager.cache.assert_closed()
+        from vibe.trading_bot.utils.datetime_utils import get_market_now
+
+        for aggregator in aggregators:
+            aggregator.begin_close()
+        for aggregator in aggregators:
+            await asyncio.to_thread(aggregator.join_callbacks, timeout)
+            self._require_shutdown_owner()
+            aggregator.close(get_market_now(self.market_scheduler), timeout)
+            self._require_shutdown_owner()
+            aggregator.assert_closed()
 
     async def _close_exchange_owner(self) -> None:
         self._require_shutdown_owner()

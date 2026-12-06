@@ -411,6 +411,21 @@ The retained broker evidence is scoped: even a joined publisher may leave
 new projections pending, and nonflat failure does not promise a still-running
 application management loop. Full stop/recovery policy remains unfinished.
 Cleanup failures/timeouts stay explicit and do not establish safe-stop proof.
+The first stop also retains the original historical manager/provider/cache,
+their work scopes and mutation authority, manager callbacks and all aggregator
+objects/callbacks. Azure cleanup rejects substitutions across its joins.
+Historical requests retain their executor work and full manager cache/callback
+operation across caller cancellation or timeout. Terminal close seals new
+registration and joins existing work; failure/self-joining stays explicit.
+Cache persistence errors remain unverified even when legacy logging/fallback
+returns a frame. Cache mutation and aggregator input/callback registration are
+sealed before terminal closure. Existing aggregation callbacks are joined
+off-loop, but final elapsed-bar projection runs on the application loop, not a
+worker touching the publisher's event. Incomplete bars remain incomplete and
+retained; terminal cleanup never uses manual partial-bar `flush()` as completed
+data. These source-producer joins precede the owning IB terminal boundary and
+publisher closure. They do not register/close every SQLite connection, inventory
+all retained sources, verify strict delivery or establish consistent snapshots.
 The embedded Uvicorn server does not take the CLI's signals or cancel active
 requests to simulate joining. CLI signals retain one shutdown task and restore
 only owned handlers; replacements are preserved and rejected. These joins do

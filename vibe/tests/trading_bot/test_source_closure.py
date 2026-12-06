@@ -1,0 +1,495 @@
+"""Offline retained historical work, cache and aggregation closure regressions."""
+
+import asyncio
+import threading
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
+
+import pandas as pd
+import pytest
+
+from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import (
+    _close_driver_stores, _shutdown_driver,
+)
+from vibe.tests.trading_bot.test_interactive_brokers_api import terminal_broker
+from vibe.trading_bot.data.aggregator import BarAggregator
+from vibe.trading_bot.data.manager import DataManager
+from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
+from vibe.trading_bot.data.providers.yahoo import YahooDataProvider
+from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
+from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublisher
+
+
+NOW = datetime(2026, 7, 20, 13, 35, tzinfo=timezone.utc)
+
+
+def _history():
+    frame = pd.DataFrame({
+        "Open": [100.0], "High": [101.0], "Low": [99.0], "Close": [100.5], "Volume": [10],
+    }, index=pd.DatetimeIndex([NOW - timedelta(minutes=5)], name="Date"))
+    return frame
+
+
+def _source(tmp_path, monkeypatch, fetch):
+    provider = YahooDataProvider(max_retries=0, retry_backoff_base=0)
+    monkeypatch.setattr(provider, "_fetch_historical_sync", fetch)
+    return provider, DataManager(provider, tmp_path / "cache")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("abandon", ["cancel", "timeout"])
+async def test_historical_close_joins_real_thread_cache_and_callback_after_caller_abandons(
+    tmp_path, monkeypatch, abandon,
+):
+    entered, release = threading.Event(), threading.Event()
+    callback_entered, callback_release = asyncio.Event(), asyncio.Event()
+
+    def fetch(*args):
+        entered.set()
+        assert release.wait(3)
+        return _history()
+
+    provider, manager = _source(tmp_path, monkeypatch, fetch)
+
+    async def callback(event):
+        callback_entered.set()
+        await callback_release.wait()
+
+    manager.on_data_update(callback)
+    caller = asyncio.create_task(manager.get_merged_data("AAPL", "5m"))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        if abandon == "cancel":
+            caller.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await caller
+        else:
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(caller, 0.01)
+        with pytest.raises(RuntimeError, match="did not join"):
+            await manager.close(0.01)
+        with pytest.raises(RuntimeError, match="sealed"):
+            await manager.add_real_time_bar("AAPL", "5m", {})
+        with pytest.raises(RuntimeError, match="sealed"):
+            manager.on_data_update(callback)
+        release.set()
+        await asyncio.wait_for(callback_entered.wait(), 2)
+        assert (tmp_path / "cache" / "AAPL_5m.parquet").exists()
+        with pytest.raises(RuntimeError, match="unverified"):
+            manager.assert_closed()
+        callback_release.set()
+        await manager.close(2)
+        await provider.close(2)
+        manager.assert_closed()
+        provider.assert_closed()
+        assert len(pd.read_parquet(tmp_path / "cache" / "AAPL_5m.parquet")) == 1
+        with pytest.raises(RuntimeError, match="sealed"):
+            await provider.get_bars("AAPL")
+    finally:
+        release.set()
+        callback_release.set()
+        await manager.close(2)
+        await provider.close(2)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_owned_provider_task_does_not_hide_running_thread(tmp_path, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+
+    def fetch(*args):
+        entered.set()
+        assert release.wait(3)
+        return _history()
+
+    provider, _ = _source(tmp_path, monkeypatch, fetch)
+    caller = asyncio.create_task(provider.get_historical("AAPL"))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        next(iter(provider._source_work._tasks)).cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        with pytest.raises(RuntimeError, match="did not join"):
+            await provider.close(0.01)
+        assert provider._source_work._threads
+        release.set()
+        with pytest.raises(RuntimeError, match="source failed"):
+            await provider.close(2)
+        assert not provider._source_work._threads
+        with pytest.raises(RuntimeError, match="unverified"):
+            provider.assert_closed()
+    finally:
+        release.set()
+        if not caller.done():
+            await asyncio.gather(caller, return_exceptions=True)
+
+@pytest.mark.asyncio
+async def test_current_price_retains_its_other_executor_path_after_cancellation(monkeypatch):
+    import vibe.trading_bot.data.providers.yahoo as yahoo_module
+
+    entered, release = threading.Event(), threading.Event()
+
+    class Ticker:
+        def history(self, **kwargs):
+            entered.set()
+            assert release.wait(3)
+            return _history()
+
+    monkeypatch.setattr(yahoo_module.yf, "Ticker", lambda symbol: Ticker())
+    provider = YahooDataProvider(max_retries=0)
+    caller = asyncio.create_task(provider.get_current_price("AAPL"))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        with pytest.raises(RuntimeError, match="did not join"):
+            await provider.close(0.01)
+        assert provider._source_work._threads
+        release.set()
+        await provider.close(2)
+        provider.assert_closed()
+    finally:
+        release.set()
+        await provider.close(2)
+
+
+@pytest.mark.asyncio
+async def test_handled_provider_retry_can_join_but_callback_failure_is_sticky(tmp_path, monkeypatch):
+    attempts = 0
+
+    def fetch(*args):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("Synthetic transient transport failure")
+        return _history()
+
+    provider, manager = _source(tmp_path, monkeypatch, fetch)
+    provider.max_retries = 1
+
+    async def callback(event):
+        raise RuntimeError("Synthetic callback failure")
+
+    manager.on_data_update(callback)
+    with pytest.raises(RuntimeError, match="callback failure"):
+        await manager.get_data("AAPL")
+    assert attempts == 2
+    await provider.close(2)
+    provider.assert_closed()
+    with pytest.raises(RuntimeError, match="source failed"):
+        await manager.close(2)
+    with pytest.raises(RuntimeError, match="source failed"):
+        await manager.close(2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["parquet", "metadata"])
+async def test_cache_logged_write_failure_prevents_data_source_closure(
+    tmp_path, monkeypatch, failure,
+):
+    provider, manager = _source(tmp_path, monkeypatch, lambda *args: _history())
+    if failure == "parquet":
+        monkeypatch.setattr(
+            pd.DataFrame, "to_parquet",
+            lambda *args, **kwargs: (_ for _ in ()).throw(OSError("Synthetic disk failure")),
+        )
+    else:
+        import vibe.trading_bot.data.cache as cache_module
+        monkeypatch.setattr(
+            cache_module.json, "dump",
+            lambda *args, **kwargs: (_ for _ in ()).throw(OSError("Synthetic metadata failure")),
+        )
+    with pytest.raises(RuntimeError, match="cache persistence failed"):
+        await manager.get_data("AAPL")
+    with pytest.raises(RuntimeError, match="source failed"):
+        await manager.close(2)
+    with pytest.raises(RuntimeError, match="cache persistence failed"):
+        manager.cache.close(2)
+    await provider.close(2)
+
+
+@pytest.mark.parametrize("elapsed", [False, True])
+def test_aggregator_close_projects_only_elapsed_bar_and_refuses_late_mutation(elapsed):
+    aggregator = BarAggregator("5m", "America/New_York")
+    emitted = []
+    aggregator.on_bar_complete(emitted.append)
+    start = NOW - timedelta(minutes=5) if elapsed else NOW
+    aggregator.add_trade(start, 100, 1)
+    result = aggregator.close(NOW, 1)
+    aggregator.assert_closed()
+    assert len(emitted) == int(elapsed)
+    assert (result is not None) is elapsed
+    if not elapsed:
+        assert aggregator.current_bar.trade_count == 1
+    assert aggregator.close(NOW + timedelta(minutes=5), 1) is None
+    for mutation in (
+        lambda: aggregator.add_trade(NOW, 100, 1),
+        lambda: aggregator.on_bar_complete(emitted.append),
+        aggregator.flush, aggregator.reset,
+        lambda: aggregator.flush_if_elapsed(NOW),
+    ):
+        with pytest.raises(RuntimeError, match="sealed"):
+            mutation()
+
+
+@pytest.mark.asyncio
+async def test_aggregator_join_waits_for_actual_thread_callback_and_retains_timeout():
+    aggregator = BarAggregator("5m", "America/New_York")
+    entered, release = threading.Event(), threading.Event()
+    emitted = []
+
+    def callback(bar):
+        entered.set()
+        assert release.wait(3)
+        emitted.append(bar)
+
+    aggregator.on_bar_complete(callback)
+    aggregator.add_trade(NOW - timedelta(minutes=5), 100, 1)
+    worker = asyncio.create_task(asyncio.to_thread(aggregator.add_trade, NOW, 101, 2))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        with pytest.raises(RuntimeError, match="did not join"):
+            await asyncio.to_thread(aggregator.join_callbacks, 0.01)
+        with pytest.raises(RuntimeError, match="unverified"):
+            # Avoid blocking the event loop on the still-running callback lock.
+            await asyncio.to_thread(aggregator.assert_closed)
+    finally:
+        release.set()
+        await worker
+    await asyncio.to_thread(aggregator.join_callbacks, 1)
+    assert aggregator.close(NOW, 1) is None
+    aggregator.assert_closed()
+    assert len(emitted) == 1
+
+
+@pytest.mark.parametrize("failure", ["exception", "self_join", "async_callback"])
+def test_aggregator_callback_failure_never_becomes_successful_closure(failure):
+    aggregator = BarAggregator("5m", "America/New_York")
+
+    def callback(bar):
+        if failure == "self_join":
+            aggregator.close(NOW, 1)
+        raise RuntimeError("Synthetic callback failure")
+
+    async def async_callback(bar):
+        pytest.fail("Async callback must not start")
+
+    aggregator.on_bar_complete(async_callback if failure == "async_callback" else callback)
+    aggregator.add_trade(NOW - timedelta(minutes=5), 100, 1)
+    with pytest.raises(RuntimeError, match="callback|join itself"):
+        aggregator.add_trade(NOW, 101, 2)
+    with pytest.raises(RuntimeError, match="projection failed"):
+        aggregator.close(NOW, 1)
+    with pytest.raises(RuntimeError, match="unverified"):
+        aggregator.assert_closed()
+
+
+def _wire_owner(driver, api):
+    driver.config.broker.ib_account_id = api.account_id
+    driver.config.broker.ib_client_id = api.client_id
+    driver._shared_ib_broker = api
+    driver.exchange = InteractiveBrokersExecutionEngine(api)
+    driver.azure_runtime.entry_guard = api.entry_guard = object()
+    driver.azure_runtime._startup_broker = api
+    driver.active_provider = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=False)
+    driver.remote_data_publisher = RemoteDataPublisher(
+        driver.dashboard_outbox_store,
+        type("Destination", (), {"publish": AsyncMock(side_effect=AssertionError("No remote service"))})(),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("abandon", ["cancel", "timeout"])
+async def test_actual_application_waits_for_data_callback_before_owning_ib_close(
+    tmp_path, monkeypatch, terminal_broker, abandon,
+):
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    _wire_owner(driver, api)
+    provider, manager = _source(tmp_path, monkeypatch, lambda *args: _history())
+    driver.data_manager = manager
+    entered, release, joining = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def callback(event):
+        entered.set()
+        await release.wait()
+
+    manager.on_data_update(callback)
+    data_caller = asyncio.create_task(manager.get_data("AAPL"))
+    await asyncio.wait_for(entered.wait(), 2)
+    original_close = manager.close
+
+    async def retained_close(timeout_seconds):
+        joining.set()
+        await original_close(timeout_seconds)
+
+    monkeypatch.setattr(manager, "close", retained_close)
+    caller = asyncio.create_task(driver.shutdown())
+    try:
+        await asyncio.wait_for(joining.wait(), 2)
+        if abandon == "cancel":
+            caller.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await caller
+        else:
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(caller, 0.01)
+        assert not driver._shutdown_task.done()
+        assert not transport.close_started.is_set()
+        assert not driver.remote_data_publisher._closing
+        release.set()
+        await data_caller
+        await asyncio.wait_for(transport.close_started.wait(), 2)
+        manager.assert_closed()
+        provider.assert_closed()
+        manager.cache.assert_closed()
+        with pytest.raises(RuntimeError, match="sealed"):
+            manager.cache.clear()
+        transport.finish()
+        await asyncio.wait_for(asyncio.shield(driver._shutdown_task), 2)
+    finally:
+        release.set()
+        transport.finish()
+        await asyncio.gather(data_caller, caller, return_exceptions=True)
+        if driver._shutdown_task is not None:
+            await asyncio.gather(driver._shutdown_task, return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [
+    "manager", "provider", "cache", "aggregator", "manager_work", "provider_work",
+    "cache_lock", "cache_path", "aggregator_lock", "aggregator_callback", "manager_callback",
+])
+async def test_first_stop_rejects_data_owner_replacement_before_any_ib_disconnect(
+    tmp_path, monkeypatch, terminal_broker, change,
+):
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    _wire_owner(driver, api)
+    _, manager = _source(tmp_path, monkeypatch, lambda *args: _history())
+    driver.data_manager = manager
+    driver.bar_aggregators["AAPL"] = BarAggregator()
+    driver.request_shutdown()
+    if change == "manager":
+        driver.data_manager = None
+    elif change == "provider":
+        manager.provider = YahooDataProvider()
+    elif change == "cache":
+        manager.cache = object()
+    elif change == "aggregator":
+        driver.bar_aggregators["AAPL"] = BarAggregator()
+    elif change in {"manager_work", "provider_work"}:
+        from vibe.trading_bot.data.owned_work import OwnedSourceWork
+        target = manager if change == "manager_work" else manager.provider
+        target._source_work = OwnedSourceWork()
+    elif change == "cache_lock":
+        manager.cache._mutation_lock = threading.RLock()
+    elif change == "cache_path":
+        manager.cache.cache_dir = tmp_path / "foreign"
+    elif change == "aggregator_lock":
+        driver.bar_aggregators["AAPL"]._mutation_lock = threading.RLock()
+    elif change == "manager_callback":
+        manager.on_data_update(AsyncMock())
+    else:
+        driver.bar_aggregators["AAPL"].on_bar_complete(lambda bar: None)
+    driver.active_provider.disconnect = AsyncMock(wraps=driver.active_provider.disconnect)
+    try:
+        with pytest.raises(RuntimeError, match="data stop ownership changed"):
+            await driver.shutdown()
+        driver.active_provider.disconnect.assert_not_awaited()
+        assert not transport.close_started.is_set()
+        assert api.ib.isConnected()
+    finally:
+        _close_driver_stores(driver)
+
+@pytest.mark.asyncio
+async def test_failed_data_owner_capture_still_fences_original_runtime(tmp_path, terminal_broker):
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    _wire_owner(driver, api)
+    runtime = driver.azure_runtime
+    driver.bar_aggregators = object()
+    try:
+        with pytest.raises(AttributeError):
+            driver.request_shutdown()
+        runtime.begin_close.assert_called_once()
+        runtime.invalidate_admission.assert_called_once_with("stopping")
+        assert driver._shutdown_event.is_set()
+        assert not driver._running
+        assert not transport.close_started.is_set()
+    finally:
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("self_join", ["manager", "cache"])
+async def test_source_self_join_is_an_explicit_sticky_failure(tmp_path, monkeypatch, self_join):
+    provider, manager = _source(tmp_path, monkeypatch, lambda *args: _history())
+    if self_join == "manager":
+        async def callback(event):
+            await manager.close(1)
+        manager.on_data_update(callback)
+    else:
+        original = manager.cache._save_metadata
+
+        def self_closing_metadata(*args):
+            manager.cache.close(1)
+            original(*args)
+
+        monkeypatch.setattr(manager.cache, "_save_metadata", self_closing_metadata)
+    with pytest.raises(RuntimeError, match="join itself|cache persistence failed"):
+        await manager.get_data("AAPL")
+    with pytest.raises(RuntimeError, match="source failed"):
+        await manager.close(1)
+    await provider.close(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [None, "projection", "cache"])
+async def test_actual_application_finishes_elapsed_bar_on_owner_loop_or_refuses_terminal(
+    tmp_path, monkeypatch, terminal_broker, failure,
+):
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    _wire_owner(driver, api)
+    _, manager = _source(tmp_path, monkeypatch, lambda *args: _history())
+    driver.data_manager = manager
+    aggregator = BarAggregator("5m", "America/New_York")
+    threads = []
+
+    def completed(bar):
+        threads.append(threading.get_ident())
+        driver._handle_completed_bar("AAPL", bar)
+
+    aggregator.on_bar_complete(completed)
+    aggregator.add_trade(NOW - timedelta(minutes=5), 100, 1)
+    driver.bar_aggregators["AAPL"] = aggregator
+    if failure == "projection":
+        def fail_projection(bar):
+            raise RuntimeError("Synthetic final bar persistence failure")
+        monkeypatch.setattr(driver.dashboard_price_store, "upsert_bar", fail_projection)
+    elif failure == "cache":
+        manager.cache._write_failed = True
+    caller = asyncio.create_task(driver.shutdown())
+    try:
+        if failure is not None:
+            with pytest.raises(RuntimeError, match="persistence failure|cache persistence failed"):
+                await asyncio.wait_for(caller, 2)
+            assert not transport.close_started.is_set()
+            assert not driver.remote_data_publisher._closing
+            assert getattr(driver, "_azure_broker_closure", None) is None
+        else:
+            await asyncio.wait_for(transport.close_started.wait(), 2)
+            assert threads == [threading.get_ident()]
+            aggregator.assert_closed()
+            assert driver.dashboard_price_store._get_connection().execute(
+                "SELECT COUNT(*) FROM price_bars WHERE is_complete = 1"
+            ).fetchone()[0] == 1
+            transport.finish()
+            await asyncio.wait_for(caller, 2)
+            assert driver.dashboard_outbox_store.count_by_status("pending") == 1
+    finally:
+        transport.finish()
+        await asyncio.gather(caller, return_exceptions=True)
+        _close_driver_stores(driver)

@@ -11,6 +11,7 @@ import pandas as pd
 
 from .aggregator import BarAggregator
 from .cache import DataCache
+from .owned_work import OwnedSourceWork, owned_source_operation
 from .providers.base import LiveDataProvider
 
 
@@ -70,6 +71,7 @@ class DataManager:
         self.cache = DataCache(cache_dir=cache_dir, ttl_seconds=cache_ttl_seconds)
         self.aggregator = aggregator
         self.cache_dir = cache_dir
+        self._source_work = OwnedSourceWork()
 
         # Event handlers
         self._on_data_update: Optional[Callable] = None
@@ -88,16 +90,20 @@ class DataManager:
 
     def on_data_update(self, callback: Callable) -> None:
         """Register callback for data updates."""
+        self._source_work.require_live()
         self._on_data_update = callback
 
     def on_data_gap(self, callback: Callable) -> None:
         """Register callback for data gaps."""
+        self._source_work.require_live()
         self._on_data_gap = callback
 
     def on_quality_check(self, callback: Callable) -> None:
         """Register callback for quality checks."""
+        self._source_work.require_live()
         self._on_quality_check = callback
 
+    @owned_source_operation
     async def get_data(
         self,
         symbol: str,
@@ -290,6 +296,7 @@ class DataManager:
 
             # Cache the data
             self.cache.put(symbol, timeframe, df)
+            self.cache.assert_writes_verified()
             logger.info(
                 f"[YFINANCE] {symbol} ({timeframe}): "
                 f"Fetched {len(df)} rows from yfinance, cached for {self.cache.ttl_seconds}s ({self.cache.ttl_seconds//86400} days)"
@@ -307,6 +314,7 @@ class DataManager:
             return df
 
         except Exception as e:
+            self._source_work.mark_failed()
             logger.error(f"Error fetching data for {symbol}/{timeframe}: {e}")
             # Return existing cached data if we have it, even if expired
             if existing_cached_df is not None and not existing_cached_df.empty:
@@ -314,6 +322,7 @@ class DataManager:
                 return existing_cached_df
             raise
 
+    @owned_source_operation
     async def add_real_time_bar(
         self,
         symbol: str,
@@ -360,6 +369,7 @@ class DataManager:
                 "bar": bar,
             })
 
+    @owned_source_operation
     async def get_merged_data(
         self,
         symbol: str,
@@ -396,6 +406,15 @@ class DataManager:
             merged = merged.sort_values("timestamp").reset_index(drop=True)
 
         return merged
+
+    def begin_close(self) -> None:
+        self._source_work.begin_close()
+
+    async def close(self, timeout_seconds: float) -> None:
+        await self._source_work.close(timeout_seconds)
+
+    def assert_closed(self) -> None:
+        self._source_work.assert_closed()
 
     async def _run_quality_checks(
         self,
@@ -571,6 +590,7 @@ class DataManager:
 
     def reset_metrics(self) -> None:
         """Reset metrics counters."""
+        self._source_work.require_live()
         self._total_fetches = 0
         self._cache_hits = 0
         self._data_gaps_detected = 0
