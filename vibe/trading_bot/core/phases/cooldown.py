@@ -438,21 +438,30 @@ class CooldownPhaseManager(BasePhase):
         if publisher is None:
             return
         try:
+            strict = self._is_azure_session()
             dashboard_store = getattr(self.orchestrator, "dashboard_store", None)
+            candidates = (
+                dashboard_store,
+                getattr(self.orchestrator, "dashboard_price_store", None),
+                getattr(self.orchestrator, "trade_store", None),
+            )
+            if strict:
+                candidates += (getattr(self.orchestrator, "operational_metrics_store", None),)
             source_stores = [
                 store
-                for store in (
-                    dashboard_store,
-                    getattr(self.orchestrator, "dashboard_price_store", None),
-                    getattr(self.orchestrator, "trade_store", None),
-                )
-                if store is not None and hasattr(store, "iter_publish_events")
+                for store in candidates
+                if store is not None and (strict or hasattr(store, "iter_publish_events"))
             ]
             if source_stores:
-                publisher.reconcile_sources(
-                    source_stores,
-                    get_market_now(self.market_scheduler).date().isoformat(),
-                )
+                if strict:
+                    publisher.reconcile_sources(
+                        source_stores, self.orchestrator.azure_runtime.identity.session,
+                        strict=True, retry_unchanged_dead_letter=False,
+                    )
+                else:
+                    publisher.reconcile_sources(
+                        source_stores, get_market_now(self.market_scheduler).date().isoformat(),
+                    )
             result = await publisher.flush_pending(timeout_seconds=30.0, max_batches=5)
             summary = publisher.publish_cooldown_summary()
             self.logger.info(

@@ -2246,6 +2246,33 @@ crediting complete snapshot coverage. Correction and exact validation remain
 pending; reporting/management scoped evidence does not clear this raw-source
 boundary.
 
+Coordinator review blocked the reporting boundary at `2344bbd`: the actual
+cooldown flush still used legacy source reconciliation before strict terminal
+finalization. Its independently reproduced effects were automatic publication
+of an unchanged dead-letter successor and fabrication of `trade:1` from a
+historical row whose trade/account identities were NULL. Later terminal checks
+could not undo those publication effects. This is a synthetic helper/destination/
+native-store reproduction, not a live incident.
+
+Azure reporting now reuses the all-before-any strict source validator with
+unchanged-dead-letter revival explicitly disabled. Supplied operational metrics
+join the existing trade/price/dashboard readers; present unsupported readers
+are refused, not silently omitted. Strict trade reconstruction preserves
+unidentified rows without allocating fabricated publication identities.
+Reconciliation receives the immutable original session date across midnight;
+all-history readers still preserve historical rows and their own timestamps.
+Legacy cooldown and explicit-maintenance retry defaults remain unchanged.
+Six actual cooldown/final-report, native TradeStore/outbox and Supabase-destination
+cases cover retained dead letters, legacy retry, NULL identities, malformed
+typed suffixes across two readers with zero enqueue/watermark/HTTP effects,
+sticky failure and retained-source/date/metric publication controls.
+Focused Windows publisher/report/cooldown checks passed 238 (46 warnings).
+The complete native CI runtime selector passed 1013/no skips (735 warnings),
+explicit exit 0. Exact-CI evidence and independent correction review remain pending.
+This does not clear the separate raw DailyFence, complete source/external-writer/
+snapshot, SDK-after-backup, private backup/receipt/controller, CAD/replay or
+operational gates. Nothing was deployed or started.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -2294,7 +2321,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; versioned evidence is preserved in canonical history. Publisher corrections297a203/b1f4236 and bounded admission-only/original-management stop1c6c0a3/0fdac56 are independently accepted. Reporting7870587/2344bbd retains original manager/work, joins actual thread/file/metric/outbox paths and rechecks broker before sealing;18 added cases include actual main returning to management for post-report exposure. Exact47676402310 passed261deployment/1007runtime, no skips, shell/Compose/full build-only image. Independent reporting review pending; original management/fence/E0 evidence is not complete-session/general recovery proof. Complete external-writer/source/snapshot coverage, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and bounded admission-only/original-management stop1c6c0a3/0fdac56 are independently accepted. Reporting7870587/2344bbd review is blocked by actual legacy reconciliation causing dead-letter revival and fabricated NULL trade identity. The correction uses strict all-before-any validation, no automatic unchanged-dead-letter retry, operational metrics and original session date; six actual source/outbox/destination/report controls added, Windows238/native1013 passed, native no skips/exit0. Exact CI and independent correction review pending. Raw DailyFence candidate authority, complete external-writer/source/snapshot coverage, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. Original management/fence/E0 evidence is not complete-session/general recovery proof. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

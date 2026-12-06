@@ -628,10 +628,16 @@ class RemoteDataPublisher:
             logger.warning("Reset %s stale dashboard publication claims", reset)
         return reset
 
-    def reconcile_sources(self, source_stores: Iterable[Any], trading_day: Any, *, strict: bool = False) -> int:
+    def reconcile_sources(
+        self, source_stores: Iterable[Any], trading_day: Any, *, strict: bool = False,
+        retry_unchanged_dead_letter: bool = True,
+    ) -> int:
         """Validate supplied readers before strict enqueue; counts are not delivery proof."""
         self._require_live()
-        return self._reconcile_sources(source_stores, trading_day, strict=strict)
+        return self._reconcile_sources(
+            source_stores, trading_day, strict=strict,
+            retry_unchanged_dead_letter=retry_unchanged_dead_letter,
+        )
 
     def _reconcile_sources(
         self, source_stores: Iterable[Any], trading_day: Any, *, strict: bool,
@@ -644,7 +650,8 @@ class RemoteDataPublisher:
                     continue
                 events = list(source_store.iter_publish_events(trading_day))
                 enqueued += self.outbox_store.enqueue_many(
-                    [event for event in events if isinstance(event, PublishOutboxEvent)]
+                    [event for event in events if isinstance(event, PublishOutboxEvent)],
+                    retry_unchanged_dead_letter=retry_unchanged_dead_letter,
                 )
             if enqueued:
                 self.wake_event.set()

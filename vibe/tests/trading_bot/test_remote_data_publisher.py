@@ -1184,6 +1184,194 @@ async def test_invalid_final_flush_limits_leave_original_publisher_live(tmp_path
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("azure", [True, False])
+async def test_cooldown_actual_trade_repair_preserves_azure_dead_letters_and_legacy_retry(
+    tmp_path, supabase_http, azure,
+):
+    from types import SimpleNamespace
+    from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+    from vibe.trading_bot.storage.trade_store import TradeStore
+
+    source = TradeStore(str(tmp_path / "trades.db"))
+    stamp = "2026-07-20T13:30:00+00:00"
+    conn = source._get_connection()
+    conn.execute(
+        """INSERT INTO trades(trade_id,account_id,symbol,side,quantity,entry_price,
+           entry_time,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)""",
+        ("known", "synthetic-account", "QQQ", "buy", 1, 100, stamp, stamp, stamp),
+    )
+    conn.commit()
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    original_event = list(source.iter_strict_publish_events("2026-07-20"))[0]
+    outbox.enqueue_event(original_event)
+    claim = outbox.claim_pending(1, "synthetic")[0]
+    outbox.mark_dead_letter(claim["event_id"], "retained failure", expected_payload_version=claim["payload_version"])
+    original, failures = outbox.get_event(original_event.event_id), outbox.get_failures()
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    session, response = supabase_http
+    response.json.side_effect = lambda **kwargs: [session.post.call_args.kwargs["json"]]
+    runtime = AzureSessionRuntime() if azure else None
+    if runtime is not None:
+        runtime.identity = SimpleNamespace(session="2026-07-20")
+    manager = CooldownPhaseManager(SimpleNamespace(
+        _testing_mode=True, azure_runtime=runtime, ruleset=None,
+        market_scheduler=SimpleNamespace(now=lambda: datetime(2026, 7, 21 if azure else 20, tzinfo=timezone.utc)),
+        config=SimpleNamespace(notifications=SimpleNamespace(discord_webhook_url=None)),
+        remote_data_publisher=publisher, trade_store=source,
+    ))
+    try:
+        if azure:
+            await manager.finalize_reports_for_stop(2)
+            assert outbox.get_event(original_event.event_id) == original
+            assert len(outbox.get_event_successors(original_event.event_id)) == 1
+            session.post.assert_not_called()
+        else:
+            await manager._flush_dashboard_publisher()
+            successor = outbox.get_event_successors(original_event.event_id)[-1]
+            assert successor["successor_version"] == 1 and successor["publication_version"] == 2
+            assert successor["status"] == "published"
+            session.post.assert_called_once()
+        assert outbox.get_failures() == failures
+        assert source.get_trade_by_id(1)["trade_id"] == "known"
+    finally:
+        await publisher.close(2)
+        source.close()
+        outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_azure_terminal_report_does_not_publish_fabricated_legacy_trade_identity(tmp_path, supabase_http):
+    from types import SimpleNamespace
+    from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+    from vibe.trading_bot.storage.trade_store import TradeStore
+
+    source = TradeStore(str(tmp_path / "trades.db"))
+    stamp = "2026-07-20T13:30:00+00:00"
+    conn = source._get_connection()
+    conn.execute(
+        """INSERT INTO trades(symbol,side,quantity,entry_price,entry_time,created_at,updated_at)
+           VALUES ('QQQ','buy',1,100,?,?,?)""", (stamp, stamp, stamp),
+    )
+    conn.commit()
+    original = source.get_trade_by_id(1)
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    runtime = AzureSessionRuntime()
+    runtime.identity = SimpleNamespace(session="2026-07-20")
+    manager = CooldownPhaseManager(SimpleNamespace(
+        _testing_mode=True, azure_runtime=runtime, ruleset=None,
+        market_scheduler=SimpleNamespace(now=lambda: datetime(2026, 7, 21, tzinfo=timezone.utc)),
+        config=SimpleNamespace(notifications=SimpleNamespace(discord_webhook_url=None)),
+        remote_data_publisher=publisher, trade_store=source,
+    ))
+    try:
+        await manager.finalize_reports_for_stop(2)
+        assert outbox.status_counts() == {} and outbox.get_event("trade:1") is None
+        assert source.get_trade_by_id(1) == original
+        assert source.unidentified_publication_rows() == 1
+        supabase_http[0].post.assert_not_called()
+    finally:
+        await publisher.close(2)
+        source.close()
+        outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_azure_terminal_report_repairs_retained_sources_with_original_session_after_midnight(tmp_path, supabase_http):
+    from types import SimpleNamespace
+    from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+    from vibe.trading_bot.storage.trade_store import TradeStore
+    from vibe.trading_bot.storage.metrics_store import MetricsStore
+
+    source = TradeStore(str(tmp_path / "trades.db"))
+    metrics = MetricsStore(str(tmp_path / "metrics.db"))
+    conn = source._get_connection()
+    for trade_id, day in (("original-session", 20), ("next-session", 21)):
+        stamp = f"2026-07-{day}T13:30:00+00:00"
+        conn.execute(
+            """INSERT INTO trades(trade_id,account_id,symbol,side,quantity,entry_price,
+               entry_time,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)""",
+            (trade_id, "synthetic-account", "QQQ", "buy", 1, 100, stamp, stamp, stamp),
+        )
+    conn.commit()
+    metrics.record_metric(
+        "trade", "commission", 1.25, {"execution_id": "retained"},
+        "2026-07-20T13:30:00+00:00", "retained:commission",
+    )
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    session, response = supabase_http
+    response.json.side_effect = lambda **kwargs: [session.post.call_args.kwargs["json"]]
+    runtime = AzureSessionRuntime()
+    runtime.identity = SimpleNamespace(session="2026-07-20")
+    supplied = SimpleNamespace(iter_publish_events=Mock(return_value=[]))
+    manager = CooldownPhaseManager(SimpleNamespace(
+        _testing_mode=True, azure_runtime=runtime, ruleset=None,
+        market_scheduler=SimpleNamespace(now=lambda: datetime(2026, 7, 21, tzinfo=timezone.utc)),
+        config=SimpleNamespace(notifications=SimpleNamespace(discord_webhook_url=None)),
+        remote_data_publisher=publisher, dashboard_store=supplied,
+        trade_store=source, operational_metrics_store=metrics,
+    ))
+    try:
+        await manager.finalize_reports_for_stop(2)
+        for event_id in ("trade:original-session", "trade:next-session", "metric:retained:commission"):
+            row = outbox.get_event(event_id)
+            assert row["status"] == "published" and row["publication_version"] == 1
+            outbox.get_publication_acknowledgement(event_id).require_event(row, "applied")
+        supplied.iter_publish_events.assert_called_once_with("2026-07-20")
+        assert outbox.get_event("trade:next-session")["original_event_timestamp"] == "2026-07-21T13:30:00+00:00"
+        assert session.post.call_count == 3
+    finally:
+        await publisher.close(2)
+        source.close()
+        metrics.close()
+        outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", [{"payload": None}, {"event_type": None}])
+async def test_azure_terminal_report_validates_typed_suffix_before_any_source_enqueue(
+    tmp_path, supabase_http, invalid,
+):
+    from types import SimpleNamespace
+    from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    runtime = AzureSessionRuntime()
+    runtime.identity = SimpleNamespace(session="2026-07-20")
+    source = SimpleNamespace(iter_publish_events=lambda day: [_event("trade:valid-prefix")])
+    malformed = SimpleNamespace(iter_publish_events=lambda day: [
+        replace(_event("trade:invalid-suffix"), **invalid),
+    ])
+    manager = CooldownPhaseManager(SimpleNamespace(
+        _testing_mode=True, azure_runtime=runtime, ruleset=None,
+        market_scheduler=SimpleNamespace(now=lambda: datetime(2026, 7, 21, tzinfo=timezone.utc)),
+        config=SimpleNamespace(notifications=SimpleNamespace(discord_webhook_url=None)),
+        remote_data_publisher=publisher, dashboard_store=source, operational_metrics_store=malformed,
+    ))
+    try:
+        with pytest.raises(RuntimeError, match="Retained data source failed"):
+            await manager.finalize_reports_for_stop(2)
+        retained = manager._finalize_task
+        with pytest.raises(RuntimeError, match="Retained data source failed"):
+            await manager.finalize_reports_for_stop(2)
+        assert manager._finalize_task is retained and publisher._producer_failed
+        assert outbox.status_counts() == {} and not publisher.wake_event.is_set()
+        for table in ("publication_version_watermarks", "publication_ledger"):
+            assert outbox._get_connection().execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+        supabase_http[0].post.assert_not_called()
+        with pytest.raises(RuntimeError, match="publisher worker failed"):
+            await publisher.close(2)
+    finally:
+        outbox.close()
+
+
+@pytest.mark.asyncio
 async def test_final_source_repair_does_not_automatically_revive_unchanged_dead_letter(tmp_path):
     outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
     event = _event()

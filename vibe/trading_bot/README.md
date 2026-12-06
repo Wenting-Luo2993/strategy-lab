@@ -424,8 +424,14 @@ Direct cleanup repeats that preflight/report join/recheck before runtime sealing
 Caller cancellation/timeout retains the same report finalizer; cancelled,
 failed or self-joining work cannot earn closure. Azure file/metric/flush/retention
 writer failures are explicit and sticky; logged legacy optional-report behavior
-is preserved. The report uses the immutable Azure session date even across
-midnight, and keeps unsupported CAD replay errors rather than running a USD
+is preserved. Azure report flush validates every supplied typed source before
+any enqueue, uses strict retained trade identities and includes operational
+metrics. It never automatically revives unchanged dead letters or fabricates
+identities for unidentified historical trades. Source repair receives the
+immutable original session date; all-history readers retain their historical
+timestamps rather than relabelling rows. Legacy cooldown and explicit maintenance
+retry defaults are unchanged. The report uses the immutable Azure session date
+even across midnight, and keeps unsupported CAD replay errors rather than running a USD
 simulation. Joined, missing/unavailable reports and publication/source coverage
 remain separate: report joining proves neither parity completeness nor delivery,
 latest-final-projection coverage or a consistent recovery snapshot.
