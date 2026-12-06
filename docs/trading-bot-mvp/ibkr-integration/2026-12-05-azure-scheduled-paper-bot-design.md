@@ -1760,12 +1760,24 @@ Affected Windows checks passed 310, with 50 explicit native-only skips and
 native pytest exit 0. An earlier invocation printed the same passing count but
 returned PowerShell wrapper exit 1 while exposing native warning stderr;
 the repeated invocation merged streams inside WSL without suppressing warnings
-and explicitly preserved the native exit code. Exact-revision CI remains
-pending; this correction is not yet reviewed acceptance of the complete lifecycle.
+and explicitly preserved the native exit code. Exact first-stop correction
+`76780ccd8ca6515cbc224f298dd13aafb1596638` passed
+[run 47655015564](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47655015564):
+261 deployment/723 runtime, no skips (one/19 warnings), shell syntax,
+ShellCheck, dummy-secret Compose and the full build-only runtime image.
+The offline image ID was
+`sha256:09d6315ce9d0a37b47cffe92ced2c3ace99572b0909f4044e3404ac0c68533a8`,
+not a deployed registry manifest; no trading container was started.
+This correction awaits scoped review, not acceptance of the complete lifecycle.
 All-writer/source coverage, final strict publication drain, consistent private
 backup, stop/failure-management policy and Gateway/receipt/controller work
 remain unfinished. No main promotion, resource/private/source/broker/host action,
 valuation/replay waiver or arming approval is implied.
+Subsequent writer-boundary tracing identified a separate fresh journal-readback
+gap: its new read-only SQLite candidate did not install the actual-file authority
+check used by retained writable connections. Two native restored-root/file
+candidate cases failed against `76780cc`; that narrower readback correction is
+under validation and remains separate from first-stop binding acceptance.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -1815,7 +1827,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; detailed versioned evidence is preserved in canonical history. Cold-start rejection, reconnect revocation and management-only recovery preserve E0/journal/fence and protection without cancellation/rebasing/readmission. Typed-source correction passed exact run47647468104 at801ad2e:261deployment/627runtime. Partial application/CLI/API ownership and real publisher call passed exact run47650824401 ate074a65:261deployment/699runtime, no skips/full build-only image; independently scoped acceptance excludes all-writer/delivery/receipt proof. Owning IB terminal/final execution projection linkage passed exact run47652120809 at078fcb23:261deployment/705runtime, no skips/full build-only image, but acceptance remains pending first-stop ownership correction. That correction now freezes runtime/broker/exchange/guard/account/client/providers before the main-body barrier and rejects changed or unsupported owning/foreign providers before any generic disconnect; Windows310passed/50native-only skips, final exact-revision CI pending. Legacy publication identities remain unverified; pending final projections and publisher joining are not delivery. Local WSL deployment failures remain recorded, not masked. All-writer/source completeness, strict final publication drain, consistent WAL/SHM/private backup, nonflat/failure-management policy, Gateway/ordered receipt and launcher/controller remain unfinished. CAD admission/loss flattening remains uncommissioned; full mixed-currency replay unaccepted/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; detailed versioned evidence is preserved in canonical history. Cold-start rejection, reconnect revocation and management-only recovery preserve E0/journal/fence and protection without cancellation/rebasing/readmission. Partial application/CLI/API ownership and real publisher call passed exact run47650824401 ate074a65:261deployment/699runtime, independently scoped acceptance excludes all-writer/delivery/receipt proof. Owning IB terminal/final execution projection linkage passed exact run47652120809 at078fcb23:261deployment/705runtime, with first-stop correction subsequently passing exact run47655015564 at76780cc:261deployment/723runtime, no skips/full build-only image. First-stop classification/runtime/broker/exchange/guard/account/client/provider identities now freeze before the main-body barrier; changed or unsupported owning/foreign providers fail before any generic disconnect. Windows310passed/50native-only skips and local native723passed/no skips/exit0; scoped review remains pending. Separate restored-path read-only journal candidate correction is under validation. Legacy publication identities remain unverified; pending final projections and publisher joining are not delivery. Local WSL deployment failures remain recorded, not masked. All-writer/source completeness, strict final publication drain, consistent WAL/SHM/private backup, nonflat/failure-management policy, Gateway/ordered receipt and launcher/controller remain unfinished. CAD admission/loss flattening remains uncommissioned; full mixed-currency replay unaccepted/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
