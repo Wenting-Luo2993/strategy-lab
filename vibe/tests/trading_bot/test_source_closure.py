@@ -653,8 +653,9 @@ async def test_indicator_inventory_retains_initial_and_written_files_without_dec
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native retained indicator inventory provenance")
 @pytest.mark.parametrize("change", ["identical", "different", "missing", "same_inode"])
+@pytest.mark.parametrize("operation", ["close", "load", "save"])
 async def test_indicator_inventory_refuses_changed_owned_io_and_keeps_failure_after_restoration(
-    recovered_indicator_source, tmp_path, change,
+    recovered_indicator_source, tmp_path, change, operation,
 ):
     fixture = recovered_indicator_source
     source = fixture.source
@@ -672,9 +673,14 @@ async def test_indicator_inventory_refuses_changed_owned_io_and_keeps_failure_af
         fixture.path.rename(displaced)
         if change != "missing":
             durable_files.atomic_write_durable(
-                fixture.path, raw if change == "identical" else b"foreign retained candidate",
+                fixture.path, raw if change == "identical" else pickle.dumps(
+                    IndicatorState("ema", {"length": 3}, "QQQ", "5m"),
+                ),
             )
     history = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    if operation != "close":
+        with pytest.raises(RuntimeError, match="failed"):
+            source.load("retained") if operation == "load" else source.save("retained", fixture.state)
     with pytest.raises(RuntimeError, match="source failed"):
         await source.close(1)
     assert source._file_inventory is None and source._work_owner._failed and not source._handles_closed

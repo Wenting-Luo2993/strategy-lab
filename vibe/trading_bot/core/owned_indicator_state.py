@@ -10,14 +10,14 @@ import re
 import stat
 import threading
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from vibe.common.indicators.engine import IndicatorState
 from vibe.trading_bot.core.durable_files import (
     DurableFileBinding, DurableFileError, DurableFileReadback, _require_directory, _signature,
-    atomic_write_durable_evidence, read_regular_file, read_regular_file_evidence,
+    atomic_write_durable_evidence, read_regular_file_evidence,
 )
 from vibe.trading_bot.data.owned_work import OwnedSourceWork
 from vibe.trading_bot.core.recovery_sets import MAX_COMPONENTS
@@ -188,12 +188,31 @@ class OwnedIndicatorStateStore:
     def _binding(self, key: str) -> DurableFileBinding:
         _require_state_key(key)
         root_fd, root_identity, parent_fd, parent_identity = self._authority
+        signature = None if self._recovery_owner is None else self._recovery_owner.signature(key)
+        previous = self._file_records_owner.get(key)
+        if self._recovery_owner is not None and previous is not None:
+            if type(previous) is not DurableFileReadback:
+                raise DurableFileError("Original indicator file evidence required")
+            signature = previous.signature
         return DurableFileBinding(
             self._directory_owner / f"{key}.pkl", self._directory_owner.parent,
             root_fd, root_identity, parent_fd, parent_identity,
-            None if self._recovery_owner is None else self._recovery_owner.signature(key),
+            signature,
             self._expected_uid,
         )
+
+    def _read_evidence(self, key: str, binding: DurableFileBinding) -> DurableFileReadback:
+        evidence = read_regular_file_evidence(
+            binding.path, file_binding=binding, forbidden_write_bits=0o022,
+            initial=self._recovery_owner is not None,
+        )
+        previous = self._file_records_owner.get(key)
+        if (
+            self._recovery_owner is not None and previous is not None
+            and evidence.content_sha256 != previous.content_sha256
+        ):
+            raise DurableFileError("Indicator file disagrees with its owned IO")
+        return evidence
 
     @contextmanager
     def _operation(self):
@@ -217,11 +236,12 @@ class OwnedIndicatorStateStore:
                 self._calls -= 1
 
     def load(self, key: str) -> IndicatorState | None:
-        binding = self._binding(key)
+        _require_state_key(key)
         with self._operation():
             try:
+                binding = self._binding(key)
                 binding.require_current(binding.path)
-                initial = self._recovery_owner is not None and key not in self._verified_keys_owner
+                initial = self._recovery_owner is not None
                 try:
                     os.stat(binding.path.name, dir_fd=binding.parent_descriptor, follow_symlinks=False)
                 except FileNotFoundError:
@@ -230,9 +250,7 @@ class OwnedIndicatorStateStore:
                     return None
                 if initial and binding.initial_signature is None:
                     raise DurableFileError("Unadopted indicator history cannot be loaded")
-                evidence = read_regular_file_evidence(
-                    binding.path, file_binding=binding, forbidden_write_bits=0o022, initial=initial,
-                )
+                evidence = self._read_evidence(key, binding)
                 state = pickle.loads(evidence.data)
                 if type(state) is not IndicatorState:
                     raise ValueError("Unsupported indicator state")
@@ -249,10 +267,11 @@ class OwnedIndicatorStateStore:
     def save(self, key: str, state: IndicatorState) -> None:
         if type(state) is not IndicatorState:
             raise ValueError("Unsupported indicator state")
-        binding = self._binding(key)
+        _require_state_key(key)
         with self._operation():
             try:
-                if self._recovery_owner is not None and key not in self._verified_keys_owner:
+                binding = self._binding(key)
+                if self._recovery_owner is not None:
                     try:
                         os.stat(binding.path.name, dir_fd=binding.parent_descriptor, follow_symlinks=False)
                     except FileNotFoundError:
@@ -261,9 +280,7 @@ class OwnedIndicatorStateStore:
                     else:
                         if binding.initial_signature is None:
                             raise DurableFileError("Unadopted indicator history cannot be overwritten")
-                        read_regular_file(
-                            binding.path, file_binding=binding, forbidden_write_bits=0o022, initial=True,
-                        )
+                        self._read_evidence(key, binding)
                 raw = pickle.dumps(state)
                 evidence = atomic_write_durable_evidence(binding.path, raw, file_binding=binding)
                 self._verified_keys_owner.add(key)
@@ -352,16 +369,7 @@ class OwnedIndicatorStateStore:
                     records.append((name, ("unsupported_unverified", _signature(row), None)))
                     continue
                 binding = self._binding(key)
-                previous = self._file_records_owner[key]
-                if previous is not None:
-                    if type(previous) is not DurableFileReadback:
-                        raise DurableFileError("Original indicator file evidence required")
-                    binding = replace(binding, initial_signature=previous.signature)
-                evidence = read_regular_file_evidence(
-                    binding.path, file_binding=binding, forbidden_write_bits=0o022, initial=True,
-                )
-                if previous is not None and evidence.content_sha256 != previous.content_sha256:
-                    raise DurableFileError("Indicator file disagrees with its owned IO")
+                evidence = self._read_evidence(key, binding)
                 records.append((name, ("local_only", evidence.signature, evidence.content_sha256)))
             if any(f"{key}.pkl" not in names for key in self._file_records_owner):
                 raise DurableFileError("Known indicator inventory file is missing")

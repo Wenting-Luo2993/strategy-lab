@@ -3061,6 +3061,25 @@ completed successfully at full revision
 ShellCheck, dummy-secret Compose validation and the full build-only image passed:
 `sha256:34446ae63472c4124f73cf6c2a89a48b3c54944874cdd3623ed7c3f9581bb80f`.
 No image was started. Independent bounded inventory review remains pending.
+That review was explicitly held after a coupled known-IO continuity diagnostic.
+On the actual committed `95de428` implementation, eight new native load/save
+controls fail the expected refusal: after an owned save, equal/different valid
+pickle replacements, missing known history and observable same-inode mutation
+can refresh load evidence or be overwritten by save before inventory runs.
+These are actual committed backend/fixture calls with only new test parameters;
+not a hybrid constructor or whole original-head/application execution.
+
+The correction validates recovered sources' prior known signature/hash before
+every later read/decode or save/overwrite, not only the initial call or final
+inventory. It retains original known evidence across refusal, distinguishes
+new absent keys from missing known history and leaves constructor-only unbound
+defaults unchanged. All eight native controls now pass with original/foreign
+history and sticky restoration intact. Final native source/bootstrap/logging/
+shared-indicator plus 33 existing durable helpers passes 358/no skips
+(331 warnings); Windows passes 186/139 native-only skips (233 warnings).
+There are eight new pre-IO controls beyond the original 14 inventory cases,
+not 358 new tests. Corrected exact committed CI/build and bounded review remain
+pending; the earlier green CI does not cover this correction.
 This is within-join known indicator-file inventory, not subsequent snapshot-time
 immutability, latest projection, complete external reader/writer/source/sidecar
 coverage or a consistent snapshot producer. Recovered logging/cache/deployment/
@@ -3115,7 +3134,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior root/risk/indicator/logging acceptances preserved. Initial recovered-indicator stage007078def4f24c4154936d67f0ea57d6171ea814 independently accepted: parent16 exact native helper cases and8 prior-method failures with new constructor retained, not a whole old-head/application baseline; exact47711018443 success280 deployment/1246 runtime/no skips. New within-join indicator inventory95de428699b847afbee0ec1e9930b4c7e0dcca16 adds14 native cases; final350 native/no skips includes33 existing durable helpers, Windows186/131 native-only skips. Exact47713241203 success280 deployment/1260 runtime/no skips and full build-only image recorded; independent bounded inventory review pending. Unknown indicator entries and unbound mode remain explicitly unverified; no snapshot-time immutability or latest-projection credit. Recovered logging/cache/deployment/Gateway and external sources remain unverified. Historical incompatible deployment252/18, indicator stalled/124, recovery EISDIR and logging guard diagnostics remain separate. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior root/risk/indicator/logging acceptances preserved. Initial recovered-indicator007078de independently accepted with16 parent native controls/8 hybrid prior-method failures and exact47711018443 success280/1246/no skips. Inventory95de428 has exact47713241203 success280/1260/no skips, but review was held after8 actual committed pre-IO refusal controls failed: later load/save could refresh or overwrite changed known files. Correction validates prior signature/hash before every recovered load/save; final358 native/no skips includes33 existing durable helpers, Windows186/139 native-only skips.8 new pre-IO controls beyond14 inventory cases; corrected exact CI/re-review pending. Unknown indicator entries/unbound mode and snapshot-time immutability/latest projection remain unverified. Recovered logging/cache/deployment/Gateway and external sources remain unverified. Historical incompatible deployment252/18, indicator stalled/124, recovery EISDIR and logging guard diagnostics remain separate. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

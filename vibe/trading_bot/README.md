@@ -614,6 +614,10 @@ handles before disposal. It matches known files against recovered or owned-IO
 signatures/hashes, rechecks earlier candidates and directory membership, and
 never decodes unknown history. Unknown entries remain `unsupported_unverified`;
 known indicator files are `local_only`, not publication acknowledgements.
+For explicitly recovered sources, later loads and saves also validate the prior
+known record before decoding or overwriting. They cannot refresh evidence from
+a replacement or silently recreate a missing known file; only new absent keys
+may seed. Constructor-only unbound behavior remains unchanged.
 Timeout/caller cancellation retains that original worker/join; it grants no
 state-write authority. Original source/application ownership is checked while
 joining and before disposal; failure remains sticky after restoration.
