@@ -3068,6 +3068,13 @@ pickle replacements, missing known history and observable same-inode mutation
 can refresh load evidence or be overwritten by save before inventory runs.
 These are actual committed backend/fixture calls with only new test parameters;
 not a hybrid constructor or whole original-head/application execution.
+The coordinator independently reproduced all eight failures on the actual
+committed source. Seven subsequently complete actual close/assertion and
+native-bound `local_only` inventory with refreshed/normalized evidence; only
+the missing-load case returns `None` and later inventory refuses. This confirms
+false record-chain credit, not only missing early error. Its independent
+10 original native inventory and 33 actual durable-helper passes are separate
+from those eight intentional failures and the read/exact-CI application cases.
 
 The correction validates recovered sources' prior known signature/hash before
 every later read/decode or save/overwrite, not only the initial call or final
@@ -3078,13 +3085,36 @@ history and sticky restoration intact. Final native source/bootstrap/logging/
 shared-indicator plus 33 existing durable helpers passes 358/no skips
 (331 warnings); Windows passes 186/139 native-only skips (233 warnings).
 There are eight new pre-IO controls beyond the original 14 inventory cases,
-not 358 new tests. Corrected exact committed CI/build and bounded review remain
-pending; the earlier green CI does not cover this correction.
+not 358 new tests. Corrected exact
+[CI47714468892](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47714468892)
+completed successfully at full revision
+`067c25e2b86c5cbc3ffb6e04491a72345c8f0069`: 280 deployment checks/
+1 warning and 1268 runtime checks/34 warnings, no skips. Shell syntax,
+ShellCheck, dummy-secret Compose and the full build-only image passed:
+`sha256:5491e8d4e523766eceb6e8ae61ade158f86057e305817d90ca40049879502c8e`.
+No image was started. Independent bounded correction review remains pending;
+the earlier green CI does not cover this correction.
 This is within-join known indicator-file inventory, not subsequent snapshot-time
 immutability, latest projection, complete external reader/writer/source/sidecar
 coverage or a consistent snapshot producer. Recovered logging/cache/deployment/
 Gateway inventory, private bot/Gateway backup before SDK, receipts/controller,
 CAD/replay and every operational gate remain unfinished. No operational action.
+
+The next logging-parent diagnostic remains outside the reviewed indicator
+revision. Against the actual committed logging/source/work implementation,
+interpose only the original filename's real native open: temporarily rename the
+original parent aside, open an identical-byte foreign parent's candidate, then
+restore both trees. Construction remembers that foreign descriptor; a real
+handler write reaches the foreign tree while original history remains intact.
+Actual source close/assertion then succeeds without sticky failure and closes
+that descriptor with native EBADF. The original-parent positive writes its
+correct named file and joins normally. Both controls use synthetic native files,
+actual open/write/flush/close and original routes; temporary trees/handles/routes
+were cleaned. This is a constructor/namespace ownership gap, not an executed
+whole bootstrap/application/SDK failure or arbitrary-tamper certification.
+Current logging still uses pathname directory creation/open/rotation; recovered
+namespace/permissions/durability/inventory remain unverified and this diagnostic
+has not been corrected. No broker/source/host/resource/private action.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -3134,7 +3164,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior root/risk/indicator/logging acceptances preserved. Initial recovered-indicator007078de independently accepted with16 parent native controls/8 hybrid prior-method failures and exact47711018443 success280/1246/no skips. Inventory95de428 has exact47713241203 success280/1260/no skips, but review was held after8 actual committed pre-IO refusal controls failed: later load/save could refresh or overwrite changed known files. Correction validates prior signature/hash before every recovered load/save; final358 native/no skips includes33 existing durable helpers, Windows186/139 native-only skips.8 new pre-IO controls beyond14 inventory cases; corrected exact CI/re-review pending. Unknown indicator entries/unbound mode and snapshot-time immutability/latest projection remain unverified. Recovered logging/cache/deployment/Gateway and external sources remain unverified. Historical incompatible deployment252/18, indicator stalled/124, recovery EISDIR and logging guard diagnostics remain separate. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior root/risk/indicator/logging acceptances preserved. Initial recovered-indicator007078de independently accepted with16 parent native controls/8 hybrid prior-method failures and exact47711018443 success280/1246/no skips. Inventory95de428 has exact47713241203 success280/1260/no skips, but review was held after8 actual committed pre-IO refusal failures; parent confirms7 then falsely grant native-bound inventory, while missing load returnsNone and later refuses. Correction067c25e2b86c5cbc3ffb6e04491a72345c8f0069 validates prior signature/hash before every recovered load/save; final358 native/no skips includes33 existing durable helpers, Windows186/139 native-only skips.8 new pre-IO controls beyond14 inventory cases; exact47714468892 success280/1268/no skips/full build-only image recorded; independent bounded correction review pending. Unknown indicator entries/unbound mode and snapshot-time immutability/latest projection remain unverified. Separate actual native logging-parent candidate diagnostic grants foreign-tree write/closure without failure; original-parent positive passes, not a whole application failure; logging correction remains unfinished. Recovered logging/cache/deployment/Gateway and external sources remain unverified. Historical incompatible deployment252/18, indicator stalled/124, recovery EISDIR and logging guard diagnostics remain separate. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
