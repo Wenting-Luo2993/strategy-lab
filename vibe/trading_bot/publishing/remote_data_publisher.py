@@ -28,8 +28,8 @@ class PublishOutcome(str, Enum):
 class RemotePublishDestination(Protocol):
     """Remote write destination used by RemoteDataPublisher."""
 
-    async def publish(self, event: Dict[str, Any]) -> PublishOutcome:
-        """Publish one claimed outbox event or raise on transport failure."""
+    async def publish(self, event: Dict[str, Any]) -> Optional[PublishOutcome]:
+        """Publish one claimed event; None is the legacy custom success contract."""
         ...
 
 
@@ -138,7 +138,13 @@ class SupabaseRestDestination:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             aggregate_type = event["aggregate_type"]
             if aggregate_type == "equity_snapshot_delete":
-                snapshot_ids = [str(item) for item in event["payload"].get("snapshot_ids", [])]
+                snapshot_ids = event["payload"].get("snapshot_ids")
+                if not isinstance(snapshot_ids, list) or any(
+                    not isinstance(item, str) or not item or any(char in item for char in ',()"\\')
+                    or any(ord(char) < 32 or ord(char) == 127 for char in item)
+                    for item in snapshot_ids
+                ):
+                    raise RuntimeError("Supabase retention deletion requires explicit valid snapshot identities")
                 if not snapshot_ids:
                     return PublishOutcome.APPLIED
                 endpoint = f"{self.url}/rest/v1/equity_snapshots"
@@ -151,20 +157,47 @@ class SupabaseRestDestination:
                 table = self.TABLE_BY_AGGREGATE[aggregate_type]
                 on_conflict = self.CONFLICT_BY_AGGREGATE[aggregate_type]
                 payload = self._payload_for_aggregate(aggregate_type, event["payload"])
-                payload["publication_version"] = int(
-                    event.get("publication_version") or 1
-                )
+                version = event.get("publication_version", 1)
+                if type(version) is not int or not 0 < version <= 9223372036854775807:
+                    raise RuntimeError("Supabase publication requires a positive bigint version")
+                payload["publication_version"] = version
+                identity_columns = on_conflict.split(",")
+                if any(
+                    not isinstance(payload.get(column), str) or not payload[column]
+                    for column in identity_columns
+                ):
+                    raise RuntimeError("Supabase publication conflict identity is missing")
+                expected_identity = {column: payload[column] for column in identity_columns}
                 endpoint = f"{self.url}/rest/v1/{table}?on_conflict={on_conflict}"
                 request = session.post(endpoint, json=payload, headers=headers)
             async with request as response:
                 if 200 <= response.status < 300:
                     if aggregate_type == "equity_snapshot_delete":
+                        await self._require_deleted(session, endpoint, headers, snapshot_ids)
                         return PublishOutcome.APPLIED
-                    rows = await response.json(content_type=None)
-                    expected_version = int(payload["publication_version"])
-                    return self._upsert_outcome(rows, expected_version)
-                body = await response.text()
-                raise RuntimeError(f"Supabase publish failed: status={response.status} body={body}")
+                    rows = await self._acknowledgement_rows(response)
+                    return self._upsert_outcome(rows, version, expected_identity)
+                raise RuntimeError(f"Supabase publish failed: status={response.status}")
+
+    @staticmethod
+    async def _acknowledgement_rows(response: Any) -> Any:
+        try:
+            return await response.json(content_type=None)
+        except (ValueError, TypeError):
+            raise RuntimeError("Supabase acknowledgement could not be decoded") from None
+
+    async def _require_deleted(
+        self, session: Any, endpoint: str, headers: Dict[str, str], snapshot_ids: list[str],
+    ) -> None:
+        async with session.get(
+            endpoint, headers={**headers, "Cache-Control": "no-cache"},
+            params={"select": "snapshot_id", "snapshot_id": f"in.({','.join(snapshot_ids)})", "limit": "1"},
+        ) as response:
+            if not 200 <= response.status < 300:
+                raise RuntimeError(f"Supabase deletion readback failed: status={response.status}")
+            rows = await self._acknowledgement_rows(response)
+            if not isinstance(rows, list) or rows:
+                raise RuntimeError("Supabase deletion readback did not confirm absence")
 
     def _payload_for_aggregate(self, aggregate_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         columns = self.PAYLOAD_COLUMNS_BY_AGGREGATE.get(aggregate_type)
@@ -177,14 +210,31 @@ class SupabaseRestDestination:
         return filtered
 
     @staticmethod
-    def _upsert_outcome(rows: Any, expected_version: int) -> PublishOutcome:
-        returned_version = (
-            int(rows[0]["publication_version"])
-            if isinstance(rows, list)
-            and rows
-            and rows[0].get("publication_version") is not None
-            else None
-        )
+    def _upsert_outcome(
+        rows: Any, expected_version: int, expected_identity: Dict[str, Any],
+    ) -> PublishOutcome:
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            raise RuntimeError("Supabase acknowledgement must contain exactly one row")
+        row = rows[0]
+        returned_version = row.get("publication_version")
+        if type(returned_version) is not int or not 0 < returned_version <= 9223372036854775807:
+            raise RuntimeError("Supabase acknowledgement publication version is invalid")
+        if not expected_identity or any(column not in row for column in expected_identity):
+            raise RuntimeError("Supabase acknowledgement conflict identity is incomplete")
+        for column, expected in expected_identity.items():
+            returned = row[column]
+            if column == "bar_start" and returned != expected:
+                try:
+                    wanted_time = datetime.fromisoformat(expected.replace("Z", "+00:00"))
+                    returned_time = datetime.fromisoformat(returned.replace("Z", "+00:00"))
+                except (AttributeError, TypeError, ValueError):
+                    raise RuntimeError("Supabase acknowledgement timestamp identity is invalid") from None
+                if wanted_time.tzinfo is None or returned_time.tzinfo is None or wanted_time != returned_time:
+                    raise RuntimeError("Supabase acknowledgement conflict identity does not match")
+            elif type(returned) is not type(expected) or returned != expected:
+                raise RuntimeError("Supabase acknowledgement conflict identity does not match")
+        if returned_version < expected_version:
+            raise RuntimeError("Supabase acknowledgement publication version is older than the submitted version")
         return (
             PublishOutcome.APPLIED
             if returned_version == expected_version
@@ -388,6 +438,8 @@ class RemoteDataPublisher:
                     # Backward-compatible custom destinations historically
                     # returned None on success. Supabase always returns an
                     # explicit fenced outcome.
+                    if outcome is not None and not isinstance(outcome, PublishOutcome):
+                        raise RuntimeError("Destination returned an unsupported publication outcome")
                     if outcome == PublishOutcome.STALE_REJECTED:
                         marked = self.outbox_store.mark_stale_rejected(
                             event["event_id"],

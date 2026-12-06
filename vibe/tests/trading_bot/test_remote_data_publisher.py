@@ -4,6 +4,7 @@ import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 
@@ -52,6 +53,29 @@ def _event(event_id: str = "trade:1", next_retry_at: datetime | None = None) -> 
         original_event_timestamp=event_time,
         next_retry_at=next_retry_at or event_time,
     )
+
+
+def _http_response(rows, status=200):
+    response = MagicMock()
+    response.status = status
+    response.json = AsyncMock(return_value=rows)
+    response.text = AsyncMock(return_value="synthetic-private-response")
+    response.__aenter__.return_value = response
+    return response
+
+
+@pytest.fixture
+def supabase_http(monkeypatch):
+    import aiohttp
+
+    session = MagicMock()
+    session.__aenter__.return_value = session
+    response = _http_response([])
+    session.post.return_value = response
+    session.delete.return_value = response
+    session.get.return_value = response
+    monkeypatch.setattr(aiohttp, "ClientSession", Mock(return_value=session))
+    return session, response
 
 
 def test_supabase_destination_filters_non_schema_metadata_for_snapshots():
@@ -147,17 +171,244 @@ def test_outbox_store_indexes_publication_ledger_identity(tmp_path):
 
 def test_supabase_destination_distinguishes_applied_from_stale_fenced_rows():
     assert SupabaseRestDestination._upsert_outcome(
-        [{"publication_version": 7}],
-        7,
+        [{"publication_version": 7, "trade_id": "1"}],
+        7, {"trade_id": "1"},
     ) == PublishOutcome.APPLIED
     assert SupabaseRestDestination._upsert_outcome(
-        [{"publication_version": 8}],
-        7,
+        [{"publication_version": 8, "trade_id": "1"}],
+        7, {"trade_id": "1"},
     ) == PublishOutcome.STALE_REJECTED
+    with pytest.raises(RuntimeError, match="exactly one row"):
+        SupabaseRestDestination._upsert_outcome([], 7, {"trade_id": "1"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rows", [
+    [], None, {}, [None], [{"trade_id": "1"}],
+    [{"trade_id": "1", "publication_version": True}],
+    [{"trade_id": "1", "publication_version": 1.5}],
+    [{"trade_id": "1", "publication_version": "1"}],
+    [{"trade_id": "1", "publication_version": 0}],
+    [{"trade_id": "synthetic-private-other", "publication_version": 1}],
+    [{"publication_version": 1}],
+    [{"trade_id": "1", "publication_version": 1}] * 2,
+])
+async def test_invalid_supabase_ack_is_retryable_not_stale_or_published(tmp_path, supabase_http, rows):
+    session, response = supabase_http
+    response.json.return_value = rows
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    destination = SupabaseRestDestination("https://example.supabase.co", "synthetic-key")
+    publisher = RemoteDataPublisher(outbox, destination)
+    result = await publisher.flush_pending(5, 1)
+    assert result.failed == 1 and result.published == result.stale_rejected == 0
+    row = outbox.get_event("trade:1")
+    assert row["status"] == "failed" and not outbox.is_published("trade:1")
+    assert len(outbox.get_failures("trade:1")) == 1
+    assert "synthetic-private" not in row["last_error"]
+    assert session.post.call_count == 1
+    await publisher.close(1)
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version,payload", [
+    (None, {"trade_id": "1"}), (True, {"trade_id": "1"}), (0, {"trade_id": "1"}), (1, {}),
+])
+async def test_supabase_upsert_rejects_invalid_version_or_missing_scope_before_request(
+    supabase_http, version, payload,
+):
+    session, _ = supabase_http
+    destination = SupabaseRestDestination("https://example.supabase.co", "synthetic-key")
+    with pytest.raises(RuntimeError, match="requires|conflict"):
+        await destination.publish({
+            "aggregate_type": "trade", "payload": payload, "publication_version": version,
+        })
+    session.post.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version,expected_status", [(1, "published"), (2, "superseded")])
+async def test_supabase_ack_checks_claim_identity_and_remote_version(
+    tmp_path, supabase_http, version, expected_status,
+):
+    session, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": version}]
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    destination = SupabaseRestDestination("https://example.supabase.co", "synthetic-key")
+    result = await RemoteDataPublisher(outbox, destination).flush_pending(5, 1)
+    assert outbox.get_event("trade:1")["status"] == expected_status
+    assert result.failed == 0
+    assert result.published == int(version == 1)
+    assert result.stale_rejected == int(version == 2)
+    assert session.post.call_args.kwargs["json"]["publication_version"] == 1
+    outbox.close()
+
+
+def test_supabase_older_row_is_not_a_verified_newer_version_fence():
+    with pytest.raises(RuntimeError, match="older than"):
+        SupabaseRestDestination._upsert_outcome(
+            [{"trade_id": "1", "publication_version": 6}], 7, {"trade_id": "1"},
+        )
+
+
+@pytest.mark.parametrize("returned", ["2026-07-20T13:30:00+00:00", "2026-07-20T09:30:00-04:00"])
+def test_supabase_price_bar_ack_accepts_equivalent_aware_timestamp_identity(returned):
+    identity = {"symbol": "QQQ", "timeframe": "5m", "bar_start": "2026-07-20T13:30:00Z"}
     assert SupabaseRestDestination._upsert_outcome(
-        [],
-        7,
-    ) == PublishOutcome.STALE_REJECTED
+        [{**identity, "bar_start": returned, "publication_version": 1}], 1, identity,
+    ) == PublishOutcome.APPLIED
+
+
+@pytest.mark.parametrize("returned", ["2026-07-20T13:35:00Z", "2026-07-20T13:30:00", None])
+def test_supabase_price_bar_ack_does_not_guess_wrong_or_naive_identity(returned):
+    identity = {"symbol": "QQQ", "timeframe": "5m", "bar_start": "2026-07-20T13:30:00Z"}
+    with pytest.raises(RuntimeError, match="identity"):
+        SupabaseRestDestination._upsert_outcome(
+            [{**identity, "bar_start": returned, "publication_version": 1}], 1, identity,
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["http", "decode"])
+async def test_supabase_failure_does_not_persist_private_response_body(tmp_path, supabase_http, failure):
+    _, response = supabase_http
+    if failure == "http":
+        response.status = 502
+    else:
+        response.json.side_effect = ValueError("synthetic-private-response")
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic-key"),
+    )
+    assert (await publisher.flush_pending(5, 1)).failed == 1
+    assert "synthetic-private" not in outbox.get_event("trade:1")["last_error"]
+    response.text.assert_not_called()
+    await publisher.close(1)
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("readback", [[], [{"snapshot_id": "synthetic-snapshot"}], None])
+async def test_supabase_retention_delete_requires_absence_readback(supabase_http, readback):
+    session, _ = supabase_http
+    session.get.return_value = _http_response(readback)
+    destination = SupabaseRestDestination("https://example.supabase.co", "synthetic-key")
+    event = {
+        "aggregate_type": "equity_snapshot_delete",
+        "payload": {"snapshot_ids": ["synthetic-snapshot"]},
+    }
+    if readback == []:
+        assert await destination.publish(event) == PublishOutcome.APPLIED
+    else:
+        with pytest.raises(RuntimeError, match="did not confirm absence"):
+            await destination.publish(event)
+    assert session.delete.call_count == session.get.call_count == 1
+    assert session.get.call_args.kwargs["headers"]["Cache-Control"] == "no-cache"
+    assert session.get.call_args.kwargs["params"] == {
+        "select": "snapshot_id", "snapshot_id": "in.(synthetic-snapshot)", "limit": "1",
+    }
+
+
+@pytest.mark.asyncio
+async def test_cancelled_delete_flush_keeps_readback_and_local_ack_owned(tmp_path, supabase_http):
+    session, _ = supabase_http
+    readback = _http_response([])
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def verify(**kwargs):
+        started.set()
+        await release.wait()
+        return []
+
+    readback.json.side_effect = verify
+    session.get.return_value = readback
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(PublishOutboxEvent(
+        event_id="delete:synthetic", event_type="delete",
+        aggregate_type="equity_snapshot_delete", aggregate_id="synthetic",
+        destination="supabase", payload={"snapshot_ids": ["synthetic-snapshot"]},
+        original_event_timestamp=datetime(2026, 7, 20, 13, 30),
+    ))
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic-key"),
+    )
+    flushing = asyncio.create_task(publisher.flush_pending(5, 1))
+    await asyncio.wait_for(started.wait(), 1)
+    flushing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await flushing
+    assert outbox.get_event("delete:synthetic")["status"] == "publishing"
+    assert not outbox.is_published("delete:synthetic")
+    release.set()
+    await publisher.close(1)
+    assert outbox.get_event("delete:synthetic")["status"] == "published"
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_supabase_retention_delete_failed_readback_remains_retryable(tmp_path, supabase_http):
+    session, _ = supabase_http
+    session.get.return_value = _http_response([], status=503)
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(PublishOutboxEvent(
+        event_id="delete:synthetic", event_type="delete",
+        aggregate_type="equity_snapshot_delete", aggregate_id="synthetic",
+        destination="supabase", payload={"snapshot_ids": ["synthetic-snapshot"]},
+        original_event_timestamp=datetime(2026, 7, 20, 13, 30),
+    ))
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic-key"),
+    )
+    assert (await publisher.flush_pending(5, 1)).failed == 1
+    assert outbox.get_event("delete:synthetic")["status"] == "failed"
+    assert not outbox.is_published("delete:synthetic")
+    await publisher.close(1)
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [
+    {}, {"snapshot_ids": "synthetic"}, {"snapshot_ids": [1]},
+    {"snapshot_ids": ["synthetic,other"]}, {"snapshot_ids": ["synthetic\\other"]},
+    {"snapshot_ids": ["synthetic\nother"]},
+])
+async def test_supabase_retention_delete_rejects_ambiguous_input_before_request(supabase_http, payload):
+    session, _ = supabase_http
+    destination = SupabaseRestDestination("https://example.supabase.co", "synthetic-key")
+    with pytest.raises(RuntimeError, match="explicit valid"):
+        await destination.publish({"aggregate_type": "equity_snapshot_delete", "payload": payload})
+    session.delete.assert_not_called()
+    session.get.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_explicit_empty_supabase_retention_delete_remains_idempotent(supabase_http):
+    session, _ = supabase_http
+    destination = SupabaseRestDestination("https://example.supabase.co", "synthetic-key")
+    assert await destination.publish({
+        "aggregate_type": "equity_snapshot_delete", "payload": {"snapshot_ids": []},
+    }) == PublishOutcome.APPLIED
+    session.delete.assert_not_called()
+    session.get.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", [True, "applied", {}])
+async def test_unsupported_custom_destination_result_does_not_acknowledge(tmp_path, outcome):
+    class InvalidDestination:
+        async def publish(self, event):
+            return outcome
+
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    publisher = RemoteDataPublisher(outbox, InvalidDestination())
+    assert (await publisher.flush_pending(5, 1)).failed == 1
+    assert not outbox.is_published("trade:1")
+    await publisher.close(1)
+    outbox.close()
 
 
 @pytest.mark.asyncio

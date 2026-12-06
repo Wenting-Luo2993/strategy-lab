@@ -1318,6 +1318,38 @@ snapshot/private Gateway classification, ordered bot-before-Gateway stopping,
 receipts, controller and every promotion/resource/source/broker/valuation/replay/
 arming gate remain unfinished or unaccepted.
 
+A separate subsequent publication correction now distinguishes an actual
+Supabase stale fence from an unknown response. Upsert requests require positive
+bigint versions and explicit conflict identities; acknowledgements require
+exactly one row with that identity and an uncoerced valid integer version.
+The submitted version is applied; only a strictly newer matching row is a
+verified stale rejection. Empty/malformed/older/wrong-identity responses follow
+the existing durable failure/retry/dead-letter path, not success or automatic
+remote-supersession credit. Equivalent aware price-bar timestamp representations
+are compared as instants; ambiguous naive/wrong timestamps are not guessed.
+Unknown custom-destination outcomes reject; legacy `None` success remains
+supported and is not promoted to strict Azure evidence.
+
+Retention deletion now checks explicit snapshot-ID inputs and, after an accepted
+DELETE, performs a same-session authenticated `GET` (`select=snapshot_id`,
+`limit=1`) confirming no targeted ID remains. Failed/malformed/nonempty readback
+keeps the command unacknowledged and retryable. This extra read request per delete
+must be counted in final operation/cost bounds; the existing request timeout
+remains, not a new whole-flush deadline. Cancellation cannot release the retained
+flush/serialization while that readback/local acknowledgement is unfinished.
+HTTP/JSON failure history contains bounded metadata, not private response bodies.
+No live Supabase call or schema operation was performed.
+
+Focused Windows publisher plus existing local equity-retention progression
+checks pass 79 (26 warnings). Combined native ten-file runtime/broker/publisher
+scope plus that single retention selector passes 476/no skips (128 warnings plus
+the existing fixture-scope deprecation). Exact revised CI awaits committed
+dispatch/inspection. The existing ledger/failure history is preserved, not
+retroactively verified or relabeled. Durable acknowledgement-version provenance
+and complete explained-backlog evidence still need integration, as do all
+application writer, backup/private Gateway, ordered receipt, controller and
+separate promotion/resource/source/broker/valuation/replay/arming gates.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

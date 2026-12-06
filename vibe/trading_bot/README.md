@@ -303,9 +303,17 @@ Cancelled/timed-out terminal callers retain the same close task for a bounded
 retry; failed workers, including an earlier restarted loop, prevent success.
 Ordinary `stop()` remains restartable. Terminal closure rejects future start,
 flush, reconciliation and retention maintenance, without deleting failure history.
-This is publisher-owned joining only: durable retryable failures can remain, and
-existing acknowledgement parsing, legacy custom destinations and stale/dead-letter
-handling are unchanged. Joining is not remote-delivery, explained-backlog,
+This is publisher-owned joining only: durable retryable failures can remain.
+Supabase upserts now require exactly one returned row with a matching conflict
+identity and valid integer version. The submitted version means applied; a
+strictly newer matching row means stale-rejected, never delivered. Missing,
+malformed, older or wrong-identity responses remain retryable failures rather
+than being silently superseded. Retention deletions require an authenticated
+bounded absence readback before local acknowledgement. Caller cancellation
+cannot interrupt this readback/ack sequence. Private response bodies are not
+included in failure history. Legacy custom destinations returning `None` remain
+supported; historical ledger/stale rows are not retroactively verified.
+Joining is not remote-delivery, explained-backlog,
 source-writer, recovery-backup or shutdown-receipt evidence.
 
 The daily process does not roll into another session. It exits nonzero without
@@ -437,11 +445,11 @@ export DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/..."
 
 Dashboard retention defaults:
 
-- Published outbox rows: 7 days, deleted in batches of 500; pending, publishing, failed, and dead-letter rows are never pruned. A durable publication ledger prevents pruned execution events from being recreated on restart, while the non-prunable per-aggregate version-watermark table keeps allocation monotonic across prune/restart and concurrent local publishers. Every changed payload is an immutable ordered successor; older unpublished versions are permanently superseded, and an in-flight predecessor must finish before its successor can publish. Supabase returns the fenced row so stale/rejected writes are recorded as superseded, never published.
+- Published outbox rows: 7 days, deleted in batches of 500; pending, publishing, failed, and dead-letter rows are never pruned. A durable publication ledger prevents pruned execution events from being recreated on restart, while the non-prunable per-aggregate version-watermark table keeps allocation monotonic across prune/restart and concurrent local publishers. Every changed payload is an immutable ordered successor; older unpublished versions are permanently superseded, and an in-flight predecessor must finish before its successor can publish. Supabase must return the matching conflict identity and submitted version before an upsert is acknowledged. Only a valid strictly newer matching row is credited as a stale fence; unknown/empty/malformed responses remain failures, not delivery or verified remote supersession.
 - Raw equity snapshots: 14 days.
 - Five-minute equity snapshots: through 90 days.
 - Daily final snapshots: beyond 90 days.
-- Non-poll event snapshots are retained. Equity bucketing uses `America/New_York` by default. Late observations advance an aggregate close only when newer, and daily promotion discovers every historical intermediate granularity so bucket-size configuration changes cannot strand old aggregates. Aggregate upsert and source deletion are separate idempotent outbox commands; local source rows are removed only after both remote operations are confirmed.
+- Non-poll event snapshots are retained. Equity bucketing uses `America/New_York` by default. Late observations advance an aggregate close only when newer, and daily promotion discovers every historical intermediate granularity so bucket-size configuration changes cannot strand old aggregates. Aggregate upsert and source deletion are separate idempotent outbox commands; local source rows are removed only after both remote operations are confirmed. Supabase deletion acknowledgement requires a same-session authenticated `GET` confirming that none of the targeted snapshot IDs remain (`limit=1`); failed/malformed readback leaves the command retryable.
 
 Configure these through `DASHBOARD__LOCAL_RETENTION_DAYS`,
 `DASHBOARD__OUTBOX_PRUNE_BATCH_SIZE`, `DASHBOARD__EQUITY_RAW_RETENTION_DAYS`,
