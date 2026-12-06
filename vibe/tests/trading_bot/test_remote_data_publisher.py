@@ -1225,6 +1225,175 @@ async def test_failed_final_source_capture_cannot_rebind_after_repair(tmp_path):
         outbox.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pruned", [False, True])
+@pytest.mark.parametrize("source_change", [None, "payload", "aggregate_id", "event_type", "destination"])
+async def test_source_envelope_evidence_requires_exact_binding_before_and_after_prune(
+    tmp_path, supabase_http, pruned, source_change,
+):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    event = _event()
+    outbox.enqueue_event(event)
+    _, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    await publisher.flush_pending(1, 1)
+    if pruned:
+        assert outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(days=1)) == 1
+    expected = event
+    if source_change is not None:
+        expected = replace(event, **{source_change: {
+            "payload": {"trade_id": "foreign"}, "aggregate_id": "foreign",
+            "event_type": "delete", "destination": "foreign",
+        }[source_change]})
+    try:
+        report = outbox.publication_evidence_report([expected])
+        assert report["classifications"]["applied_upsert"] == 1
+        source = report["supplied_sources"]
+        assert source["classifications"] == {
+            "applied_upsert" if source_change is None else "source_mismatch_unverified": 1,
+        }
+        assert source["envelopes"] == 1 and source["complete_source_coverage"] == "unverified"
+        assert source == outbox.publication_evidence_report([expected])["supplied_sources"]
+    finally:
+        await publisher.close(1)
+        outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pruned", [False, True])
+async def test_legacy_published_status_never_becomes_source_acknowledgement(tmp_path, pruned):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    event = _event()
+    outbox.enqueue_event(event)
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+    await publisher.flush_pending(1, 1)
+    if pruned:
+        outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(days=1))
+    try:
+        report = outbox.publication_evidence_report([event])
+        source = report["supplied_sources"]["classifications"]
+        assert source == {"publication_unverified": 1}
+        assert report["classifications"]["published_unverified"] == 1
+        assert outbox.get_publication_acknowledgement(event.event_id) is None
+    finally:
+        await publisher.close(1)
+        outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_final_publisher_report_uses_captured_source_envelopes_not_just_global_status(tmp_path, supabase_http):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    source = Mock(iter_publish_events=Mock(return_value=[_event()]))
+    _, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    try:
+        report = await publisher.finalize_sources([source], 1, 1)
+        assert report["outbox"]["supplied_sources"]["classifications"] == {"applied_upsert": 1}
+        source.iter_publish_events.assert_called_once_with(None)
+        assert report["source_coverage"] == "unverified"
+    finally:
+        outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_real_loop_budget_timeout_recovers_and_finalizes_original_retryable_event(tmp_path, supabase_http):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    event = _event()
+    outbox.enqueue_event(event)
+    _, response = supabase_http
+    timed_out, recovered = asyncio.Event(), asyncio.Event()
+    calls = 0
+
+    async def read_response(**_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                timed_out.set()
+        recovered.set()
+        return [{"trade_id": "1", "publication_version": 1}]
+
+    response.json.side_effect = read_response
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"),
+        retry_base_seconds=0,
+    )
+    source = Mock(iter_publish_events=Mock(return_value=[event]))
+    try:
+        await publisher.start()
+        await asyncio.wait_for(timed_out.wait(), 32)
+        for _ in range(100):
+            if outbox.get_event(event.event_id)["status"] == "failed":
+                break
+            await asyncio.sleep(.01)
+        assert outbox.get_event(event.event_id)["status"] == "failed"
+        assert outbox.get_failures(event.event_id)[0]["error"] == "TimeoutError"
+        assert not publisher._producer_failed and not publisher._task.done()
+        publisher.wake_event.set()
+        await asyncio.wait_for(recovered.wait(), 2)
+        report = await publisher.finalize_sources([source], 1, 1)
+        assert report["reconciled_events"] == 0
+        assert report["outbox"]["supplied_sources"]["classifications"] == {"applied_upsert": 1}
+        assert report["outbox"]["failure_history_rows"] == 1
+        assert outbox.get_event(event.event_id)["publication_version"] == 1
+        assert len(outbox.get_event_successors(event.event_id)) == 1
+        assert not publisher._producer_failed and not publisher._destination_tasks and not publisher._flush_tasks
+        await publisher.close(1)
+    finally:
+        await publisher.close(1)
+        outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_source_evidence_does_not_invent_missing_legacy_binding_from_watermark(tmp_path):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    event = _event()
+    outbox.enqueue_event(event)
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+    await publisher.flush_pending(1, 1)
+    outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(days=1))
+    connection = outbox._get_connection()
+    connection.execute(
+        "UPDATE publication_ledger SET publication_version=NULL, immutable_event_sha=NULL, publication_operation=NULL"
+    )
+    connection.execute("UPDATE publication_version_watermarks SET high_water_mark=99")
+    connection.commit()
+    try:
+        report = outbox.publication_evidence_report([event])
+        assert report["supplied_sources"]["classifications"] == {"legacy_binding_unverified": 1}
+        assert report["classifications"]["published_unverified"] == 1
+    finally:
+        await publisher.close(1)
+        outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pruned", [False, True])
+async def test_foreign_event_cannot_gain_source_binding_through_logical_alias(tmp_path, supabase_http, pruned):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event("trade:foreign"))
+    _, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    publisher = RemoteDataPublisher(outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"))
+    await publisher.flush_pending(1, 1)
+    connection = outbox._get_connection()
+    connection.execute("UPDATE publication_ledger SET logical_event_id='trade:original'")
+    connection.commit()
+    if pruned:
+        outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(days=1))
+    try:
+        report = outbox.publication_evidence_report([_event("trade:original")])
+        assert report["classifications"]["applied_upsert"] == 1
+        assert report["supplied_sources"]["classifications"] == {"source_mismatch_unverified": 1}
+    finally:
+        await publisher.close(1)
+        outbox.close()
+
+
 def _failed_metric(outbox, name="metric:AMZN", error=None):
     observed = datetime(2026, 11, 16, 21, 6)
     event = PublishOutboxEvent(

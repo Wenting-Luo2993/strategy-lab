@@ -419,6 +419,15 @@ coverage preserves payload/version/failure history; it is not full account repla
 or backup proof. Flush budgets retain their original monotonic deadline across
 lock waiting and bound destination awaits; self-joining destination children
 are refused and unjoined workers cannot count as completed closure.
+The ordinary publisher loop joins the owned budgeted flush directly; an
+external caller's bounded join timeout cannot kill that loop after a handled
+destination timeout. Genuine cancelled/failed workers still invalidate closure.
+`publication_evidence_report(source_events)` additionally binds typed supplied
+envelopes to exact retained event/successor IDs, payloads, operations and allocated
+versions in the same outbox read transaction, including pruned ledger evidence.
+Missing/legacy bindings, mismatches and stale remote versions remain unverified.
+It never substitutes status/watermarks for an acknowledgement or proves complete
+source/writer/snapshot coverage.
 The retained broker evidence is scoped: even a joined publisher may leave
 new projections pending, and nonflat failure does not promise a still-running
 application management loop. Full stop/recovery policy remains unfinished.

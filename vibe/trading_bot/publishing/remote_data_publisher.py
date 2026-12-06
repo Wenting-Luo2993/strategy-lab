@@ -462,18 +462,26 @@ class RemoteDataPublisher:
         self, sources: tuple[Any, ...], timeout_seconds: float, max_batches: int,
     ) -> Dict[str, Any]:
         await self._close_owned()
-        enqueued = self._reconcile_sources(sources, None, strict=True, retry_unchanged_dead_letter=False)
-        await self._flush_pending_unlocked(time.monotonic() + timeout_seconds, max_batches)
-        return {
-            "supplied_readers": len(sources), "reconciled_events": enqueued,
-            "source_coverage": "unverified",
-            "outbox": self.outbox_store.publication_evidence_report(),
-        }
+        completed = False
+        try:
+            events = self._strict_source_events(sources, None)
+            enqueued = self.outbox_store.enqueue_many(events, retry_unchanged_dead_letter=False)
+            await self._flush_pending_unlocked(time.monotonic() + timeout_seconds, max_batches)
+            report = {
+                "supplied_readers": len(sources), "reconciled_events": enqueued,
+                "source_coverage": "unverified",
+                "outbox": self.outbox_store.publication_evidence_report(events),
+            }
+            completed = True
+            return report
+        finally:
+            if not completed:
+                self._producer_failed = True
 
     async def _run(self) -> None:
         while not self._stop_event.is_set():
             self.wake_event.clear()
-            await self.flush_pending(timeout_seconds=30.0, max_batches=1)
+            await asyncio.shield(self._start_flush(timeout_seconds=30.0, max_batches=1))
             if self._stop_event.is_set():
                 break
             self.run_retention_maintenance()
@@ -497,15 +505,19 @@ class RemoteDataPublisher:
 
     async def flush_pending(self, timeout_seconds: float, max_batches: int) -> PublishBatchResult:
         """Serialize drains so an older remote write cannot overtake a newer one."""
+        task = self._start_flush(timeout_seconds, max_batches)
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), timeout_seconds)
+        except asyncio.TimeoutError:
+            raise RuntimeError("Dashboard flush did not join; retained worker requires reconciliation") from None
+
+    def _start_flush(self, timeout_seconds: float, max_batches: int) -> asyncio.Task:
         self._require_live()
         self._require_flush_limits(timeout_seconds, max_batches)
         task = asyncio.create_task(self._flush_owned(time.monotonic() + timeout_seconds, max_batches))
         self._flush_tasks.add(task)
         task.add_done_callback(lambda worker: self._worker_done(worker, self._flush_tasks))
-        try:
-            return await asyncio.wait_for(asyncio.shield(task), timeout_seconds)
-        except asyncio.TimeoutError:
-            raise RuntimeError("Dashboard flush did not join; retained worker requires reconciliation") from None
+        return task
 
     @staticmethod
     def _require_flush_limits(timeout_seconds: float, max_batches: int) -> None:
@@ -639,22 +651,7 @@ class RemoteDataPublisher:
             return enqueued
         completed = False
         try:
-            from vibe.trading_bot.storage.trade_store import TradeStore
-
-            validated_events: list[PublishOutboxEvent] = []
-            for source_store in source_stores:
-                reader = (
-                    source_store.iter_strict_publish_events if isinstance(source_store, TradeStore)
-                    else getattr(source_store, "iter_publish_events", None)
-                )
-                if not callable(reader):
-                    raise ValueError("Strict publication reconciliation requires every source reader")
-                events = list(reader(trading_day))
-                for event in events:
-                    if not isinstance(event, PublishOutboxEvent):
-                        raise ValueError("Strict publication reconciliation requires typed source events")
-                    event.require_source_contract()
-                validated_events.extend(events)
+            validated_events = self._strict_source_events(source_stores, trading_day)
             enqueued = self.outbox_store.enqueue_many(
                 validated_events, retry_unchanged_dead_letter=retry_unchanged_dead_letter,
             )
@@ -665,6 +662,26 @@ class RemoteDataPublisher:
         finally:
             if not completed:
                 self._producer_failed = True
+
+    @staticmethod
+    def _strict_source_events(source_stores: Iterable[Any], trading_day: Any) -> list[PublishOutboxEvent]:
+        from vibe.trading_bot.storage.trade_store import TradeStore
+
+        validated_events: list[PublishOutboxEvent] = []
+        for source_store in source_stores:
+            reader = (
+                source_store.iter_strict_publish_events if isinstance(source_store, TradeStore)
+                else getattr(source_store, "iter_publish_events", None)
+            )
+            if not callable(reader):
+                raise ValueError("Strict publication reconciliation requires every source reader")
+            events = list(reader(trading_day))
+            for event in events:
+                if not isinstance(event, PublishOutboxEvent):
+                    raise ValueError("Strict publication reconciliation requires typed source events")
+                event.require_source_contract()
+            validated_events.extend(events)
+        return validated_events
 
     def prune_published_before(self, cutoff_timestamp: datetime | str, batch_size: Optional[int] = None) -> int:
         self._require_live()

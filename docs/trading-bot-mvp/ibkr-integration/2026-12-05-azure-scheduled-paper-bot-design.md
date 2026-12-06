@@ -2023,6 +2023,39 @@ not resolve the existing SDK-before-backup ordering, nonflat management,
 complete external writer/source coverage, consistent bot/Gateway snapshot,
 stop receipt/controller, currency/replay or any operational gate.
 
+Scoped review of `91e80ca` found a normal-loop timeout regression: its new
+external bounded flush wait could expire before the owned destination timeout
+finished cancelling/persisting its retryable failure. The resulting retained-
+worker exception escaped `_run`, permanently invalidating a loop whose child
+writers had actually joined. The correction shares the same retained flush
+factory but lets the ordinary loop join its owned budgeted worker directly.
+External callers retain bounded join waits; genuinely cancelled/failed workers
+still invalidate terminal closure. An actual `start()`/`_run` regression uses
+the unchanged real 30-second budget and synthetic unresponsive Supabase JSON
+transport, then proves durable TimeoutError history, subsequent strict recovery
+and terminal finalization without changing the event/version/lineage. No clock
+or publisher method is substituted in this case.
+
+The next supplied-envelope evidence layer reuses one retained outbox read
+transaction to bind captured typed source envelopes to complete native event
+IDs, derived immutable successor IDs, payloads, operations and allocated
+versions before crediting acknowledgements. It covers both retained outbox
+rows and pruned ledger evidence. Source mismatches, foreign logical aliases,
+missing legacy bindings and remote-stale outcomes stay unverified; no version
+or provenance is manufactured from status/watermarks. The final publisher
+reads each supplied reader once and keeps these captured envelopes for its
+evidence report. This does not bind the source reads to a complete consistent
+bot/Gateway snapshot or establish all external writer/source coverage.
+
+Seventeen added correction/binding cases bring the full native runtime scope
+to 888/no skips (621 warnings plus the existing fixture deprecation), explicit
+exit 0. Final affected Windows checks passed 346/eight native-only skips
+(324 warnings). Exact committed CI and independent scoped review remain pending.
+The prior `91e80ca` boundary is not accepted until the normal-loop correction
+is independently reviewed. Nonflat management, SDK-after-backup ordering,
+consistent private backup, receipt/controller and currency/operational gates
+remain unfinished.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

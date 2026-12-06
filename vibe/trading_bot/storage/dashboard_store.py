@@ -1907,8 +1907,15 @@ class PublishOutboxStore(SQLiteStore):
             )
         return acknowledgement
 
-    def publication_evidence_report(self) -> Dict[str, Any]:
+    def publication_evidence_report(
+        self, source_events: Optional[Sequence[PublishOutboxEvent]] = None,
+    ) -> Dict[str, Any]:
         """Classify one retained snapshot, not source coverage or shutdown safety."""
+        if source_events is not None:
+            for event in source_events:
+                if not isinstance(event, PublishOutboxEvent):
+                    raise ValueError("Publication source evidence requires typed envelopes")
+                event.require_source_contract()
         classifications = dict.fromkeys((
             "applied_upsert", "applied_delete", "applied_noop", "published_unverified",
             "superseded_remote_stale", "superseded_local_successor_present",
@@ -1922,7 +1929,7 @@ class PublishOutboxStore(SQLiteStore):
                 conn.execute("BEGIN")
                 rows = conn.execute("SELECT * FROM publish_outbox").fetchall()
                 ledger = conn.execute(
-                    "SELECT event_id, logical_event_id, successor_version FROM publication_ledger"
+                    "SELECT * FROM publication_ledger"
                 ).fetchall()
                 maximum_successors: Dict[str, int] = {}
                 for row in (*rows, *ledger):
@@ -1980,11 +1987,81 @@ class PublishOutboxStore(SQLiteStore):
                         else "published_unverified"
                     )
                     classifications[classification] += 1
-                return {
+                report: Dict[str, Any] = {
                     "classifications": classifications, "outbox_rows": len(rows),
                     "ledger_only_rows": ledger_only_rows,
                     "failure_history_rows": conn.execute("SELECT COUNT(*) FROM publish_failures").fetchone()[0],
                 }
+                if source_events is not None:
+                    report["supplied_sources"] = self._source_evidence(source_events, rows, ledger)
+                return report
+
+    def _source_evidence(
+        self, sources: Sequence[PublishOutboxEvent], rows: Sequence[sqlite3.Row], ledger: Sequence[sqlite3.Row],
+    ) -> Dict[str, Any]:
+        """Bind supplied envelopes within the caller's retained read transaction."""
+        latest: Dict[str, tuple[sqlite3.Row, bool]] = {}
+        for records, is_outbox in ((ledger, False), (rows, True)):
+            for row in records:
+                identity = row["logical_event_id"]
+                if identity is not None and (
+                    identity not in latest or row["successor_version"] >= latest[identity][0]["successor_version"]
+                ):
+                    latest[identity] = row, is_outbox
+        counts: Dict[str, int] = {}
+        digests: List[str] = []
+        for source in sources:
+            source_fields = {
+                name: getattr(source, name)
+                for name in ("event_id", "event_type", "aggregate_type", "aggregate_id", "destination", "payload")
+            }
+            digests.append(PublicationAcknowledgement.digest(source_fields))
+            retained_record = latest.get(source.event_id)
+            classification = "missing_unverified"
+            if retained_record is not None:
+                row, is_outbox = retained_record
+                version = row["publication_version"]
+                successor = row["successor_version"]
+                if (
+                    type(version) is not int or not 0 < version <= 9223372036854775807
+                    or type(successor) is not int or successor < 0
+                ):
+                    classification = "legacy_binding_unverified"
+                elif row["event_id"] != (
+                    source.event_id if successor == 0 else f"{source.event_id}::successor::{successor}"
+                ):
+                    classification = "source_mismatch_unverified"
+                else:
+                    expected = {**source_fields, "event_id": row["event_id"], "publication_version": version}
+                    if is_outbox:
+                        retained = {**dict(row), "payload": json.loads(row["payload_json"])}
+                        retained_sha = PublicationAcknowledgement.event_digest(retained)
+                    else:
+                        retained_sha = row["immutable_event_sha"]
+                    if retained_sha is None:
+                        classification = "legacy_binding_unverified"
+                    elif PublicationAcknowledgement.event_digest(expected) != retained_sha:
+                        classification = "source_mismatch_unverified"
+                    else:
+                        acknowledgement = self.get_publication_acknowledgement(row["event_id"])
+                        if acknowledgement is not None:
+                            acknowledgement.require_event(expected, acknowledgement.outcome)
+                            classification = (
+                                f"applied_{acknowledgement.operation}" if acknowledgement.outcome == "applied"
+                                else "remote_stale_unverified"
+                            )
+                        elif is_outbox:
+                            classification = {
+                                "pending": "pending", "failed": "failed", "publishing": "publishing",
+                                "dead_letter": "dead_letter",
+                            }.get(row["status"], "publication_unverified")
+                        else:
+                            classification = "publication_unverified"
+            counts[classification] = counts.get(classification, 0) + 1
+        return {
+            "envelopes": len(sources), "envelope_set_sha": PublicationAcknowledgement.digest(sorted(digests)),
+            "classifications": counts, "complete_source_coverage": "unverified",
+        }
 
     def is_published(self, event_id: str, payload: Optional[Dict[str, Any]] = None) -> bool:
         expected_hash = None
