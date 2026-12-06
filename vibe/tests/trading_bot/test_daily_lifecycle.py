@@ -6,8 +6,10 @@ import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
+import pytest_asyncio
 
 from vibe.trading_bot.brokers.base import BrokerOrder, BrokerShutdownObservation
 from vibe.trading_bot.core.daily_lifecycle import (
@@ -16,6 +18,7 @@ from vibe.trading_bot.core.daily_lifecycle import (
 from vibe.common.risk import PositionSizer
 from vibe.common.ruleset.models import PortfolioConfig
 from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager, SessionEquitySnapshot
+from vibe.trading_bot.core.phases.warmup import WarmupOutcome
 
 
 @pytest.fixture
@@ -34,8 +37,8 @@ def calendar():
     return SessionManifest(document, digest(document))
 
 
-@pytest.fixture
-def fixture(calendar, tmp_path, monkeypatch):
+@pytest_asyncio.fixture
+async def fixture(calendar, tmp_path, monkeypatch):
     session = calendar.sessions["2026-12-04"]
     identity = Identity(
         session=session.day, vm_id="/subscriptions/synthetic/resourceGroups/paper/providers/Microsoft.Compute/virtualMachines/paper",
@@ -53,9 +56,22 @@ def fixture(calendar, tmp_path, monkeypatch):
         "admission": {"session": session.day, "mode": "operator_session", "grant_id": "d" * 32},
         "observed_at": now.isoformat(),
     }
-    observation = BrokerShutdownObservation(
-        "DU-SYNTHETIC", now, 1, 1, (), 0, 0,
+    import vibe.trading_bot.brokers.interactive_brokers as broker_module
+
+    client = MagicMock()
+    client.isConnected.return_value = True
+    client.managedAccounts.return_value = ["DU-SYNTHETIC"]
+    client.fills.return_value = []
+    for request in ("reqPositionsAsync", "reqAllOpenOrdersAsync", "reqExecutionsAsync"):
+        setattr(client, request, AsyncMock(return_value=[]))
+    monkeypatch.setattr(broker_module, "IB", lambda: client)
+    broker = broker_module.InteractiveBrokersAPI(
+        account_id="DU-SYNTHETIC", execution_db_path=str(tmp_path / "executions.db"),
     )
+    broker_clock = Mock(wraps=datetime)
+    broker_clock.now.return_value = session.opens - timedelta(minutes=2)
+    monkeypatch.setattr(broker_module, "datetime", broker_clock)
+    observation = await broker.get_fresh_shutdown_observation()
     import vibe.trading_bot.execution.portfolio_risk as risk_module
 
     def semantic_write(path, raw):
@@ -72,23 +88,31 @@ def fixture(calendar, tmp_path, monkeypatch):
         session.opens.date(), 10000, session.opens - timedelta(minutes=5),
         "DU-SYNTHETIC", equity_currency="USD",
     ))
-    return SimpleNamespace(
+    yield SimpleNamespace(
         calendar=calendar, session=session, identity=identity, fence=fence,
-        owner=owner, observation=observation, now=now, risk=risk,
+        owner=owner, observation=observation, now=now, risk=risk, broker=broker,
     )
+    broker.execution_store.close()
 
 
 def admit(fixture, **overrides):
     now = fixture.session.opens - timedelta(minutes=2)
     fixture.owner["observed_at"] = now.isoformat()
     args = {
-        "warmup_ok": True, "risk_manager": fixture.risk, "journal_recovered": True,
+        "warmup_outcome": ready_warmup(now), "risk_manager": fixture.risk, "broker": fixture.broker,
         "expected_account_id": "DU-SYNTHETIC", "clock": lambda: now,
     }
     args.update(overrides)
     fixture.fence.admit(
         fixture.identity, fixture.session, fixture.owner,
-        replace(fixture.observation, observed_at=now), **args,
+        fixture.observation, **args,
+    )
+
+
+def ready_warmup(now):
+    return WarmupOutcome(
+        prepared=True, healthy=True, equity_ready=True, observed_at=now,
+        entry_ready=True, entry_blocked_reason=None, exit_management_ready=True,
     )
 
 
@@ -147,7 +171,7 @@ def test_duplicate_resume_idempotent_but_reboot_cannot_reset_day(fixture):
         fixture.fence.resume(fixture.identity, fixture.session, fixture.now)
 
 
-@pytest.mark.parametrize("field", ["warmup_ok", "risk_manager", "journal_recovered"])
+@pytest.mark.parametrize("field", ["warmup_outcome", "risk_manager", "broker"])
 def test_failed_readiness_never_admits(fixture, field):
     with pytest.raises(LifecycleBlocked, match="admission evidence"):
         admit(fixture, **{field: False})
@@ -165,7 +189,7 @@ def test_inherited_broker_held_entry_prevents_new_session_admission(fixture):
         fixture.fence.admit(
             fixture.identity, fixture.session, fixture.owner,
             replace(fixture.observation, observed_at=now, working_orders=1),
-            warmup_ok=True, risk_manager=fixture.risk, journal_recovered=True,
+            warmup_outcome=ready_warmup(now), risk_manager=fixture.risk, broker=fixture.broker,
             expected_account_id="DU-SYNTHETIC", clock=lambda: now,
         )
 
@@ -181,6 +205,23 @@ def test_entry_closure_survives_reopen_and_does_not_reset_risk(fixture):
         reopened.assert_entry(fixture.identity, fixture.session, now, fixture.owner)
     with pytest.raises(LifecycleBlocked, match="already used"):
         admit(fixture)
+
+
+def test_verified_admission_evidence_is_retained_when_entries_are_fenced(fixture):
+    admit(fixture)
+    with fixture.fence.transaction() as connection:
+        original = connection.execute(
+            "SELECT evidence_json FROM daily_lifecycle WHERE session=?", (fixture.session.day,),
+        ).fetchone()["evidence_json"]
+    evidence = json.loads(original)
+    assert evidence["journal_sha"] == fixture.broker.execution_store.durable_fingerprint()
+    assert set(evidence) == {"schema", "snapshot_sha", "broker_sha", "journal_sha", "warmup_sha"}
+    assert "DU-SYNTHETIC" not in original
+    fixture.fence.close_entries(fixture.identity, fixture.session.closes, "shutdown")
+    with DailyFence(fixture.fence.path).transaction() as connection:
+        assert connection.execute(
+            "SELECT evidence_json FROM daily_lifecycle WHERE session=?", (fixture.session.day,),
+        ).fetchone()["evidence_json"] == original
 
 
 def test_previous_session_admission_cannot_authorize_another_full_day(fixture):
@@ -205,10 +246,74 @@ def test_boolean_cannot_impersonate_schema_or_owner_generation(fixture, field, v
         admit(fixture)
 
 
-@pytest.mark.parametrize("field", ["warmup_ok", "risk_manager", "journal_recovered"])
+@pytest.mark.parametrize("field", ["warmup_outcome", "risk_manager", "broker"])
 def test_truthy_failure_status_is_not_successful_admission_evidence(fixture, field):
     with pytest.raises(LifecycleBlocked, match="admission evidence"):
         admit(fixture, **{field: "failed"})
+
+
+@pytest.mark.parametrize("failure", [
+    "prepared", "healthy", "equity_ready", "entry_ready", "exit_management_ready",
+    "entry_blocked_reason", "stale", "future", "naive",
+])
+def test_structured_warmup_failure_or_stale_outcome_cannot_admit(fixture, failure):
+    now = fixture.session.opens - timedelta(minutes=2)
+    outcome = ready_warmup(now)
+    if failure == "entry_blocked_reason":
+        outcome = replace(outcome, entry_blocked_reason="synthetic_block")
+    elif failure in {"stale", "future", "naive"}:
+        observed_at = (
+            now - timedelta(seconds=6) if failure == "stale"
+            else now + timedelta(seconds=1) if failure == "future" else now.replace(tzinfo=None)
+        )
+        outcome = replace(outcome, observed_at=observed_at)
+    else:
+        outcome = replace(outcome, **{failure: False})
+    with pytest.raises(LifecycleBlocked):
+        admit(fixture, warmup_outcome=outcome)
+
+
+@pytest.mark.parametrize("failure", [
+    "copied", "connection_changed", "uncommitted", "weak_sync", "journal_readfail",
+    "event_after_risk", "journal_after_risk",
+])
+def test_admission_requires_own_fresh_broker_and_actual_durable_journal(fixture, monkeypatch, failure):
+    if failure == "copied":
+        fixture.observation = replace(fixture.observation)
+    elif failure == "connection_changed":
+        fixture.broker._handle_ib_disconnect()
+    elif failure == "uncommitted":
+        fixture.broker.execution_store._connection().execute("BEGIN")
+    elif failure == "weak_sync":
+        fixture.broker.execution_store._connection().execute("PRAGMA synchronous=OFF")
+    elif failure == "journal_readfail":
+        def failed_readback():
+            raise OSError("synthetic journal failure")
+        monkeypatch.setattr(fixture.broker.execution_store, "durable_fingerprint", failed_readback)
+    else:
+        original = fixture.risk.require_persisted_snapshot
+
+        def changed_after_risk(*args):
+            snapshot = original(*args)
+            if failure == "event_after_risk":
+                fixture.broker._record_broker_event()
+            else:
+                connection = fixture.broker.execution_store._connection()
+                connection.execute(
+                    """INSERT INTO ib_executions
+                       (execution_id, broker_order_id, symbol, side, quantity, price, filled_at,
+                        created_at, updated_at) VALUES ('synthetic', '1', 'QQQ', 'buy', 1, 100,
+                        '2026-12-04T14:28:00+00:00', 'synthetic', 'synthetic')"""
+                )
+                connection.commit()
+            return snapshot
+        monkeypatch.setattr(fixture.risk, "require_persisted_snapshot", changed_after_risk)
+    with pytest.raises(LifecycleBlocked, match="broker/journal admission evidence"):
+        admit(fixture)
+    now = fixture.session.opens + timedelta(seconds=1)
+    fixture.owner["observed_at"] = now.isoformat()
+    with pytest.raises(LifecycleBlocked, match="durably fenced"):
+        fixture.fence.assert_entry(fixture.identity, fixture.session, now, fixture.owner)
 
 
 @pytest.mark.parametrize("failure", ["boolean", "readback", "missing", "non_durable", "cad_observed"])

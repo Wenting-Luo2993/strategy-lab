@@ -6,7 +6,10 @@ import hashlib
 import json
 import re
 import sqlite3
+import stat
 import threading
+import time
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
@@ -99,9 +102,14 @@ class IBExecutionStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._local = threading.local()
+        self._file_identity: Optional[tuple[int, int]] = None
         self._init_schema()
 
     def _connection(self) -> sqlite3.Connection:
+        if self._file_identity is not None:
+            info = self.db_path.lstat()
+            if (info.st_dev, info.st_ino) != self._file_identity:
+                raise RuntimeError("Execution journal was replaced after opening")
         if not hasattr(self._local, "connection") or self._local.connection is None:
             self._local.connection = sqlite3.connect(
                 f"file:{self.db_path}?mode=rwc",
@@ -110,7 +118,10 @@ class IBExecutionStore:
             )
             self._local.connection.row_factory = sqlite3.Row
             self._local.connection.execute("PRAGMA journal_mode=WAL")
+            self._local.connection.execute("PRAGMA synchronous=FULL")
             self._local.connection.execute("PRAGMA busy_timeout=5000")
+            info = self.db_path.stat()
+            self._file_identity = (info.st_dev, info.st_ino)
         return self._local.connection
 
     def _init_schema(self) -> None:
@@ -518,3 +529,52 @@ class IBExecutionStore:
         if hasattr(self._local, "connection") and self._local.connection is not None:
             self._local.connection.close()
             self._local.connection = None
+
+    def durable_fingerprint(self) -> str:
+        """Read all committed journal rows through a fresh, bounded WAL-aware snapshot."""
+        deadline = time.monotonic() + 5
+        if not self._lock.acquire(timeout=5):
+            raise TimeoutError("Execution journal verification lock timed out")
+        try:
+            connection = self._connection()
+            info = self.db_path.lstat()
+            if (
+                connection.in_transaction
+                or connection.execute("PRAGMA synchronous").fetchone()[0] != 2
+                or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or self.db_path.resolve() != self.db_path.absolute()
+                or (info.st_dev, info.st_ino) != self._file_identity
+            ):
+                raise RuntimeError("Execution journal is aliased, replaced or not durably committed")
+            sha = hashlib.sha256()
+            with closing(sqlite3.connect(
+                self.db_path.absolute().as_uri() + "?mode=ro", uri=True, timeout=5,
+            )) as readback:
+                readback.row_factory = sqlite3.Row
+                readback.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+                readback.execute("BEGIN")
+                if [tuple(row) for row in readback.execute("PRAGMA quick_check")] != [("ok",)]:
+                    raise RuntimeError("Execution journal integrity verification failed")
+                for table, key in (
+                    ("ib_submitted_orders", "broker_order_id"),
+                    ("ib_order_lifetimes", "order_identity"),
+                    ("ib_executions", "execution_id"),
+                ):
+                    sha.update(table.encode())
+                    for row in readback.execute(f"SELECT * FROM {table} ORDER BY {key}"):
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("Execution journal readback timed out")
+                        sha.update(json.dumps(
+                            dict(row), sort_keys=True, separators=(",", ":"), allow_nan=False,
+                        ).encode())
+                        sha.update(b"\n")
+            current = self.db_path.lstat()
+            if (
+                time.monotonic() >= deadline or current.st_nlink != 1
+                or (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino)
+                or self.db_path.resolve() != self.db_path.absolute()
+            ):
+                raise RuntimeError("Execution journal changed identity during readback")
+            return sha.hexdigest()
+        finally:
+            self._lock.release()

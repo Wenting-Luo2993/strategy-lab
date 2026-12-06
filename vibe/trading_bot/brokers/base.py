@@ -22,6 +22,7 @@ class BrokerShutdownObservation:
     positions: tuple[float, ...]
     working_orders: int
     unresolved_commissions: int
+    journal_sha: Optional[str] = None
 
     @property
     def flat_and_settled(self) -> bool:

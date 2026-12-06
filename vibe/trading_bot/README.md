@@ -148,10 +148,22 @@ mount/adoption, transmission admission, publication and safe-stop wiring remain
 unfinished. A persisted E0 or a warmup result alone never authorizes shutdown.
 `DailyFence.admit` now requires the actual strict `PortfolioRiskManager` and
 verified account/session-scoped pre-open E0 rather than an `equity_ok` boolean.
+It also requires the actual fresh `WarmupOutcome` with preparation, health,
+equity, entry and exit-management readiness, and the owning `InteractiveBrokersAPI`
+with its own completed all-client reconciliation observation. Boolean warmup or
+journal-recovery proxies, copied observations and stale/blocked outcomes cannot admit.
 It rechecks risk state, cloud ownership, broker freshness and the clock under
 the fence lock and again after readback; CAD observed-total commissioning blocks
-the phase transition too. Warmup/journal outcome and host/controller integration
-remain unfinished.
+the phase transition too. Admission persists hashes of verified E0, warmup,
+broker and journal evidence; entry closure preserves that audit history.
+The execution journal uses FULL SQLite synchronization and a fresh WAL-aware,
+integrity-checked readback with a five-second verification bound. Pending writes,
+weak synchronization, aliases/replaced files, read failures and subsequent
+journal/broker events block admission. Position callbacks invalidate observations
+alongside execution/order/connection changes; a failed fresh request invalidates
+the previous observation. These checks do not certify source-transfer completeness,
+publication coverage, stopped writers or a recovery backup.
+Host/controller integration and ordered safe-stop wiring remain unfinished.
 Warmup outcomes and MARKET_START embeds distinguish preparation/E0/exit management
 from entry readiness: healthy CAD preparation with verified E0 is still degraded
 for entry admission and reports its actual uncommissioned reason. The legacy

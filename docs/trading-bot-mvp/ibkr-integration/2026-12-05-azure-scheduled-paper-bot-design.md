@@ -849,14 +849,45 @@ the USD-ready log/embed path is preserved. Notifications use the existing
 payload/context-manager lifecycle. Healthy/mismatch logs do not expose the
 private expected account identifier.
 
+Admission now consumes the actual fresh structured `WarmupOutcome`, not a scalar
+warmup-success proxy. It requires preparation/health/equity/entry/exit-management
+readiness and no blocked reason. It also replaces the journal-recovered boolean
+with the actual owning IB API and its own completed all-client observation.
+Copied/reconstituted observations cannot substitute for that request; failed
+fresh requests invalidate the previous observation. Strict execution reconciliation
+rejects an unavailable (`None`) result rather than interpreting it as zero fills.
+
+The existing execution store now uses FULL synchronization and a fresh read-only,
+WAL-aware integrity/readback fingerprint across orders, lifetimes and executions.
+Verification has a five-second lock/query/read bound; uncommitted/weak-sync,
+aliased/replaced/corrupt or unreadable state blocks admission. File identity is
+bound across threads; a new thread cannot silently open a replacement journal.
+Position callbacks join execution/order/connection events in invalidating broker
+observations. The fence rechecks current broker/journal state after durable E0
+verification, then rechecks owner/time before the phase update. Immutable hashes
+of E0, warmup, broker and journal evidence remain in the daily row after entry
+closure, without copying the private account identifier into admission metadata.
+This is current-journal/request evidence, not proof of complete source transfer,
+all Supabase exports, drained callbacks/writers, complete Gateway settings,
+consistent backup or stopped containers. Runtime selection and the full
+publication/backup/ordered-stop protocol remain unfinished.
+
 New-transmission rejection does not cancel already broker-held ENTRY orders;
 they can still fill. The uncommissioned-loss path deliberately does not cancel
 or flatten from distorted FX loss. Fresh all-client order/position reconciliation
 and the separately approved operator cutover must resolve inherited entries
 before any new session/owner admission while preserving protection/exits. No
-broker action is authorized by this implementation. The affected offline suite
-passes 637 checks with 17 Windows-native-IO skips; fresh exact-revision Linux
-validation is pending. Runtime/harness/controller wiring remains unfinished.
+broker action is authorized by this implementation. The readiness correction at
+`1135541c6de9013359443857af0632ef6efd717f` passed 637 affected checks with 17
+Windows-native-IO skips and exact-revision Linux guardrails passed 189 checks
+without skips ([run 47612099036](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47612099036)).
+The newer structured-outcome/current-journal linkage passes 698 combined
+affected checks with 19 Windows-native-IO skips; its exact-revision Linux run
+is not yet recorded. Fault coverage includes actual WAL readback/reopen,
+changed commissions, pending/weak-sync/corrupt/aliased/replaced journals,
+bounded lock/query verification, copied/failed observations, position events,
+post-E0 broker/journal changes and preserved admission audit hashes.
+Runtime/harness/controller wiring remains unfinished.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -906,7 +937,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Latest affected offline scope: 637 passes/17 Windows native-IO skips; prior Linux deployment/native IO: 189 passes at 3fe14ef. Daily fence requires actual durable E0/risk blockers; warmup reports separate entry readiness. Fresh follow-up Linux validation is pending. SOFTWARE_USD normalizes observed whole CAD totals with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without bypass. Inherited working entries require fresh all-client reconciliation/approved cutover; guards do not cancel them. CAD cash/FX replay has no waiver. Mount/adoption, consistent snapshots/Gateway classification, harness, publication proof, ordered stop/receipts and controller remain unfinished. No resources, upload or deployment; logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Readiness correction: 637 passes/17 Windows native-IO skips and Linux 189 passes at 1135541. New linkage: 698 affected passes/19 Windows native-IO skips; admission consumes actual structured warmup, durable E0/risk blockers and owning broker/current WAL-aware journal evidence. Boolean proxies and copied/stale observations cannot admit; verified hashes survive fencing. New linkage Linux validation remains pending. SOFTWARE_USD normalizes observed whole CAD totals with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without bypass. Inherited working entries require fresh all-client reconciliation/approved cutover; guards do not cancel them. CAD cash/FX replay has no waiver. Mount/adoption, consistent snapshots/Gateway classification, harness, publication proof, ordered stop/receipts and controller remain unfinished. No resources, upload or deployment; logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

@@ -143,6 +143,7 @@ class InteractiveBrokersAPI:
         self._fx_generation: Optional[int] = None
         self._tick_slots = asyncio.Semaphore(5)
         self._broker_event_sequence = 0
+        self._last_shutdown_observation: Optional[BrokerShutdownObservation] = None
         self._last_error_code: Optional[int] = None
         self._last_error_message: Optional[str] = None
         self._last_upstream_code: Optional[int] = None
@@ -158,6 +159,8 @@ class InteractiveBrokersAPI:
             self.ib.orderStatusEvent += self._handle_order_status
         if hasattr(self.ib, "openOrderEvent"):
             self.ib.openOrderEvent += self._record_broker_event
+        if hasattr(self.ib, "positionEvent"):
+            self.ib.positionEvent += self._record_broker_event
         self._trades: Dict[str, Any] = {}
         self._submitted_orders: Dict[str, BrokerOrder] = {}
         self._execution_listeners: List[Callable[[Dict[str, Any]], None]] = []
@@ -924,6 +927,8 @@ class InteractiveBrokersAPI:
             if strict:
                 raise
             return 0
+        if fills is None and strict:
+            raise RuntimeError("Complete IB execution history is unavailable")
         ingested = 0
         for fill in fills or []:
             if self._ingest_fill(None, fill):
@@ -1277,6 +1282,7 @@ class InteractiveBrokersAPI:
 
     async def get_fresh_shutdown_observation(self) -> BrokerShutdownObservation:
         """Query complete positions/open orders, including other clients, without trading."""
+        self._last_shutdown_observation = None
         if not self.account_id:
             raise RuntimeError("Shutdown reconciliation requires an explicit expected IB account")
         self.validate_expected_account()
@@ -1322,12 +1328,19 @@ class InteractiveBrokersAPI:
             execution.get("account_id") == self.account_id and execution.get("commission") is None
             for execution in executions
         )
-        return BrokerShutdownObservation(
+        journal_sha = self.execution_store.durable_fingerprint()
+        self.validate_expected_account()
+        if generation != self._connection_generation or sequence != self._broker_event_sequence:
+            raise RuntimeError("Broker events changed during journal readback")
+        observation = BrokerShutdownObservation(
             account_id=self.account_id, observed_at=datetime.now(timezone.utc),
             connection_generation=generation, event_sequence=sequence,
             positions=tuple(quantities), working_orders=working,
             unresolved_commissions=unresolved,
+            journal_sha=journal_sha,
         )
+        self._last_shutdown_observation = observation
+        return observation
 
     def assert_shutdown_observation_current(
         self, observation: BrokerShutdownObservation, max_age_seconds: float = 5.0,
@@ -1335,12 +1348,23 @@ class InteractiveBrokersAPI:
         self.validate_expected_account()
         age = (datetime.now(timezone.utc) - observation.observed_at).total_seconds()
         if (
-            not observation.flat_and_settled or observation.account_id != self.account_id
+            observation is not self._last_shutdown_observation
+            or not observation.flat_and_settled or observation.account_id != self.account_id
             or observation.connection_generation != self._connection_generation
             or observation.event_sequence != self._broker_event_sequence
             or age < 0 or age > max_age_seconds
         ):
             raise RuntimeError("Shutdown observation is unsafe, stale or invalidated by a broker event")
+        if observation.journal_sha != self.execution_store.durable_fingerprint():
+            raise RuntimeError("Execution journal changed after broker reconciliation")
+        age = (datetime.now(timezone.utc) - observation.observed_at).total_seconds()
+        self.validate_expected_account()
+        if (
+            age < 0 or age > max_age_seconds
+            or observation.connection_generation != self._connection_generation
+            or observation.event_sequence != self._broker_event_sequence
+        ):
+            raise RuntimeError("Shutdown observation changed during journal verification")
 
     async def get_order_status(self, broker_order_id: str) -> Dict[str, Any]:
         """Return raw IB order status details for diagnostics."""

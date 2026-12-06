@@ -167,6 +167,7 @@ class AccountBoundIB(ReconnectingIB):
         super().__init__()
         self.connected = True
         self.accounts = ["DU-SYNTHETIC"]
+        self.positionEvent = FakeErrorEvent()
         self.placed = []
         self.next_id = 100
         self.client = SimpleNamespace(getReqId=self.get_request_id)
@@ -294,7 +295,7 @@ async def test_fresh_shutdown_blocks_exposure_and_incomplete_identity(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["timeout", "missing", "disconnect", "late_event"])
+@pytest.mark.parametrize("failure", ["timeout", "missing", "disconnect", "late_event", "missing_executions"])
 async def test_shutdown_queries_fail_closed(account_bound_api, failure):
     api = account_bound_api
     api.account_data_timeout_seconds = 0.01
@@ -314,6 +315,10 @@ async def test_shutdown_queries_fail_closed(account_bound_api, failure):
 
     api.ib.reqPositionsAsync = positions
     api.ib.reqAllOpenOrdersAsync = orders
+    if failure == "missing_executions":
+        async def unavailable_executions():
+            return None
+        api.ib.reqExecutionsAsync = unavailable_executions
     with pytest.raises((RuntimeError, TimeoutError)):
         await api.get_fresh_shutdown_observation()
 
@@ -345,6 +350,54 @@ async def test_safe_fresh_observation_ignores_local_cache_but_expires_on_any_eve
     with pytest.raises(RuntimeError, match="invalidated"):
         api.assert_shutdown_observation_current(observation)
     assert api.execution_store.list_submitted_orders() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [
+    "copied", "journal_change", "failed_fresh_request", "event_during_verify", "position_event",
+])
+async def test_broker_observation_requires_own_completed_request_and_current_journal(
+    account_bound_api, monkeypatch, failure,
+):
+    api = account_bound_api
+
+    async def empty_request():
+        return []
+
+    api.ib.reqPositionsAsync = empty_request
+    api.ib.reqAllOpenOrdersAsync = empty_request
+    observation = await api.get_fresh_shutdown_observation()
+    api.assert_shutdown_observation_current(observation)
+    if failure == "copied":
+        observation = replace(observation)
+    elif failure == "journal_change":
+        connection = api.execution_store._connection()
+        connection.execute(
+            """INSERT INTO ib_executions
+               (execution_id, broker_order_id, symbol, side, quantity, price, filled_at,
+                created_at, updated_at) VALUES ('synthetic', '1', 'QQQ', 'buy', 1, 100,
+                '2026-12-04T14:28:00+00:00', 'synthetic', 'synthetic')"""
+        )
+        connection.commit()
+    elif failure == "failed_fresh_request":
+        async def incomplete_positions():
+            return None
+        api.ib.reqPositionsAsync = incomplete_positions
+        with pytest.raises(RuntimeError, match="visibility is unavailable"):
+            await api.get_fresh_shutdown_observation()
+    elif failure == "position_event":
+        api.ib.positionEvent.handler(SimpleNamespace(account="DU-SYNTHETIC", position=1))
+    else:
+        original = api.execution_store.durable_fingerprint
+
+        def interrupted_readback():
+            result = original()
+            api._record_broker_event()
+            return result
+        monkeypatch.setattr(api.execution_store, "durable_fingerprint", interrupted_readback)
+    with pytest.raises(RuntimeError):
+        api.assert_shutdown_observation_current(observation)
+    assert api.ib.placed == []
 
 
 @pytest.mark.asyncio

@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 from vibe.trading_bot.brokers.base import BrokerOrder, BrokerShutdownObservation
 
 if TYPE_CHECKING:
+    from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+    from vibe.trading_bot.core.phases.warmup import WarmupOutcome
     from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
 
 MARKET_ZONE = ZoneInfo("America/New_York")
@@ -223,30 +225,45 @@ class DailyFence:
 
     def admit(
         self, identity: Identity, session: Session, owner: dict,
-        observation: BrokerShutdownObservation, *, warmup_ok: bool,
+        observation: BrokerShutdownObservation, *, warmup_outcome: WarmupOutcome,
         risk_manager: PortfolioRiskManager,
-        journal_recovered: bool, expected_account_id: str,
+        broker: InteractiveBrokersAPI, expected_account_id: str,
         clock: Callable = lambda: datetime.now(timezone.utc),
     ) -> None:
         from vibe.trading_bot.core.durable_files import DurableFileError
+        from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+        from vibe.trading_bot.core.phases.warmup import WarmupOutcome
         from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
 
         if not isinstance(risk_manager, PortfolioRiskManager):
             raise LifecycleBlocked("Actual durable session-risk admission evidence required")
+        if not isinstance(warmup_outcome, WarmupOutcome):
+            raise LifecycleBlocked("Actual structured warm-up admission evidence required")
+        if not isinstance(broker, InteractiveBrokersAPI):
+            raise LifecycleBlocked("Actual recovered broker/journal admission evidence required")
         with self.transaction() as connection:
             now = aware(clock())
             verify_owner(owner, identity, now)
             if (
                 not session.eligible or not session.opens - timedelta(minutes=5) <= now < session.opens
                 or identity.session != session.day or identity.calendar_sha != owner["calendar_sha"]
-                or warmup_ok is not True or journal_recovered is not True
+                or any(ready is not True for ready in (
+                    warmup_outcome.prepared, warmup_outcome.healthy, warmup_outcome.equity_ready,
+                    warmup_outcome.entry_ready, warmup_outcome.exit_management_ready,
+                ))
+                or warmup_outcome.entry_blocked_reason is not None
+                or not 0 <= (now - aware(warmup_outcome.observed_at)).total_seconds() <= 5
                 or not observation.flat_and_settled
                 or not expected_account_id or observation.account_id != expected_account_id
                 or not 0 <= (now - aware(observation.observed_at)).total_seconds() <= 5
             ):
                 raise LifecycleBlocked("Fresh warm-up/equity/broker/journal admission evidence required")
             try:
-                risk_manager.require_persisted_snapshot(
+                broker.assert_shutdown_observation_current(observation)
+            except (RuntimeError, OSError, sqlite3.Error, ValueError):
+                raise LifecycleBlocked("Fresh durable broker/journal admission evidence required") from None
+            try:
+                snapshot = risk_manager.require_persisted_snapshot(
                     date.fromisoformat(session.day), expected_account_id, session.opens, now,
                 )
             except (DurableFileError, ValueError, TypeError):
@@ -254,17 +271,38 @@ class DailyFence:
             blocked = risk_manager.entries_blocked_reason()
             if blocked is not None:
                 raise LifecycleBlocked(f"Session risk admission evidence blocked: {blocked}")
+            evidence = {
+                "schema": 1,
+                "snapshot_sha": digest({
+                    key: value.isoformat() if isinstance(value, (date, datetime)) else value
+                    for key, value in asdict(snapshot).items()
+                }),
+                "broker_sha": digest({
+                    **asdict(observation), "observed_at": aware(observation.observed_at).isoformat(),
+                }),
+                "journal_sha": observation.journal_sha,
+                "warmup_sha": digest({
+                    **asdict(warmup_outcome),
+                    "observed_at": aware(warmup_outcome.observed_at).isoformat(),
+                }),
+            }
+            try:
+                broker.assert_shutdown_observation_current(observation)
+            except (RuntimeError, OSError, sqlite3.Error, ValueError):
+                raise LifecycleBlocked("Fresh post-readback broker/journal admission evidence required") from None
             now = aware(clock())
             verify_owner(owner, identity, now)
             if (
                 not session.opens - timedelta(minutes=5) <= now < session.opens
                 or not 0 <= (now - aware(observation.observed_at)).total_seconds() <= 5
+                or not 0 <= (now - aware(warmup_outcome.observed_at)).total_seconds() <= 5
             ):
                 raise LifecycleBlocked("Fresh post-readback broker/time admission evidence required")
             cursor = connection.execute(
-                """UPDATE daily_lifecycle SET phase='admitted', changed_at=?, reason='warmup_verified'
+                """UPDATE daily_lifecycle SET phase='admitted', changed_at=?, reason='warmup_verified',
+                   evidence_json=?
                    WHERE session=? AND identity_sha=? AND phase='resumed'""",
-                (aware(now).isoformat(), identity.session, identity.sha),
+                (aware(now).isoformat(), json.dumps(evidence, sort_keys=True), identity.session, identity.sha),
             )
             if cursor.rowcount != 1:
                 raise LifecycleBlocked("Admission is stale, already used or durably fenced")
