@@ -4,7 +4,7 @@ import asyncio
 import logging
 import signal
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -29,9 +29,10 @@ class TradingBotCLI:
         """Initialize CLI."""
         self.settings = get_settings()
         self.orchestrator: Optional[TradingOrchestrator] = None
+        self.azure_runtime = None
         self._shutdown_event = asyncio.Event()
 
-    async def run(self, dry_run: bool = False) -> int:
+    async def run(self, dry_run: bool = False, azure_bootstrap: Optional[Path] = None) -> int:
         """Run the trading bot.
 
         Args:
@@ -40,10 +41,27 @@ class TradingBotCLI:
         Returns:
             Exit code
         """
-        setup_logging(
-            level=self.settings.log_level,
-            environment=self.settings.environment
-        )
+        if azure_bootstrap is not None:
+            from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
+            try:
+                self.azure_runtime = await AzureSessionRuntime.prepare(azure_bootstrap, self.settings)
+            except Exception as error:
+                # Bootstrap has not authorized filesystem writers or broker startup.
+                logger.error("Azure pre-store bootstrap rejected (%s)", type(error).__name__)
+                return 1
+
+        try:
+            setup_logging(
+                level=self.settings.log_level,
+                environment=self.settings.environment,
+            )
+        except Exception as error:
+            if self.azure_runtime is None:
+                raise
+            logger.error("Azure logging initialization failed (%s)", type(error).__name__)
+            await self.azure_runtime.close()
+            return 1
 
         # Print version information (helps verify correct build is running)
         logger.info("=" * 80)
@@ -60,7 +78,12 @@ class TradingBotCLI:
 
         try:
             # Create orchestrator
-            self.orchestrator = TradingOrchestrator(config=self.settings)
+            if self.azure_runtime is None:
+                self.orchestrator = TradingOrchestrator(config=self.settings)
+            else:
+                self.orchestrator = TradingOrchestrator(
+                    config=self.settings, azure_runtime=self.azure_runtime,
+                )
 
             # Setup signal handlers for graceful shutdown
             self._setup_signal_handlers()
@@ -68,7 +91,9 @@ class TradingBotCLI:
             # Run trading loop
             await self.orchestrator.run()
 
-            return 0
+            if self.azure_runtime is not None:
+                logger.warning("Azure process ended without publication/backup/ordered-stop receipt evidence")
+            return 1 if self.azure_runtime is not None else 0
 
         except KeyboardInterrupt:
             logger.info("Interrupted by user")
@@ -81,9 +106,13 @@ class TradingBotCLI:
                 message=str(e),
                 severity="warning",
                 component="Interactive Brokers Gateway",
-                action_required="Accept the IB paper trading disclaimer in Gateway, then restart trading-bot-phase2.service.",
+                action_required=(
+                    "Resolve the Gateway prompt; keep Azure unarmed and use only reviewed deploy.sh recovery."
+                    if self.azure_runtime is not None else
+                    "Accept the IB paper trading disclaimer in Gateway, then restart trading-bot-phase2.service."
+                ),
             )
-            return 0
+            return 1 if self.azure_runtime is not None else 0
         except IBConnectionFailed as e:
             logger.error("IB connection failed after bounded retries: %s", e)
             logger.error("Trading bot stopped fail-closed; restart the service after resolving IB connectivity.")
@@ -92,9 +121,13 @@ class TradingBotCLI:
                 message=str(e),
                 severity="error",
                 component="Interactive Brokers Gateway",
-                action_required="Check IB Gateway/API connectivity, then restart trading-bot-phase2.service.",
+                action_required=(
+                    "Reconcile IB connectivity; no automatic Azure restart or shutdown receipt is authorized."
+                    if self.azure_runtime is not None else
+                    "Check IB Gateway/API connectivity, then restart trading-bot-phase2.service."
+                ),
             )
-            return 0
+            return 1 if self.azure_runtime is not None else 0
         except Exception as e:
             logger.error(f"Fatal error: {e}", exc_info=True)
             await self._send_error_alert(
@@ -105,6 +138,13 @@ class TradingBotCLI:
                 action_required="Check service logs and restart only after the root cause is understood.",
             )
             return 1
+        finally:
+            if self.azure_runtime is not None:
+                try:
+                    await self.azure_runtime.close()
+                except Exception as error:
+                    logger.error("Azure entry fence/drain failed (%s); no shutdown receipt", type(error).__name__)
+                    return 1
 
     async def _send_error_alert(
         self,
@@ -126,7 +166,7 @@ class TradingBotCLI:
         try:
             payload = SystemAlertPayload(
                 event_type="SYSTEM_WARNING" if severity == "warning" else "SYSTEM_ERROR",
-                timestamp=datetime.now(),
+                timestamp=datetime.now(timezone.utc),
                 severity=severity,
                 title=title,
                 message=message,
@@ -257,10 +297,16 @@ def cli():
     is_flag=True,
     help="Don't execute real orders",
 )
-def run(dry_run: bool):
+@click.option(
+    "--azure-bootstrap",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False),
+    default=None,
+    help="Explicit root-reviewed Azure daily bootstrap binding (not generic cloud sync).",
+)
+def run(dry_run: bool, azure_bootstrap: Optional[Path]):
     """Start trading bot."""
     cli_app = TradingBotCLI()
-    exit_code = asyncio.run(cli_app.run(dry_run=dry_run))
+    exit_code = asyncio.run(cli_app.run(dry_run=dry_run, azure_bootstrap=azure_bootstrap))
     sys.exit(exit_code)
 
 

@@ -144,8 +144,9 @@ mtime-based rebasing; write failures block entries but do not prevent exposure
 halt/exit handling. `WarmupPhaseManager.last_outcome` records actual preparation,
 health and equity outcomes independently of its legacy exit-management return.
 These opt-in contracts are not yet selected by a complete Azure runtime/harness;
-mount/adoption, transmission admission, publication and safe-stop wiring remain
-unfinished. A persisted E0 or a warmup result alone never authorizes shutdown.
+the explicit experimental daily selector described below now links their native
+bootstrap/admission paths. The reviewed host launcher, publication and safe-stop
+wiring remain unfinished. A persisted E0 or a warmup result alone never authorizes shutdown.
 `DailyFence.admit` now requires the actual strict `PortfolioRiskManager` and
 verified account/session-scoped pre-open E0 rather than an `equity_ok` boolean.
 It also requires the actual fresh `WarmupOutcome` with preparation, health,
@@ -179,9 +180,9 @@ root-owned/read-only image source artifact, not an environment value or
 import-time timestamp. Docker builds through the reviewed main harness provide
 the full source SHA; unspecified legacy builds remain explicitly unverified.
 Missing, mutable, unverified or mismatched artifacts fail the strict API.
-This is a bootstrap prerequisite only: actual image digest/clean-main/read-only
-runtime verification and pre-store selection are not yet wired, and no image
-artifact is cloud ownership, broker readiness or shutdown proof.
+This is a bootstrap prerequisite only: no image artifact is cloud ownership,
+broker readiness or shutdown proof. Actual cached-image digest/clean-main
+verification still belongs to the unfinished reviewed host launcher.
 `AzureOwnerReader` retains off-loop work when its caller is canceled or its
 12-second wait expires, rejects overlapping reads, and exposes bounded
 `await reader.drain()` for the eventual shutdown integration. Draining discards
@@ -189,6 +190,45 @@ late results and surfaces unfinished/failed work; every subsequent admission
 read fetches authenticated state again. An empty reader queue does not prove
 broker, writer, publication or backup drain. This API is not yet selected by a
 complete Azure runtime/shutdown harness.
+
+The experimental `run --azure-bootstrap <binding>` selector is explicit and is
+never inferred from `cloud_provider=azure`. `core/azure_session.py` checks a
+root-owned/read-only binding before logging or application-store construction:
+actual kernel boot/VM identity, read-only application root, expected persistent
+mount device/root/UID, pinned settings/ruleset/calendar, fresh authenticated
+cloud grant and complete readback-verified recovery checksums. Missing inherited
+stores, changed files, unknown components, aliases, inaccessible subtrees or
+conflicting ownership fail closed rather than constructing a fresh journal.
+The approved five symbols, paper endpoint/client and separate Supabase identity
+remain required; legacy cloud-sync backup is not selected.
+
+The launcher must independently verify the filesystem UUID, actual immutable
+cached image and private Gateway transfer/start prerequisites before issuing
+that binding. The binding's image/Gateway hashes are compared with authenticated
+ownership; they are not independent in-container proof of Docker image identity
+or Gateway-state classification. No operator should manufacture a binding or
+run this path on a host while the reviewed launcher/approval gates remain unfinished.
+
+The actual IB adapter receives the daily guard and the portfolio manager selects
+strict durable state. Warmup rejects inherited positions/working orders through
+fresh all-client reconciliation before legacy carryover handling, without
+cancelling orders or flattening. Admission consumes actual warmup, E0, risk and
+broker/journal evidence off-loop, then rechecks delivered events/response age.
+CAD observed-total commissioning remains hard-blocked. Admission failure is
+reported before ready logs/embeds and keeps API entry readiness blocked while
+preserving the legacy exit-management return.
+
+Opening groups reserve the existing cross-process fence off-loop and retain it
+through synchronous SDK transmission/journaling; OCA legs cannot interleave
+with the event loop. Terminal closure stops this producer, not broker-held
+orders. Canceled workers are retained and joined; inherited reservation contexts
+cannot authorize after release. Daily-fence connections preserve their first
+inode and cannot silently recreate/rebind a lost adopted database.
+The daily process does not roll into another session. It exits nonzero without
+publication/backup/ordered-stop receipt evidence. Reader/fence joining is not
+all-writer shutdown proof; process/directory descriptors remain held until
+process exit. Controller, complete snapshot/Gateway classification, publisher
+acknowledgements and safe-stop receipts are still unfinished.
 Warmup outcomes and MARKET_START embeds distinguish preparation/E0/exit management
 from entry readiness: healthy CAD preparation with verified E0 is still degraded
 for entry admission and reports its actual uncommissioned reason. The legacy

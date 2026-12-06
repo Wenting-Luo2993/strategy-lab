@@ -1,0 +1,428 @@
+"""Explicit Azure bootstrap and entry lifecycle, never a safe-stop receipt."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import stat
+from contextlib import ExitStack
+from datetime import datetime, timezone
+from pathlib import Path
+
+from vibe.common.ruleset.loader import RuleSetLoader
+from vibe.trading_bot.config.settings import AppSettings
+from vibe.trading_bot.core.azure_coordination import AzureOwnerReader, read_json_url
+from vibe.trading_bot.core.daily_lifecycle import (
+    DailyFence, EntryGuard, Identity, LifecycleBlocked, SessionManifest, digest, verify_owner,
+)
+from vibe.trading_bot.core.durable_files import read_regular_file
+from vibe.trading_bot.core.recovery_sets import (
+    MAX_COMPONENTS, MAX_MANIFEST_BYTES, VerifiedRecoverySets, parse_manifest,
+)
+from vibe.trading_bot.core.release_identity import require_image_release
+from vibe.trading_bot.storage.sync import AzureRecoveryStorage
+
+ROOTS = {
+    "data/trading-bot": Path("/app/data"),
+    "logs/trading-bot": Path("/app/logs"),
+    "deployment": Path("/run/strategy-lab/deployment"),
+}
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise LifecycleBlocked("Duplicate Azure bootstrap key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value):
+    raise LifecycleBlocked("Nonfinite Azure bootstrap value")
+
+
+def _read_binding(path: Path) -> dict:
+    document = json.loads(
+        read_regular_file(path, 131072, expected_uid=0, forbidden_write_bits=0o222),
+        object_pairs_hook=_unique, parse_constant=_reject_constant,
+    )
+    if (
+        not isinstance(document, dict)
+        or set(document) != {
+            "schema", "policy", "session", "boot_id", "grant_id",
+            "data_device", "recovery", "gateway_sha",
+        }
+        or type(document["schema"]) is not int or document["schema"] != 1
+        or not isinstance(document["data_device"], list) or len(document["data_device"]) != 2
+        or any(type(value) is not int or value < 0 for value in document["data_device"])
+        or not isinstance(document["gateway_sha"], str)
+        or re.fullmatch(r"[0-9a-f]{64}", document["gateway_sha"]) is None
+    ):
+        raise LifecycleBlocked("Unsupported root-reviewed Azure bootstrap binding")
+    policy = document["policy"]
+    if (
+        not isinstance(policy, dict)
+        or set(policy) != {
+            "schema", "storage", "vm_id", "data_uuid", "release_sha",
+            "image_sha", "settings_sha", "ruleset_sha", "calendar",
+        }
+        or type(policy["schema"]) is not int or policy["schema"] != 1
+        or not isinstance(policy["data_uuid"], str) or not policy["data_uuid"]
+    ):
+        raise LifecycleBlocked("Unsupported reviewed Azure runtime policy")
+    return document
+
+
+def _settings_sha(settings: AppSettings) -> str:
+    return digest(settings.model_dump(mode="json"))
+
+
+def _check_settings(settings: AppSettings, policy: dict) -> None:
+    broker, dashboard, metrics = settings.broker, settings.dashboard, settings.operational_metrics
+    if (
+        _settings_sha(settings) != policy["settings_sha"]
+        or settings.active_ruleset != "orb_resting_stop_paper_5sym"
+        or settings.trading.market_type != "stocks" or settings.trading.exchange != "NYSE"
+        or settings.trading.symbols != ["QQQ", "AMZN", "GOOGL", "MSFT", "TSLA"]
+        or broker.broker_type != "interactive_brokers" or broker.mode != "paper"
+        or broker.ib_host != "ib-gateway" or broker.ib_port != 4004 or broker.ib_client_id != 201
+        or broker.ib_currency != "USD" or broker.ib_account_base_currency not in {"CAD", "USD"}
+        or not broker.ib_account_id or broker.ib_model_code != "" or broker.ib_market_data_type != 1
+        or settings.data.primary_provider != "interactive_brokers"
+        or settings.data.secondary_provider is not None
+        or settings.cloud.enable_cloud_sync
+        or not dashboard.enabled or dashboard.remote_provider != "supabase"
+        or dashboard.symbols != ["QQQ", "AMZN", "GOOGL", "MSFT", "TSLA"]
+        or not dashboard.account_id or not dashboard.supabase_service_key
+        or not metrics.enabled or not metrics.remote_enabled or metrics.remote_provider != "supabase"
+        or not metrics.supabase_anon_key or dashboard.supabase_url != metrics.supabase_url
+    ):
+        raise LifecycleBlocked("Actual runtime settings conflict with the reviewed five-symbol paper policy")
+    ruleset = RuleSetLoader.from_name(settings.active_ruleset)
+    if (
+        digest(ruleset.model_dump(mode="json")) != policy["ruleset_sha"]
+        or ruleset.instruments.symbols != ["QQQ", "AMZN", "GOOGL", "MSFT", "TSLA"]
+        or ruleset.portfolio is None
+    ):
+        raise LifecycleBlocked("Actual immutable ruleset conflicts with the reviewed runtime policy")
+
+
+def _file_fingerprint(path: Path) -> tuple[tuple[int, int, int, int, int], int, str]:
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+            or path.resolve() != path.absolute()
+        ):
+            raise LifecycleBlocked("Recovery source is not a regular unaliased file")
+        checksum, size = hashlib.sha256(), 0
+        while chunk := stream.read(1048576):
+            checksum.update(chunk)
+            size += len(chunk)
+        after, current = os.fstat(stream.fileno()), path.lstat()
+        signature = lambda row: (row.st_dev, row.st_ino, row.st_size, row.st_mtime_ns, row.st_ctime_ns)
+        if signature(before) != signature(after) or signature(before) != signature(current):
+            raise LifecycleBlocked("Recovery source changed during bootstrap verification")
+    return signature(before), size, checksum.hexdigest()
+
+
+def _required_stores(settings: AppSettings) -> list[Path]:
+    return [
+        Path(settings.database_path).absolute(),
+        Path(settings.broker.ib_execution_db_path).absolute(),
+        Path(settings.operational_metrics.local_database_path).absolute(),
+        Path(settings.dashboard.local_price_db_path).absolute(),
+        Path(settings.dashboard.local_dashboard_db_path).absolute(),
+        Path(settings.dashboard.local_outbox_db_path).absolute(),
+    ]
+
+
+class AzureSessionRuntime:
+    """One explicit bootstrap binding; actual entry admission defaults closed."""
+
+    def __init__(self):
+        self._handles = ExitStack()
+        self._roots = {}
+        self._files = {}
+        self._work: set[asyncio.Task] = set()
+        self._stopping = False
+        self._admitted_identity: str | None = None
+        self._binding: dict | None = None
+
+    async def _off_loop(self, operation, *args):
+        task = asyncio.create_task(asyncio.to_thread(operation, *args))
+        self._work.add(task)
+        task.add_done_callback(lambda completed: None if completed.cancelled() else completed.exception())
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), timeout=120)
+        except asyncio.TimeoutError:
+            raise LifecycleBlocked("Azure bootstrap work exceeded its bounded wait") from None
+        finally:
+            if task.done():
+                self._work.discard(task)
+
+    def _probe_mounts(self, binding: dict) -> None:
+        if os.name != "posix" or os.getuid() != 1000:
+            raise LifecycleBlocked("Azure runtime requires the reviewed Linux UID")
+        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        if boot_id != binding["boot_id"]:
+            raise LifecycleBlocked("Azure bootstrap binding belongs to another actual kernel boot")
+        if not os.statvfs("/app").f_flag & os.ST_RDONLY:
+            raise LifecycleBlocked("Azure application image must run on a read-only root filesystem")
+        mounts = {}
+        for line in Path("/proc/self/mountinfo").read_text().splitlines():
+            fields = line.split()
+            if len(fields) >= 6:
+                mounts[fields[4]] = (fields[2], fields[3])
+        if any(
+            point.startswith("/app/") and point not in {"/app/data", "/app/logs"}
+            for point in mounts
+        ):
+            raise LifecycleBlocked("Unexpected nested application mount defeats immutable image verification")
+        device = tuple(binding["data_device"])
+        for relative, path in ROOTS.items():
+            metadata = path.lstat()
+            expected_root = "/" + relative
+            if (
+                mounts.get(str(path)) != (f"{device[0]}:{device[1]}", expected_root)
+                or not stat.S_ISDIR(metadata.st_mode) or path.resolve() != path.absolute()
+                or metadata.st_uid != 1000 or stat.S_IMODE(metadata.st_mode) & 0o022
+                or (os.major(metadata.st_dev), os.minor(metadata.st_dev)) != device
+            ):
+                raise LifecycleBlocked("Actual persistent bind mount/UID conflicts with the verified disk")
+            descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            self._handles.callback(os.close, descriptor)
+            self._roots[path] = (descriptor, metadata.st_dev, metadata.st_ino)
+
+    def _lock_host(self) -> None:
+        import fcntl
+
+        lock = os.open(
+            ROOTS["data/trading-bot"] / ".azure-runtime.lock",
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600,
+        )
+        self._handles.callback(os.close, lock)
+        metadata = os.fstat(lock)
+        if (
+            not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
+            or metadata.st_uid != 1000 or stat.S_IMODE(metadata.st_mode) != 0o600
+        ):
+            raise LifecycleBlocked("Restricted existing-host runtime lock required")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise LifecycleBlocked("Another process owns this persistent paper runtime") from None
+
+    def _verify_recovery(self, binding: dict, storage: AzureRecoveryStorage) -> None:
+        recovery = binding["recovery"]
+        if not isinstance(recovery, dict) or set(recovery) != {"manifest", "sha256"}:
+            raise LifecycleBlocked("An explicit authenticated recovery adoption is required")
+        raw = storage.read(recovery["manifest"], MAX_MANIFEST_BYTES)
+        if hashlib.sha256(raw).hexdigest() != recovery["sha256"]:
+            raise LifecycleBlocked("Adopted recovery manifest conflicts with cloud ownership")
+        document = parse_manifest(raw, recovery["manifest"])
+        if VerifiedRecoverySets(storage).verify(recovery["manifest"]) != document:
+            raise LifecycleBlocked("Adopted private recovery set changed during verification")
+        selected = {}
+        for relative, root in ROOTS.items():
+            pending = [root]
+            while pending:
+                parent = pending.pop()
+                with os.scandir(parent) as entries:
+                    children = list(entries)
+                for entry in children:
+                    path = Path(entry.path)
+                    mode = entry.stat(follow_symlinks=False).st_mode
+                    if stat.S_ISDIR(mode):
+                        pending.append(path)
+                        continue
+                    if not stat.S_ISREG(mode):
+                        raise LifecycleBlocked("Recovery tree contains an unsupported alias/special file")
+                    name = relative + "/" + path.relative_to(root).as_posix()
+                    if path.name == ".azure-runtime.lock" and path.parent == ROOTS["data/trading-bot"]:
+                        continue
+                    selected[name] = path
+                    if len(selected) > MAX_COMPONENTS:
+                        raise LifecycleBlocked("Local recovery coverage exceeds the reviewed component bound")
+        if set(selected) != set(document["files"]):
+            raise LifecycleBlocked("Local durable history does not match complete adopted recovery coverage")
+        for name, path in selected.items():
+            fingerprint, size, checksum = _file_fingerprint(path)
+            if document["files"][name] != {"size": size, "sha256": checksum}:
+                raise LifecycleBlocked("Local durable history conflicts with adopted recovery checksums")
+            self._files[path] = fingerprint
+
+    @classmethod
+    async def prepare(cls, path: Path, settings: AppSettings) -> AzureSessionRuntime:
+        runtime = cls()
+        try:
+            binding = await runtime._off_loop(_read_binding, path)
+            policy = binding["policy"]
+            _check_settings(settings, policy)
+            require_image_release(policy["release_sha"])
+            await runtime._off_loop(runtime._probe_mounts, binding)
+            await runtime._off_loop(runtime._lock_host)
+            vm = await runtime._off_loop(
+                read_json_url,
+                "http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01",
+                {"Metadata": "true"},
+            )
+            if vm.get("resourceId") != policy["vm_id"]:
+                raise LifecycleBlocked("Actual managed-identity VM conflicts with the reviewed owner")
+            runtime.manifest = SessionManifest(policy["calendar"], digest(policy["calendar"]))
+            now = datetime.now(timezone.utc)
+            runtime.session = runtime.manifest.session_at(now)
+            if runtime.session is None:
+                raise LifecycleBlocked("Azure bootstrap requires an eligible reviewed exchange session")
+            runtime.session.check_resume_window(now)
+            runtime.reader = AzureOwnerReader(policy["storage"])
+            owner = await runtime.reader()
+            runtime.identity = Identity(
+                session=binding["session"], vm_id=policy["vm_id"], boot_id=binding["boot_id"],
+                release_sha=policy["release_sha"], config_sha=digest(policy),
+                calendar_sha=runtime.manifest.hash, image_sha=policy["image_sha"],
+                owner_generation=owner["generation"],
+            )
+            runtime._binding = binding
+            runtime._verify_owner_binding(owner, now)
+            await runtime._off_loop(runtime._verify_recovery, binding, AzureRecoveryStorage(policy["storage"]))
+            owner = await runtime.reader()
+            runtime._verify_owner_binding(owner, datetime.now(timezone.utc))
+            runtime._owner = owner
+            runtime.assert_pre_store_current(settings)
+            fence_path = ROOTS["data/trading-bot"] / "local" / "daily_lifecycle.db"
+            inherited_fence = runtime._files.get(fence_path)
+            runtime.fence = await runtime._off_loop(
+                DailyFence, fence_path, inherited_fence[:2] if inherited_fence is not None else None,
+            )
+            await runtime._off_loop(runtime.fence.resume, runtime.identity, runtime.session, datetime.now(timezone.utc))
+            runtime.entry_guard = EntryGuard(
+                runtime.fence, runtime.identity, runtime.manifest, runtime.read_owner,
+                admission_check=runtime.require_admission,
+            )
+            return runtime
+        except BaseException:
+            await runtime.drain()
+            runtime._handles.close()
+            raise
+
+    def _verify_owner_binding(self, owner: dict, now: datetime) -> None:
+        verify_owner(owner, self.identity, now)
+        if (
+            owner["admission"]["grant_id"] != self._binding["grant_id"]
+            or owner.get("recovery") != self._binding["recovery"]
+            or owner.get("gateway_sha") != self._binding["gateway_sha"]
+        ):
+            raise LifecycleBlocked("Fresh cloud grant/recovery adoption conflicts with the host binding")
+
+    async def read_owner(self) -> dict:
+        owner = await self.reader()
+        self._verify_owner_binding(owner, datetime.now(timezone.utc))
+        return owner
+
+    def require_admission(self) -> None:
+        if self._stopping or self._admitted_identity != self.identity.sha:
+            raise LifecycleBlocked("This actual Azure runtime has not completed entry admission")
+
+    def session_finished(self, now: datetime) -> bool:
+        from datetime import timedelta
+
+        return now >= self.session.closes + timedelta(minutes=5)
+
+    async def verify_startup_broker(self, broker) -> None:
+        from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+
+        if not isinstance(broker, InteractiveBrokersAPI):
+            raise LifecycleBlocked("Azure startup requires the actual owning IB broker")
+        try:
+            observation = await broker.get_fresh_shutdown_observation()
+            broker.assert_observation_generation_current(observation)
+        except (RuntimeError, OSError, sqlite3.Error, ValueError):
+            raise LifecycleBlocked("Inherited account/orders/journal require operator reconciliation") from None
+
+    async def admit(self, broker, risk_manager, outcome) -> None:
+        from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+        from vibe.trading_bot.core.phases.warmup import WarmupOutcome
+        from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
+
+        self._admitted_identity = None
+        if (
+            not isinstance(broker, InteractiveBrokersAPI)
+            or not isinstance(risk_manager, PortfolioRiskManager)
+            or not isinstance(outcome, WarmupOutcome)
+        ):
+            raise LifecycleBlocked("Actual owning broker, durable risk and structured warm-up are required")
+        if self._stopping:
+            raise LifecycleBlocked("Azure runtime is terminally stopping")
+        if outcome.entry_ready is not True:
+            raise LifecycleBlocked(outcome.entry_blocked_reason or "Actual warm-up entry readiness is blocked")
+        owner = await self.read_owner()
+        try:
+            observation = await broker.get_fresh_shutdown_observation()
+
+            def commit():
+                try:
+                    self.fence.admit(
+                        self.identity, self.session, owner, observation,
+                        warmup_outcome=outcome, risk_manager=risk_manager,
+                        broker=broker, expected_account_id=broker.account_id,
+                        clock=lambda: datetime.now(timezone.utc),
+                    )
+                finally:
+                    broker.execution_store.close()
+
+            await self._off_loop(commit)
+            # Hashing ran off-loop; queued broker callbacks must not be hidden
+            # by crediting the commit time as a new response timestamp.
+            broker.assert_observation_generation_current(observation)
+            if self._stopping or risk_manager.entries_blocked_reason() is not None:
+                raise LifecycleBlocked("Runtime/risk admission changed during durable verification")
+        except (RuntimeError, OSError, sqlite3.Error, ValueError):
+            await self.entry_guard.close_entries("admission_failed")
+            raise LifecycleBlocked("Actual broker/risk/durable admission failed; entries remain closed") from None
+        self._admitted_identity = self.identity.sha
+
+    def assert_pre_store_current(self, settings: AppSettings) -> None:
+        if self._binding is None or self._stopping:
+            raise LifecycleBlocked("No verified Azure pre-store bootstrap is active")
+        _check_settings(settings, self._binding["policy"])
+        require_image_release(self.identity.release_sha)
+        self._verify_owner_binding(self._owner, datetime.now(timezone.utc))
+        for path, (descriptor, device, inode) in self._roots.items():
+            current, opened = path.lstat(), os.fstat(descriptor)
+            if (current.st_dev, current.st_ino) != (device, inode) or (opened.st_dev, opened.st_ino) != (device, inode):
+                raise LifecycleBlocked("Verified persistent directory changed before store construction")
+        for path in _required_stores(settings):
+            if path not in self._files:
+                raise LifecycleBlocked("An inherited durable store is missing; a fresh journal is forbidden")
+            row = path.lstat()
+            current = (row.st_dev, row.st_ino, row.st_size, row.st_mtime_ns, row.st_ctime_ns)
+            if current != self._files[path]:
+                raise LifecycleBlocked("An inherited store changed after recovery verification")
+
+    async def drain(self) -> None:
+        if hasattr(self, "reader"):
+            await self.reader.drain()
+        pending = tuple(self._work)
+        if pending:
+            try:
+                await asyncio.wait_for(asyncio.shield(asyncio.gather(*pending)), timeout=120)
+            except asyncio.TimeoutError:
+                raise LifecycleBlocked("Azure bootstrap workers did not drain") from None
+            self._work.difference_update(pending)
+
+    async def close(self) -> None:
+        self._stopping = True
+        self._admitted_identity = None
+        if hasattr(self, "entry_guard"):
+            await self.entry_guard.close_entries("runtime_stopping")
+            await self.entry_guard.drain_fence_work()
+        await self.drain()
+        # Retain process/directory descriptors until process exit. Joining only
+        # these workers does not certify that all application writers stopped.

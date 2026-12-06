@@ -6,13 +6,13 @@ and running health checks.
 """
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Dict, Any
 
 from vibe.trading_bot.core.phases.base import BasePhase
 from vibe.trading_bot.data.providers.types import WebSocketDataProvider
-from vibe.trading_bot.api.health import set_health_state
+from vibe.trading_bot.api.health import set_health_state, set_readiness_blocker
 from vibe.trading_bot.notifications.helper import discord_notification_context
 from vibe.trading_bot.notifications.payloads import (
     RiskAlertPayload,
@@ -92,6 +92,9 @@ class WarmupPhaseManager(BasePhase):
         # Borrowed IB data providers need their execution owner connected first.
         broker_healthy = await self._verify_broker_health()
         warmup_success &= broker_healthy
+        azure_runtime = getattr(self.orchestrator, "azure_runtime", None)
+        if broker_healthy and azure_runtime is not None:
+            await azure_runtime.verify_startup_broker(self.orchestrator._shared_ib_broker)
 
         # Step 2: Connect to real-time provider
         warmup_success &= await self._connect_realtime_provider()
@@ -133,6 +136,20 @@ class WarmupPhaseManager(BasePhase):
             observed_at=get_market_now(self.market_scheduler), entry_ready=entry_ready,
             entry_blocked_reason=entry_blocked_reason, exit_management_ready=warmup_success,
         )
+        if azure_runtime is not None:
+            from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+            try:
+                await azure_runtime.admit(
+                    self.orchestrator._shared_ib_broker, risk_manager, self.last_outcome,
+                )
+            except LifecycleBlocked as error:
+                entry_ready = False
+                entry_blocked_reason = str(error)
+                self.last_outcome = replace(
+                    self.last_outcome, entry_ready=False, entry_blocked_reason=entry_blocked_reason,
+                )
+            set_readiness_blocker("azure_admission", None if entry_ready else entry_blocked_reason)
 
         # Summary
         self.logger.info("=" * 60)

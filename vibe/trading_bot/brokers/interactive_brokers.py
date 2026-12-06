@@ -7,7 +7,7 @@ import logging
 import math
 import uuid
 from dataclasses import dataclass, replace
-from contextlib import nullcontext
+from contextlib import ExitStack, asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
@@ -612,39 +612,57 @@ class InteractiveBrokersAPI:
         contract = qualified_contract or await self.qualify_contract(order.symbol)
         self.validate_expected_account()
         self.validate_risk_valuation(order)
-        ib_order = self._to_ib_order(order)
-        # This timestamp deliberately brackets the synchronous API call. Contract
-        # qualification and benchmark acquisition have already completed.
-        submitted_at = datetime.now(timezone.utc)
-        scope = self.entry_guard.submission_scope(order) if self.entry_guard is not None else nullcontext()
-        with scope as recheck:
+        async with self._submission_scope([order]) as recheck:
+            ib_order = self._to_ib_order(order)
+            submitted_at = datetime.now(timezone.utc)
             order = self._prepare_order_identity(order, ib_order, submitted_at)
             if recheck is not None:
                 recheck()
             self.validate_risk_valuation(order)
             trade = self.ib.placeOrder(contract, ib_order)
-        broker_order_id = str(trade.order.orderId)
-
-        # Every lifecycle field (role, OCA group, parent, gap-fill, latency,
-        # sizing cap, opening range) must reach the journal: a restart rebuilds
-        # protective stops from it.
-        submitted_order = replace(
-            order,
-            broker_order_id=broker_order_id,
-            status="submitted",
-            submitted_at=submitted_at,
-            permanent_order_id=self._permanent_id(trade.order),
-        )
-        self._trades[broker_order_id] = trade
-        self._submitted_orders[broker_order_id] = submitted_order
-        self.execution_store.upsert_submitted_order(
-            self._submitted_order_payload(
-                submitted_order,
-                permanent_order_id=getattr(trade.order, "permId", None),
+            broker_order_id = str(trade.order.orderId)
+            submitted_order = replace(
+                order,
+                broker_order_id=broker_order_id,
+                status="submitted",
+                submitted_at=submitted_at,
+                permanent_order_id=self._permanent_id(trade.order),
             )
-        )
+            self._trades[broker_order_id] = trade
+            self._submitted_orders[broker_order_id] = submitted_order
+            self.execution_store.upsert_submitted_order(
+                self._submitted_order_payload(
+                    submitted_order,
+                    permanent_order_id=getattr(trade.order, "permId", None),
+                )
+            )
         logger.info("Submitted IB order %s %s %s %s", broker_order_id, order.side, order.quantity, order.symbol)
         return broker_order_id
+
+    @asynccontextmanager
+    async def _submission_scope(self, orders: List[BrokerOrder]):
+        if self.entry_guard is None:
+            yield None
+            return
+        asynchronous = getattr(self.entry_guard, "async_submission_scope", None)
+        if asynchronous is not None:
+            if not callable(asynchronous):
+                raise RuntimeError("Unsupported asynchronous entry guard")
+            async with asynchronous(orders) as recheck:
+                yield recheck
+            return
+        with ExitStack() as stack:
+            rechecks = [
+                stack.enter_context(self.entry_guard.submission_scope(order))
+                for order in orders
+            ]
+
+            def recheck():
+                for check in rechecks:
+                    if check is not None:
+                        check()
+
+            yield recheck
 
     @staticmethod
     def _permanent_id(ib_order: Any) -> Optional[str]:
@@ -1388,6 +1406,15 @@ class InteractiveBrokersAPI:
     def assert_shutdown_observation_current(
         self, observation: BrokerShutdownObservation, max_age_seconds: float = 5.0,
     ) -> None:
+        self.assert_observation_generation_current(observation, max_age_seconds)
+        if observation.journal_sha != self.execution_store.durable_fingerprint():
+            raise RuntimeError("Execution journal changed after broker reconciliation")
+        self.assert_observation_generation_current(observation, max_age_seconds)
+
+    def assert_observation_generation_current(
+        self, observation: BrokerShutdownObservation, max_age_seconds: float = 5.0,
+    ) -> None:
+        """Check delivered broker generation/events/response age without journal I/O."""
         self.validate_expected_account()
         age = (datetime.now(timezone.utc) - observation.observed_at).total_seconds()
         if (
@@ -1398,16 +1425,6 @@ class InteractiveBrokersAPI:
             or age < 0 or age > max_age_seconds
         ):
             raise RuntimeError("Shutdown observation is unsafe, stale or invalidated by a broker event")
-        if observation.journal_sha != self.execution_store.durable_fingerprint():
-            raise RuntimeError("Execution journal changed after broker reconciliation")
-        age = (datetime.now(timezone.utc) - observation.observed_at).total_seconds()
-        self.validate_expected_account()
-        if (
-            age < 0 or age > max_age_seconds
-            or observation.connection_generation != self._connection_generation
-            or observation.event_sequence != self._broker_event_sequence
-        ):
-            raise RuntimeError("Shutdown observation changed during journal verification")
 
     async def get_order_status(self, broker_order_id: str) -> Dict[str, Any]:
         """Return raw IB order status details for diagnostics."""
@@ -1559,7 +1576,14 @@ class InteractiveBrokersAPI:
             raise ValueError("an OCA bracket group must trade one symbol")
         contract = qualified_contract or await self.qualify_contract(next(iter(symbols)))
         self.validate_expected_account()
+        async with self._submission_scope([order for pair in brackets for order in pair]) as recheck:
+            return self._place_oca_brackets(brackets, contract, recheck)
 
+    def _place_oca_brackets(
+        self, brackets: List[tuple[BrokerOrder, BrokerOrder]],
+        contract: Any, recheck: Optional[Callable[[], None]],
+    ) -> List[tuple[str, str]]:
+        """Keep every OCA leg and its journal registration in one synchronous block."""
         placed: List[tuple[Any, BrokerOrder, Any, BrokerOrder]] = []
         submitted_at = datetime.now(timezone.utc)
         for entry, stop in brackets:
@@ -1587,12 +1611,10 @@ class InteractiveBrokersAPI:
         try:
             for parent, entry, child, stop in placed:
                 for ib_order, order, is_parent in ((parent, entry, True), (child, stop, False)):
-                    scope = self.entry_guard.submission_scope(order) if self.entry_guard is not None else nullcontext()
-                    with scope as recheck:
-                        if recheck is not None:
-                            recheck()
-                        self.validate_risk_valuation(order)
-                        trade = self.ib.placeOrder(contract, ib_order)
+                    if recheck is not None:
+                        recheck()
+                    self.validate_risk_valuation(order)
+                    trade = self.ib.placeOrder(contract, ib_order)
                     broker_order_id = str(trade.order.orderId)
                     submitted = replace(
                         order,

@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import os
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -601,3 +602,275 @@ async def test_real_adapter_rechecks_cutoff_after_durable_pretransmission_write(
     assert broker.ib.placed == []
     # Preserve the attempted submission journal; never silently reset attempts.
     assert len(broker.execution_store.list_submitted_orders()) == 1
+
+
+@pytest.mark.asyncio
+async def test_real_adapter_fence_wait_is_off_loop_and_delivered_event_can_block_send(
+    fixture, monkeypatch, tmp_path,
+):
+    import threading
+    from contextlib import contextmanager
+    from vibe.tests.trading_bot.test_interactive_brokers_api import AccountBoundIB
+    from vibe.trading_bot.brokers import interactive_brokers as ib_module
+
+    admit(fixture)
+    clock = [fixture.session.closes - timedelta(hours=1, seconds=1)]
+    fixture.owner["observed_at"] = clock[0].isoformat()
+    entered, release = threading.Event(), threading.Event()
+    loop_thread = threading.get_ident()
+    original = fixture.fence.entry_scope
+    calls = []
+
+    @contextmanager
+    def delayed_scope(*args, **kwargs):
+        calls.append(threading.get_ident())
+        assert calls[-1] != loop_thread
+        if len(calls) == 2:
+            entered.set()
+            assert release.wait(2)
+        with original(*args, **kwargs):
+            yield
+
+    monkeypatch.setattr(fixture.fence, "entry_scope", delayed_scope)
+    guard = EntryGuard(
+        fixture.fence, fixture.identity, fixture.calendar, AsyncMock(return_value=fixture.owner),
+        lambda: clock[0],
+    )
+    monkeypatch.setattr(ib_module, "IB", AccountBoundIB)
+    broker = ib_module.InteractiveBrokersAPI(
+        account_id="DU-SYNTHETIC", execution_db_path=str(tmp_path / "broker.db"), entry_guard=guard,
+    )
+    submitting = asyncio.create_task(broker.submit_order(
+        BrokerOrder("QQQ", "buy", 1, order_role="entry"), qualified_contract=object(),
+    ))
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        delivered = asyncio.get_running_loop().create_future()
+
+        def event():
+            clock[0] += timedelta(seconds=2)
+            delivered.set_result(None)
+
+        asyncio.get_running_loop().call_soon(event)
+        await asyncio.wait_for(delivered, 1)
+        assert broker.ib.placed == []
+    finally:
+        release.set()
+    with pytest.raises(LifecycleBlocked, match="session/cutoff"):
+        await submitting
+    assert broker.ib.placed == []
+    assert broker.execution_store.list_submitted_orders() == []
+    await guard.drain_fence_work()
+
+
+@pytest.mark.asyncio
+async def test_async_reservation_holds_cross_process_fence_until_scope_exit(fixture):
+    import threading
+
+    admit(fixture)
+    now = fixture.session.opens + timedelta(minutes=6)
+    fixture.owner["observed_at"] = now.isoformat()
+    guard = EntryGuard(
+        fixture.fence, fixture.identity, fixture.calendar,
+        AsyncMock(return_value=fixture.owner), lambda: now,
+    )
+    order = BrokerOrder("QQQ", "buy", 1, order_role="entry")
+    await guard(order)
+    entered, finished = threading.Event(), threading.Event()
+
+    def close():
+        entered.set()
+        fixture.fence.close_entries(fixture.identity, now, "concurrent")
+        finished.set()
+
+    async with guard.async_submission_scope([order]) as recheck:
+        closing = asyncio.create_task(asyncio.to_thread(close))
+        assert await asyncio.to_thread(entered.wait, 1)
+        await asyncio.sleep(0.02)
+        assert not finished.is_set()
+        recheck()
+    await asyncio.wait_for(closing, 2)
+    assert finished.is_set()
+    with pytest.raises(LifecycleBlocked, match="durably fenced"):
+        await guard(order)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_reservation_never_enters_late_or_leaves_a_held_lock(fixture, monkeypatch):
+    import threading
+    from contextlib import contextmanager
+
+    admit(fixture)
+    now = fixture.session.opens + timedelta(minutes=6)
+    fixture.owner["observed_at"] = now.isoformat()
+    guard = EntryGuard(
+        fixture.fence, fixture.identity, fixture.calendar,
+        AsyncMock(return_value=fixture.owner), lambda: now,
+    )
+    order = BrokerOrder("QQQ", "buy", 1, order_role="entry")
+    await guard(order)
+    entered, release = threading.Event(), threading.Event()
+    original = fixture.fence.entry_scope
+    sent = []
+
+    @contextmanager
+    def delayed(*args, **kwargs):
+        entered.set()
+        assert release.wait(2)
+        with original(*args, **kwargs):
+            yield
+
+    monkeypatch.setattr(fixture.fence, "entry_scope", delayed)
+
+    async def send():
+        async with guard.async_submission_scope([order]):
+            sent.append(True)
+
+    caller = asyncio.create_task(send())
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        caller.cancel()
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    await guard.drain_fence_work()
+    assert sent == [] and not guard._scope_mutex.locked()
+    fixture.fence.close_entries(fixture.identity, now, "after-cancel")
+
+
+@pytest.mark.asyncio
+async def test_terminal_entry_close_durably_fences_without_removing_exit_path(fixture):
+    admit(fixture)
+    now = fixture.session.opens + timedelta(minutes=6)
+    fixture.owner["observed_at"] = now.isoformat()
+    read_owner = AsyncMock(return_value=fixture.owner)
+    guard = EntryGuard(fixture.fence, fixture.identity, fixture.calendar, read_owner, lambda: now)
+    entry = BrokerOrder("QQQ", "buy", 1, order_role="entry")
+    await guard(entry)
+    await guard.close_entries("shutdown")
+    with pytest.raises(LifecycleBlocked, match="terminally closed"):
+        await guard(entry)
+    protective = BrokerOrder("QQQ", "sell", 1, "stop", stop_price=99, order_role="protective_stop")
+    await guard(protective)
+    async with guard.async_submission_scope([protective]) as recheck:
+        assert recheck is None
+    assert read_owner.await_count == 1
+    with pytest.raises(LifecycleBlocked, match="durably fenced"):
+        fixture.fence.assert_entry(fixture.identity, fixture.session, now, fixture.owner)
+    await guard.drain_fence_work()
+
+
+@pytest.mark.asyncio
+async def test_real_oca_all_legs_remain_atomic_after_off_loop_reservation(fixture, monkeypatch, tmp_path):
+    from vibe.tests.trading_bot.test_interactive_brokers_api import AccountBoundIB
+    from vibe.trading_bot.brokers import interactive_brokers as ib_module
+
+    admit(fixture)
+    now = fixture.session.opens + timedelta(minutes=6)
+    fixture.owner["observed_at"] = now.isoformat()
+    guard = EntryGuard(
+        fixture.fence, fixture.identity, fixture.calendar,
+        AsyncMock(return_value=fixture.owner), lambda: now,
+    )
+    monkeypatch.setattr(ib_module, "IB", AccountBoundIB)
+    broker = ib_module.InteractiveBrokersAPI(
+        account_id="DU-SYNTHETIC", execution_db_path=str(tmp_path / "broker.db"), entry_guard=guard,
+    )
+    place = broker.ib.placeOrder
+    delivered = []
+
+    def checked_place(contract, order):
+        assert delivered == []
+        result = place(contract, order)
+        asyncio.get_running_loop().call_soon(delivered.append, order.orderId)
+        return result
+
+    monkeypatch.setattr(broker.ib, "placeOrder", checked_place)
+    pairs = [
+        (BrokerOrder("QQQ", side, 1, "stop", stop_price=101, order_role="entry", oca_group="synthetic"),
+         BrokerOrder("QQQ", "sell" if side == "buy" else "buy", 1, "stop",
+                     stop_price=99, order_role="protective_stop"))
+        for side in ("buy", "sell")
+    ]
+    ids = await broker.submit_oca_brackets(pairs, qualified_contract=object())
+    assert len(ids) == 2 and len(delivered) == 4
+    assert len(broker.execution_store.list_submitted_orders()) == 4
+    assert [order.transmit for order in broker.ib.placed] == [False, True, False, True]
+    await guard.drain_fence_work()
+
+
+@pytest.mark.asyncio
+async def test_inherited_reservation_context_cannot_authorize_after_worker_releases(fixture):
+    admit(fixture)
+    now = fixture.session.opens + timedelta(minutes=6)
+    fixture.owner["observed_at"] = now.isoformat()
+    guard = EntryGuard(
+        fixture.fence, fixture.identity, fixture.calendar,
+        AsyncMock(return_value=fixture.owner), lambda: now,
+    )
+    order = BrokerOrder("QQQ", "buy", 1, order_role="entry")
+    await guard(order)
+    release = asyncio.Event()
+
+    async def inherited():
+        await release.wait()
+        guard.assert_current(order)
+
+    async with guard.async_submission_scope([order]):
+        child = asyncio.create_task(inherited())
+    release.set()
+    with pytest.raises(LifecycleBlocked, match="no longer held"):
+        await child
+
+
+def test_inherited_daily_fence_identity_cannot_rebind(tmp_path):
+    path = tmp_path / "fence.db"
+    original = DailyFence(path)
+    identity = original._file_identity
+    displaced = path.with_suffix(".old")
+    path.rename(displaced)
+    body = displaced.read_bytes()
+    path.write_bytes(body)
+    with pytest.raises(LifecycleBlocked, match="replaced after binding"):
+        DailyFence(path, identity)
+    assert path.read_bytes() == body
+
+
+def test_deleted_bound_daily_fence_never_creates_a_replacement(tmp_path):
+    path = tmp_path / "fence.db"
+    fence = DailyFence(path)
+    path.unlink()
+    with pytest.raises(FileNotFoundError):
+        with fence.transaction():
+            pytest.fail("A deleted daily fence cannot authorize a transaction")
+    assert not path.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Native connect-window replacement")
+def test_daily_fence_connect_window_replacement_rejects_valid_clone(tmp_path, monkeypatch):
+    import sqlite3
+    from vibe.trading_bot.core import daily_lifecycle as module
+
+    path = tmp_path / "fence.db"
+    fence = DailyFence(path)
+    bound = fence._file_identity
+    clone = path.with_suffix(".clone")
+    clone.write_bytes(path.read_bytes())
+    connect = sqlite3.connect
+    opened = []
+
+    def replace_in_window(*args, **kwargs):
+        path.rename(path.with_suffix(".old"))
+        clone.replace(path)
+        candidate = connect(*args, **kwargs)
+        opened.append(candidate)
+        return candidate
+
+    monkeypatch.setattr(module.sqlite3, "connect", replace_in_window)
+    with pytest.raises(LifecycleBlocked, match="connection opening"):
+        with fence.transaction():
+            pytest.fail("A cloned replacement cannot reset daily state")
+    assert fence._file_identity == bound
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        opened[0].execute("SELECT 1")

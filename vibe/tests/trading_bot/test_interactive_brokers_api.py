@@ -66,12 +66,12 @@ class FakeUnknownErrorIB:
 
 
 @pytest.mark.asyncio
-async def test_connect_raises_operator_action_required_for_paper_disclaimer(monkeypatch):
+async def test_connect_raises_operator_action_required_for_paper_disclaimer(monkeypatch, tmp_path):
     import vibe.trading_bot.brokers.interactive_brokers as ib_module
 
     monkeypatch.setattr(ib_module, "IB", FakeIB)
 
-    api = InteractiveBrokersAPI()
+    api = InteractiveBrokersAPI(execution_db_path=str(tmp_path / "executions.db"))
 
     with pytest.raises(IBOperatorActionRequired, match="paper trading disclaimer"):
         await api.connect()
@@ -80,13 +80,15 @@ async def test_connect_raises_operator_action_required_for_paper_disclaimer(monk
 
 
 @pytest.mark.asyncio
-async def test_connect_unknown_error_retries_three_times(monkeypatch):
+async def test_connect_unknown_error_retries_three_times(monkeypatch, tmp_path):
     import vibe.trading_bot.brokers.interactive_brokers as ib_module
 
     FakeUnknownErrorIB.instances = []
     monkeypatch.setattr(ib_module, "IB", FakeUnknownErrorIB)
 
-    api = InteractiveBrokersAPI(connect_retry_delay_seconds=0)
+    api = InteractiveBrokersAPI(
+        connect_retry_delay_seconds=0, execution_db_path=str(tmp_path / "executions.db"),
+    )
 
     with pytest.raises(ib_module.IBConnectionFailed, match="after 3 attempts"):
         await api.connect()

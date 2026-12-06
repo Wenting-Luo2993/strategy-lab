@@ -360,6 +360,37 @@ async def test_good_e0_separates_entry_readiness_in_outcome_log_and_embed(
 
 
 @pytest.mark.asyncio
+async def test_azure_admission_failure_precedes_ready_log_and_notification(
+    reconnecting_warmup, monkeypatch, caplog,
+):
+    from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+    from vibe.trading_bot.core.phases import warmup as module
+
+    case = reconnecting_warmup
+    runtime = SimpleNamespace(
+        verify_startup_broker=AsyncMock(),
+        admit=AsyncMock(side_effect=LifecycleBlocked("synthetic broker admission stale")),
+    )
+    case.orchestrator.azure_runtime = runtime
+    case.orchestrator._shared_ib_broker = case.broker
+    case.manager._send_discord_notification = AsyncMock()
+    blocker = Mock()
+    monkeypatch.setattr(module, "set_readiness_blocker", blocker)
+    with caplog.at_level(logging.INFO):
+        assert await case.manager.execute() is True
+    runtime.verify_startup_broker.assert_awaited_once_with(case.broker)
+    supplied = runtime.admit.await_args.args[2]
+    assert supplied.entry_ready
+    outcome = case.manager.last_outcome
+    assert outcome.prepared and outcome.equity_ready and outcome.exit_management_ready
+    assert not outcome.entry_ready and outcome.entry_blocked_reason == "synthetic broker admission stale"
+    assert case.manager._send_discord_notification.await_args.args[0] is outcome
+    assert "Ready for market open!" not in caplog.text
+    assert "synthetic broker admission stale" in caplog.text
+    blocker.assert_called_once_with("azure_admission", "synthetic broker admission stale")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["exception", "false", "market_data"])
 async def test_failed_recovery_defers_equity_snapshot_then_retries(
     reconnecting_warmup, failure

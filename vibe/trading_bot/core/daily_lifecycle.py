@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import sqlite3
-from contextlib import contextmanager
+import stat
+import threading
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -176,10 +180,11 @@ def verify_entry_window(identity: Identity, session: Session, now: datetime) -> 
 class DailyFence:
     """SQLite transactions preserve admission closure and attempt history across boots."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, expected_file_identity: tuple[int, int] | None = None):
         if not path.parent.is_dir():
             raise LifecycleBlocked("Existing persistent lifecycle directory required")
         self.path = path
+        self._file_identity = expected_file_identity
         with self.transaction() as connection:
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS daily_lifecycle (
@@ -191,12 +196,29 @@ class DailyFence:
 
     @contextmanager
     def transaction(self):
-        connection = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        bound = self._file_identity
+        if bound is not None and self._path_identity() != bound:
+            raise LifecycleBlocked("Daily fence was replaced after binding")
+        connection = sqlite3.connect(
+            self.path.absolute().as_uri() + ("?mode=rwc" if bound is None else "?mode=rw"),
+            uri=True, timeout=5, isolation_level=None,
+        )
         connection.row_factory = sqlite3.Row
         try:
+            opened = self._path_identity()
+            if bound is not None and opened != bound:
+                raise LifecycleBlocked("Daily fence was replaced during connection opening")
+            if self._file_identity is None:
+                self._file_identity = opened
+            elif opened != self._file_identity:
+                raise LifecycleBlocked("Daily fence cannot rebind its first identity")
             connection.execute("PRAGMA synchronous=FULL")
             connection.execute("BEGIN IMMEDIATE")
+            if self._path_identity() != self._file_identity:
+                raise LifecycleBlocked("Daily fence changed while acquiring its transaction")
             yield connection
+            if self._path_identity() != self._file_identity:
+                raise LifecycleBlocked("Daily fence changed before committing its transaction")
             connection.execute("COMMIT")
         except BaseException:
             if connection.in_transaction:
@@ -204,6 +226,12 @@ class DailyFence:
             raise
         finally:
             connection.close()
+
+    def _path_identity(self) -> tuple[int, int]:
+        row = self.path.lstat()
+        if not stat.S_ISREG(row.st_mode) or row.st_nlink != 1:
+            raise LifecycleBlocked("Daily fence requires its original regular single-link file")
+        return row.st_dev, row.st_ino
 
     def resume(self, identity: Identity, session: Session, now: datetime) -> None:
         session.check_resume_window(now)
@@ -346,12 +374,51 @@ class EntryGuard:
     def __init__(
         self, fence: DailyFence, identity: Identity, manifest: SessionManifest,
         read_owner: Callable, clock: Callable = lambda: datetime.now(timezone.utc),
+        *, admission_check: Callable[[], None] | None = None,
     ):
         self.fence, self.identity, self.manifest = fence, identity, manifest
         if identity.calendar_sha != manifest.hash:
             raise LifecycleBlocked("Host and controller calendar hashes disagree")
         self.read_owner, self.clock = read_owner, clock
+        self.admission_check = admission_check
         self._owner: dict | None = None
+        self._closed = False
+        self._fence_tasks: set[asyncio.Task] = set()
+        self._scope_mutex = asyncio.Lock()
+        self._scope_context: ContextVar[tuple[dict, Session, threading.Event] | None] = ContextVar(
+            "daily_entry_reservation", default=None,
+        )
+
+    async def _fence_work(self, operation: Callable, *args) -> None:
+        task = asyncio.create_task(asyncio.to_thread(operation, *args))
+        self._fence_tasks.add(task)
+        task.add_done_callback(lambda completed: None if completed.cancelled() else completed.exception())
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=5)
+        except asyncio.TimeoutError:
+            raise LifecycleBlocked("Fence work exceeded its bounded wait; retained work must drain") from None
+        finally:
+            if task.done():
+                self._fence_tasks.discard(task)
+
+    async def close_entries(self, reason: str) -> None:
+        """Terminate this producer before durably fencing, without removing protection."""
+        self._closed = True
+        self._owner = None
+        await self._fence_work(self.fence.close_entries, self.identity, self.clock(), reason)
+
+    async def drain_fence_work(self) -> None:
+        """Join retained fence workers; this is not all-producer/shutdown proof."""
+        pending = tuple(self._fence_tasks)
+        if not pending:
+            return
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(asyncio.gather(*pending)), timeout=5,
+            )
+        except asyncio.TimeoutError:
+            raise LifecycleBlocked("Retained fence workers did not drain") from None
+        self._fence_tasks.difference_update(pending)
 
     @staticmethod
     def manages_exposure(order: BrokerOrder) -> bool:
@@ -364,17 +431,46 @@ class EntryGuard:
     async def __call__(self, order: BrokerOrder) -> None:
         if self.manages_exposure(order):
             return
+        if self._closed:
+            raise LifecycleBlocked("Entry producer is terminally closed")
+        if self.admission_check is not None:
+            self.admission_check()
         now = self.clock()
         session = self.manifest.session_at(now)
         if session is None:
             raise LifecycleBlocked("No eligible session for entry")
         self._owner = None
-        self._owner = await self.read_owner()
-        # Reader errors propagate: a cached local owner file is never a fallback.
-        self.assert_current(order)
+        try:
+            self._owner = await self.read_owner()
+            if self._closed:
+                raise LifecycleBlocked("Entry producer is terminally closed")
+            checked_at = self.clock()
+            session = self.manifest.session_at(checked_at)
+            if session is None:
+                raise LifecycleBlocked("No eligible session for entry")
+            await self._fence_work(
+                self.fence.assert_entry, self.identity, session, checked_at, self._owner,
+            )
+            if self._closed:
+                raise LifecycleBlocked("Entry producer is terminally closed")
+        except BaseException:
+            self._owner = None
+            raise
 
     def assert_current(self, order: BrokerOrder) -> None:
         if self.manages_exposure(order):
+            return
+        if self._closed:
+            raise LifecycleBlocked("Entry producer is terminally closed")
+        if self.admission_check is not None:
+            self.admission_check()
+        reserved = self._scope_context.get()
+        if reserved is not None:
+            owner, session, finished = reserved
+            if finished.is_set():
+                raise LifecycleBlocked("Entry reservation is no longer held")
+            verify_owner(owner, self.identity, self.clock())
+            verify_entry_window(self.identity, session, self.clock())
             return
         now = self.clock()
         session = self.manifest.session_at(now)
@@ -382,11 +478,102 @@ class EntryGuard:
             raise LifecycleBlocked("Fresh authenticated owner read required before entry")
         self.fence.assert_entry(self.identity, session, now, self._owner)
 
+    @asynccontextmanager
+    async def async_submission_scope(self, orders: list[BrokerOrder]):
+        if not orders:
+            raise LifecycleBlocked("An explicit submission group is required")
+        if all(self.manages_exposure(order) for order in orders):
+            yield None
+            return
+        if self._closed:
+            raise LifecycleBlocked("Entry producer is terminally closed")
+        try:
+            async with asyncio.timeout(5):
+                await self._scope_mutex.acquire()
+        except asyncio.TimeoutError:
+            raise LifecycleBlocked("Entry reservation exceeded its bounded wait") from None
+        release = threading.Event()
+        finished = threading.Event()
+        ready = asyncio.get_running_loop().create_future()
+        loop = asyncio.get_running_loop()
+        task = None
+        token = None
+        try:
+            if self._closed:
+                raise LifecycleBlocked("Entry producer is terminally closed")
+            now = self.clock()
+            session, owner = self.manifest.session_at(now), self._owner
+            if session is None or owner is None:
+                raise LifecycleBlocked("Fresh authenticated owner read required before entry")
+
+            def announce():
+                if not ready.done() and not release.is_set():
+                    ready.set_result(None)
+
+            def reserve():
+                try:
+                    with self.fence.entry_scope(
+                        self.identity, session, now, owner, clock=self.clock,
+                    ):
+                        if not release.is_set():
+                            loop.call_soon_threadsafe(announce)
+                            # Never release a lock on a timer while a synchronous
+                            # broker send might still be in flight.
+                            release.wait()
+                finally:
+                    finished.set()
+
+            task = asyncio.create_task(asyncio.to_thread(reserve))
+            self._fence_tasks.add(task)
+
+            def completed(worker):
+                if worker.cancelled():
+                    return
+                error = worker.exception()
+                if error is not None and not ready.done() and not release.is_set():
+                    ready.set_exception(error)
+
+            task.add_done_callback(completed)
+            try:
+                await asyncio.wait_for(asyncio.shield(ready), timeout=5)
+            except asyncio.TimeoutError:
+                raise LifecycleBlocked("Entry reservation exceeded its bounded wait") from None
+            token = self._scope_context.set((owner, session, finished))
+
+            def recheck():
+                if self._closed or finished.is_set():
+                    raise LifecycleBlocked("Entry reservation is no longer held")
+                if self.admission_check is not None:
+                    self.admission_check()
+                checked_at = self.clock()
+                verify_owner(owner, self.identity, checked_at)
+                verify_entry_window(self.identity, session, checked_at)
+
+            recheck()
+            yield recheck
+        finally:
+            if token is not None:
+                self._scope_context.reset(token)
+            ready.cancel()
+            release.set()
+            try:
+                if task is not None:
+                    await asyncio.wait_for(asyncio.shield(task), timeout=5)
+            except BaseException:
+                self._closed = True
+                raise
+            finally:
+                if task is not None and task.done():
+                    self._fence_tasks.discard(task)
+                self._scope_mutex.release()
+
     @contextmanager
     def submission_scope(self, order: BrokerOrder):
         if self.manages_exposure(order):
             yield
             return
+        if self._closed:
+            raise LifecycleBlocked("Entry producer is terminally closed")
         now = self.clock()
         session = self.manifest.session_at(now)
         owner = self._owner
@@ -395,6 +582,10 @@ class EntryGuard:
         with self.fence.entry_scope(self.identity, session, now, owner, clock=self.clock):
             # Hold the cross-process fence lock through the synchronous API send.
             def recheck():
+                if self._closed:
+                    raise LifecycleBlocked("Entry producer is terminally closed")
+                if self.admission_check is not None:
+                    self.admission_check()
                 checked_at = self.clock()
                 verify_owner(owner, self.identity, checked_at)
                 verify_entry_window(self.identity, session, checked_at)

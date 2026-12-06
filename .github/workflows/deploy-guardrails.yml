@@ -11,6 +11,12 @@ on:
       - ".claude/skills/deploy-trading-bot/**"
       - "tests/deploy/**"
       - ".github/workflows/deploy-guardrails.yml"
+      - "vibe/trading_bot/core/**"
+      - "vibe/trading_bot/brokers/interactive_brokers.py"
+      - "vibe/trading_bot/main.py"
+      - "vibe/tests/trading_bot/test_azure_session.py"
+      - "vibe/tests/trading_bot/test_daily_lifecycle.py"
+      - "vibe/tests/trading_bot/test_warmup_phase.py"
   pull_request:
     paths:
       - "deploy/ibkr-docker/**"
@@ -19,6 +25,12 @@ on:
       - ".claude/skills/deploy-trading-bot/**"
       - "tests/deploy/**"
       - ".github/workflows/deploy-guardrails.yml"
+      - "vibe/trading_bot/core/**"
+      - "vibe/trading_bot/brokers/interactive_brokers.py"
+      - "vibe/trading_bot/main.py"
+      - "vibe/tests/trading_bot/test_azure_session.py"
+      - "vibe/tests/trading_bot/test_daily_lifecycle.py"
+      - "vibe/tests/trading_bot/test_warmup_phase.py"
   workflow_dispatch:
 
 permissions:
@@ -55,3 +67,28 @@ jobs:
         run: |
           pip install pytest pyyaml azure-storage-blob==12.30.3
           python -m pytest tests/deploy -q -p no:cacheprovider
+
+  azure-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Existing runtime dependencies
+        run: python -m pip install --quiet -r vibe/trading_bot/requirements.txt
+
+      - name: Offline actual runtime and broker guardrails
+        run: |
+          python -B -m pytest -q -p no:cacheprovider \
+            vibe/tests/trading_bot/test_azure_session.py \
+            vibe/tests/trading_bot/test_daily_lifecycle.py \
+            vibe/tests/trading_bot/test_interactive_brokers_api.py \
+            vibe/tests/trading_bot/test_ib_exchange.py \
+            vibe/tests/trading_bot/test_ib_shared_client.py \
+            vibe/tests/trading_bot/test_warmup_phase.py

@@ -125,6 +125,7 @@ class TradingOrchestrator:
         market_scheduler: Optional[BaseMarketScheduler] = None,
         testing_mode: bool = False,
         bar_interval: str = "5m",
+        azure_runtime=None,
     ):
         """Initialize trading orchestrator.
 
@@ -137,6 +138,16 @@ class TradingOrchestrator:
                          Use "1m" for integration testing to see bars complete faster.
         """
         self.config = config or get_settings()
+        self.azure_runtime = azure_runtime
+        if azure_runtime is not None:
+            from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
+            if not isinstance(azure_runtime, AzureSessionRuntime):
+                raise ValueError("An actual verified Azure bootstrap runtime is required")
+            if testing_mode or market_scheduler is not None or ruleset is not None or bar_interval != "5m":
+                raise ValueError("Azure runtime cannot use injected trading/scheduler overrides")
+            azure_runtime.assert_pre_store_current(self.config)
+            set_readiness_blocker("azure_admission", "Azure daily entry admission is pending")
         self.logger = logging.getLogger(__name__)
         self._testing_mode = testing_mode
         self._bar_interval = bar_interval
@@ -293,6 +304,7 @@ class TradingOrchestrator:
                 connect_max_retries=broker_config.ib_connect_max_retries,
                 connect_retry_delay_seconds=broker_config.ib_connect_retry_delay_seconds,
                 execution_db_path=broker_config.ib_execution_db_path,
+                entry_guard=self.azure_runtime.entry_guard if self.azure_runtime is not None else None,
             )
             self._shared_ib_broker.ib.errorEvent += self._on_ib_connectivity_error
             return InteractiveBrokersExecutionEngine(self._shared_ib_broker)
@@ -2005,6 +2017,7 @@ class TradingOrchestrator:
                         market_timezone=str(self.market_scheduler.timezone),
                         account_base_currency=self.config.broker.ib_account_base_currency,
                         expected_account_id=self.config.broker.ib_account_id,
+                        require_durable_state=self.azure_runtime is not None,
                     )
                     self.logger.info(
                         "Account-level risk enabled: %s",
@@ -3199,6 +3212,13 @@ class TradingOrchestrator:
         try:
             while not self._shutdown_event.is_set():
                 try:
+                    if self.azure_runtime is not None and self.azure_runtime.session_finished(
+                        datetime.now(timezone.utc)
+                    ):
+                        self.logger.warning(
+                            "Azure daily process window ended; stopping without a safe-stop receipt"
+                        )
+                        break
                     # Check if we should send end-of-day summary
                     await self._check_and_send_daily_summary()
 
@@ -4688,6 +4708,9 @@ class TradingOrchestrator:
 
         Closes positions, syncs data, and cleans up resources.
         """
+        if self.azure_runtime is not None:
+            set_readiness_blocker("azure_admission", "Azure runtime is terminally stopping")
+            await self.azure_runtime.close()
         if not self._running:
             return
 

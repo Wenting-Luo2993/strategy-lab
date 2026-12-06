@@ -1065,8 +1065,60 @@ both are after response availability and before expiry. The native injection
 preserves the promoted generation and old files without prepared success or
 fallback. Focused Windows hydration passes 53 tests/39 native-IO skips; native
 hydration passes 84 tests/eight explicitly deselected unchanged Compose cases.
-Exact-revision full Linux guardrails remain required for this correction.
+Exact-revision full Linux guardrails passed 261 tests/no skips at
+`aba026ebfa7720d933569f18bf2740ddf8cdfd37`
+([run 47620938409](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47620938409)),
+with one unused-asyncio-plugin warning.
 This is a chronology invariant, not host-clock commissioning or startup proof.
+
+**Explicit bootstrap and actual broker/fence linkage (offline stage).** The bot
+now has an opt-in `--azure-bootstrap` CLI selector; generic cloud-sync settings
+cannot activate it. Before logging/application-store construction, the native
+path validates a restricted root binding, actual kernel boot and managed-identity
+VM, read-only application root with no unexpected nested code mounts, pinned
+configuration/ruleset/calendar, the mounted device/root/UID and a freshly
+authenticated session grant/recovery adoption. Complete local coverage and
+checksums must match the complete private readback-verified set; missing
+inherited stores, aliases, unknown files, changed checksums and inaccessible
+subtrees fail without empty-journal fallback. A retained host lock excludes
+cooperating process overlap. The actual UUID/cached Docker image/private
+Gateway verification must still be performed by the unfinished trusted
+launcher: a binding's hashes alone do not prove those host operations.
+
+The orchestrator now selects the actual IB daily guard and strict durable
+portfolio state. Fresh all-client broker/journal reconciliation must be flat
+and settled before inherited carryover logic; rejection does not cancel working
+entries or protection, flatten, or authorize a source action. Warmup invokes
+actual durable admission before publishing readiness. Admission hashes run
+off-loop and response age/generation/delivered-event sequence are checked after
+the await; a queued callback or canceled worker cannot publish late readiness.
+The uncommissioned CAD observed-total and full mixed-currency replay gates
+remain unchanged. Entry readiness is separate from preparation/ordinary exits.
+
+Opening transmission reservations run on retained workers while holding the
+existing SQLite fence through the synchronous SDK/journal block. All OCA legs
+remain uninterrupted; cancellation releases/joins the worker and terminates
+the producer if cleanup fails. Descendant task contexts cannot reuse a released
+reservation. Adopted daily-fence files preserve their first inode and reject
+missing/replaced/connect-window clones rather than reopening daily admission.
+Terminal closure fences new transmissions only; it never proves that
+broker-held entries were canceled or all application writers stopped.
+The daily process cannot roll into another session and returns failure without
+safe-stop receipt evidence. Process/directory handles remain retained until
+actual process exit. Publisher/all-writer drain, consistent snapshot/private
+Gateway classification, ordered bot-before-Gateway stop, receipts and external
+controller remain unfinished.
+
+Combined Windows runtime/dashboard/deploy checks passed 431 tests with 79 native
+skips; the targeted native runtime scope passed 205/no skips with 36 warnings
+(plus an existing pytest-asyncio fixture-scope deprecation). An overlapping
+Windows/WSL run initially hit two shared-default SQLite I/O failures; those
+connection tests now use isolated temporary journals and the serialized native
+rerun passed. The dedicated Linux runtime CI job uses existing application
+requirements and these six focused files, not research/holdouts or the unrelated
+HTTPX backlog. Exact-revision CI evidence remains required before this offline
+stage is reported committed/verified. No host, source, secret retrieval, broker,
+resource or arming action occurred; all separately approved gates remain.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -1116,7 +1168,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Activation-time credential expiry correction passed exact Linux 260/no skips at 2c271a1, Windows 194 passes/66 native-IO skips and combined native 122 passes/8 explicitly deselected unchanged Compose cases. Version-response time/earliest expiry survives retrieval through promotion/fsync; stale initial clocks and missing evidence cannot certify preparation. Actual start-time checks remain unfinished. Baked source passed Linux 247/no skips at 18c2107; retained owner-reader/drain passed Linux 251/no skips at b0d543f. Canceled/timed-out reads and drains retain workers, refuse overlap and never return old data as fresh admission. Exact-target/ownership cleanup passed Linux 226/no skips at 2c9c4e1; anchored hydration passed Linux 219/no skips at d83abead. Retained descriptors preserve replacements, enforce exact staged-generation promotion and require reconciliation without fallback. Journal's first inode binding survives the connect window; off-loop readback preserves response availability, checks events/generation/age and cannot publish late or overlap after cancellation. Admission consumes actual warmup, durable E0/risk blockers and owning broker/current journal evidence. SOFTWARE_USD uses observed whole CAD totals with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without bypass; full CAD cash/FX replay has no waiver. Inherited working entries need fresh all-client reconciliation/approved cutover; guards do not cancel them. Actual image/mount/boot/adoption/runtime selection, consistent snapshots/Gateway classification, publication proof, off-loop fence/all-writer drain, ordered stop/receipts and controller remain unfinished. No resources, upload or deployment; preparation/logs/health/reader drain never authorize startup/shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Latest credential clock high-water correction passed exact Linux 261/no skips at aba026e (run 47620938409); prior source/activation/anchored-owner evidence remains in the canonical history. Explicit pre-store selector, actual IB guard/durable-risk/warmup admission, retained off-loop transmission scopes and daily-fence inode binding now pass local native 205/no skips; combined Windows runtime/dashboard/deploy passes 431 with 79 native skips. New exact-revision CI is pending. Missing/changed/aliased/inaccessible recovery coverage fails without empty-journal fallback; actual boot/VM/device/root/UID/config/calendar and fresh grant/adoption checks precede application writers. The trusted host must still independently verify UUID, cached image, private Gateway transfer and immediate credential activation; local hashes are not standalone host proof. Canceled workers and inherited task contexts cannot publish/reuse late admission. OCA legs remain uninterrupted; terminal closure fences transmissions but never cancels broker-held entries or proves all writers stopped. SOFTWARE_USD preserves whole native CAD totals/cash/FX evidence; CAD observed-total admission/loss flattening remains hard-blocked without commissioning/acceptance and full mixed-currency replay has no waiver. Actual launcher, all-producer/publication drain, consistent snapshot/private Gateway classification, ordered stop/receipt and controller remain unfinished. No main promotion, resources, secret retrieval, source/broker/host action or arming; preparation/health/drains never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

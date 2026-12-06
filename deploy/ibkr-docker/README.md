@@ -97,8 +97,15 @@ builds without it are explicitly `unverified`. The strict
 wrong-owner/changed artifacts and ignores environment revision claims.
 The import-time `BUILD_INFO` timestamp is not build provenance. This source
 artifact does not prove an image digest, clean reviewed main, immutable running
-code or admission: actual cached-image inspection and pre-store runtime wiring
-remain required. No daily pull/build or new start operation is enabled.
+code or admission: actual cached-image inspection by the reviewed host launcher
+remains required. The experimental explicit bot bootstrap/admission selector is
+documented in `vibe/trading_bot/README.md`; it does not enable a host start action.
+The launcher must issue its root-owned/read-only, actual-boot/session/grant-bound
+binding only after verified UUID/image/private recovery and immediate credential
+activation checks. Do not create that binding manually or apply the overlay:
+the complete launcher, Gateway-state classification, ordered shutdown receipt
+and external controller remain unfinished. No daily pull/build or new start
+operation is enabled by these offline hooks.
 
 Hydration now retains the latest version-response availability and earliest
 expiry across the complete credential set. It checks current aware time after
