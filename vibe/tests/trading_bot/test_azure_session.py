@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -55,8 +56,34 @@ def settings_for(root):
     return settings
 
 
+def actual_store_classes():
+    from vibe.trading_bot.storage.dashboard_store import DashboardStore, PriceBarStore, PublishOutboxStore
+    from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore
+    from vibe.trading_bot.storage.metrics_store import MetricsStore
+    from vibe.trading_bot.storage.trade_store import TradeStore
+
+    return [TradeStore, IBExecutionStore, MetricsStore, PriceBarStore, DashboardStore, PublishOutboxStore]
+
+
+@pytest.fixture(scope="session")
+def file_authority_extension(tmp_path_factory):
+    if os.name != "posix":
+        return None
+    source = Path(module.__file__).parents[1] / "storage" / "sqlite_file_authority.c"
+    output = tmp_path_factory.mktemp("sqlite-authority") / "sqlite_file_authority.so"
+    subprocess.run([
+        "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-fPIC", "-shared",
+        str(source), "-o", str(output),
+    ], check=True)
+    return output
+
+
 @pytest.fixture
-def bootstrap(tmp_path, calendar, monkeypatch):
+def bootstrap(tmp_path, calendar, monkeypatch, file_authority_extension):
+    from vibe.trading_bot.storage import sqlite_store
+
+    if file_authority_extension is not None:
+        monkeypatch.setattr(sqlite_store, "FILE_AUTHORITY_EXTENSION", file_authority_extension)
     roots = {
         "data/trading-bot": tmp_path / "data",
         "logs/trading-bot": tmp_path / "logs",
@@ -70,6 +97,10 @@ def bootstrap(tmp_path, calendar, monkeypatch):
         with sqlite3.connect(path) as connection:
             connection.execute("CREATE TABLE inherited(value TEXT)")
             connection.execute("INSERT INTO inherited VALUES ('synthetic-history')")
+        connection.close()
+    for store_class, path in zip(actual_store_classes(), module._required_stores(settings)):
+        store = store_class(str(path))
+        store.close()
     (roots["logs/trading-bot"] / "prior.log").write_bytes(b"synthetic history\n")
     (roots["deployment"] / "source.json").write_bytes(b'{"synthetic":true}')
     policy = {
@@ -249,6 +280,11 @@ async def test_actual_store_connect_window_cannot_replace_verified_recovery(
     monkeypatch.setattr(broker_module, "IB", AccountBoundIB)
     runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
     path = module._required_stores(bootstrap.settings)[store_index]
+    with sqlite3.connect(path) as connection:
+        expected_schema = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+        ).fetchall()
+    connection.close()
     connect, connections = sqlite3.connect, []
     injected = False
 
@@ -277,8 +313,8 @@ async def test_actual_store_connect_window_cannot_replace_verified_recovery(
             with connect(path) as connection:
                 assert connection.execute("SELECT value FROM inherited").fetchone()[0] == "synthetic-history"
                 assert connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                ).fetchall() == [("inherited",)], "Replacement cannot acquire an active schema"
+                    "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+                ).fetchall() == expected_schema, "Replacement cannot acquire additional schema"
     finally:
         for connection in connections:
             connection.close()
@@ -435,6 +471,138 @@ async def test_actual_store_connect_window_rejects_replaced_persistent_root(
                 await runtime.close()  # The old daily fence cannot follow the replacement root.
         finally:
             runtime._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native actual SQLite restored-root authority")
+@pytest.mark.parametrize("store_index", range(6))
+async def test_adopted_store_rejects_foreign_candidate_after_original_root_is_restored(
+    bootstrap, monkeypatch, store_index,
+):
+    root = bootstrap.roots["data/trading-bot"]
+    path = module._required_stores(bootstrap.settings)[store_index]
+    foreign_root, displaced_root = root.with_name("foreign-data"), root.with_name("displaced-data")
+    shutil.copytree(root, foreign_root)
+    foreign_path = foreign_root / path.relative_to(root)
+    with sqlite3.connect(foreign_path) as connection:
+        connection.execute("UPDATE inherited SET value='foreign-clone'")
+    connection.close()
+    original_bytes, foreign_bytes = path.read_bytes(), foreign_path.read_bytes()
+    runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    binding = runtime.bind_store(str(path))
+    connect, candidates = sqlite3.connect, []
+
+    def substitute_then_restore(database, *args, **kwargs):
+        if Path(unquote(urlsplit(str(database)).path)) != path:
+            return connect(database, *args, **kwargs)
+        root.rename(displaced_root)
+        foreign_root.rename(root)
+        try:
+            candidate = connect(database, *args, **kwargs)
+            candidates.append(candidate)
+            return candidate
+        finally:
+            root.rename(foreign_root)
+            displaced_root.rename(root)
+
+    monkeypatch.setattr(sqlite3, "connect", substitute_then_restore)
+    store_class = actual_store_classes()[store_index]
+    store = store_class.__new__(store_class)
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="connection file changed"):
+            store_class.__init__(store, str(path), file_binding=binding)
+        assert getattr(store._local, "connection", None) is None
+        assert len(candidates) == 1
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            candidates[0].execute("SELECT 1")
+        binding.require_current(path, initial=True)
+        assert path.read_bytes() == original_bytes
+        assert foreign_path.read_bytes() == foreign_bytes, "No shadow schema/data writes are permitted"
+    finally:
+        for candidate in candidates:
+            candidate.close()
+        await runtime.close()
+        runtime._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native later-thread restored SQLite file authority")
+@pytest.mark.parametrize("store_index", range(6))
+async def test_adopted_thread_rejects_foreign_candidate_after_original_file_is_restored(
+    bootstrap, monkeypatch, store_index,
+):
+    path = module._required_stores(bootstrap.settings)[store_index]
+    runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    binding = runtime.bind_store(str(path))
+    store = actual_store_classes()[store_index](str(path), file_binding=binding)
+    get_connection = store._connection if store_index == 1 else store._get_connection
+    clone, displaced = path.with_suffix(".clone"), path.with_suffix(".displaced")
+    connect = sqlite3.connect
+    with connect(clone) as target:
+        get_connection().backup(target)
+        target.execute("PRAGMA journal_mode=WAL")
+        target.execute("UPDATE inherited SET value='foreign-clone'")
+    target.close()
+    original_bytes, foreign_bytes = path.read_bytes(), clone.read_bytes()
+    results = []
+
+    def substitute_then_restore(database, *args, **kwargs):
+        if Path(unquote(urlsplit(str(database)).path)) != path:
+            return connect(database, *args, **kwargs)
+        path.rename(displaced)
+        clone.rename(path)
+        try:
+            candidate = connect(database, *args, **kwargs)
+            results.append(candidate)
+            return candidate
+        finally:
+            path.rename(clone)
+            displaced.rename(path)
+
+    def worker():
+        try:
+            get_connection()
+        except sqlite3.OperationalError as error:
+            results.append(str(error))
+        else:
+            results.append("unexpected-success")
+        results.append(getattr(store._local, "connection", None))
+        try:
+            results[0].execute("SELECT 1")
+        except sqlite3.ProgrammingError:
+            results.append("candidate-closed")
+        else:
+            results.append("candidate-open")
+
+    monkeypatch.setattr(sqlite3, "connect", substitute_then_restore)
+    try:
+        thread = threading.Thread(target=worker)
+        thread.start()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+        assert "connection file changed" in results[1]
+        assert results[2:] == [None, "candidate-closed"]
+        binding.require_current(path, initial=False)
+        assert get_connection().execute("SELECT value FROM inherited").fetchone()[0] == "synthetic-history"
+        assert path.read_bytes() == original_bytes
+        assert clone.read_bytes() == foreign_bytes, "No shadow schema/data writes are permitted"
+    finally:
+        store.close()
+        await runtime.close()
+        runtime._handles.close()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Native unavailable VFS authority must fail closed")
+def test_native_connection_authority_refuses_unsupported_vfs_and_disables_loading(file_authority_extension, monkeypatch):
+    from vibe.trading_bot.storage import sqlite_store
+
+    monkeypatch.setattr(sqlite_store, "FILE_AUTHORITY_EXTENSION", file_authority_extension)
+    with sqlite3.connect(":memory:") as connection:
+        with pytest.raises(sqlite3.OperationalError, match="unverifiable"):
+            sqlite_store.install_connection_authority(connection)
+        with pytest.raises(sqlite3.OperationalError, match="not authorized"):
+            connection.load_extension(str(file_authority_extension))
+    connection.close()
 
 
 def runtime_for(fixture, monkeypatch):

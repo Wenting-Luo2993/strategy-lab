@@ -13,7 +13,9 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
-from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding
+from vibe.trading_bot.storage.sqlite_store import (
+    SQLiteFileBinding, install_connection_authority, require_connection_authority,
+)
 
 def permanent_order_identity(account_id: Any, permanent_order_id: Any) -> Optional[str]:
     """IB's permanent ID, unlike its API order number, identifies an order lifetime."""
@@ -136,6 +138,8 @@ class IBExecutionStore:
             )
             try:
                 self._require_binding(initial=not self._adoption_opened)
+                if self.file_binding is not None:
+                    install_connection_authority(candidate)
                 info = self.db_path.lstat()
                 opened = (info.st_dev, info.st_ino)
                 if (
@@ -151,6 +155,8 @@ class IBExecutionStore:
                 if (current.st_dev, current.st_ino) != opened:
                     raise RuntimeError("Execution journal changed during connection setup")
                 self._require_binding(initial=False)
+                if self.file_binding is not None:
+                    require_connection_authority(candidate)
                 if self._file_identity is None:
                     self._file_identity = opened
                 elif self._file_identity != opened:
@@ -160,6 +166,8 @@ class IBExecutionStore:
             except BaseException:
                 candidate.close()
                 raise
+        elif self.file_binding is not None:
+            require_connection_authority(self._local.connection)
         return self._local.connection
 
     def _init_schema(self) -> None:

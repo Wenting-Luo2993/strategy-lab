@@ -10,6 +10,24 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+FILE_AUTHORITY_EXTENSION = Path(__file__).with_name("sqlite_file_authority.so")
+
+
+def install_connection_authority(connection: sqlite3.Connection) -> None:
+    """Load reviewed native VFS verification without leaving loading enabled."""
+    connection.enable_load_extension(True)
+    try:
+        connection.load_extension(str(FILE_AUTHORITY_EXTENSION))
+    finally:
+        connection.enable_load_extension(False)
+
+
+def require_connection_authority(connection: sqlite3.Connection) -> None:
+    row = connection.execute("SELECT strategy_lab_file_current()").fetchone()
+    if row is None or row[0] != 1:
+        raise RuntimeError("Adopted SQLite connection authority could not be verified")
+
+
 def file_signature(info: os.stat_result) -> tuple[int, int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
@@ -24,6 +42,7 @@ class SQLiteFileBinding:
     root: Path
     root_descriptor: int
     root_identity: tuple[int, int]
+    sidecars: tuple[tuple[Path, tuple[int, int, int, int, int] | None], ...] = ()
 
     def require_current(self, path: Path, *, initial: bool) -> None:
         if path.absolute() != self.path or self.root not in self.path.parents:
@@ -49,6 +68,19 @@ class SQLiteFileBinding:
             file_signature(current) != self.signature or file_signature(opened) != self.signature
         ):
             raise RuntimeError("Adopted SQLite state changed after verified recovery")
+        if initial:
+            for sidecar, expected in self.sidecars:
+                try:
+                    info = sidecar.lstat()
+                except FileNotFoundError:
+                    if expected is not None:
+                        raise RuntimeError("Adopted SQLite sidecar disappeared after verified recovery") from None
+                else:
+                    if (
+                        expected is None or file_signature(info) != expected
+                        or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    ):
+                        raise RuntimeError("Adopted SQLite sidecar changed after verified recovery")
 
 
 class SQLiteStore:
@@ -90,6 +122,8 @@ class SQLiteStore:
                     # Recheck before any PRAGMA/schema operation can modify an
                     # unverified replacement or the original recovery state.
                     self._require_binding(initial=not self._adoption_opened)
+                    if self.file_binding is not None:
+                        install_connection_authority(candidate)
                     candidate.row_factory = sqlite3.Row
                     candidate.execute("PRAGMA journal_mode=WAL")
                     if self.file_binding is not None:
@@ -97,11 +131,15 @@ class SQLiteStore:
                     if self._busy_timeout_ms is not None:
                         candidate.execute(f"PRAGMA busy_timeout={self._busy_timeout_ms}")
                     self._require_binding(initial=False)
+                    if self.file_binding is not None:
+                        require_connection_authority(candidate)
                     self._local.connection = candidate
                     self._adoption_opened = True
                 except BaseException:
                     candidate.close()
                     raise
+            elif self.file_binding is not None:
+                require_connection_authority(self._local.connection)
             return self._local.connection
 
     def _init_schema(self) -> None:

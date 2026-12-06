@@ -346,11 +346,21 @@ actual store and owning IB adapter. First opening checks that original state
 before and after `sqlite3.connect`, before any schema/PRAGMA write, and uses
 `mode=rw`: missing stores cannot become new databases. Later thread connections
 and accesses recheck the original file/root identities and reject replacement
-or aliasing without rebinding. Own schema/data writes may change size/times
+or aliasing without rebinding. Pathname restoration alone is insufficient:
+the compiled `sqlite_file_authority` extension uses SQLite's public
+`SQLITE_FCNTL_HAS_MOVED` control to validate the candidate's actual main-file
+VFS authority before schema writes/publication, and again on later access.
+Unsupported VFS, missing native support or moved/substituted candidates fail
+closed. Extension loading is enabled only for the reviewed image-bundled
+library and disabled in `finally`; no runtime compilation/download or bypass
+setting exists. The Docker builder compiles it with `libsqlite3-dev`; the
+runtime needs no compiler. Initial named WAL/SHM/journal state is also compared
+with verified recovery presence/signatures before application setup.
+Own schema/data writes may change size/times
 after the verified first opening. Local non-Azure creation/WAL/timeout defaults
 remain supported. The common helper's `close()` still closes only the calling
 thread's connection; adoption binding is not all-writer joining, a consistent
-snapshot or safe-stop evidence.
+WAL/SHM snapshot, complete source coverage or safe-stop evidence.
 
 The daily process does not roll into another session. It exits nonzero without
 publication/backup/ordered-stop receipt evidence. Reader/fence joining is not

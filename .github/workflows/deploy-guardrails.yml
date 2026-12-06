@@ -17,6 +17,7 @@ on:
       - "vibe/trading_bot/publishing/**"
       - "vibe/trading_bot/storage/dashboard_store.py"
       - "vibe/trading_bot/storage/sqlite_store.py"
+      - "vibe/trading_bot/storage/sqlite_file_authority.c"
       - "vibe/trading_bot/storage/trade_store.py"
       - "vibe/trading_bot/storage/metrics_store.py"
       - "vibe/trading_bot/storage/ib_execution_store.py"
@@ -46,6 +47,7 @@ on:
       - "vibe/trading_bot/publishing/**"
       - "vibe/trading_bot/storage/dashboard_store.py"
       - "vibe/trading_bot/storage/sqlite_store.py"
+      - "vibe/trading_bot/storage/sqlite_file_authority.c"
       - "vibe/trading_bot/storage/trade_store.py"
       - "vibe/trading_bot/storage/metrics_store.py"
       - "vibe/trading_bot/storage/ib_execution_store.py"
@@ -112,6 +114,13 @@ jobs:
 
       - name: Existing runtime dependencies
         run: python -m pip install --quiet -r vibe/trading_bot/requirements.txt
+
+      - name: Build actual runtime image (never start it)
+        run: |
+          docker build --quiet \
+            --build-arg SOURCE_REVISION="$GITHUB_SHA" \
+            -f vibe/trading_bot/Dockerfile \
+            -t strategy-lab-offline-guardrail .
 
       - name: Offline actual runtime and broker guardrails
         run: |

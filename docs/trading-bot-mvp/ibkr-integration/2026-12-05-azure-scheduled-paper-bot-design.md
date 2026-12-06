@@ -1487,6 +1487,51 @@ receipt proof. Those integrations and every separately approved
 valuation/replay/promotion/resource/private cutover/arming gate remain unfinished.
 No live service/source/broker/host operation occurred.
 
+A review then demonstrated that pathname/original-descriptor checks at
+`31aabd6` could accept a foreign SQLite candidate after the original directory
+was restored (ABA). Native replay of the exact committed connection methods
+against existing-schema, checkpointed WAL databases reproduced all 12 new
+failure cases: restored-root first openings and restored-file later-thread
+openings, across the six actual store classes including the owning journal.
+Every old method accepted the candidate; no incidental schema/write failure
+masked the fault.
+
+The correction uses a small image-built SQLite extension, through the public
+extension API and `SQLITE_FCNTL_HAS_MOVED`, rather than CPython/private-VFS
+structure offsets or another pathname-only check. SQLite's Unix VFS validates
+its actual open main-file inode against the current name; retained original
+file/root checks still establish that name's reviewed authority. Loading
+validates before application PRAGMA/schema writes or candidate publication;
+later access revalidates the actual connection. A moved candidate or unsupported
+VFS/native library fails closed. Loading is disabled in `finally`; the reviewed
+library is built into the image, with no runtime compiler/download or bypass
+configuration.
+
+All 12 regression cases now reject, close their candidates, leave thread-local
+connections unpublished and preserve original bindings/main-database bytes.
+Foreign checkpointed WAL database bytes remain unchanged: there are no shadow
+schema/data writes. An additional in-memory/unsupported-VFS test rejects
+unverifiable authority and verifies loading is disabled after failure.
+Using existing WAL schemas also exposed preflight-to-open updates held in a
+new sidecar while the main-file signature stayed unchanged. Initial named
+WAL/SHM/journal presence/signatures now check against complete verified recovery;
+the six earlier same-inode state cases remain rejecting without a forced
+checkpoint or hidden test fallback.
+
+Windows storage/dashboard/publisher/shared-client checks pass 204 (144 warnings).
+Combined native scope on SQLite 3.45.1 passes 609/no skips (302 warnings plus
+the existing fixture-scope deprecation), including compilation with
+`-std=c11 -Wall -Wextra -Werror`. Local Docker Desktop's Linux daemon is not
+available; it was not started. The workflow now builds the actual full runtime
+image without starting it, in addition to compiling/loading the extension in
+native tests. Exact CI/image-build evidence is pending.
+This validates the actual main-file authority and initial named sidecar state,
+not a complete WAL/SHM consistency/closure or all-source export proof.
+Application sealing/joining, consistent private backups, ordered stop/receipt,
+controller and all valuation/replay/promotion/resource/private cutover/arming
+gates remain unfinished. No trading container, broker login or live
+service/source/cloud-host operation occurred.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

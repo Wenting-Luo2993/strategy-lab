@@ -508,6 +508,10 @@ class AzureSessionRuntime:
         try:
             binding = SQLiteFileBinding(
                 selected, self._files[selected], descriptor, root, root_descriptor, (device, inode),
+                tuple(
+                    (sidecar, self._files.get(sidecar))
+                    for sidecar in (Path(str(selected) + suffix) for suffix in ("-wal", "-shm", "-journal"))
+                ),
             )
             binding.require_current(selected, initial=True)
         except BaseException:
