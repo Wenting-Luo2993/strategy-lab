@@ -3161,7 +3161,13 @@ logging/shared-indicator plus 33 existing durable helpers passes 371/no skips
 (337 warnings); Windows source scope passes 189/149 native-only skips
 (239 warnings). These are 13 added cases, not 371 new tests. Earlier initial
 31-native and 33-Windows/10-skips checks remain separate diagnostic scopes.
-Exact committed build-only CI and independent bounded review are pending.
+Exact [CI47716621738](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47716621738)
+completed successfully at full revision
+`73aacb0ce29ba4b42c1f8befba99091ba6f19039`: 280 deployment checks/
+1 warning and 1281 runtime checks/34 warnings, no skips. Shell syntax,
+ShellCheck, dummy-secret Compose and the full build-only image passed:
+`sha256:80adba90a5082d3bad64870be8673defbe163f494b9155050023eb1a17eda1a5`.
+No image was started. Independent bounded review is pending.
 
 This stage binds a constructor-owned parent only. Existing logging configuration
 still creates directories by pathname before selected construction; no original
@@ -3172,6 +3178,23 @@ Unknown external handlers/readers/writers, complete source/sidecar/tree-to-snaps
 consistent private bot/Gateway backup before SDK, receipts/controller, CAD/replay
 and all operational gates remain unfinished. No image, resource, private/source/
 broker/host/session or arming action.
+
+The separate next-stage recovered-log diagnostic remains outside that revision's
+implementation and acceptance. Execute actual `AzureSessionRuntime.prepare`
+against the synthetic verified-recovery fixture, then call the actual selected
+logging factory as the current CLI does, without passing recovery authority.
+An intact positive and four changed candidates were exercised: foreign recovered
+root, foreign production subdirectory, and equal/different-byte active-file
+replacement after preparation. Every changed case writes to the new candidate
+and completes actual known-source close/assertion without sticky failure; the
+original prepared descriptor/history remains intact. The source still labels
+recovered provenance/inventory unverified; this is missing recovered-root/file
+binding, not newly granted verified-recovery inventory or a whole CLI/SDK failure.
+Native 5-case diagnostic passes after correcting a missing imported test fixture
+(initially two setup errors, no diagnostic execution). Actual source/parent/
+borrowed-root FDs, routes and temporary native histories were cleaned.
+This is reported preparation/factory evidence, not independent review or a
+recovered-logging implementation. No operational action.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -3221,7 +3244,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances preserved. Corrected indicator inventory/known-IO continuity067c25e independently accepted with67 native helper/source cases and8 actual prior-head failures; exact47714468892 success280/1268/no skips/full build-only image retained. Historical false inventory7/8 and all earlier incompatible/stalled/native guard diagnostics remain in canonical evidence, separate from final passing scopes. New constructor-owned POSIX logging parent/relative IO/disposer stage passes371 native/no skips including33 durable helpers; Windows189/149 native-only skips;13 added cases, exact committed CI/independent review pending. Initial focused2failed/34passed/1error were test assertion/original-disposer cleanup defects corrected without weakening refusal. Recovered logging/cache/deployment/Gateway/external-source inventory, unknown indicator entries/unbound mode and snapshot-time immutability/latest projection remain unverified. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances preserved. Corrected indicator inventory/known-IO continuity067c25e independently accepted with67 native helper/source cases and8 actual prior-head failures; exact47714468892 success280/1268/no skips/full build-only image retained. Historical false inventory7/8 and all earlier incompatible/stalled/native guard diagnostics remain in canonical evidence, separate from final passing scopes. New constructor-owned POSIX logging parent/relative IO/disposer73aacb0ce29ba4b42c1f8befba99091ba6f19039 passes371 native/no skips including33 durable helpers; Windows189/149 native-only skips;13 added cases, exact47716621738 success280/1281/no skips/full build-only image; independent bounded review pending. Initial focused2failed/34passed/1error were test assertion/original-disposer cleanup defects corrected without weakening refusal. Separate5-case actual preparation/factory diagnostic confirms original recovered log authority is not passed into current factory; four foreign candidates still write/join known-only sources, not verified recovered inventory. Recovered logging/cache/deployment/Gateway/external-source inventory, unknown indicator entries/unbound mode and snapshot-time immutability/latest projection remain unverified. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
