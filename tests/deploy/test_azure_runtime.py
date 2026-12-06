@@ -442,6 +442,99 @@ def test_initial_directory_fsync_failure_cannot_be_swallowed(manifest, runtime_l
     assert list(generations.iterdir()) == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Native exact temporary/promoted pointer contract")
+@pytest.mark.parametrize("window", ["before_capture", "before_failed_replace"])
+def test_substituted_temporary_pointer_never_credits_old_credentials_or_deletes_replacement(
+    manifest, runtime_layout, monkeypatch, window,
+):
+    deploy, root, generations, old, link = runtime_layout
+    symlink = runtime.os.symlink
+    replacement = {}
+    old_inode = link.lstat().st_ino
+
+    def substitute(name, directory):
+        os.unlink(name, dir_fd=directory)
+        symlink(old, name, dir_fd=directory, target_is_directory=True)
+        replacement["inode"] = os.stat(name, dir_fd=directory, follow_symlinks=False).st_ino
+
+    def replace_between_creation_and_capture(source, name, *args, **kwargs):
+        symlink(source, name, *args, **kwargs)
+        if name == ".secrets-next":
+            substitute(name, kwargs["dir_fd"])
+
+    def replace_before_failure(*args, **kwargs):
+        substitute(".secrets-next", kwargs["src_dir_fd"])
+        raise OSError("Synthetic promotion failure after foreign substitution")
+
+    if window == "before_capture":
+        monkeypatch.setattr(runtime.os, "symlink", replace_between_creation_and_capture)
+    else:
+        monkeypatch.setattr(runtime.os, "replace", replace_before_failure)
+    with pytest.raises(runtime.RuntimeBlocked, match="reconciliation"):
+        runtime.hydrate(
+            manifest, deploy, root, "uuid", mount_check=lambda *a: None,
+            fetch=lambda *a: {key: "new-synthetic" for key in runtime.SECRET_TARGETS},
+        )
+    pending = deploy / ".secrets-next"
+    assert pending.lstat().st_ino == replacement["inode"]
+    assert pending.resolve() == old
+    assert link.lstat().st_ino == old_inode
+    assert (old / "tws_password").read_text() == "old-synthetic"
+    staged = [path for path in generations.iterdir() if path.name.startswith("generation-")]
+    assert len(staged) == 1
+    assert (staged[0] / "tws_password").read_text() == "new-synthetic"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native retained staging file/directory ownership")
+@pytest.mark.parametrize("replacement", [
+    "file", "directory", "missing_file", "missing_directory", "missing_pointer",
+])
+def test_failed_promotion_preserves_foreign_staged_name_replacements(
+    manifest, runtime_layout, monkeypatch, replacement,
+):
+    deploy, root, generations, old, link = runtime_layout
+    foreign = {}
+
+    def substitute_before_failure(*args, **kwargs):
+        staged = Path(os.readlink(".secrets-next", dir_fd=kwargs["src_dir_fd"]))
+        if replacement in {"file", "missing_file"}:
+            target = staged / "tws_password"
+            target.unlink()
+            if replacement == "file":
+                target.write_text("foreign-synthetic")
+        elif replacement in {"directory", "missing_directory"}:
+            displaced = staged.with_name("displaced-synthetic-generation")
+            staged.rename(displaced)
+            target = staged / "foreign.txt"
+            if replacement == "directory":
+                staged.mkdir(mode=0o700)
+                target.write_text("foreign-synthetic")
+            foreign["displaced"] = displaced
+        else:
+            os.unlink(".secrets-next", dir_fd=kwargs["src_dir_fd"])
+            target = staged / "tws_password"
+        foreign["target"] = target
+        raise OSError("Synthetic promotion failure after staged substitution")
+
+    monkeypatch.setattr(runtime.os, "replace", substitute_before_failure)
+    with pytest.raises(runtime.RuntimeBlocked, match="ownership changed; reconciliation"):
+        runtime.hydrate(
+            manifest, deploy, root, "uuid", mount_check=lambda *a: None,
+            fetch=lambda *a: {key: "new-synthetic" for key in runtime.SECRET_TARGETS},
+        )
+    if replacement in {"file", "directory"}:
+        assert foreign["target"].read_text() == "foreign-synthetic"
+    elif replacement == "missing_pointer":
+        assert foreign["target"].read_text() == "new-synthetic"
+    else:
+        assert not foreign["target"].exists()
+    assert (deploy / ".secrets-next").is_symlink() == (replacement != "missing_pointer")
+    assert link.resolve() == old
+    assert (old / "tws_password").read_text() == "old-synthetic"
+    if replacement in {"directory", "missing_directory"}:
+        assert (foreign["displaced"] / "tws_password").read_text() == "new-synthetic"
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Native directory descriptor metadata contract")
 def test_nested_runtime_filesystem_is_rejected_before_retrieval(manifest, runtime_layout, monkeypatch):
     deploy, root, generations, old, link = runtime_layout

@@ -67,7 +67,12 @@ mount/layout before retrieval, after retrieval and around promotion/fsync.
 Credential writes and failure cleanup stay anchored to the original data disk;
 no recursive cleanup can follow a replacement path into an OS-disk shadow.
 Held symlink descriptors prevent unlink/recreate inode reuse from silently
-rebinding the active generation. Nested runtime filesystems, changed mounts,
+rebinding the active generation. The captured temporary pointer must target
+this operation's unique staged generation exactly; the active pointer must
+resolve to that same anchored directory after promotion/fsync. Cleanup checks
+retained pointer/file/directory identities first, preserving conflicting
+replacements and requiring reconciliation instead of deleting them.
+Nested runtime filesystems, changed mounts,
 replaced locks and concurrent generation changes block startup. A failure after
 promotion preserves the new generation for review and does not authorize start
 or fall back to older credentials. These are host-preparation checks, not boot,

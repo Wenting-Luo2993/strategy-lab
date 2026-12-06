@@ -370,7 +370,8 @@ def hydrate(
         os.mkdir(generation_name, mode=0o700, dir_fd=generations_fd)
         staging = generations / generation_name
         staging_fd = directory(generation_name, generations_fd)
-        committed, owns_temporary_link = False, False
+        committed, temporary_created, owns_temporary_link = False, False, False
+        next_link_fd = None
         created_files = []
         contents = {"trading-bot.env": "", "ib-gateway.env": "", "tws_password": ""}
         for name, (filename, key) in SECRET_TARGETS.items():
@@ -380,6 +381,31 @@ def hydrate(
             )
         for key, value in manifest["config"].items():
             contents["trading-bot.env"] += env_line(key, value)
+
+        def assert_staging_identity():
+            try:
+                current = os.stat(generation_name, dir_fd=generations_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                raise RuntimeBlocked("Staged generation ownership changed; reconciliation required") from None
+            opened = os.fstat(staging_fd)
+            if (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino):
+                raise RuntimeBlocked("Staged generation ownership changed; reconciliation required")
+
+        def assert_exact_target(descriptor):
+            if (
+                not stat.S_ISLNK(os.fstat(descriptor).st_mode)
+                or os.readlink("", dir_fd=descriptor) != str(staging)
+            ):
+                raise RuntimeBlocked("Credential pointer does not select this staged generation")
+
+        def assert_promoted_target():
+            assert_exact_target(next_link_fd)
+            assert_staging_identity()
+            selected = os.stat("secrets", dir_fd=deploy_fd)
+            opened = os.fstat(staging_fd)
+            if (selected.st_dev, selected.st_ino) != (opened.st_dev, opened.st_ino):
+                raise RuntimeBlocked("Active credentials do not select the exact staged generation")
+
         try:
             for filename, content in contents.items():
                 mode = 0o400 if filename == "tws_password" else 0o600
@@ -387,8 +413,10 @@ def hydrate(
                     filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                     mode, dir_fd=staging_fd,
                 )
-                created_files.append(filename)
                 with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
+                    retained = os.dup(stream.fileno())
+                    handles.callback(os.close, retained)
+                    created_files.append((filename, retained))
                     os.fchmod(stream.fileno(), mode)
                     stream.write(content)
                     stream.flush()
@@ -407,24 +435,55 @@ def hydrate(
             else:
                 raise RuntimeBlocked("Concurrent or interrupted credential promotion requires review")
             os.symlink(staging, ".secrets-next", target_is_directory=True, dir_fd=deploy_fd)
-            owns_temporary_link = True
+            temporary_created = True
             next_link_fd = os.open(".secrets-next", os.O_PATH | os.O_NOFOLLOW, dir_fd=deploy_fd)
             handles.callback(os.close, next_link_fd)
             next_link = os.fstat(next_link_fd)
+            assert_exact_target(next_link_fd)
+            assert_staging_identity()
+            owns_temporary_link = True
             os.replace(".secrets-next", "secrets", src_dir_fd=deploy_fd, dst_dir_fd=deploy_fd)
             committed = True
             verify_current_paths(next_link)
+            assert_promoted_target()
             actual, opened = staging.lstat(), os.fstat(staging_fd)
             if (actual.st_dev, actual.st_ino) != (opened.st_dev, opened.st_ino):
                 raise RuntimeBlocked("Promoted credential generation changed identity")
             fsync_directory(deploy, deploy_fd)
             verify_current_paths(next_link)
+            assert_promoted_target()
             return staging
         finally:
             if not committed:
+                assert_staging_identity()
+                if temporary_created:
+                    if not owns_temporary_link:
+                        raise RuntimeBlocked("Unbound temporary credential pointer requires reconciliation")
+                    try:
+                        current = os.stat(".secrets-next", dir_fd=deploy_fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        raise RuntimeBlocked("Temporary credential pointer ownership changed; reconciliation required") from None
+                    retained = os.fstat(next_link_fd)
+                    if (
+                        (current.st_dev, current.st_ino) != (retained.st_dev, retained.st_ino)
+                        or retained.st_nlink != 1
+                    ):
+                        raise RuntimeBlocked("Temporary credential pointer ownership changed; reconciliation required")
+                    assert_exact_target(next_link_fd)
+                for filename, descriptor in created_files:
+                    try:
+                        current = os.stat(filename, dir_fd=staging_fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        raise RuntimeBlocked("Staged credential file ownership changed; reconciliation required") from None
+                    retained = os.fstat(descriptor)
+                    if (
+                        (current.st_dev, current.st_ino) != (retained.st_dev, retained.st_ino)
+                        or retained.st_nlink != 1
+                    ):
+                        raise RuntimeBlocked("Staged credential file ownership changed; reconciliation required")
                 if owns_temporary_link:
                     os.unlink(".secrets-next", dir_fd=deploy_fd)
-                for filename in created_files:
+                for filename, _ in created_files:
                     os.unlink(filename, dir_fd=staging_fd)
                 os.rmdir(generation_name, dir_fd=generations_fd)
 
