@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import subprocess
 import threading
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -741,10 +742,12 @@ async def test_application_shutdown_request_immediately_blocks_actual_runtime_re
         runtime.require_admission()
         original_risk = fixture.risk.state_path.read_bytes()
         driver.request_shutdown()
-        assert runtime._stopping and driver._shutdown_event.is_set()
+        assert runtime._entry_close_requested and not runtime._stopping
+        assert driver._shutdown_event.is_set()
+        runtime.reader.begin_close.assert_not_called()
         with pytest.raises(LifecycleBlocked):
             runtime.require_admission()
-        with pytest.raises(LifecycleBlocked, match="terminally stopping"):
+        with pytest.raises(LifecycleBlocked, match="opening authority"):
             await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
         with pytest.raises(LifecycleBlocked):
             await fixture.broker.submit_order(
@@ -763,6 +766,446 @@ async def test_application_shutdown_request_immediately_blocks_actual_runtime_re
                 store.close()
         if unused_broker is not None:
             unused_broker.execution_store.close()
+
+
+def actual_stop_driver(fixture, monkeypatch, tmp_path):
+    from ib_insync import IB
+    from ib_insync.client import Client
+    from vibe.tests.trading_bot.test_interactive_brokers_api import ControlledTransport
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import (
+        _shutdown_driver, _synthetic_publication_ack,
+    )
+    from vibe.trading_bot.brokers import interactive_brokers as broker_module
+    from vibe.trading_bot.core import orchestrator as orchestrator_module
+    from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
+    from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublisher
+
+    with monkeypatch.context() as context:
+        context.setattr(broker_module, "IB", IB)
+        broker = broker_module.InteractiveBrokersAPI(
+            account_id=fixture.broker.account_id, client_id=201,
+            execution_db_path=str(tmp_path / "native-stop.db"),
+        )
+    client = broker.ib.client
+    client.connState, client._apiReady = Client.CONNECTED, True
+    broker.ib.wrapper.accounts = [broker.account_id]
+    transport = ControlledTransport(client.conn)
+    client.conn.transport = transport
+    for request in ("reqPositionsAsync", "reqAllOpenOrdersAsync", "reqExecutionsAsync"):
+        monkeypatch.setattr(broker.ib, request, AsyncMock(return_value=[]))
+    monkeypatch.setattr(broker.ib, "cancelOrder", Mock(side_effect=AssertionError("Venue cancellation")))
+    scoped = SimpleNamespace(**{**vars(fixture), "broker": broker})
+    runtime, now = runtime_for(scoped, monkeypatch)
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    driver.azure_runtime, driver._shared_ib_broker = runtime, broker
+    driver.exchange = InteractiveBrokersExecutionEngine(broker)
+    driver.config.broker.ib_account_id, driver.config.broker.ib_client_id = broker.account_id, broker.client_id
+    driver.portfolio_risk_manager = fixture.risk
+    driver.remote_data_publisher = RemoteDataPublisher(
+        driver.dashboard_outbox_store, SimpleNamespace(publish=AsyncMock(side_effect=_synthetic_publication_ack)),
+    )
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = now
+    monkeypatch.setattr(orchestrator_module, "datetime", clock)
+    return driver, runtime, broker, transport, now
+
+
+def retained_fence_phase(fixture):
+    with closing(sqlite3.connect(fixture.fence.path.absolute().as_uri() + "?mode=ro", uri=True)) as connection:
+        return connection.execute(
+            "SELECT phase FROM daily_lifecycle WHERE session=?", (fixture.identity.session,),
+        ).fetchone()[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["exit", "protective_stop"])
+async def test_entry_only_stop_retains_actual_sdk_exposure_transmissions(
+    fixture, monkeypatch, tmp_path, role,
+):
+    from ib_insync import Stock
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.brokers.base import BrokerOrder
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    try:
+        await runtime.admit(broker, fixture.risk, ready_warmup(now))
+        original_risk = fixture.risk.state_path.read_bytes()
+        driver.request_shutdown()
+        await runtime.fence_entries_for_stop()
+        assert retained_fence_phase(fixture) == "fenced"
+        with pytest.raises(LifecycleBlocked):
+            await broker.submit_order(
+                BrokerOrder("QQQ", "buy", 1, order_role="entry"), qualified_contract=Stock("QQQ"),
+            )
+        assert transport.writes == 0
+        order = BrokerOrder(
+            "QQQ", "sell", 1, order_type="stop" if role == "protective_stop" else "market",
+            stop_price=99 if role == "protective_stop" else None,
+            order_role=role, exit_reason="protective_stop" if role == "protective_stop" else "stop_loss",
+        )
+        assert await broker.submit_order(order, qualified_contract=Stock("QQQ")) is not None
+        assert transport.writes > 0
+        assert broker.execution_store.list_submitted_orders()[0]["order_role"] == role
+        broker.ib.cancelOrder.assert_not_called()
+        assert broker.ib.isConnected() and not runtime._stopping
+        runtime.reader.begin_close.assert_not_called()
+        assert fixture.risk.state_path.read_bytes() == original_risk
+    finally:
+        await runtime.close()
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["position", "pending_cancel"])
+async def test_actual_run_keeps_original_management_alive_until_fresh_broker_flatness(
+    fixture, monkeypatch, tmp_path, state,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    await runtime.admit(broker, fixture.risk, ready_warmup(now))
+    original_risk = fixture.risk.state_path.read_bytes()
+    entered, release, managed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def cycle(*, management_only=False):
+        if not management_only:
+            entered.set()
+            await release.wait()
+        else:
+            managed.set()
+            await release.wait()
+        return True
+
+    driver._trading_cycle = cycle
+    monkeypatch.setattr(
+        "vibe.trading_bot.core.orchestrator.start_health_server_task", AsyncMock(return_value=None),
+    )
+    running = asyncio.create_task(driver.run())
+    stopping = None
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        if state == "position":
+            broker.ib.reqPositionsAsync.return_value = [SimpleNamespace(account=broker.account_id, position=1)]
+        else:
+            broker.ib.reqAllOpenOrdersAsync.return_value = [SimpleNamespace(
+                order=SimpleNamespace(account=broker.account_id, clientId=202),
+                orderStatus=SimpleNamespace(status="PendingCancel"),
+            )]
+        driver.request_shutdown()
+        assert driver._running and driver._stop_requested.is_set() and not driver._shutdown_event.is_set()
+        stopping = asyncio.create_task(driver.shutdown())
+        release.set()
+        await asyncio.wait_for(managed.wait(), 2)
+        release.clear()
+        assert driver._shutdown_owner.runtime is runtime
+        assert not runtime._stopping and broker.ib.isConnected()
+        runtime.reader.begin_close.assert_not_called()
+        assert not driver.remote_data_publisher._closing and not transport.close_started.is_set()
+        assert not stopping.done() and fixture.risk.state_path.read_bytes() == original_risk
+        broker.ib.reqPositionsAsync.return_value = []
+        broker.ib.reqAllOpenOrdersAsync.return_value = []
+        release.set()
+        await asyncio.wait_for(transport.close_started.wait(), 3)
+        transport.finish()
+        await asyncio.wait_for(asyncio.gather(running, stopping), 3)
+        assert driver._azure_broker_closure is not None and driver._registered_stores_closed
+        assert runtime._entry_close_task.done() and runtime._close_task.done()
+        assert retained_fence_phase(fixture) == "fenced"
+        assert fixture.risk.state_path.read_bytes() == original_risk
+        broker.ib.cancelOrder.assert_not_called()
+        assert transport.writes == 0
+    finally:
+        release.set()
+        driver._shutdown_event.set()
+        transport.finish()
+        await asyncio.gather(running, *([stopping] if stopping is not None else []), return_exceptions=True)
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["position", "pending_cancel", "missing_visibility", "unresolved_commission"])
+async def test_actual_cleanup_refuses_unsafe_preflight_before_sealing_management_sources(
+    fixture, monkeypatch, tmp_path, state,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import (
+        _close_driver_stores, _synthetic_ib_execution,
+    )
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    try:
+        await runtime.admit(broker, fixture.risk, ready_warmup(now))
+        if state == "position":
+            broker.ib.reqPositionsAsync.return_value = [SimpleNamespace(account=broker.account_id, position=1)]
+        elif state == "pending_cancel":
+            broker.ib.reqAllOpenOrdersAsync.return_value = [
+                SimpleNamespace(order=SimpleNamespace(account=broker.account_id)),
+            ]
+        elif state == "unresolved_commission":
+            broker.execution_store.upsert_execution({**_synthetic_ib_execution(), "commission": None})
+        else:
+            broker.ib.reqPositionsAsync.return_value = None
+        with pytest.raises(RuntimeError, match="unsafe|visibility is unavailable"):
+            await driver.shutdown()
+        retained = driver._shutdown_task
+        with pytest.raises(RuntimeError, match="unsafe|visibility is unavailable"):
+            await driver.shutdown()
+        assert driver._shutdown_task is retained and not runtime._stopping
+        runtime.reader.begin_close.assert_not_called()
+        assert broker.ib.isConnected() and not transport.close_started.is_set()
+        assert not driver.remote_data_publisher._closing and not driver._registered_stores_closed
+        assert driver._azure_broker_closure is None
+        driver.trade_executor.order_manager.stop_local_producers.assert_not_awaited()
+        broker.ib.cancelOrder.assert_not_called()
+    finally:
+        await runtime.close()
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [
+    "risk", "same_snapshot", "snapshot_value", "risk_path", "executor", "order_manager", "strategy",
+])
+async def test_first_stop_preserves_original_management_and_e0_objects(
+    fixture, monkeypatch, tmp_path, change,
+):
+    from dataclasses import replace
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    try:
+        await runtime.admit(broker, fixture.risk, ready_warmup(now))
+        driver.request_shutdown()
+        original = driver._shutdown_owner
+        if change == "risk":
+            driver.portfolio_risk_manager = None
+        elif change == "same_snapshot":
+            fixture.risk.snapshot = replace(fixture.risk.snapshot)
+        elif change == "snapshot_value":
+            fixture.risk.snapshot.__dict__["equity"] += 1
+        elif change == "risk_path":
+            fixture.risk.state_path = tmp_path / "different-risk.json"
+        elif change == "executor":
+            driver.trade_executor = SimpleNamespace(**vars(driver.trade_executor))
+        elif change == "order_manager":
+            driver.trade_executor.order_manager = None
+        else:
+            driver.strategy = object()
+        with pytest.raises(RuntimeError, match="management/E0 stop ownership"):
+            await driver.shutdown()
+        assert driver._shutdown_owner is original and driver._shutdown_task is None
+        assert not runtime._stopping and broker.ib.isConnected() and not transport.close_started.is_set()
+        assert not driver.remote_data_publisher._closing
+        runtime.reader.begin_close.assert_not_called()
+    finally:
+        await runtime.close()
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_management_only_cycle_updates_real_sources_and_monitors_without_opening_signals(
+    fixture, monkeypatch, tmp_path,
+):
+    from ib_insync import Position, Stock
+    import pandas as pd
+    from vibe.common.indicators.engine import IncrementalIndicatorEngine
+    from vibe.common.risk import PositionSizer
+    from vibe.common.strategies.orb import ORBStrategy, ORBStrategyConfig
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.tests.trading_bot.test_source_closure import _source
+    from vibe.trading_bot.brokers.base import BrokerAccount
+    from vibe.trading_bot.execution.order_manager import OrderManager
+    from vibe.trading_bot.execution.trade_executor import TradeExecutor
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    history = pd.DataFrame({
+        "Open": [100.0], "High": [101.0], "Low": [99.0], "Close": [100.5], "Volume": [10],
+    }, index=pd.DatetimeIndex([now - timedelta(minutes=5)], name="Date"))
+    provider, manager = _source(tmp_path, monkeypatch, lambda *args: history)
+    driver.data_manager = manager
+    driver.ruleset = RuleSetLoader.from_name("orb_resting_stop_paper_5sym")
+    driver.indicator_engine = IncrementalIndicatorEngine()
+    driver.strategy = ORBStrategy(ORBStrategyConfig(name="synthetic-management"))
+    driver.strategy.track_position(
+        "QQQ", "buy", 100, 150, 90, now, quantity=1,
+    )
+    signal = Mock(side_effect=AssertionError("Opening signal evaluation"))
+    monkeypatch.setattr(driver.strategy, "generate_signal_incremental", signal)
+    monitor = AsyncMock(wraps=driver._monitor_open_positions)
+    monkeypatch.setattr(driver, "_monitor_open_positions", monitor)
+    driver._place_due_resting_entries = AsyncMock(side_effect=AssertionError("Opening resting orders"))
+    driver._resting_entries_due = Mock(return_value=True)
+    driver.trade_executor = TradeExecutor(
+        driver.exchange, OrderManager(driver.exchange), PositionSizer(risk_pct=.01),
+    )
+    # This case covers source/exit-loop continuity, not account quote commissioning.
+    driver.portfolio_risk_manager = None
+    monkeypatch.setattr(broker, "get_account_info", AsyncMock(return_value=BrokerAccount(
+        broker.account_id, 10000, 10000, 10000, currency="USD",
+        net_liquidation_currency="USD", available_funds=10000, available_funds_currency="USD",
+    )))
+    try:
+        await runtime.verify_startup_broker(broker)
+        broker.ib.reqPositionsAsync.return_value = [Position(broker.account_id, Stock("QQQ"), 1, 100)]
+        driver.request_shutdown()
+        await runtime.fence_entries_for_stop()
+        assert await driver._trading_cycle(management_only=True)
+        assert driver._latest_bar_prices["QQQ"] == 100.5
+        assert (tmp_path / "cache" / "QQQ_5m.parquet").exists()
+        monitor.assert_awaited_once()
+        assert driver.strategy.get_position("QQQ") is not None
+        signal.assert_not_called()
+        driver._place_due_resting_entries.assert_not_awaited()
+        assert broker.ib.isConnected() and transport.writes == 0
+        runtime.reader.begin_close.assert_not_called()
+    finally:
+        await driver.trade_executor.order_manager.stop_local_producers()
+        await manager.close(2)
+        await provider.close(2)
+        manager.cache.close(2)
+        await runtime.close()
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_entry_fence_wait_retains_original_durable_work_and_live_management(
+    fixture, monkeypatch,
+):
+    runtime, now = runtime_for(fixture, monkeypatch)
+    await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+    entered, release = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    original = fixture.fence.close_entries
+    calls = 0
+
+    def fence(*args):
+        nonlocal calls
+        calls += 1
+        loop.call_soon_threadsafe(entered.set)
+        assert release.wait(2)
+        return original(*args)
+
+    monkeypatch.setattr(fixture.fence, "close_entries", fence)
+    caller = asyncio.create_task(runtime.fence_entries_for_stop())
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        retained = runtime._entry_close_task
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        assert not retained.done() and not runtime._stopping
+        runtime.reader.begin_close.assert_not_called()
+        with pytest.raises(LifecycleBlocked):
+            runtime.require_admission()
+        release.set()
+        await runtime.fence_entries_for_stop()
+        assert runtime._entry_close_task is retained and calls == 1
+        assert retained_fence_phase(fixture) == "fenced"
+    finally:
+        release.set()
+        await runtime.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handoff", ["owner_read", "admission_commit"])
+async def test_entry_only_stop_blocks_inflight_admission_and_preserves_durable_fence(
+    fixture, monkeypatch, handoff,
+):
+    runtime, now = runtime_for(fixture, monkeypatch)
+    entered, release = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    original_risk = fixture.risk.state_path.read_bytes()
+    if handoff == "owner_read":
+        async_release = asyncio.Event()
+
+        async def owner():
+            entered.set()
+            await async_release.wait()
+            return fixture.owner
+
+        runtime.reader.side_effect = owner
+    else:
+        original = runtime.fence.admit
+
+        def commit(*args, **kwargs):
+            result = original(*args, **kwargs)
+            loop.call_soon_threadsafe(entered.set)
+            assert release.wait(2)
+            return result
+
+        monkeypatch.setattr(runtime.fence, "admit", commit)
+    caller = asyncio.create_task(runtime.admit(fixture.broker, fixture.risk, ready_warmup(now)))
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        runtime.begin_entry_close()
+        release.set()
+        if handoff == "owner_read":
+            async_release.set()
+        with pytest.raises(LifecycleBlocked, match="admission failed"):
+            await caller
+        assert retained_fence_phase(fixture) == "fenced"
+        assert runtime._admitted_identity is None and runtime._startup_broker is None
+        assert fixture.risk.state_path.read_bytes() == original_risk
+        runtime.reader.begin_close.assert_not_called()
+        fixture.broker.ib.placeOrder.assert_not_called()
+        fixture.broker.ib.cancelOrder.assert_not_called()
+    finally:
+        release.set()
+        if handoff == "owner_read":
+            async_release.set()
+        await asyncio.gather(caller, return_exceptions=True)
+        await runtime.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["self_join", "cancelled", "failed"])
+async def test_entry_fence_worker_failure_is_sticky_and_cannot_be_replaced(fixture, monkeypatch, failure):
+    runtime, now = runtime_for(fixture, monkeypatch)
+    await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+
+    async def close_entries(reason):
+        if failure == "self_join":
+            await runtime.fence_entries_for_stop()
+        elif failure == "cancelled":
+            asyncio.current_task().cancel()
+            await asyncio.sleep(0)
+        else:
+            raise OSError("Synthetic durable fence failure")
+
+    monkeypatch.setattr(runtime.entry_guard, "close_entries", close_entries)
+    expected = {
+        "self_join": LifecycleBlocked, "cancelled": asyncio.CancelledError, "failed": OSError,
+    }[failure]
+    retained = None
+    try:
+        for _ in range(2):
+            with pytest.raises(expected):
+                await runtime.fence_entries_for_stop()
+            if retained is None:
+                retained = runtime._entry_close_task
+            assert runtime._entry_close_task is retained and retained.done()
+        assert not runtime._stopping
+        runtime.reader.begin_close.assert_not_called()
+        with pytest.raises(LifecycleBlocked):
+            runtime.require_admission()
+        with pytest.raises(LifecycleBlocked, match="retained work failed"):
+            await runtime.close()
+    finally:
+        runtime._handles.close()
 
 
 @pytest.mark.asyncio

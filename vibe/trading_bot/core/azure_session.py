@@ -162,6 +162,8 @@ class AzureSessionRuntime:
         self._store_bindings: dict[Path, SQLiteFileBinding] = {}
         self._work: set[asyncio.Task] = set()
         self._stopping = False
+        self._entry_close_requested = False
+        self._entry_close_task: asyncio.Task | None = None
         self._admitted_identity: str | None = None
         self._startup_broker: InteractiveBrokersAPI | None = None
         self._admitted_broker: InteractiveBrokersAPI | None = None
@@ -348,7 +350,7 @@ class AzureSessionRuntime:
         return owner
 
     def require_admission(self) -> None:
-        if self._stopping or self._admitted_identity != self.identity.sha:
+        if self._stopping or self._entry_close_requested or self._admitted_identity != self.identity.sha:
             raise LifecycleBlocked("This actual Azure runtime has not completed entry admission")
         broker = self._admitted_broker
         if (
@@ -376,7 +378,7 @@ class AzureSessionRuntime:
             self.invalidate_admission("Azure same-session recovery is management-only; entry readmission is not approved")
         else:
             set_readiness_blocker("azure_admission", "Azure daily entry admission is pending")
-        if self._stopping or broker is None or (
+        if self._stopping or (self._entry_close_requested and self._startup_broker is None) or broker is None or (
             self._startup_broker is not None and self._startup_broker is not broker
         ):
             raise LifecycleBlocked("Azure recovery cannot replace the owning session broker")
@@ -394,7 +396,7 @@ class AzureSessionRuntime:
         from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
 
         if (
-            self._stopping or not isinstance(broker, InteractiveBrokersAPI)
+            self._stopping or self._entry_close_requested or not isinstance(broker, InteractiveBrokersAPI)
             or self._startup_broker is not None or broker.entry_guard is not self.entry_guard
         ):
             raise LifecycleBlocked("Azure startup requires the actual owning IB broker")
@@ -403,7 +405,7 @@ class AzureSessionRuntime:
             broker.assert_observation_generation_current(observation)
         except (RuntimeError, OSError, sqlite3.Error, ValueError):
             raise LifecycleBlocked("Inherited account/orders/journal require operator reconciliation") from None
-        if self._stopping or self._startup_broker is not None or broker.entry_guard is not self.entry_guard:
+        if self._stopping or self._entry_close_requested or self._startup_broker is not None or broker.entry_guard is not self.entry_guard:
             raise LifecycleBlocked("Azure cold broker ownership changed during reconciliation")
 
     async def verify_initialization_broker(self, broker) -> None:
@@ -434,6 +436,8 @@ class AzureSessionRuntime:
             raise LifecycleBlocked("Actual owning broker, durable risk and structured warm-up are required")
         if self._stopping:
             raise LifecycleBlocked("Azure runtime is terminally stopping")
+        if self._entry_close_requested:
+            raise LifecycleBlocked("Azure opening authority is permanently closed for this stop")
         if self._admission_revoked_reason is not None:
             raise LifecycleBlocked(self._admission_revoked_reason)
         if broker.entry_guard is not self.entry_guard or (
@@ -444,6 +448,8 @@ class AzureSessionRuntime:
             raise LifecycleBlocked(outcome.entry_blocked_reason or "Actual warm-up entry readiness is blocked")
         owner = await self.read_owner()
         try:
+            if self._stopping or self._entry_close_requested:
+                raise LifecycleBlocked("Azure entry admission closed during owner verification")
             observation = await broker.get_fresh_shutdown_observation()
 
             def commit():
@@ -462,7 +468,7 @@ class AzureSessionRuntime:
             # by crediting the commit time as a new response timestamp.
             broker.assert_observation_generation_current(observation)
             if (
-                self._stopping or self._admission_revoked_reason is not None
+                self._stopping or self._entry_close_requested or self._admission_revoked_reason is not None
                 or risk_manager.entries_blocked_reason() is not None
             ):
                 raise LifecycleBlocked("Runtime/risk admission changed during durable verification")
@@ -546,7 +552,10 @@ class AzureSessionRuntime:
         async def close_fence():
             if hasattr(self, "entry_guard"):
                 try:
-                    await self.entry_guard.close_entries("runtime_stopping")
+                    if self._entry_close_task is not None:
+                        await asyncio.shield(self._entry_close_task)
+                    else:
+                        await self.entry_guard.close_entries("runtime_stopping")
                 finally:
                     await self.entry_guard.drain_fence_work()
 
@@ -558,15 +567,37 @@ class AzureSessionRuntime:
     @staticmethod
     def _close_done(task: asyncio.Task) -> None:
         if task.cancelled():
-            logger.error("Azure terminal worker close was unexpectedly cancelled")
+            logger.error("Azure retained close worker was unexpectedly cancelled")
         elif task.exception() is not None:
-            logger.error("Azure terminal worker close failed (%s)", type(task.exception()).__name__)
+            logger.error("Azure retained close worker failed (%s)", type(task.exception()).__name__)
 
     def begin_close(self) -> None:
         self._stopping = True
         self.invalidate_admission("Azure runtime is terminally stopping")
         if hasattr(self, "reader"):
             self.reader.begin_close()
+
+    def begin_entry_close(self) -> None:
+        """Fence entries while original management/read producers remain available."""
+        self._entry_close_requested = True
+        self.invalidate_admission("Azure stop requested; entry readmission is permanently blocked")
+        self.entry_guard.begin_close()
+
+    async def fence_entries_for_stop(self) -> None:
+        self.begin_entry_close()
+        if self._entry_close_task is None:
+            self._entry_close_task = asyncio.create_task(
+                self.entry_guard.close_entries("runtime_stop_requested")
+            )
+            self._entry_close_task.add_done_callback(self._close_done)
+        if asyncio.current_task() is self._entry_close_task:
+            raise LifecycleBlocked("Entry fencing cannot join its own retained worker")
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(self._entry_close_task), timeout=TERMINAL_CLOSE_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            raise LifecycleBlocked("Entry fencing did not join; original work must be reconciled") from None
 
     async def close(self) -> None:
         self.begin_close()

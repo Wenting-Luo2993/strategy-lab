@@ -5,7 +5,7 @@ import logging
 import math
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -35,6 +35,7 @@ from vibe.trading_bot.storage.dashboard_store import (
     PositionSnapshot,
     PriceBar,
     PriceBarStore,
+    PublicationAcknowledgement,
     PublishOutboxEvent,
     PublishOutboxStore,
     StrategyAnnotation,
@@ -54,6 +55,7 @@ from vibe.trading_bot.execution.portfolio_risk import (
     DAILY_LOSS_LIMIT,
     NET_LIQUIDATION_UNAVAILABLE,
     PortfolioRiskManager,
+    SessionEquitySnapshot,
 )
 from vibe.common.risk.portfolio_sizing import net_liquidation
 from vibe.common.models import OrderStatus, Trade
@@ -125,6 +127,13 @@ class _ApplicationStopOwner:
     publisher: Optional[object]
     publisher_outbox: Optional[object]
     stores: tuple[_StoreStopOwner, ...]
+    risk: Optional[PortfolioRiskManager]
+    risk_snapshot: Optional[SessionEquitySnapshot]
+    risk_snapshot_sha: Optional[str]
+    risk_state_path: Optional[Path]
+    executor: Optional[TradeExecutor]
+    order_manager: Optional[OrderManager]
+    strategy: Optional[ORBStrategy]
 
 
 def _iso_datetime(value: datetime | str) -> str:
@@ -300,6 +309,7 @@ class TradingOrchestrator:
         # Trading loop control
         self._running = False
         self._shutdown_event = asyncio.Event()
+        self._stop_requested = asyncio.Event()
 
         # Main loop task
         self._main_task: Optional[asyncio.Task] = None
@@ -3372,13 +3382,24 @@ class TradingOrchestrator:
         try:
             while not self._shutdown_event.is_set():
                 try:
-                    if self.azure_runtime is not None and self.azure_runtime.session_finished(
-                        datetime.now(timezone.utc)
+                    if (
+                        self.azure_runtime is not None and not self._stop_requested.is_set()
+                        and self.azure_runtime.session_finished(datetime.now(timezone.utc))
                     ):
                         self.logger.warning(
-                            "Azure daily process window ended; stopping without a safe-stop receipt"
+                            "Azure daily process window ended; fencing entries before broker reconciliation"
                         )
-                        break
+                        self.request_shutdown()
+                        if self._shutdown_event.is_set():
+                            break
+                    if self._stop_requested.is_set() and not self._shutdown_event.is_set():
+                        if await self._prepare_azure_management_stop():
+                            self._shutdown_event.set()
+                            break
+                        await self._trading_cycle(management_only=True)
+                        self.health_monitor.check_heartbeat()
+                        await self._sleep_until_shutdown(self._base_cycle_interval)
+                        continue
                     # Check if we should send end-of-day summary
                     await self._check_and_send_daily_summary()
 
@@ -3796,7 +3817,7 @@ class TradingOrchestrator:
                 exc_info=True,
             )
 
-    async def _trading_cycle(self) -> bool:
+    async def _trading_cycle(self, *, management_only: bool = False) -> bool:
         """Execute one trading cycle: fetch data, generate signals, execute trades.
 
         Returns:
@@ -3816,7 +3837,7 @@ class TradingOrchestrator:
             # (Yahoo is 15-min delayed and would interfere with real-time data)
             market_open = self.market_scheduler.is_market_open()
             await self._enforce_account_risk_limits()
-            if self._resting_entries_due():
+            if not management_only and not self._stop_requested.is_set() and self._resting_entries_due():
                 await self._place_due_resting_entries()
             realtime_provider_active = bool(
                 self.active_provider
@@ -3957,6 +3978,9 @@ class TradingOrchestrator:
                             symbol,
                             current_bar_timestamp,
                         )
+
+                    if management_only or self._stop_requested.is_set():
+                        continue
 
                     if getattr(self.strategy, "needs_daily_atr", False):
                         await self._ensure_daily_atr(symbol, current_bar.get("timestamp"))
@@ -4873,8 +4897,16 @@ class TradingOrchestrator:
             ("journal", getattr(self._shared_ib_broker, "execution_store", None)),
         )
 
+    @staticmethod
+    def _stop_snapshot_sha(snapshot: Optional[SessionEquitySnapshot]) -> Optional[str]:
+        return None if snapshot is None else PublicationAcknowledgement.digest({
+            **asdict(snapshot), "session_date": snapshot.session_date.isoformat(),
+        })
+
     def _capture_stop_owner(self) -> _ApplicationStopOwner:
         runtime = self.azure_runtime
+        risk = self.portfolio_risk_manager
+        snapshot = risk.snapshot if risk is not None else None
         return _ApplicationStopOwner(
             runtime, self._shared_ib_broker, self.exchange,
             getattr(runtime, "entry_guard", None),
@@ -4924,12 +4956,15 @@ class TradingOrchestrator:
                 )
                 for name, store in self._stop_stores()
             ),
+            risk, snapshot, self._stop_snapshot_sha(snapshot), getattr(risk, "state_path", None),
+            self.trade_executor, getattr(self.trade_executor, "order_manager", None), self.strategy,
         )
 
     def request_shutdown(self) -> None:
         """Fence admission even if synchronous owner capture itself fails."""
-        self._shutdown_event.set()
-        self._running = False
+        from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
+        self._stop_requested.set()
         if self._shutdown_capture_failed:
             raise RuntimeError("First application stop capture failed; reconciliation is required")
         runtime = self._shutdown_owner.runtime if self._shutdown_owner is not None else self.azure_runtime
@@ -4940,13 +4975,51 @@ class TradingOrchestrator:
                 self._shutdown_capture_failed = False
         finally:
             if runtime is not None:
-                set_readiness_blocker("azure_admission", "Azure runtime is terminally stopping")
-                runtime.begin_close()
+                if isinstance(runtime, AzureSessionRuntime) and not self._shutdown_capture_failed:
+                    runtime.begin_entry_close()
+                else:
+                    set_readiness_blocker("azure_admission", "Azure runtime is terminally stopping")
+                    runtime.begin_close()
             if self.azure_runtime is not runtime:
                 set_readiness_blocker("azure_admission", "Application stop runtime ownership changed")
                 if self.azure_runtime is not None:
                     self.azure_runtime.begin_close()
+            if (
+                self._shutdown_capture_failed or not isinstance(runtime, AzureSessionRuntime)
+                or self._run_body_finished.is_set() or runtime._startup_broker is None
+            ):
+                self._shutdown_event.set()
+                self._running = False
         self._require_shutdown_owner()
+
+    async def _prepare_azure_management_stop(self) -> bool:
+        """Use the original live session, never local positions or a replacement owner."""
+        self._require_azure_stop_owner()
+        owner = self._shutdown_owner
+        assert owner is not None and owner.runtime is not None
+        broker = owner.broker
+        if not isinstance(broker, InteractiveBrokersAPI) or owner.adopted_broker is not broker:
+            raise RuntimeError("Stop management requires the original cold-adopted session broker")
+        await owner.runtime.fence_entries_for_stop()
+        self._require_azure_stop_owner()
+        if (
+            not self._warmup_ready
+            or (self.primary_provider and not self.primary_provider.connected)
+            or not broker.ib.isConnected()
+        ):
+            self._warmup_ready = await self.warmup_manager.execute(send_notification=False)
+            self._require_azure_stop_owner()
+            if not self._warmup_ready:
+                raise RuntimeError("Original stop-management dependencies have not recovered")
+        observation = await broker.get_fresh_shutdown_observation()
+        self._require_azure_stop_owner()
+        broker.assert_management_observation_current(observation)
+        if not observation.flat_and_settled:
+            self.logger.warning(
+                "Azure stop is blocked by broker exposure/orders/unresolved executions; "
+                "original management remains active with entries fenced"
+            )
+        return observation.flat_and_settled
 
     def _require_shutdown_owner(self) -> None:
         if self._shutdown_capture_failed:
@@ -4956,6 +5029,16 @@ class TradingOrchestrator:
             raise RuntimeError("Application stop ownership changed; reconciliation is required")
         if owner.runtime is None:
             return
+        if (
+            self.portfolio_risk_manager is not owner.risk
+            or getattr(owner.risk, "snapshot", None) is not owner.risk_snapshot
+            or self._stop_snapshot_sha(getattr(owner.risk, "snapshot", None)) != owner.risk_snapshot_sha
+            or getattr(owner.risk, "state_path", None) != owner.risk_state_path
+            or self.trade_executor is not owner.executor
+            or getattr(owner.executor, "order_manager", None) is not owner.order_manager
+            or self.strategy is not owner.strategy
+        ):
+            raise RuntimeError("Application management/E0 stop ownership changed; reconciliation is required")
         if (
             self.remote_data_publisher is not owner.publisher
             or getattr(owner.publisher, "outbox_store", None) is not owner.publisher_outbox
@@ -5065,12 +5148,23 @@ class TradingOrchestrator:
             raise RuntimeError("Application retained cleanup did not join; reconciliation is required") from None
 
     async def _shutdown_application(self) -> None:
+        from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
         await self._run_body_finished.wait()
         self._require_shutdown_owner()
         owner = self._shutdown_owner
         assert owner is not None
         runtime = owner.runtime
         self.logger.info("Joining application cleanup...")
+        if isinstance(runtime, AzureSessionRuntime):
+            self._require_azure_stop_owner()
+            await runtime.fence_entries_for_stop()
+            self._require_azure_stop_owner()
+            broker = owner.broker
+            assert isinstance(broker, InteractiveBrokersAPI)
+            observation = await broker.get_fresh_shutdown_observation()
+            self._require_azure_stop_owner()
+            broker.assert_observation_generation_current(observation)
         if runtime is not None:
             await runtime.close()
         self._require_shutdown_owner()

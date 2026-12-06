@@ -388,15 +388,27 @@ all-writer shutdown proof; process/directory descriptors remain held until
 process exit. Controller, complete snapshot/Gateway classification, final publisher proof
 and safe-stop receipts are still unfinished.
 Application `run()` owns its main body and one shielded cleanup worker.
-`request_shutdown()` synchronously fences Azure admission/reader registration;
-the first request freezes Azure-versus-legacy classification and the original
+`request_shutdown()` synchronously and permanently fences Azure opening authority;
+it does not immediately seal the actual runtime's management/read producers.
+An original cold-adopted main body remains alive with entry-only fencing until
+fresh account/all-client-order/journal reconciliation is flat and settled.
+It reuses the existing data/cache/exit cycle without opening signals/resting
+orders, readmission, E0 rebasing or stop-specific venue cancellation/flattening.
+Same-session dependency recovery remains management-only. Missing visibility,
+working/PendingCancel orders and unresolved commissions cannot authorize cleanup.
+The first request freezes Azure-versus-legacy classification and the original
 runtime, broker, exchange, guard, adopted broker, account/client and
-primary/active/secondary provider identities. Azure cleanup rechecks this
+primary/active/secondary provider identities, plus risk/E0 snapshot content/path,
+executor/order manager and strategy objects. Azure cleanup rechecks this
 binding across the main-body barrier and subsequent joins. Removed/replaced
 owners or changed provider lifecycle authority require reconciliation, not
 legacy cleanup or a new stop owner. Before any provider disconnect, all retained
 Azure providers must borrow the original execution broker; an owning, foreign
 or unsupported provider is rejected before it can generically disconnect IB.
+Before irreversible runtime/source closure, actual Azure cleanup performs
+another fresh flat/settled preflight. The independent entry-fence worker is
+retained across caller interruption; failed/cancelled/self-joining work cannot
+be replaced or credited. Admission already in flight cannot undo this fence.
 `shutdown()` joins the body, retained runtime work, the current REST poll,
 local order-manager producers and the gracefully stopped API server before
 provider/exchange closure. The publisher remains open for final projections

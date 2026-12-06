@@ -2094,6 +2094,45 @@ Independent alias-correction review remains pending.
 This is supplied-envelope provenance, not complete source/snapshot or any
 operational acceptance.
 
+The coordinator subsequently independently accepted `b1f4236`, including all
+eight actual destination/outbox cases and exact CI evidence. This clears the
+bounded supplied-envelope alias layer without changing global acknowledgements
+or inventing historical provenance.
+
+The next stop boundary separates immediate, permanent opening-authority
+revocation from irreversible runtime/read/source closure. The actual original
+cold-adopted main body remains active in management-only mode until fresh
+positions, complete all-client orders and journal reconciliation are flat and
+settled. It reuses the existing data/cache/exit cycle and same-session recovery,
+without opening signals/resting entries, readmission, new E0 or stop-specific
+venue cancellation/flattening. First-stop capture additionally retains the
+original risk manager, E0 snapshot identity/content/path, executor/order manager
+and strategy; replacements or changed snapshot content cannot earn new owner
+credit. Before irreversible cleanup another fresh flat/settled preflight is
+required. A stop without a running original main body cannot manufacture a new
+management loop or dispose unsafe live sources.
+
+Entry fencing has its own retained worker. Caller interruption retains the
+same durable work; cancelled/failed/self-joining workers remain unverified.
+Admission already awaiting owner verification or completing its transaction
+cannot undo the permanent entry fence. The existing terminal SDK, publication
+and registered-store boundaries remain separate. Ordinary cooldown/report
+completion and complete source-to-snapshot coverage are not established by
+this management lane; SDK-before-backup ordering remains unresolved.
+
+Twenty-two added cases cover installed-SDK/in-memory-transport exit/protective
+transmissions after entry fencing, original main-body management while
+positions/PendingCancel orders remain, preflight refusal for unsafe/unknown
+visibility or unresolved commissions before source sealing, real data/cache/exit-monitor
+continuity without opening signals, original management/E0 substitutions,
+admission handoffs and retained fence failure/cancellation/self-join behavior.
+No live broker or service was contacted. Final affected Windows runtime/source/
+fence checks passed 263 with 53 native-only skips (372 warnings); full native
+runtime passed 918/no skips (662 warnings), explicit exit 0. Exact committed CI
+and independent management-stop review remain pending. This is not complete
+daily reporting, consistent private backup, receipt/controller, CAD/replay,
+main/resource/private/source/broker/host or arming acceptance.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -2142,7 +2181,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; versioned evidence is preserved in canonical history. Failed-first-capture, native managed-cursor/REAL and bounded registered-store linkage are independently accepted. Normal-loop correction at297a203 cleared the91e80ca final-publisher blocker after exact47669233774:261deployment/888runtime, no skips/full build-only image and independent real30-second execution. New supplied-envelope evidence remained pending a successor-shaped-original alias; independent enqueue-time original-lineage digest atb1f4236 corrects it without historical backfill. Eight actual destination/outbox prune/successor/reopen cases; Windows publisher/storage178 passed. Exact47670517633 passed261deployment/896runtime, no skips/full build-only image; independent alias review pending. Complete external writer/source and source-to-snapshot coverage remain unverified. SDK-before-backup ordering, nonflat management, consistent bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; versioned evidence is preserved in canonical history. Normal-loop correction297a203 and original-source alias correctionb1f4236 are independently accepted; exact47670517633 passed261deployment/896runtime, no skips/full build-only image, without historical backfill. Admission-only stop now preserves the original main-body management/data/recovery lane until fresh broker flatness; retains original risk/E0 content/path/executor/strategy and requires another fresh preflight before irreversible source closure. Twenty-two added actual SDK/source/control cases; Windows263/53 native-only skips and full native918/no skips/exit0. Exact committed CI and management-stop review pending. Ordinary cooldown/report completion, complete external writer/source and source-to-snapshot coverage remain unverified. SDK-before-backup ordering, consistent bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

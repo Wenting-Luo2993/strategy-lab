@@ -409,10 +409,14 @@ class EntryGuard:
             if task.done():
                 self._fence_tasks.discard(task)
 
-    async def close_entries(self, reason: str) -> None:
-        """Terminate this producer before durably fencing, without removing protection."""
+    def begin_close(self) -> None:
+        """Synchronously revoke opening authority, without removing protection."""
         self._closed = True
         self._owner = None
+
+    async def close_entries(self, reason: str) -> None:
+        """Terminate this producer before durably fencing, without removing protection."""
+        self.begin_close()
         await self._fence_work(self.fence.close_entries, self.identity, self.clock(), reason)
 
     async def drain_fence_work(self) -> None:
