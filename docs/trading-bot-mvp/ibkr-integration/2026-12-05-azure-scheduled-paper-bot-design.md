@@ -1264,6 +1264,10 @@ resting-stop fixture's constructor bypass; it now uses normal initialization
 before installing its synthetic client, rather than weakening runtime guards.
 The timeout fault restores the normal caller bound only for its retained retry;
 the intentionally short first wait still proves timeout and retained work.
+Exact implementation `9c3f3353ecad4697a0ebe486e22fa2f4a31effe4` passed
+[run 47632670235](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47632670235):
+261 deployment/392 runtime, no skips (one/18 warnings), with shell syntax,
+ShellCheck and actual dummy-secret Compose validation also successful.
 This is adapter-local evidence only. Complete orchestrator/input/writer closure,
 publication acknowledgements, consistent snapshot/private Gateway classification,
 ordered stop/receipts and controller integration remain unfinished. No main
