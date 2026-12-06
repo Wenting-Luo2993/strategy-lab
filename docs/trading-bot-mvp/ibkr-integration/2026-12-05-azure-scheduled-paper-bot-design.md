@@ -2367,9 +2367,35 @@ review were pending at that local checkpoint. Committed
 shell syntax, ShellCheck, dummy-secret Compose and actual build-only image
 `sha256:59d5444028d6e610c62ccb14504a13b22d65536cde3799467c36f3eee0f9d6a8`
 passed. No container was deployed or started. Independent retained-context
-review remains pending. Complete
+review was pending at that checkpoint. The coordinator independently reran the
+actual history-await runtime-removal/same-session replacement reproductions and
+the three exact writer/capture-repair cases, read actual application/installed-SDK
+substitutions and personally inspected exact CI. The bounded retained reporting
+correction and its strict-repair prerequisites are accepted. This does not
+claim independent local SDK-session execution, parity/latest-final-projection
+or notification delivery. Complete
 source/snapshot/external-writer, SDK-after-backup, private backup/receipt/
 controller and all currency/operational gates remain separate and unfinished.
+
+The next bounded source-inventory addition includes the original closed
+DailyFence separately from the six publishing stores. Its class and registered
+closure are checked before those store sets are disposed. The read-only native
+inventory retains schema and every table digest; known lifecycle rows are
+local-only and unknown history stays unsupported/unverified. A missing fence
+is explicit, and an unbound fence cannot acquire native-binding provenance.
+Neither contributes publication credit or complete-source/snapshot proof.
+Three new actual application/installed-SDK cases cover unbound/native-bound
+fence readback with both nonfinite REAL signs, stable unknown-history digests,
+no publication, terminal writer refusal and unsupported-class refusal before
+other store disposal. An existing actual SDK control checks missing-fence
+classification. Focused Windows checks passed 13 with one native-only skip
+(49 warnings). The native runtime scope with expanded whole-health-file
+selection passed 1061/no skips (814 warnings), explicit exit 0; this is broader
+than the CI's three selected health node IDs. Committed/exact-CI evidence and
+independent inventory review remain pending. Risk/report/cache/log/deployment/
+Gateway and external-writer coverage, SDK-after-backup ordering, consistent
+private backups/receipts/controller and currency/operational gates remain
+unfinished. No service, private source, broker or host was accessed.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -2419,7 +2445,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and management stop1c6c0a3/0fdac56 accepted. Fixed-runtime report9de6e5c independently verified; exact47678399032 passed261/1013/no skips. Retained-context d85bb0c freezes original runtime/identity/session/work and writer/source owners, checks actual awaits and file/metric/enqueue boundaries, latches failure against restoration/recapture;5 actual SDK/native writer cases, Windows422/native1031 passed, native no skips/exit0; exact47681564022 passed261/1031/no skips/full build-only image, independent review pending. DailyFence e7a6142 retained native candidate/first creation/disposal/original closure owner work passed exact47680234796:261/1026/no skips/full build-only image; bounded raw-source correction independently accepted. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and management stop1c6c0a3/0fdac56 accepted. Fixed-runtime report9de6e5c independently verified; exact47678399032 passed261/1013/no skips. Retained-context d85bb0c freezes original runtime/identity/session/work and writer/source owners, checks actual awaits and file/metric/enqueue boundaries, latches failure against restoration/recapture;5 actual SDK/native writer cases, exact47681564022 passed261/1031/no skips/full build-only image; bounded retained reporting/strict-repair correction independently accepted. DailyFence e7a6142 passed exact47680234796:261/1026/no skips/full build-only image; bounded native candidate/anchored creation/registered lexical closure/original owner correction independently accepted. Application closed-fence inventory now retains known local-only and unknown unverified history without publication credit, rejects unsupported classes before six-store disposal and labels missing/unbound sources explicitly; Windows13/1 native skip and expanded native1061/no skips/exit0 passed; committed/exact-CI evidence and inventory review pending. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

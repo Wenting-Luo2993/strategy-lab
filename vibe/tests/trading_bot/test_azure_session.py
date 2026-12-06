@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import subprocess
 import threading
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -1056,6 +1056,110 @@ async def test_actual_sdk_terminal_report_context_change_cannot_publish_and_rest
         broker.execution_store.close()
         _close_driver_stores(driver)
         await substitute.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("binding_mode", [
+    "unbound",
+    pytest.param("native_bound", marks=pytest.mark.skipif(
+        os.name != "posix", reason="Native retained descriptor/SQLite authority",
+    )),
+])
+async def test_actual_sdk_cleanup_inventories_closed_fence_without_crediting_unknown_history(
+    fixture, monkeypatch, tmp_path, file_authority_extension, binding_mode,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.core.daily_lifecycle import DailyFence
+    from vibe.trading_bot.storage import sqlite_store
+
+    handles = ExitStack()
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    stopping = None
+    try:
+        if binding_mode == "native_bound":
+            monkeypatch.setattr(sqlite_store, "FILE_AUTHORITY_EXTENSION", file_authority_extension)
+            path = runtime.fence.path.absolute()
+            runtime.fence.seal_and_close(1)
+            descriptor = os.open(path, os.O_RDONLY)
+            handles.callback(os.close, descriptor)
+            root_descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            handles.callback(os.close, root_descriptor)
+            root = os.fstat(root_descriptor)
+            binding = sqlite_store.SQLiteFileBinding(
+                path, sqlite_store.file_signature(os.fstat(descriptor)), descriptor,
+                path.parent, root_descriptor, (root.st_dev, root.st_ino),
+            )
+            runtime.fence = runtime.entry_guard.fence = DailyFence(path, file_binding=binding)
+        with runtime.fence.transaction() as connection:
+            connection.execute("CREATE TABLE unknown_history(value REAL)")
+            connection.executemany("INSERT INTO unknown_history VALUES (?)", [(float("inf"),), (float("-inf"),)])
+        stopping = asyncio.create_task(driver.shutdown())
+        await asyncio.wait_for(transport.close_started.wait(), 2)
+        transport.finish()
+        await asyncio.wait_for(stopping, 2)
+        inventory = driver._retained_source_inventory["daily_fence"]
+        assert inventory["status"] == "joined_registered"
+        assert inventory["provenance"] == ("native_bound" if binding_mode == "native_bound" else "unverified")
+        assert inventory["tables"]["daily_lifecycle"]["publication_role"] == "local_only"
+        assert inventory["tables"]["unknown_history"]["publication_role"] == "unsupported_unverified"
+        assert inventory["tables"]["unknown_history"]["row_count"] == 2
+        assert inventory["tables"]["unknown_history"]["rows_sha"] == (
+            runtime.fence.retained_inventory()["tables"]["unknown_history"]["rows_sha"]
+        )
+        assert driver._retained_source_inventory["publication_coverage"] == "unverified"
+        driver.remote_data_publisher.destination.publish.assert_not_awaited()
+        with closing(sqlite3.connect(fixture.fence.path.absolute().as_uri() + "?mode=ro", uri=True)) as connection:
+            assert connection.execute("SELECT value FROM unknown_history").fetchall() == [
+                (float("inf"),), (float("-inf"),),
+            ]
+        with pytest.raises(RuntimeError, match="terminally sealed"):
+            with runtime.fence.transaction():
+                pytest.fail("Application inventory cannot reopen a fence writer")
+    finally:
+        transport.finish()
+        if stopping is not None:
+            await asyncio.gather(stopping, return_exceptions=True)
+        try:
+            await runtime.close()
+            broker.ib.disconnect()
+            transport.finish()
+            broker.execution_store.close()
+            _close_driver_stores(driver)
+        finally:
+            handles.close()
+
+
+@pytest.mark.asyncio
+async def test_actual_sdk_fence_inventory_refuses_unsupported_owner_before_store_disposal(
+    fixture, monkeypatch, tmp_path,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.core.daily_lifecycle import DailyFence
+
+    class UnsupportedFence(DailyFence):
+        pass
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    runtime.fence.seal_and_close(1)
+    runtime.fence = runtime.entry_guard.fence = UnsupportedFence(runtime.fence.path)
+    connection = driver.trade_store._get_connection()
+    stopping = asyncio.create_task(driver.shutdown())
+    try:
+        await asyncio.wait_for(transport.close_started.wait(), 2)
+        transport.finish()
+        with pytest.raises(RuntimeError, match="Fence inventory requires the reviewed actual source owner"):
+            await asyncio.wait_for(stopping, 2)
+        assert connection.execute("SELECT 1").fetchone()[0] == 1
+        assert not driver.trade_store._connections._sealed.is_set()
+        assert driver._retained_source_inventory is None and not driver._registered_stores_closed
+    finally:
+        transport.finish()
+        await asyncio.gather(stopping, return_exceptions=True)
+        await runtime.close()
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
 
 
 @pytest.mark.asyncio

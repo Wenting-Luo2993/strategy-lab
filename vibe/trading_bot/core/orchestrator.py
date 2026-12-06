@@ -5301,6 +5301,8 @@ class TradingOrchestrator:
         }
 
     def _close_registered_stores(self, owner: _ApplicationStopOwner) -> None:
+        from vibe.trading_bot.core.daily_lifecycle import DailyFence
+
         self._require_azure_stop_owner()
         if not isinstance(owner.publisher, RemoteDataPublisher) or (
             not owner.publisher._closing or owner.publisher._close_task is None
@@ -5316,6 +5318,11 @@ class TradingOrchestrator:
         stores = [binding for binding in owner.stores if binding.store is not None]
         if any(type(binding.store) is not classes[binding.name] for binding in stores):
             raise RuntimeError("Registered store closure requires reviewed actual store classes")
+        fence = owner.fence.store
+        if fence is not None:
+            if type(fence) is not DailyFence:
+                raise RuntimeError("Fence inventory requires the reviewed actual source owner")
+            fence.assert_connections_closed()
         unidentified = {
             binding.name: binding.store.unidentified_publication_rows()
             for binding in stores if binding.name in {"trades", "metrics"}
@@ -5362,11 +5369,24 @@ class TradingOrchestrator:
                     else "unsupported_unverified"
                 )
         self._require_shutdown_owner()
+        fence_inventory: Dict[str, Any] = {"status": "missing_unverified"}
+        if fence is not None:
+            fence_inventory = {
+                "status": "joined_registered",
+                "provenance": "native_bound" if owner.fence.binding is not None else "unverified",
+                **fence.retained_inventory(),
+            }
+            for table, rows in fence_inventory["tables"].items():
+                rows["publication_role"] = (
+                    "local_only" if table == "daily_lifecycle" else "unsupported_unverified"
+                )
+        self._require_shutdown_owner()
         owner.broker.assert_closure_current(self._azure_broker_closure)
         self._retained_source_inventory = {
             "stores": inventory,
             "missing_stores": [binding.name for binding in owner.stores if binding.store is None],
             "unidentified_source_rows": unidentified,
+            "daily_fence": fence_inventory,
             "publication_coverage": "unverified",
         }
         self._registered_stores_closed = True

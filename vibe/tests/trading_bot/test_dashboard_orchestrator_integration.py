@@ -287,6 +287,7 @@ async def test_application_shutdown_requires_actual_owning_ib_terminal_boundary(
                 publisher = driver.remote_data_publisher
                 assert publisher._closing and publisher._close_task.done()
                 assert driver._retained_source_inventory["publication_coverage"] == "unverified"
+                assert driver._retained_source_inventory["daily_fence"] == {"status": "missing_unverified"}
                 assert driver._final_publication_report["outbox"]["classifications"]["applied_upsert"] > 0
                 assert driver._final_publication_report["reconciled_events"] >= 2
                 assert driver._final_publication_report["source_coverage"] == "unverified"

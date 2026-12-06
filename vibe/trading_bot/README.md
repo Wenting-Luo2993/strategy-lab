@@ -524,6 +524,11 @@ the original fence/guard linkage, registry, path and binding; replacements
 cannot earn closure. Closed fence inventory is read-only. Legacy fence creation
 and daily admission semantics remain unchanged. This is main-file/registered
 source evidence, not complete sidecar, external-writer or snapshot coverage.
+Application retained-source inventory now includes that original closed fence
+separately from the six publishing stores. Known lifecycle rows are local-only;
+unknown tables remain unsupported/unverified, and a missing or unbound fence
+does not gain native provenance or publication credit. Unsupported fence owner
+classes are refused before the six registered store sets are disposed.
 After actual owning-IB terminal projections and real publisher closure, Azure
 cleanup preflights every retained store set before disposing any. Original
 store/registry/path/binding and publisher/outbox owners are rechecked. A foreign
