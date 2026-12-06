@@ -141,6 +141,8 @@ class _LoggingStopOwner:
     context: Optional[object]
     count_lock: Optional[object]
     configuration: Optional[object]
+    directory: Optional[object]
+    directory_disposer: Optional[object]
 
 
 @dataclass(frozen=True, repr=False)
@@ -5062,6 +5064,8 @@ class TradingOrchestrator:
                 getattr(log_handler, "_work_owner", None), getattr(log_handler, "_lock_owner", None),
                 getattr(log_handler, "_context_owner", None), getattr(log_handler, "_count_owner", None),
                 getattr(log_handler, "_configuration", None),
+                getattr(log_handler, "_directory_owner", None),
+                getattr(log_handler, "_directory_handles_owner", None),
             ),
             self.trade_executor, getattr(self.trade_executor, "order_manager", None), self.strategy,
             self.cooldown_manager, getattr(self.cooldown_manager, "_source_work", None),
@@ -5162,6 +5166,10 @@ class TradingOrchestrator:
             or getattr(logging_owner.handler, "_count_lock", None) is not logging_owner.count_lock
             or getattr(logging_owner.handler, "_count_owner", None) is not logging_owner.count_lock
             or getattr(logging_owner.handler, "_configuration", None) is not logging_owner.configuration
+            or getattr(logging_owner.handler, "_directory", None) is not logging_owner.directory
+            or getattr(logging_owner.handler, "_directory_owner", None) is not logging_owner.directory
+            or getattr(logging_owner.handler, "_directory_handles", None) is not logging_owner.directory_disposer
+            or getattr(logging_owner.handler, "_directory_handles_owner", None) is not logging_owner.directory_disposer
         ):
             if type(logging_owner.source) is OwnedLoggingSource:
                 logging_owner.source._failed = True

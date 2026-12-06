@@ -12,6 +12,7 @@ import sqlite3
 import threading
 from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -40,7 +41,7 @@ NOW = datetime(2026, 7, 20, 13, 35, tzinfo=timezone.utc)
 
 
 @pytest.fixture
-def logging_source(tmp_path, monkeypatch):
+def logging_source(tmp_path, monkeypatch, request):
     loggers = (logging.getLogger(), *(
         item for item in logging.root.manager.loggerDict.values()
         if isinstance(item, logging.Logger)
@@ -54,7 +55,11 @@ def logging_source(tmp_path, monkeypatch):
     root = logging.getLogger()
     monkeypatch.setattr(root, "handlers", [console])
     monkeypatch.setattr(root, "level", logging.INFO)
-    handler = OwnedRotatingFileHandler(str(tmp_path / "retained.log"), maxBytes=64, backupCount=5)
+    parent = tmp_path
+    if getattr(request, "param", False):
+        parent = tmp_path / "owned-logs"
+        parent.mkdir()
+    handler = OwnedRotatingFileHandler(str(parent / "retained.log"), maxBytes=64, backupCount=5)
     root.addHandler(handler)
     source = OwnedLoggingSource(handler)
     try:
@@ -62,6 +67,194 @@ def logging_source(tmp_path, monkeypatch):
     finally:
         root.removeHandler(handler)
         handler.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native logging parent acquisition")
+@pytest.mark.parametrize("candidate", ["directory", "identical", "different", "wrong_kind", "wrapper"])
+async def test_native_logging_constructor_closes_wrong_candidates_and_wrapper_failure(
+    tmp_path, monkeypatch, candidate,
+):
+    parent, foreign = tmp_path / "original", tmp_path / "foreign"
+    parent.mkdir()
+    foreign.mkdir()
+    path, foreign_path = parent / "retained.log", foreign / "retained.log"
+    path.write_bytes(b"original retained history")
+    foreign_path.write_bytes(path.read_bytes() if candidate == "identical" else b"foreign retained history")
+    actual_open, actual_fdopen, actual_close = os.open, os.fdopen, os.close
+    acquired, disposed = [], []
+
+    def opened(name, flags, *args, **kwargs):
+        if candidate == "directory" and Path(name) == parent:
+            descriptor = actual_open(foreign, os.O_RDONLY | os.O_DIRECTORY)
+        elif kwargs.get("dir_fd") is not None and name == path.name:
+            if candidate in {"identical", "different"}:
+                descriptor = actual_open(foreign_path, os.O_WRONLY | os.O_APPEND)
+            elif candidate == "wrong_kind":
+                descriptor = actual_open(foreign, os.O_RDONLY | os.O_DIRECTORY)
+            else:
+                descriptor = actual_open(name, flags, *args, **kwargs)
+        else:
+            descriptor = actual_open(name, flags, *args, **kwargs)
+        if Path(name) == parent or kwargs.get("dir_fd") is not None:
+            acquired.append(descriptor)
+        return descriptor
+
+    def fdopen(descriptor, *args, **kwargs):
+        if candidate == "wrapper":
+            raise OSError(errno.EIO, "synthetic wrapper construction failure")
+        return actual_fdopen(descriptor, *args, **kwargs)
+
+    def closed(descriptor):
+        if descriptor in acquired:
+            disposed.append(descriptor)
+        return actual_close(descriptor)
+
+    original, other = path.read_bytes(), foreign_path.read_bytes()
+    monkeypatch.setattr(logging_module.os, "open", opened)
+    monkeypatch.setattr(logging_module.os, "fdopen", fdopen)
+    monkeypatch.setattr(logging_module.os, "close", closed)
+    with pytest.raises((RuntimeError, OSError)):
+        OwnedRotatingFileHandler(str(path), maxBytes=64, backupCount=5)
+    assert len(acquired) == (1 if candidate == "directory" else 2)
+    assert sorted(disposed) == sorted(acquired)
+    for descriptor in acquired:
+        with pytest.raises(OSError) as closed:
+            os.fstat(descriptor)
+        assert closed.value.errno == errno.EBADF
+    assert path.read_bytes() == original and foreign_path.read_bytes() == other
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native parent-relative logging open/rotation")
+@pytest.mark.parametrize("logging_source", [True], indirect=True)
+@pytest.mark.parametrize("boundary", ["open", "rename"])
+async def test_native_logging_open_and_rotation_stay_in_original_parent_across_restored_swap(
+    logging_source, tmp_path, monkeypatch, boundary,
+):
+    source, _ = logging_source
+    handler, parent = source.handler, Path(source.handler.baseFilename).parent
+    foreign, displaced = tmp_path / "foreign-logs", tmp_path / "displaced-logs"
+    shutil.copytree(parent, foreign)
+    (foreign / "retained.log").write_bytes(b"foreign retained history")
+    history = {path.name: path.read_bytes() for path in foreign.iterdir()}
+    actual_open, actual_rename = os.open, os.rename
+    invoked = False
+
+    def swap(operation, *args, **kwargs):
+        nonlocal invoked
+        invoked = True
+        parent.rename(displaced)
+        foreign.rename(parent)
+        try:
+            return operation(*args, **kwargs)
+        finally:
+            parent.rename(foreign)
+            displaced.rename(parent)
+
+    def opened(name, flags, *args, **kwargs):
+        if not invoked and kwargs.get("dir_fd") == handler._directory_owner[1]:
+            return swap(actual_open, name, flags, *args, **kwargs)
+        return actual_open(name, flags, *args, **kwargs)
+
+    def renamed(original, successor, *args, **kwargs):
+        if not invoked and kwargs.get("src_dir_fd") == handler._directory_owner[1]:
+            return swap(actual_rename, original, successor, *args, **kwargs)
+        return actual_rename(original, successor, *args, **kwargs)
+
+    handler.handle(logging.makeLogRecord({"msg": "first actual record " + "x" * 30}))
+    monkeypatch.setattr(logging_module.os, "open", opened)
+    monkeypatch.setattr(logging_module.os, "rename", renamed)
+    handler.handle(logging.makeLogRecord({"msg": "second actual record " + "y" * 30}))
+    assert invoked
+    assert "second actual record" in (parent / "retained.log").read_text()
+    assert "first actual record" in (parent / "retained.log.1").read_text()
+    assert {path.name: path.read_bytes() for path in foreign.iterdir()} == history
+    parent_descriptor, stream_descriptor = handler._directory_owner[1], handler.stream.fileno()
+    await source.close(1)
+    source.assert_closed()
+    for descriptor in (parent_descriptor, stream_descriptor):
+        with pytest.raises(OSError) as closed:
+            os.fstat(descriptor)
+        assert closed.value.errno == errno.EBADF
+    with pytest.raises(RuntimeError, match="owned operation"):
+        handler._remove(str(parent / "retained.log"))
+    assert "second actual record" in (parent / "retained.log").read_text()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native logging parent authority")
+@pytest.mark.parametrize("logging_source", [True], indirect=True)
+async def test_native_logging_parent_swap_refuses_write_and_restoration_credit(logging_source, tmp_path):
+    source, _ = logging_source
+    handler, parent = source.handler, Path(source.handler.baseFilename).parent
+    foreign, displaced = tmp_path / "foreign-logs", tmp_path / "displaced-logs"
+    shutil.copytree(parent, foreign)
+    history = (parent / "retained.log").read_bytes()
+    parent.rename(displaced)
+    foreign.rename(parent)
+    try:
+        with pytest.raises(RuntimeError, match="directory authority"):
+            handler.handle(logging.makeLogRecord({"msg": "must not reach either tree"}))
+    finally:
+        parent.rename(foreign)
+        displaced.rename(parent)
+    assert (parent / "retained.log").read_bytes() == (foreign / "retained.log").read_bytes() == history
+    assert os.fstat(handler._directory_owner[1]) and os.fstat(handler.stream.fileno())
+    with pytest.raises(RuntimeError, match="ownership|failed"):
+        await source.close(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native logging directory disposer")
+async def test_native_logging_directory_disposer_substitution_keeps_original_handles(logging_source):
+    source, _ = logging_source
+    handler = source.handler
+    original, replacement = handler._directory_handles, ExitStack()
+    descriptor, parent_descriptor = handler.stream.fileno(), handler._directory_owner[1]
+    handler._directory_handles = replacement
+    try:
+        with pytest.raises(RuntimeError, match="ownership"):
+            await source.close(1)
+        assert os.fstat(descriptor) and os.fstat(parent_descriptor)
+        handler._directory_handles = original
+        with pytest.raises(RuntimeError, match="ownership|failed"):
+            await source.close(1)
+        assert os.fstat(descriptor) and os.fstat(parent_descriptor)
+    finally:
+        handler._directory_handles = original
+        replacement.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native logging parent disposal failure")
+async def test_native_logging_parent_disposal_failure_cannot_gain_closure_on_retry(
+    logging_source, monkeypatch,
+):
+    source, _ = logging_source
+    handler = source.handler
+    parent_descriptor, stream_descriptor = handler._directory_owner[1], handler.stream.fileno()
+    actual_close = handler._directory_handles_owner.close
+
+    def failed():
+        raise OSError(errno.EIO, "synthetic original directory disposal failure")
+
+    try:
+        with monkeypatch.context() as context:
+            context.setattr(handler._directory_handles_owner, "close", failed)
+            with pytest.raises(OSError):
+                await source.close(1)
+        assert os.fstat(parent_descriptor) and handler._work_owner._failed
+        with pytest.raises(OSError) as closed:
+            os.fstat(stream_descriptor)
+        assert closed.value.errno == errno.EBADF
+        with pytest.raises(RuntimeError):
+            await source.close(1)
+        with pytest.raises(RuntimeError):
+            source.assert_closed()
+    finally:
+        actual_close()
+        handler._disposed = True
 
 
 @pytest.mark.asyncio
@@ -436,7 +629,7 @@ async def test_actual_sdk_stop_refuses_legacy_log_writer_before_disposal(fixture
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["none", "source", "route", "lock"])
+@pytest.mark.parametrize("change", ["none", "source", "route", "lock", "directory", "directory_disposer"])
 async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal(
     fixture, monkeypatch, tmp_path, logging_source, change,
 ):
@@ -448,6 +641,10 @@ async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal
     descriptor = source.handler.stream.fileno()
     driver.request_shutdown()
     original_lock = source.handler.lock
+    original_directory = source.handler._directory
+    original_disposer = source.handler._directory_handles
+    parent_descriptor = original_directory[1] if original_directory is not None else None
+    replacement_disposer = ExitStack()
     stopping = None
     if change == "source":
         driver.logging_source = None
@@ -455,6 +652,10 @@ async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal
         logging.getLogger().removeHandler(source.handler)
     elif change == "lock":
         source.handler.lock = threading.RLock()
+    elif change == "directory":
+        source.handler._directory = object()
+    elif change == "directory_disposer":
+        source.handler._directory_handles = replacement_disposer
     try:
         if change == "none":
             stopping = asyncio.create_task(driver.shutdown())
@@ -462,6 +663,10 @@ async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal
             source.assert_closed()
             with pytest.raises(OSError):
                 os.fstat(descriptor)
+            if parent_descriptor is not None:
+                with pytest.raises(OSError) as closed:
+                    os.fstat(parent_descriptor)
+                assert closed.value.errno == errno.EBADF
             logging.warning("SDK terminal continuation remains visible")
             assert "SDK terminal continuation" in output.getvalue()
             transport.finish()
@@ -476,7 +681,14 @@ async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal
             assert broker.ib.isConnected() and not transport.close_started.is_set()
             assert driver._retained_source_inventory is None
             assert os.fstat(descriptor).st_ino == source.handler._stream_owner[3]
+            if parent_descriptor is not None:
+                row = os.fstat(parent_descriptor)
+                assert (row.st_dev, row.st_ino) == original_directory[2]
             driver.logging_source, source.handler.lock = source, original_lock
+            source.handler._directory = original_directory
+            if change == "directory_disposer":
+                replacement_disposer.close()
+            source.handler._directory_handles = original_disposer
             if change == "route":
                 logging.getLogger().addHandler(source.handler)
             with pytest.raises(RuntimeError, match="logging|Logging"):
@@ -484,6 +696,10 @@ async def test_actual_sdk_stop_joins_original_logging_or_refuses_before_disposal
         driver.remote_data_publisher.destination.publish.assert_not_awaited()
     finally:
         driver.logging_source, source.handler.lock = source, original_lock
+        source.handler._directory = original_directory
+        if change == "directory_disposer":
+            replacement_disposer.close()
+        source.handler._directory_handles = original_disposer
         transport.finish()
         if driver._shutdown_task is not None:
             await asyncio.gather(driver._shutdown_task, return_exceptions=True)
@@ -1029,7 +1245,7 @@ def test_recovered_indicator_first_directory_failure_retains_history_and_closes_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["source", "runtime"])
+@pytest.mark.parametrize("change", ["source", "runtime", "directory_disposer"])
 async def test_actual_sdk_logging_join_rechecks_original_application_before_native_disposal(
     fixture, monkeypatch, tmp_path, logging_source, change,
 ):
@@ -1038,6 +1254,8 @@ async def test_actual_sdk_logging_join_rechecks_original_application_before_nati
     driver, runtime, broker, transport, _ = actual_stop_driver(fixture, monkeypatch, tmp_path)
     source, _ = logging_source
     driver.logging_source = source
+    original_disposer, replacement_disposer = source.handler._directory_handles, ExitStack()
+    original_directory = source.handler._directory_owner
     for name, logger in logging.root.manager.loggerDict.copy().items():
         if isinstance(logger, logging.Logger) and name.startswith(("vibe.", "ib_insync.")):
             monkeypatch.setattr(logger, "disabled", True)
@@ -1069,13 +1287,19 @@ async def test_actual_sdk_logging_join_rechecks_original_application_before_nati
         await asyncio.wait_for(joining(), 1)
         if change == "source":
             driver.logging_source = None
-        else:
+        elif change == "runtime":
             driver.azure_runtime = None
+        else:
+            source.handler._directory_handles = replacement_disposer
         with pytest.raises(RuntimeError, match="ownership"):
             await asyncio.wait_for(stopping, 1)
         assert broker.ib.isConnected() and not transport.close_started.is_set()
         assert not source.handler.stream.closed and os.fstat(descriptor)
+        if original_directory is not None:
+            row = os.fstat(original_directory[1])
+            assert (row.st_dev, row.st_ino) == original_directory[2]
         driver.logging_source, driver.azure_runtime = source, runtime
+        source.handler._directory_handles = original_disposer
         release.set()
         await writer
         with pytest.raises(RuntimeError):
@@ -1083,6 +1307,8 @@ async def test_actual_sdk_logging_join_rechecks_original_application_before_nati
         assert driver._retained_source_inventory is None
     finally:
         driver.logging_source, driver.azure_runtime = source, runtime
+        source.handler._directory_handles = original_disposer
+        replacement_disposer.close()
         release.set()
         await asyncio.gather(*(item for item in (writer, stopping) if item is not None), return_exceptions=True)
         transport.finish()

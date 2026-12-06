@@ -651,9 +651,20 @@ remain available. Owner/route/application checks run during joining and before
 native handle disposal; original handles close before SDK disposal. Cached late
 file emits/opens cannot reopen the sealed handler. Missing logging ownership is
 explicitly `missing_unverified`, not full source coverage.
-This joins known logging calls/handles only: recovered file/directory provenance,
-log durability, latest projection, external handlers/writers and complete snapshot
-coverage remain unverified. It does not fix the unresolved backup-before-SDK order.
+On POSIX, the selected handler also owns the constructor's original native parent
+descriptor and its original disposer. Parent identity/UID/non-writable-by-others
+checks precede file opening; append, exclusive creation and standard rotation use
+that descriptor rather than re-adopting a pathname. Opened/named regular-file
+identity, single-link and write-permission checks reject foreign candidates.
+Acquired candidates close on validation or wrapper-construction refusal; the
+original parent and stream descriptors close only after known calls join.
+Substituted directory/disposer owners refuse before SDK disposal, including
+during an actual pending writer. Windows keeps the existing pathname behavior.
+This is constructor-owned parent authority, not a recovered logging-tree binding:
+the factory still creates its log directory by pathname. Recovered namespace/file
+provenance, log durability/inventory/latest projection, external handlers/writers
+and complete snapshot coverage remain unverified. It does not fix the unresolved
+backup-before-SDK order or certify arbitrary concurrent namespace mutation.
 
 After actual owning-IB terminal projections and real publisher closure, Azure
 cleanup preflights every retained store set before disposing any. Original
