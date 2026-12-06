@@ -2082,7 +2082,15 @@ statuses or watermarks. Eight actual destination/outbox regressions cover the
 successor-shaped original-ID alias before/after pruning, legitimate successors
 of both ordinary and successor-shaped originals, and missing lineage across
 reopen. Focused Windows publisher/storage checks passed 178 (21 warnings).
-Exact committed CI and independent alias-correction review remain pending.
+Exact original-lineage correction
+`b1f4236c3d8f839c9ef92640a4ea3c3ebb2745ea` passed
+[run 47670517633](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47670517633):
+261 deployment/896 runtime, no skips (one/29 warnings), shell syntax,
+ShellCheck, dummy-secret Compose and the full build-only runtime image.
+The offline image ID was
+`sha256:451d27feceaf3a3b8e6a737de4d82574b20238d5a99775d49e388e38b7bc3405`,
+not a deployed registry manifest; no trading container was started.
+Independent alias-correction review remains pending.
 This is supplied-envelope provenance, not complete source/snapshot or any
 operational acceptance.
 
@@ -2134,7 +2142,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; versioned evidence is preserved in canonical history. Failed-first-capture, native managed-cursor/REAL and bounded registered-store linkage are independently accepted. Normal-loop correction at297a203 cleared the91e80ca final-publisher blocker after exact47669233774:261deployment/888runtime, no skips/full build-only image and independent real30-second execution. New supplied-envelope evidence remained pending a successor-shaped-original alias; independent enqueue-time original-lineage digest now corrects it without historical backfill. Eight actual destination/outbox prune/successor/reopen cases; Windows publisher/storage178 passed. Exact committed CI and alias review pending. Complete external writer/source and source-to-snapshot coverage remain unverified. SDK-before-backup ordering, nonflat management, consistent bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; versioned evidence is preserved in canonical history. Failed-first-capture, native managed-cursor/REAL and bounded registered-store linkage are independently accepted. Normal-loop correction at297a203 cleared the91e80ca final-publisher blocker after exact47669233774:261deployment/888runtime, no skips/full build-only image and independent real30-second execution. New supplied-envelope evidence remained pending a successor-shaped-original alias; independent enqueue-time original-lineage digest atb1f4236 corrects it without historical backfill. Eight actual destination/outbox prune/successor/reopen cases; Windows publisher/storage178 passed. Exact47670517633 passed261deployment/896runtime, no skips/full build-only image; independent alias review pending. Complete external writer/source and source-to-snapshot coverage remain unverified. SDK-before-backup ordering, nonflat management, consistent bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
