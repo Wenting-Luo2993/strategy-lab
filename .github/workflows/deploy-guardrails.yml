@@ -14,6 +14,7 @@ on:
       - "vibe/trading_bot/core/**"
       - "vibe/trading_bot/brokers/interactive_brokers.py"
       - "vibe/trading_bot/execution/order_manager.py"
+      - "vibe/trading_bot/publishing/**"
       - "vibe/trading_bot/main.py"
       - "vibe/tests/trading_bot/test_azure_session.py"
       - "vibe/tests/trading_bot/test_azure_coordination.py"
@@ -21,6 +22,8 @@ on:
       - "vibe/tests/trading_bot/test_warmup_phase.py"
       - "vibe/tests/trading_bot/test_execution.py"
       - "vibe/tests/trading_bot/test_resting_stop_entry.py"
+      - "vibe/tests/trading_bot/test_remote_data_publisher.py"
+      - "vibe/tests/trading_bot/test_interactive_brokers_api.py"
   pull_request:
     paths:
       - "deploy/ibkr-docker/**"
@@ -32,6 +35,7 @@ on:
       - "vibe/trading_bot/core/**"
       - "vibe/trading_bot/brokers/interactive_brokers.py"
       - "vibe/trading_bot/execution/order_manager.py"
+      - "vibe/trading_bot/publishing/**"
       - "vibe/trading_bot/main.py"
       - "vibe/tests/trading_bot/test_azure_session.py"
       - "vibe/tests/trading_bot/test_azure_coordination.py"
@@ -39,6 +43,8 @@ on:
       - "vibe/tests/trading_bot/test_warmup_phase.py"
       - "vibe/tests/trading_bot/test_execution.py"
       - "vibe/tests/trading_bot/test_resting_stop_entry.py"
+      - "vibe/tests/trading_bot/test_remote_data_publisher.py"
+      - "vibe/tests/trading_bot/test_interactive_brokers_api.py"
   workflow_dispatch:
 
 permissions:
@@ -102,4 +108,5 @@ jobs:
             vibe/tests/trading_bot/test_ib_shared_client.py \
             vibe/tests/trading_bot/test_warmup_phase.py \
             vibe/tests/trading_bot/test_execution.py \
-            vibe/tests/trading_bot/test_resting_stop_entry.py
+            vibe/tests/trading_bot/test_resting_stop_entry.py \
+            vibe/tests/trading_bot/test_remote_data_publisher.py

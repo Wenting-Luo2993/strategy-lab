@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -240,24 +241,99 @@ class RemoteDataPublisher:
         self._circuit_open_until: Optional[datetime] = None
         self._last_prune_at: Optional[datetime] = None
         self._flush_lock = asyncio.Lock()
+        self._flush_tasks: set[asyncio.Task] = set()
+        self._loop_tasks: set[asyncio.Task] = set()
+        self._closing = False
+        self._producer_failed = False
+        self._close_task: Optional[asyncio.Task] = None
+
+    def _require_live(self) -> None:
+        if self._closing:
+            raise RuntimeError("Dashboard publisher is terminally closed")
+
+    def _worker_done(self, task: asyncio.Task, retained: set[asyncio.Task]) -> None:
+        if task not in retained:
+            return
+        retained.discard(task)
+        if task.cancelled() or task.exception() is not None:
+            self._producer_failed = True
+            logger.error("Retained dashboard publisher worker failed; terminal reconciliation is required")
 
     async def start(self) -> None:
+        self._require_live()
         if self._task is None or self._task.done():
             self._reset_stale_claims()
             self._stop_event.clear()
             self._task = asyncio.create_task(self._run())
+            self._loop_tasks.add(self._task)
+            self._task.add_done_callback(lambda task: self._worker_done(task, self._loop_tasks))
 
     async def stop(self) -> None:
         self._stop_event.set()
         self.wake_event.set()
         if self._task is not None:
-            await self._task
+            await asyncio.shield(self._task)
+
+    async def _close_owned(self) -> None:
+        while True:
+            workers = self._flush_tasks | self._loop_tasks
+            if self._task is not None:
+                workers = workers | {self._task}
+            pending = tuple(task for task in workers if not task.done())
+            if not pending:
+                break
+            await asyncio.gather(*(asyncio.shield(task) for task in pending), return_exceptions=True)
+        for retained in (self._flush_tasks, self._loop_tasks):
+            for task in tuple(retained):
+                self._worker_done(task, retained)
+        if self._task is not None and (self._task.cancelled() or self._task.exception() is not None):
+            self._producer_failed = True
+        if self._producer_failed:
+            raise RuntimeError("Dashboard publisher worker failed; terminal reconciliation is required")
+
+    @staticmethod
+    def _close_done(task: asyncio.Task) -> None:
+        if task.cancelled() or task.exception() is not None:
+            logger.error("Dashboard publisher terminal close failed; no shutdown proof")
+
+    async def close(self, timeout_seconds: float) -> None:
+        """Seal/join publisher-owned writers, retaining work on caller interruption.
+
+        Joining does not prove remote delivery, source-writer closure, durable
+        backup, or receipt readiness. Failed/retryable/dead-letter/stale rows
+        require independent publication/recovery evidence.
+        """
+        if (
+            isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
+        ):
+            raise ValueError("A finite positive publisher close wait is required")
+        current = asyncio.current_task()
+        if current is self._task or current in self._flush_tasks or current in self._loop_tasks:
+            self._producer_failed = True
+            raise RuntimeError("A publisher worker cannot join its own terminal closure")
+        self._closing = True
+        self._stop_event.set()
+        self.wake_event.set()
+        if self._close_task is None:
+            self._close_task = asyncio.create_task(self._close_owned())
+            self._close_task.add_done_callback(self._close_done)
+        try:
+            await asyncio.wait_for(asyncio.shield(self._close_task), timeout=timeout_seconds)
+        except asyncio.TimeoutError as exc:
+            if self._close_task.done():
+                raise RuntimeError("Dashboard terminal close failed; no shutdown proof") from exc
+            raise RuntimeError("Dashboard writers did not drain; retained close still requires joining") from None
+        if self._producer_failed or self._flush_tasks or self._loop_tasks:
+            raise RuntimeError("Dashboard terminal closure was invalidated")
 
     async def _run(self) -> None:
         while not self._stop_event.is_set():
-            await self.flush_pending(timeout_seconds=30.0, max_batches=1)
-            self.run_retention_maintenance()
             self.wake_event.clear()
+            await self.flush_pending(timeout_seconds=30.0, max_batches=1)
+            if self._stop_event.is_set():
+                break
+            self.run_retention_maintenance()
             try:
                 await asyncio.wait_for(self.wake_event.wait(), timeout=self.poll_interval_seconds)
             except asyncio.TimeoutError:
@@ -278,6 +354,13 @@ class RemoteDataPublisher:
 
     async def flush_pending(self, timeout_seconds: float, max_batches: int) -> PublishBatchResult:
         """Serialize drains so an older remote write cannot overtake a newer one."""
+        self._require_live()
+        task = asyncio.create_task(self._flush_owned(timeout_seconds, max_batches))
+        self._flush_tasks.add(task)
+        task.add_done_callback(lambda worker: self._worker_done(worker, self._flush_tasks))
+        return await asyncio.shield(task)
+
+    async def _flush_owned(self, timeout_seconds: float, max_batches: int) -> PublishBatchResult:
         async with self._flush_lock:
             return await self._flush_pending_unlocked(timeout_seconds, max_batches)
 
@@ -361,6 +444,7 @@ class RemoteDataPublisher:
         return reset
 
     def reconcile_sources(self, source_stores: Iterable[Any], trading_day: Any) -> int:
+        self._require_live()
         enqueued = 0
         for source_store in source_stores:
             if not hasattr(source_store, "iter_publish_events"):
@@ -373,6 +457,7 @@ class RemoteDataPublisher:
         return enqueued
 
     def prune_published_before(self, cutoff_timestamp: datetime | str, batch_size: Optional[int] = None) -> int:
+        self._require_live()
         return self.outbox_store.prune_published_before(
             cutoff_timestamp,
             batch_size=batch_size or self.prune_batch_size,
@@ -380,6 +465,7 @@ class RemoteDataPublisher:
 
     def run_retention_maintenance(self, *, force: bool = False, max_batches: int = 10) -> int:
         """Prune old confirmed rows in bounded batches and report operational timing."""
+        self._require_live()
         now = datetime.now(timezone.utc)
         if (
             not force

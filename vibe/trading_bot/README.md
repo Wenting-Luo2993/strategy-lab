@@ -289,6 +289,25 @@ broker request or independent physical backup. The method is not yet integrated
 with the complete Azure orchestrator/publisher/snapshot/host-stop path and
 does not authorize a shutdown receipt or deallocation.
 
+Observation currentness and terminal closure share the original positions-response
+monotonic availability and a wall-clock high-water carried through journal
+verification and successful currentness checks. A clock retreat at the handoff,
+or original monotonic age exceeding five seconds despite a smaller wall age,
+rejects closure before disconnect. The evidence timestamp comes from a validated
+terminal check, not a new unchecked wall-clock sample.
+
+`await remote_data_publisher.close(timeout_seconds)` seals new publisher work and
+joins retained loop/flush workers. Cancelled flush or stop callers do not interrupt
+the remote-write/local-acknowledgement sequence or release flush serialization.
+Cancelled/timed-out terminal callers retain the same close task for a bounded
+retry; failed workers, including an earlier restarted loop, prevent success.
+Ordinary `stop()` remains restartable. Terminal closure rejects future start,
+flush, reconciliation and retention maintenance, without deleting failure history.
+This is publisher-owned joining only: durable retryable failures can remain, and
+existing acknowledgement parsing, legacy custom destinations and stale/dead-letter
+handling are unchanged. Joining is not remote-delivery, explained-backlog,
+source-writer, recovery-backup or shutdown-receipt evidence.
+
 The daily process does not roll into another session. It exits nonzero without
 publication/backup/ordered-stop receipt evidence. Reader/fence joining is not
 all-writer shutdown proof; process/directory descriptors remain held until

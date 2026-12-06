@@ -877,6 +877,93 @@ async def test_late_callback_during_final_hash_cannot_write_or_publish_closure(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["orders", "journal"])
+async def test_reconciliation_never_publishes_monotonically_expired_responses(
+    terminal_broker, monkeypatch, phase,
+):
+    import vibe.trading_bot.brokers.interactive_brokers as module
+
+    api, transport, _ = terminal_broker
+    initial = datetime(2026, 12, 4, 21, 5, tzinfo=timezone.utc)
+    wall = [initial]
+    elapsed = [100.0]
+    fake_datetime = Mock(wraps=datetime)
+    fake_datetime.now.side_effect = lambda *args: wall[0]
+    monkeypatch.setattr(module, "datetime", fake_datetime)
+    monkeypatch.setattr(module, "monotonic", lambda: elapsed[0])
+
+    def expire():
+        wall[0] = initial + timedelta(seconds=3)
+        elapsed[0] = 106
+
+    if phase == "orders":
+        async def orders():
+            expire()
+            return []
+        monkeypatch.setattr(api.ib, "reqAllOpenOrdersAsync", orders)
+    else:
+        original = api._verify_journal_off_loop
+
+        async def verified():
+            digest = await original()
+            expire()
+            return digest
+        monkeypatch.setattr(api, "_verify_journal_off_loop", verified)
+    with pytest.raises(RuntimeError, match="responses expired"):
+        await api.get_fresh_shutdown_observation()
+    assert api._last_shutdown_observation is None
+    assert api._observation_available_monotonic is None and api._observation_last_check is None
+    assert not transport.close_started.is_set() and api._closure_evidence is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handoff", ["verification_retreat", "currentness_retreat", "monotonic_expired"])
+async def test_terminal_handoff_preserves_original_response_clock_and_high_water(
+    terminal_broker, monkeypatch, handoff,
+):
+    import vibe.trading_bot.brokers.interactive_brokers as module
+
+    api, transport, _ = terminal_broker
+    initial = datetime(2026, 12, 4, 21, 5, tzinfo=timezone.utc)
+    wall = [initial]
+    elapsed = [100.0]
+    fake_datetime = Mock(wraps=datetime)
+    fake_datetime.now.side_effect = lambda *args: wall[0]
+    monkeypatch.setattr(module, "datetime", fake_datetime)
+    monkeypatch.setattr(module, "monotonic", lambda: elapsed[0])
+    original = api._verify_journal_off_loop
+
+    async def verified():
+        digest = await original()
+        wall[0] = initial + timedelta(seconds=3)
+        elapsed[0] += 3
+        return digest
+
+    monkeypatch.setattr(api, "_verify_journal_off_loop", verified)
+    observation = await api.get_fresh_shutdown_observation()
+    assert observation.journal_verified_at == initial + timedelta(seconds=3)
+    if handoff == "monotonic_expired":
+        wall[0] = initial + timedelta(seconds=4)
+        elapsed[0] = 106
+    elif handoff == "currentness_retreat":
+        wall[0] = initial + timedelta(seconds=4)
+        elapsed[0] = 104
+        api.assert_management_observation_current(observation)
+        wall[0] = initial + timedelta(seconds=3.5)
+    else:
+        wall[0] = initial + timedelta(seconds=2.5)
+    with pytest.raises(RuntimeError, match="expired or clocks retreated"):
+        api.assert_management_observation_current(observation)
+    with pytest.raises(RuntimeError, match="expired or clocks retreated"):
+        await api.close_owner(observation)
+    assert api.ib.isConnected() and not api._producers_closing
+    assert api._terminal_task is None and api._closure_evidence is None
+    assert not transport.close_started.is_set()
+    api.ib.cancelOrder.assert_not_called()
+    api.ib.placeOrder.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_closure_rejects_clock_retreat_after_transport_check_even_after_response_time(
     terminal_broker, monkeypatch,
 ):

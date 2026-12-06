@@ -1274,6 +1274,47 @@ ordered stop/receipts and controller integration remain unfinished. No main
 promotion, source/broker/host action, resources, commissioning/replay acceptance
 or arming is implied.
 
+A subsequent review found that the preceding terminal clock checks did not carry
+the observation's verification high-water into closure, and reconstructed
+pre-close elapsed age from a fresh wall sample. The old checks could accept a
+handoff at T+2.5 after journal verification at T+3, or undercount a pre-close
+clock step. The correction privately retains the original positions-response
+monotonic availability and shares a high-water across completed verification,
+successful currentness checks and terminal checks. Both wall chronology and the
+original five-second monotonic TTL must pass before disconnect; terminal evidence
+uses a validated timestamp. Actual installed-SDK/in-memory-transport tests cover
+both reported windows, retreat after a later currentness check, and monotonic
+expiry during response gathering/journal verification. The earlier exact CI
+results remain historical evidence, not proof of this subsequently identified
+invariant.
+
+The next publisher-only stage retains complete flush workers through remote
+write/local acknowledgement and keeps their serialization lock despite caller
+cancellation. Ordinary stop shields the loop and remains restartable; stop/wake
+signals arriving during a flush are not cleared before the following wait.
+Terminal close seals new start/flush/reconciliation/retention work, independently
+joins retained loop/flush workers and keeps its joining task through caller
+timeout/cancellation. Failed/cancelled workers and previous loop failures, even
+before done hooks run or after restart, prevent a successful close.
+
+Publisher fault tests also verify that a durable retryable outage remains failed
+across reopening; joining is not delivery. Existing acknowledgement parsing,
+legacy custom destinations returning `None`, retry/dead-letter and stale-fence
+rules are unchanged. Empty/malformed acknowledgements are not independently
+verified newer-remote-version evidence; final publication/backlog classification
+still requires integration and reconciliation. No destination-failure history is
+deleted or relabeled to manufacture success.
+
+The combined native ten-file runtime/broker/publisher scope passes 434/no skips
+(126 warnings plus the existing fixture-scope deprecation); focused Windows
+broker/publisher checks pass 110 (11 warnings). Exact revised CI evidence remains
+pending until dispatch and inspection of the committed revision. These are offline
+adapter/publisher-local corrections, not application-writer closure, publication
+or backup proof. The lifecycle task remains in progress; consistent
+snapshot/private Gateway classification, ordered bot-before-Gateway stopping,
+receipts, controller and every promotion/resource/source/broker/valuation/replay/
+arming gate remain unfinished or unaccepted.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

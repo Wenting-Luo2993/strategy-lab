@@ -11,6 +11,8 @@ from dataclasses import dataclass, replace
 from contextlib import ExitStack, asynccontextmanager
 from datetime import datetime, timezone
 from functools import wraps
+from threading import Lock
+from time import monotonic
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from vibe.common.execution.base import PartialPlacementError
@@ -182,6 +184,9 @@ class InteractiveBrokersAPI:
         self._tick_slots = asyncio.Semaphore(5)
         self._broker_event_sequence = 0
         self._last_shutdown_observation: Optional[BrokerShutdownObservation] = None
+        self._observation_available_monotonic: float | None = None
+        self._observation_last_check: datetime | None = None
+        self._observation_clock_lock = Lock()
         self._shutdown_observation_lock = asyncio.Lock()
         self._journal_readback_task: Optional[asyncio.Task] = None
         self._last_error_code: Optional[int] = None
@@ -221,9 +226,6 @@ class InteractiveBrokersAPI:
         self._terminal_observation: BrokerShutdownObservation | None = None
         self._terminal_ib: Any = None
         self._terminal_connection: Any = None
-        self._terminal_last_check: datetime | None = None
-        self._terminal_started_at: float | None = None
-        self._terminal_initial_age = 0.0
         self._closure_evidence: BrokerClosureEvidence | None = None
 
     def _require_live_producer(self) -> None:
@@ -1469,7 +1471,10 @@ class InteractiveBrokersAPI:
 
     async def _get_fresh_shutdown_observation(self) -> BrokerShutdownObservation:
         self._require_live_producer()
-        self._last_shutdown_observation = None
+        with self._observation_clock_lock:
+            self._last_shutdown_observation = None
+            self._observation_available_monotonic = None
+            self._observation_last_check = None
         if self._journal_readback_task is not None and not self._journal_readback_task.done():
             raise RuntimeError("Previous journal verification is still running")
         if not self.account_id:
@@ -1479,6 +1484,7 @@ class InteractiveBrokersAPI:
         positions = await asyncio.wait_for(
             self.ib.reqPositionsAsync(), timeout=self.account_data_timeout_seconds,
         )
+        positions_available_monotonic = monotonic()
         positions_available_at = datetime.now(timezone.utc)
         sequence = self._broker_event_sequence
         self._require_live_producer()
@@ -1521,7 +1527,11 @@ class InteractiveBrokersAPI:
             execution.get("account_id") == self.account_id and execution.get("commission") is None
             for execution in executions
         )
-        if not 0 <= (executions_available_at - positions_available_at).total_seconds() <= 5:
+        if not (
+            positions_available_at <= orders_available_at <= executions_available_at
+            and 0 <= (executions_available_at - positions_available_at).total_seconds() <= 5
+            and 0 <= monotonic() - positions_available_monotonic <= 5
+        ):
             raise RuntimeError("Broker shutdown responses expired before journal verification")
         journal_sha = await self._verify_journal_off_loop()
         journal_verified_at = datetime.now(timezone.utc)
@@ -1531,6 +1541,7 @@ class InteractiveBrokersAPI:
         if not (
             positions_available_at <= orders_available_at <= executions_available_at <= journal_verified_at
             and 0 <= (journal_verified_at - positions_available_at).total_seconds() <= 5
+            and 0 <= monotonic() - positions_available_monotonic <= 5
         ):
             raise RuntimeError("Broker shutdown responses expired during journal verification")
         observation = BrokerShutdownObservation(
@@ -1542,7 +1553,10 @@ class InteractiveBrokersAPI:
             positions_available_at=positions_available_at, orders_available_at=orders_available_at,
             executions_available_at=executions_available_at, journal_verified_at=journal_verified_at,
         )
-        self._last_shutdown_observation = observation
+        with self._observation_clock_lock:
+            self._last_shutdown_observation = observation
+            self._observation_available_monotonic = positions_available_monotonic
+            self._observation_last_check = journal_verified_at
         return observation
 
     async def _verify_journal_off_loop(self) -> str:
@@ -1593,19 +1607,27 @@ class InteractiveBrokersAPI:
         if self._producer_failed:
             raise RuntimeError("Owned IB producer/callback failed; terminal reconciliation is required")
 
-    def _check_closure_age(self, observation: BrokerShutdownObservation) -> None:
-        now = datetime.now(timezone.utc)
-        age = (now - observation.observed_at).total_seconds()
-        if (
-            self._terminal_last_check is None or self._terminal_started_at is None
-            or now < self._terminal_last_check or not 0 <= age <= 5
-            or self._terminal_initial_age + asyncio.get_running_loop().time() - self._terminal_started_at > 5
-        ):
-            raise RuntimeError("Broker reconciliation expired or clocks retreated during terminal closure")
-        self._terminal_last_check = now
+    def _check_observation_age(
+        self, observation: BrokerShutdownObservation, max_age_seconds: float = 5.0,
+    ) -> datetime:
+        with self._observation_clock_lock:
+            now = datetime.now(timezone.utc)
+            age = (now - observation.observed_at).total_seconds()
+            if (
+                observation is not self._last_shutdown_observation
+                or self._observation_last_check is None or self._observation_available_monotonic is None
+                or now < self._observation_last_check or not 0 <= age <= max_age_seconds
+                or not 0 <= monotonic() - self._observation_available_monotonic <= max_age_seconds
+            ):
+                raise RuntimeError("Broker reconciliation expired or clocks retreated")
+            self._observation_last_check = now
+            return now
 
-    def _verify_closed_boundary(self, observation: BrokerShutdownObservation, connection: Any) -> None:
-        self._check_closure_age(observation)
+    def _check_closure_age(self, observation: BrokerShutdownObservation) -> datetime:
+        return self._check_observation_age(observation)
+
+    def _verify_closed_boundary(self, observation: BrokerShutdownObservation, connection: Any) -> datetime:
+        checked_at = self._check_closure_age(observation)
         if (
             self.ib is not self._terminal_ib
             or getattr(getattr(self.ib, "client", None), "conn", None) is not connection
@@ -1616,6 +1638,7 @@ class InteractiveBrokersAPI:
             or self._operations or self._quote_requests or self._quote_cleanups or self._listener_tasks
         ):
             raise RuntimeError("IB transport/broker events changed or reconciliation expired during closure")
+        return checked_at
 
     async def _terminal_close(
         self, observation: BrokerShutdownObservation, connection: Any,
@@ -1654,12 +1677,12 @@ class InteractiveBrokersAPI:
         await self._join_owned_work()
         self._verify_closed_boundary(observation, connection)
         journal_sha = await self._readback_journal()
-        self._verify_closed_boundary(observation, connection)
+        closed_at = self._verify_closed_boundary(observation, connection)
         if journal_sha != observation.journal_sha:
             raise RuntimeError("Execution journal changed across terminal broker closure")
         evidence = BrokerClosureEvidence(
             observation, self._connection_generation, self._broker_event_sequence,
-            journal_sha, datetime.now(timezone.utc),
+            journal_sha, closed_at,
         )
         self._closure_evidence = evidence
         return evidence
@@ -1685,15 +1708,11 @@ class InteractiveBrokersAPI:
             if current in self._operations.values() or current in self._listener_tasks:
                 self._producer_failed = True
                 raise RuntimeError("An IB producer cannot join its own terminal closure")
+            self._check_observation_age(observation)
             self._producers_closing = True
             self._terminal_observation = observation
             self._terminal_ib = self.ib
             self._terminal_connection = connection
-            self._terminal_last_check = datetime.now(timezone.utc)
-            self._terminal_started_at = asyncio.get_running_loop().time()
-            self._terminal_initial_age = (
-                self._terminal_last_check - observation.observed_at
-            ).total_seconds()
             self._invalidate_entry_admission("Owning IB adapter is terminally closing")
             self._terminal_task = asyncio.create_task(self._terminal_close(observation, connection))
             self._terminal_task.add_done_callback(self._terminal_done)
@@ -1744,16 +1763,15 @@ class InteractiveBrokersAPI:
     ) -> None:
         """Verify response visibility/freshness, not flatness or entry/stop authority."""
         self.validate_expected_account()
-        age = (datetime.now(timezone.utc) - observation.observed_at).total_seconds()
         if (
             observation is not self._last_shutdown_observation
             or observation.account_id != self.account_id
             or observation.connection_generation != self._connection_generation
             or observation.event_sequence != self._broker_event_sequence
             or self._last_upstream_code in {1100, 2110}
-            or age < 0 or age > max_age_seconds
         ):
             raise RuntimeError("Shutdown observation is unsafe, stale or invalidated by a broker event")
+        self._check_observation_age(observation, max_age_seconds)
 
     async def get_order_status(self, broker_order_id: str) -> Dict[str, Any]:
         """Return raw IB order status details for diagnostics."""

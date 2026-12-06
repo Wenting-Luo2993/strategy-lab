@@ -28,6 +28,18 @@ class FakeDestination:
         self.published.append(event)
 
 
+class BlockingDestination(FakeDestination):
+    def __init__(self):
+        super().__init__()
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def publish(self, event):
+        self.started.set()
+        await self.release.wait()
+        await super().publish(event)
+
+
 def _event(event_id: str = "trade:1", next_retry_at: datetime | None = None) -> PublishOutboxEvent:
     event_time = datetime(2026, 7, 20, 13, 30)
     return PublishOutboxEvent(
@@ -163,6 +175,224 @@ async def test_flush_pending_publishes_and_marks_rows_published(tmp_path):
     assert row["status"] == "published"
     assert row["original_event_timestamp"] == "2026-07-20T13:30:00"
     assert destination.published[0]["payload"]["trade_id"] == "1"
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_flush_retains_remote_ack_and_serializes_later_flush(tmp_path):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    outbox.enqueue_event(_event("trade:2"))
+    destination = BlockingDestination()
+    publisher = RemoteDataPublisher(outbox, destination, batch_size=1)
+    first = asyncio.create_task(publisher.flush_pending(5, 1))
+    await destination.started.wait()
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    second = asyncio.create_task(publisher.flush_pending(5, 1))
+    await asyncio.sleep(0)
+    assert not second.done()
+    assert outbox.get_event("trade:1")["status"] == "publishing"
+    assert outbox.get_event("trade:2")["status"] == "pending"
+    destination.release.set()
+    assert (await second).published == 1
+    await publisher.close(1)
+    assert [row["event_id"] for row in destination.published] == ["trade:1", "trade:2"]
+    assert outbox.status_counts() == {"published": 2}
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_ordinary_stop_does_not_cancel_loop_or_inflight_ack(tmp_path):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    destination = BlockingDestination()
+    publisher = RemoteDataPublisher(outbox, destination)
+    await publisher.start()
+    await destination.started.wait()
+    stopping = asyncio.create_task(publisher.stop())
+    await asyncio.sleep(0)
+    stopping.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await stopping
+    assert publisher._task is not None and not publisher._task.cancelled()
+    assert not publisher._task.done()
+    destination.release.set()
+    await publisher.stop()
+    assert outbox.get_event("trade:1")["status"] == "published"
+    await publisher.start()
+    await publisher.stop()
+    await publisher.close(1)
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interruption", ["cancel", "timeout"])
+async def test_terminal_close_retains_loop_flush_and_ack_after_interruption(tmp_path, interruption):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    destination = BlockingDestination()
+    publisher = RemoteDataPublisher(outbox, destination)
+    await publisher.start()
+    await destination.started.wait()
+    closing = asyncio.create_task(publisher.close(.01 if interruption == "timeout" else 1))
+    await asyncio.sleep(0)
+    assert publisher._closing
+    if interruption == "cancel":
+        closing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await closing
+    else:
+        with pytest.raises(RuntimeError, match="retained close"):
+            await closing
+    assert publisher._close_task is not None and not publisher._close_task.done()
+    assert publisher._task is not None and not publisher._task.done()
+    destination.release.set()
+    await publisher.close(1)
+    assert publisher._task.done() and not publisher._flush_tasks
+    assert outbox.get_event("trade:1")["status"] == "published"
+    with pytest.raises(RuntimeError, match="terminally closed"):
+        await publisher.start()
+    with pytest.raises(RuntimeError, match="terminally closed"):
+        await publisher.flush_pending(1, 1)
+    with pytest.raises(RuntimeError, match="terminally closed"):
+        publisher.reconcile_sources([], "2026-07-20")
+    with pytest.raises(RuntimeError, match="terminally closed"):
+        publisher.run_retention_maintenance(force=True)
+    await publisher.close(1)
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_terminal_join_does_not_turn_retryable_outage_into_delivery(tmp_path):
+    path = str(tmp_path / "outbox.db")
+    outbox = PublishOutboxStore(path)
+    outbox.enqueue_event(_event())
+    publisher = RemoteDataPublisher(outbox, FakeDestination(1))
+    assert (await publisher.flush_pending(5, 1)).failed == 1
+    await publisher.close(1)
+    assert publisher.publish_cooldown_summary() == {"failed": 1}
+    assert not outbox.is_published("trade:1")
+    failures = outbox.get_failures("trade:1")
+    outbox.close()
+    restarted = PublishOutboxStore(path)
+    assert restarted.get_event("trade:1")["status"] == "failed"
+    assert restarted.get_failures("trade:1") == failures
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_terminal_join_checks_finished_failure_before_done_hook(tmp_path):
+    async def broken():
+        raise RuntimeError("Synthetic flush failure")
+
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+    failed = asyncio.create_task(broken())
+    await asyncio.sleep(0)
+    publisher._flush_tasks.add(failed)
+    with pytest.raises(RuntimeError, match="worker failed"):
+        await publisher.close(1)
+    assert publisher._producer_failed
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_owned_flush_cannot_report_terminal_success(tmp_path):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    destination = BlockingDestination()
+    publisher = RemoteDataPublisher(outbox, destination)
+    flushing = asyncio.create_task(publisher.flush_pending(5, 1))
+    await destination.started.wait()
+    next(iter(publisher._flush_tasks)).cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await flushing
+    with pytest.raises(RuntimeError, match="worker failed"):
+        await publisher.close(1)
+    assert outbox.get_event("trade:1")["status"] == "publishing"
+    assert not outbox.is_published("trade:1") and not publisher._flush_tasks
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_failed_loop_still_joins_independent_flush_and_persists_ack(tmp_path):
+    async def broken():
+        raise RuntimeError("Synthetic loop failure")
+
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    destination = BlockingDestination()
+    publisher = RemoteDataPublisher(outbox, destination)
+    publisher._task = asyncio.create_task(broken())
+    await asyncio.sleep(0)
+    flushing = asyncio.create_task(publisher.flush_pending(5, 1))
+    await destination.started.wait()
+    closing = asyncio.create_task(publisher.close(1))
+    await asyncio.sleep(0)
+    assert not closing.done()
+    destination.release.set()
+    assert (await flushing).published == 1
+    with pytest.raises(RuntimeError, match="worker failed"):
+        await closing
+    assert not publisher._flush_tasks
+    assert outbox.get_event("trade:1")["status"] == "published"
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_restarted_loop_cannot_forget_failure_before_old_done_hook(tmp_path, monkeypatch):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+    calls = 0
+
+    async def run():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("Synthetic prior loop failure")
+        await publisher._stop_event.wait()
+
+    monkeypatch.setattr(publisher, "_run", run)
+    await publisher.start()
+    previous = publisher._task
+    await asyncio.sleep(0)
+    assert previous.done()
+    await publisher.start()
+    assert publisher._task is not previous
+    with pytest.raises(RuntimeError, match="worker failed"):
+        await publisher.close(1)
+    assert not publisher._loop_tasks and not publisher._flush_tasks
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_publisher_worker_self_join_is_rejected_without_deadlock(tmp_path):
+    class SelfJoiningDestination:
+        async def publish(self, event):
+            await publisher.close(1)
+
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    publisher = RemoteDataPublisher(outbox, SelfJoiningDestination())
+    assert (await publisher.flush_pending(5, 1)).failed == 1
+    with pytest.raises(RuntimeError, match="worker failed"):
+        await publisher.close(1)
+    assert outbox.get_event("trade:1")["status"] == "failed"
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timeout", [0, float("nan"), True])
+async def test_invalid_terminal_wait_does_not_seal_publisher(tmp_path, timeout):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+    with pytest.raises(ValueError, match="finite positive"):
+        await publisher.close(timeout)
+    assert not publisher._closing and publisher._close_task is None
+    assert (await publisher.flush_pending(1, 1)).claimed == 0
+    await publisher.close(1)
     outbox.close()
 
 
