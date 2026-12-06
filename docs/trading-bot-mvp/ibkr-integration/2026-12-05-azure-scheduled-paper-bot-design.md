@@ -1672,7 +1672,14 @@ The synthetic destination's successful legacy result remains
 `published_unverified`, not a strict acknowledgement or receipt.
 Affected Windows application/publisher checks passed 190; combined native
 runtime checks passed 699/no skips (493 warnings plus the existing fixture
-deprecation). Exact corrected-revision CI/image evidence is pending.
+deprecation). Exact correction
+`e074a65cd85548d4fa4d6925d8bf925aee78da2c` passed
+[run 47650824401](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47650824401):
+261 deployment/699 runtime, no skips (one/19 warnings), shell syntax,
+ShellCheck, dummy-secret Compose and the full build-only runtime image.
+Its offline image ID was
+`sha256:1be44ecd29ba8eefbd624246380e4356c5fe132bfb734d4616fab3e933c390d0`,
+not a deployed registry manifest; no trading container was started.
 Owning broker terminal integration, all-writer/source completeness,
 consistent private backups and ordered Gateway/receipt/controller work remain
 unfinished; no live operation or existing valuation/replay gate changed.
