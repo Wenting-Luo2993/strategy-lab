@@ -2140,6 +2140,32 @@ pending. This is not complete
 daily reporting, consistent private backup, receipt/controller, CAD/replay,
 main/resource/private/source/broker/host or arming acceptance.
 
+The coordinator identified a coupled wakeup gap in `1c6c0a3`: entry-only stop
+left terminal shutdown clear, while pre-stop main-body waits still watched
+only the terminal event. A stop during warmup/market-idle/cooldown waits could
+exhaust the join budget before fresh reconciliation. This was independently
+reproduced with the committed wait coroutine, not a live incident.
+The correction wakes pre-stop waits on either event, including normal-cycle
+error backoff when stop was requested before that backoff began. Once the
+management branch is active, its cadence/error backoff and retained REST polls
+still watch terminal shutdown only, avoiding a permanently set stop-event spin.
+The five-minute cooldown duration is unchanged; its processing sleep uses the
+same interruptible main-body helper. That helper disposes its owned event
+waiters on wakeup, timeout or caller cancellation.
+
+Fifteen additional cases cover actual active main-body warmup, both
+market-closed idle branches, cooldown processing and normal-cycle failure
+handoffs, each flat/nonflat, plus preserved management/poll cadence and event
+waiter disposal. They use installed SDK/in-memory transport and actual waits
+of 30 seconds or more (10-second error backoff), not a manually released
+trading-cycle surrogate. Synthetic broker observations prove prompt
+reconciliation, management continuity and flat cleanup without a live source.
+Affected Windows checks passed 174 with 52 native-only skips (375 warnings);
+the full native runtime selector passed 933/no skips (697 warnings).
+Committed correction CI and combined management-stop review remain pending.
+No complete daily reporting, backup/receipt/source coverage, currency or
+operational gate is cleared by this wakeup correction.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

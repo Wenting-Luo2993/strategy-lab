@@ -929,6 +929,163 @@ async def test_actual_run_keeps_original_management_alive_until_fresh_broker_fla
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("phase", [
+    "warmup", "market_idle", "cooldown_idle", "cooldown_processing", "cycle_error",
+])
+@pytest.mark.parametrize("nonflat", [False, True])
+async def test_active_main_real_wait_wakes_for_entry_stop_without_sealing_management(
+    fixture, monkeypatch, tmp_path, phase, nonflat,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+    from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    await runtime.admit(broker, fixture.risk, ready_warmup(now))
+    original_risk = fixture.risk.state_path.read_bytes()
+    driver._testing_mode = False
+    driver._base_cycle_interval = .02
+    driver.market_scheduler = SimpleNamespace(
+        now=lambda: now, timezone=timezone.utc,
+        should_bot_be_active=lambda: phase in {"warmup", "cycle_error"},
+        is_warmup_phase=lambda: phase == "warmup", is_market_open=lambda: phase == "cycle_error",
+        get_open_time=lambda: now + timedelta(hours=1),
+        get_warmup_time=lambda: now + timedelta(days=1) - timedelta(minutes=5),
+        next_market_open=lambda: now + timedelta(days=1),
+    )
+    driver.warmup_manager = SimpleNamespace(execute=AsyncMock(return_value=True))
+    driver.cooldown_manager = CooldownPhaseManager(driver)
+    if phase != "warmup":
+        driver.active_provider = InteractiveBrokersDataProvider(broker, owns_broker_lifecycle=False)
+        driver.active_provider._connected = phase != "market_idle"
+    if phase == "cooldown_idle":
+        driver.cooldown_manager._cooldown_start_time = now - timedelta(minutes=6)
+        driver.cooldown_manager._cooldown_started = True
+        driver.cooldown_manager._market_closed_logged = True
+    waiting, managed = asyncio.Event(), asyncio.Event()
+    sleep = driver._sleep_until_shutdown
+    observed_waits = []
+
+    async def actual_sleep(seconds, *, wake_for_stop=True):
+        if wake_for_stop:
+            observed_waits.append(seconds)
+            waiting.set()
+        await sleep(seconds, wake_for_stop=wake_for_stop)
+
+    async def management_cycle(*, management_only=False):
+        if phase == "cycle_error" and not management_only:
+            driver.request_shutdown()
+            raise RuntimeError("Synthetic normal-cycle failure after entry stop")
+        assert management_only
+        managed.set()
+        return True
+
+    driver._sleep_until_shutdown = actual_sleep
+    driver._trading_cycle = management_cycle
+    monkeypatch.setattr(
+        "vibe.trading_bot.core.orchestrator.start_health_server_task", AsyncMock(return_value=None),
+    )
+    if nonflat:
+        broker.ib.reqPositionsAsync.return_value = [SimpleNamespace(account=broker.account_id, position=1)]
+    running, stopping = asyncio.create_task(driver.run()), None
+    try:
+        await asyncio.wait_for(waiting.wait(), 2)
+        assert observed_waits[0] >= (10 if phase == "cycle_error" else 30)
+        driver.request_shutdown()
+        assert not driver._shutdown_event.is_set() and not runtime._stopping
+        runtime.reader.begin_close.assert_not_called()
+        stopping = asyncio.create_task(driver.shutdown())
+        if nonflat:
+            await asyncio.wait_for(managed.wait(), 1)
+            assert broker.ib.isConnected() and not transport.close_started.is_set()
+            assert driver._running and not driver._shutdown_event.is_set()
+            runtime.reader.begin_close.assert_not_called()
+            assert not driver.remote_data_publisher._closing
+            broker.ib.reqPositionsAsync.return_value = []
+        await asyncio.wait_for(transport.close_started.wait(), 2)
+        assert broker.ib.reqPositionsAsync.await_count >= 2
+        transport.finish()
+        await asyncio.wait_for(asyncio.gather(running, stopping), 2)
+        assert driver._azure_broker_closure is not None and driver._registered_stores_closed
+        assert fixture.risk.state_path.read_bytes() == original_risk
+        broker.ib.cancelOrder.assert_not_called()
+    finally:
+        driver._shutdown_event.set()
+        transport.finish()
+        await asyncio.gather(running, *([stopping] if stopping is not None else []), return_exceptions=True)
+        await runtime.close()
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["entry_stop", "terminal", "caller_cancel", "timeout"])
+async def test_main_wait_disposes_both_owned_event_waiters(tmp_path, monkeypatch, outcome):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import (
+        _shutdown_driver, _close_driver_stores,
+    )
+
+    driver = _shutdown_driver(tmp_path)
+    children = []
+    entered = asyncio.Event()
+    for event in (driver._shutdown_event, driver._stop_requested):
+        original = event.wait
+
+        async def retain_wait(wait=original):
+            children.append(asyncio.current_task())
+            if len(children) == 2:
+                entered.set()
+            return await wait()
+
+        monkeypatch.setattr(event, "wait", retain_wait)
+    waiting = asyncio.create_task(driver._sleep_until_shutdown(0 if outcome == "timeout" else 60))
+    try:
+        if outcome != "timeout":
+            await asyncio.wait_for(entered.wait(), .5)
+            if outcome == "entry_stop":
+                driver._stop_requested.set()
+            elif outcome == "terminal":
+                driver._shutdown_event.set()
+            else:
+                waiting.cancel()
+        if outcome == "caller_cancel":
+            with pytest.raises(asyncio.CancelledError):
+                await waiting
+        else:
+            await asyncio.wait_for(waiting, .5)
+        assert len(children) == 2 and all(child.done() for child in children)
+        if outcome == "entry_stop":
+            assert not driver._shutdown_event.is_set()
+    finally:
+        driver._shutdown_event.set()
+        await asyncio.gather(waiting, return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_management_and_polling_cadence_wait_does_not_spin_on_latched_entry_stop(tmp_path):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import (
+        _shutdown_driver, _close_driver_stores,
+    )
+
+    driver = _shutdown_driver(tmp_path)
+    driver._stop_requested.set()
+    waiting = asyncio.create_task(driver._sleep_until_shutdown(60, wake_for_stop=False))
+    try:
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not waiting.done() and not driver._shutdown_event.is_set()
+        driver._shutdown_event.set()
+        await asyncio.wait_for(waiting, .5)
+    finally:
+        driver._shutdown_event.set()
+        await waiting
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["position", "pending_cancel", "missing_visibility", "unresolved_commission"])
 async def test_actual_cleanup_refuses_unsafe_preflight_before_sealing_management_sources(
     fixture, monkeypatch, tmp_path, state,

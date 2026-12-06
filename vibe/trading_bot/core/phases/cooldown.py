@@ -124,7 +124,7 @@ class CooldownPhaseManager(BasePhase):
             # Sleep briefly to allow final data processing
             # Use shorter interval in testing mode for faster tests
             sleep_interval = 1 if self.orchestrator._testing_mode else 30
-            await asyncio.sleep(sleep_interval)
+            await self.orchestrator._sleep_until_shutdown(sleep_interval)
             return
 
         # Cooldown complete - cleanup (only once)

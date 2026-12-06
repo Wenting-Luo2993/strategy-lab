@@ -409,6 +409,12 @@ Before irreversible runtime/source closure, actual Azure cleanup performs
 another fresh flat/settled preflight. The independent entry-fence worker is
 retained across caller interruption; failed/cancelled/self-joining work cannot
 be replaced or credited. Admission already in flight cannot undo this fence.
+Pre-stop warmup, market-idle, cooldown and ordinary cycle/backoff waits wake on
+either an entry-stop request or terminal shutdown, so the original main body
+can promptly reconcile the broker. Management-only cadence/backoff and retained
+REST polling still wait on terminal shutdown only; a latched entry-stop request
+does not spin these producers. The helper disposes its own event waiters on
+wakeup, timeout or caller cancellation without sealing management readers.
 `shutdown()` joins the body, retained runtime work, the current REST poll,
 local order-manager producers and the gracefully stopped API server before
 provider/exchange closure. The publisher remains open for final projections

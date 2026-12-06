@@ -1017,7 +1017,8 @@ async def test_rest_polling_reports_missing_symbol_then_clears_on_recovery(tmp_p
     monkeypatch.setattr(orchestrator, "_send_operator_alert", notify)
     states = []
 
-    async def next_poll(_seconds):
+    async def next_poll(_seconds, *, wake_for_stop=True):
+        assert not wake_for_stop
         states.append(dict(get_health_state().readiness_blockers))
         if len(states) == 2:
             orchestrator._running = False

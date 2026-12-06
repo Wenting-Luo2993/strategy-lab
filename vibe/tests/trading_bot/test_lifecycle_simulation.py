@@ -138,7 +138,7 @@ async def test_compressed_multi_day_warmup_market_cooldown_cycle(monkeypatch, tm
         return True
 
     async def fake_sleep(seconds: float) -> None:
-        if scheduler.is_warmup_phase():
+        if seconds > 0 and scheduler.is_warmup_phase():
             scheduler.set_time(9, 30)
 
     async def fake_start_health_server_task(*args, **kwargs):

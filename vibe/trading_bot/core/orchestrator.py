@@ -3251,7 +3251,7 @@ class TradingOrchestrator:
                             self.logger.warning(f"No bar data received for {symbol}")
 
                     # Wait before next poll
-                    await self._sleep_until_shutdown(poll_interval)
+                    await self._sleep_until_shutdown(poll_interval, wake_for_stop=False)
 
                 except Exception as e:
                     self.logger.error(f"Error during REST polling: {e}", exc_info=True)
@@ -3267,7 +3267,7 @@ class TradingOrchestrator:
                         await self._switch_to_secondary_provider()
 
                     # Wait before retry
-                    await self._sleep_until_shutdown(30)
+                    await self._sleep_until_shutdown(30, wake_for_stop=False)
 
         except asyncio.CancelledError:
             self.logger.info("REST polling task cancelled")
@@ -3344,11 +3344,18 @@ class TradingOrchestrator:
             self._run_body_finished.set()
             await self.shutdown()
 
-    async def _sleep_until_shutdown(self, seconds: float) -> None:
+    async def _sleep_until_shutdown(self, seconds: float, *, wake_for_stop: bool = True) -> None:
+        events = (self._shutdown_event, self._stop_requested) if wake_for_stop else (self._shutdown_event,)
+        if any(event.is_set() for event in events):
+            return
+        waiters = [asyncio.create_task(event.wait()) for event in events]
         try:
-            await asyncio.wait_for(self._shutdown_event.wait(), timeout=seconds)
-        except asyncio.TimeoutError:
-            pass
+            await asyncio.wait(waiters, timeout=max(0, seconds), return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for waiter in waiters:
+                if not waiter.done():
+                    waiter.cancel()
+            await asyncio.gather(*waiters, return_exceptions=True)
 
     async def _run_trading_loop(self) -> None:
         """Run main trading loop.
@@ -3381,6 +3388,7 @@ class TradingOrchestrator:
 
         try:
             while not self._shutdown_event.is_set():
+                management_stop_active = False
                 try:
                     if (
                         self.azure_runtime is not None and not self._stop_requested.is_set()
@@ -3393,12 +3401,13 @@ class TradingOrchestrator:
                         if self._shutdown_event.is_set():
                             break
                     if self._stop_requested.is_set() and not self._shutdown_event.is_set():
+                        management_stop_active = True
                         if await self._prepare_azure_management_stop():
                             self._shutdown_event.set()
                             break
                         await self._trading_cycle(management_only=True)
                         self.health_monitor.check_heartbeat()
-                        await self._sleep_until_shutdown(self._base_cycle_interval)
+                        await self._sleep_until_shutdown(self._base_cycle_interval, wake_for_stop=False)
                         continue
                     # Check if we should send end-of-day summary
                     await self._check_and_send_daily_summary()
@@ -3427,18 +3436,12 @@ class TradingOrchestrator:
                                 )
                                 self._market_closed_logged = True
 
-                            try:
-                                sleep_seconds = (target_time - get_market_now(
-                                    self.market_scheduler
-                                )).total_seconds()
-                                # Use shorter sleep in testing mode
-                                max_sleep = 1 if self._testing_mode else 300
-                                await asyncio.wait_for(
-                                    self._shutdown_event.wait(),
-                                    timeout=min(sleep_seconds, max_sleep)
-                                )
-                            except asyncio.TimeoutError:
-                                pass
+                            sleep_seconds = (target_time - get_market_now(
+                                self.market_scheduler
+                            )).total_seconds()
+                            # Use shorter sleep in testing mode
+                            max_sleep = 1 if self._testing_mode else 300
+                            await self._sleep_until_shutdown(min(sleep_seconds, max_sleep))
                             continue
 
                         # Run cooldown phase (process final data, disconnect provider)
@@ -3459,15 +3462,9 @@ class TradingOrchestrator:
                                     f"Checking for shutdown every 5 minutes."
                                 )
 
-                            try:
-                                # Check for shutdown every 5 minutes (or 1s in testing mode)
-                                max_sleep = 1 if self._testing_mode else 300
-                                await asyncio.wait_for(
-                                    self._shutdown_event.wait(),
-                                    timeout=min(sleep_seconds, max_sleep)
-                                )
-                            except asyncio.TimeoutError:
-                                pass
+                            # Check for shutdown every 5 minutes (or 1s in testing mode)
+                            max_sleep = 1 if self._testing_mode else 300
+                            await self._sleep_until_shutdown(min(sleep_seconds, max_sleep))
 
                         continue
 
@@ -3555,7 +3552,9 @@ class TradingOrchestrator:
                     # Use exponential backoff on errors too
                     backoff = min(5 * (2 ** min(self._consecutive_failures, 5)), 300)
                     self.logger.info(f"Backing off for {backoff}s after error")
-                    await self._sleep_until_shutdown(backoff)
+                    await self._sleep_until_shutdown(
+                        backoff, wake_for_stop=not management_stop_active,
+                    )
 
         finally:
             self._running = False
