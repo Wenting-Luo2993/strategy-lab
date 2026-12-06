@@ -1023,10 +1023,37 @@ previous result as fallback. Four offline threaded cases cover normal refetch,
 caller cancellation, timeout, failed drain and worker failure. Windows deploy
 scope passes 190 tests/61 native-IO skips; combined native owner/source/
 hydration/durable-IO scope passes 113 tests/eight explicitly deselected unchanged
-Compose cases. Exact-revision full Linux guardrails remain required.
+Compose cases. Exact-revision full Linux guardrails passed 251 tests/no skips
+at `b0d543f4ba2c3159ab68956de2f1744580d3029d`
+([run 47619483022](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47619483022)),
+with one unused-asyncio-plugin warning; the final tests also cancel an active
+drain without canceling its retained worker.
 This is a reader prerequisite, not all-writer/executor drain or a shutdown
 receipt. Actual pre-store and stop integration remains unfinished; no cloud,
 host, broker or source operation occurred, and all prior gates are preserved.
+
+**Activation-time credential expiry correction (offline only).** The original
+adapter compared all expiry/not-before attributes with hydration-start time,
+then discarded them; a version could expire while later requests, file writes
+or directory fsyncs completed and still return prepared success. Exact version
+retrieval now evaluates each response against current aware time and retains
+the latest response availability plus earliest expiry across the complete set.
+The adapter requires that evidence after retrieval, before atomic promotion and
+after the final directory fsync. Clock rollback/ambiguity and missing activation
+evidence fail closed. An early failure preserves the old generation and removes
+only retained owned staging names; expiry after promotion preserves the new
+generation while returning failure, never old-file fallback.
+
+Nine focused faults cover expiry at a response, an early version expiring
+during complete retrieval, backwards/naive clocks, missing evidence and expiry
+after fetch/before promotion/after fsync. Full Windows deploy scope passes
+194 tests/66 native-IO skips; combined native owner/source/hydration/durable-IO
+scope passes 122 tests/eight explicitly deselected unchanged Compose cases.
+Exact-revision full Linux guardrails remain required. These are credential
+preparation checks only, not a reusable activation or shutdown receipt.
+The eventual harness must still check active credentials immediately before
+container start; actual runtime/start integration and all prior gates remain
+unfinished. No secret retrieval, source/host/broker/cloud operation occurred.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -1076,7 +1103,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Baked source prerequisite passed Linux 247/no skips at 18c2107; actual image inspection and pre-store runtime remain unfinished. Retained owner-reader/drain prerequisite has combined native 113 passes/8 explicitly deselected unchanged Compose cases; Windows deploy scope 190 passes/61 native-IO skips. Exact full Linux guardrails remain required for it. Exact-target/ownership cleanup passed Linux 226/no skips at 2c9c4e1; anchored hydration passed Linux 219/no skips at d83abead. Retained descriptors preserve conflicting replacements, enforce exact staged-generation promotion and require reconciliation without stale fallback. Journal's first inode binding survives the connect window; off-loop readback preserves response availability, checks events/generation/age and cannot publish late or overlap after cancellation. Admission consumes actual structured warmup, durable E0/risk blockers and owning broker/current journal evidence; audit hashes survive fencing. SOFTWARE_USD uses observed whole CAD totals with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without bypass. Inherited working entries require fresh all-client reconciliation/approved cutover; guards do not cancel them. CAD cash/FX replay has no waiver. Actual mount/boot/adoption/runtime selection, consistent snapshots/Gateway classification, harness, publication proof, off-loop fence/all-writer drain, ordered stop/receipts and controller remain unfinished. No resources, upload or deployment; logs/health/reader drain never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Activation-time credential expiry correction has Windows 194 passes/66 native-IO skips and combined native 122 passes/8 explicitly deselected unchanged Compose cases; exact full Linux guardrails remain required. Version-response time/earliest expiry survives retrieval through promotion/fsync; stale initial clocks and missing evidence cannot certify preparation. Actual start-time checks remain unfinished. Baked source passed Linux 247/no skips at 18c2107; retained owner-reader/drain passed Linux 251/no skips at b0d543f. Canceled/timed-out reads and drains retain workers, refuse overlap and never return old data as fresh admission. Exact-target/ownership cleanup passed Linux 226/no skips at 2c9c4e1; anchored hydration passed Linux 219/no skips at d83abead. Retained descriptors preserve replacements, enforce exact staged-generation promotion and require reconciliation without fallback. Journal's first inode binding survives the connect window; off-loop readback preserves response availability, checks events/generation/age and cannot publish late or overlap after cancellation. Admission consumes actual warmup, durable E0/risk blockers and owning broker/current journal evidence. SOFTWARE_USD uses observed whole CAD totals with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without bypass; full CAD cash/FX replay has no waiver. Inherited working entries need fresh all-client reconciliation/approved cutover; guards do not cancel them. Actual image/mount/boot/adoption/runtime selection, consistent snapshots/Gateway classification, publication proof, off-loop fence/all-writer drain, ordered stop/receipts and controller remain unfinished. No resources, upload or deployment; preparation/logs/health/reader drain never authorize startup/shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

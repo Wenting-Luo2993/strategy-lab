@@ -23,6 +23,23 @@ class RuntimeBlocked(RuntimeError):
     """A startup prerequisite failed; existing runtime files are not a fallback."""
 
 
+class RetrievedSecrets(dict[str, str]):
+    """Complete retrieved values with their aggregate activation/expiry boundary."""
+
+    def __init__(self, values: dict[str, str], valid_from: datetime, expires_at: float | None):
+        super().__init__(values)
+        self._valid_from = valid_from
+        self._expires_at = expires_at
+
+    def require_active(self, now: datetime) -> None:
+        if (
+            now.tzinfo is None or now.utcoffset() is None
+            or now.timestamp() < self._valid_from.timestamp()
+            or (self._expires_at is not None and now.timestamp() >= self._expires_at)
+        ):
+            raise RuntimeBlocked("Retrieved secret versions are no longer active at credential preparation")
+
+
 SECRET_TARGETS = {
     "ib-username": ("ib-gateway.env", "TWS_USERID"),
     "ib-password": ("tws_password", None),
@@ -154,7 +171,12 @@ def request_json(url: str, headers: dict) -> dict:
         raise RuntimeBlocked("Identity/credential request failed") from None
 
 
-def fetch_versions(manifest: dict, now: datetime) -> dict[str, str]:
+def fetch_versions(
+    manifest: dict, now: datetime, *,
+    clock: Callable = lambda: datetime.now(timezone.utc),
+) -> RetrievedSecrets:
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise RuntimeBlocked("Credential retrieval requires timezone-aware time")
     token = request_json(
         "http://169.254.169.254/metadata/identity/oauth2/token"
         "?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net",
@@ -162,6 +184,7 @@ def fetch_versions(manifest: dict, now: datetime) -> dict[str, str]:
     ).get("access_token")
     validate_value(token)
     values = {}
+    observed_at, expires_at = now, None
     for name, version in manifest["versions"].items():
         url = f"https://{manifest['vault']}.vault.azure.net/secrets/{name}/{version}?api-version=7.4"
         secret = request_json(url, {"Authorization": f"Bearer {token}"})
@@ -173,16 +196,28 @@ def fetch_versions(manifest: dict, now: datetime) -> dict[str, str]:
             for value in (attributes.get("nbf"), attributes.get("exp"))
         ):
             raise RuntimeBlocked("Approved secret version activation metadata is invalid")
+        checked_at = clock()
+        if (
+            checked_at.tzinfo is None or checked_at.utcoffset() is None
+            or checked_at.timestamp() < observed_at.timestamp()
+        ):
+            raise RuntimeBlocked("Credential retrieval clock moved backwards or is ambiguous")
         if (
             secret.get("id") != url.split("?")[0]
             or attributes.get("enabled") is not True
-            or (attributes.get("nbf") is not None and attributes["nbf"] > now.timestamp())
-            or (attributes.get("exp") is not None and attributes["exp"] <= now.timestamp())
+            or (attributes.get("nbf") is not None and attributes["nbf"] > checked_at.timestamp())
+            or (attributes.get("exp") is not None and attributes["exp"] <= checked_at.timestamp())
         ):
             raise RuntimeBlocked("Approved secret version is unavailable or not active")
         validate_value(secret.get("value"))
         values[name] = secret["value"]
-    return values
+        observed_at = checked_at
+        expiry = attributes.get("exp")
+        if expiry is not None:
+            expires_at = expiry if expires_at is None else min(expires_at, expiry)
+    retrieved = RetrievedSecrets(values, observed_at, expires_at)
+    retrieved.require_active(clock())
+    return retrieved
 
 
 def verify_data_mount(root: Path, expected_uuid: str) -> None:
@@ -274,10 +309,11 @@ def hydrate(
     fetch: Callable = fetch_versions,
     mount_check: Callable = verify_data_mount,
     layout_check: Callable = verify_deploy_links,
+    clock: Callable = lambda: datetime.now(timezone.utc),
 ) -> Path:
     """Commit one complete file generation using one atomic symlink replacement."""
-    now = now or datetime.now(timezone.utc)
-    if now.tzinfo is None or os.getuid() != 1000:
+    now = now or clock()
+    if now.tzinfo is None or now.utcoffset() is None or os.getuid() != 1000:
         raise RuntimeBlocked("Hydration requires aware time and deployment UID 1000")
     validate_manifest(manifest)
     mount_check(data_root, expected_uuid)
@@ -354,6 +390,9 @@ def hydrate(
         values = fetch(manifest, now)
         if set(values) != set(SECRET_TARGETS):
             raise RuntimeBlocked("Partial credential retrieval blocks startup")
+        if not isinstance(values, RetrievedSecrets):
+            raise RuntimeBlocked("Credential retrieval activation evidence is missing")
+        values.require_active(clock())
         for value in values.values():
             validate_value(value)
         verify_current_paths()
@@ -442,6 +481,7 @@ def hydrate(
             assert_exact_target(next_link_fd)
             assert_staging_identity()
             owns_temporary_link = True
+            values.require_active(clock())
             os.replace(".secrets-next", "secrets", src_dir_fd=deploy_fd, dst_dir_fd=deploy_fd)
             committed = True
             verify_current_paths(next_link)
@@ -452,6 +492,7 @@ def hydrate(
             fsync_directory(deploy, deploy_fd)
             verify_current_paths(next_link)
             assert_promoted_target()
+            values.require_active(clock())
             return staging
         finally:
             if not committed:

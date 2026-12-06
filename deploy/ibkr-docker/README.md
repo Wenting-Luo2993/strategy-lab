@@ -100,6 +100,16 @@ artifact does not prove an image digest, clean reviewed main, immutable running
 code or admission: actual cached-image inspection and pre-store runtime wiring
 remain required. No daily pull/build or new start operation is enabled.
 
+Hydration now retains the latest version-response availability and earliest
+expiry across the complete credential set. It checks current aware time after
+each response, after complete retrieval, before promotion and after the final
+directory fsync; the initial retrieval timestamp cannot certify later activation.
+Clock rollback, missing activation evidence or an expired version blocks
+preparation. A failure after promotion preserves the new generation but returns
+failure, never an old-file fallback. The eventual start harness still must
+ensure active credentials immediately before starting containers; this adapter
+does not authorize startup or persist a reusable activation/shutdown receipt.
+
 ## Layout
 
 ```text

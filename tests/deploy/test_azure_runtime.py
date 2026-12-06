@@ -6,7 +6,7 @@ import os
 import shutil
 import stat
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,6 +17,13 @@ spec = importlib.util.spec_from_file_location("azure_runtime", MODULE_PATH)
 runtime = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runtime)
 NOW = datetime(2026, 12, 5, tzinfo=timezone.utc)
+
+
+def unexpiring_secrets(values=None):
+    return runtime.RetrievedSecrets(
+        values if values is not None else {key: "new-synthetic" for key in runtime.SECRET_TARGETS},
+        NOW, None,
+    )
 
 
 @pytest.fixture
@@ -182,7 +189,7 @@ def test_vault_failure_redacted_and_never_returns_partial_set(manifest, monkeypa
 
     monkeypatch.setattr(runtime, "request_json", request)
     with pytest.raises(runtime.RuntimeBlocked) as error:
-        runtime.fetch_versions(manifest, NOW)
+        runtime.fetch_versions(manifest, NOW, clock=lambda: NOW)
     assert "synthetic-value" not in str(error.value)
     assert len(calls) == 4
 
@@ -197,7 +204,39 @@ def test_exact_versions_and_authentication_used(manifest, monkeypatch):
         return {"id": url.split("?")[0], "value": "synthetic", "attributes": {"enabled": True}}
 
     monkeypatch.setattr(runtime, "request_json", request)
-    assert set(runtime.fetch_versions(manifest, NOW)) == set(runtime.SECRET_TARGETS)
+    assert set(runtime.fetch_versions(manifest, NOW, clock=lambda: NOW)) == set(runtime.SECRET_TARGETS)
+
+
+@pytest.mark.parametrize("failure", ["expired_at_response", "expired_during_set", "backwards", "naive"])
+def test_retrieval_start_time_cannot_certify_later_secret_activation(manifest, monkeypatch, failure):
+    calls = []
+    index = [0]
+
+    def request(url, headers):
+        calls.append(url)
+        if "169.254" in url:
+            return {"access_token": "synthetic-token"}
+        attributes = {"enabled": True}
+        if len(calls) == 2 and failure.startswith("expired"):
+            attributes["exp"] = (NOW + timedelta(seconds=2)).timestamp()
+        return {"id": url.split("?")[0], "value": "synthetic-private", "attributes": attributes}
+
+    def clock():
+        index[0] += 1
+        if failure == "naive":
+            return NOW.replace(tzinfo=None)
+        if failure == "backwards":
+            return NOW + timedelta(seconds=2 - index[0])
+        if failure == "expired_at_response":
+            return NOW + timedelta(seconds=3)
+        return NOW + timedelta(seconds=index[0])
+
+    monkeypatch.setattr(runtime, "request_json", request)
+    with pytest.raises(runtime.RuntimeBlocked) as error:
+        runtime.fetch_versions(manifest, NOW, clock=clock)
+    assert "synthetic-private" not in str(error.value)
+    if failure == "expired_during_set":
+        assert len(calls) == len(runtime.SECRET_TARGETS) + 1
 
 
 def test_missing_mount_blocks_before_secret_request(manifest, tmp_path, monkeypatch):
@@ -235,6 +274,59 @@ def runtime_layout(tmp_path, monkeypatch):
     return deploy, root, generations, old, link
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Native activation deadline and atomic promotion contract")
+@pytest.mark.parametrize("failure", [
+    "expired_after_fetch", "expired_before_promotion", "expired_after_fsync", "backwards", "missing_evidence",
+])
+def test_credential_deadline_is_rechecked_through_promotion_and_fsync(
+    manifest, runtime_layout, monkeypatch, failure,
+):
+    deploy, root, generations, old, link = runtime_layout
+    current_time = [NOW]
+    expires = NOW + timedelta(seconds=5)
+    values = runtime.RetrievedSecrets(
+        {key: "new-synthetic" for key in runtime.SECRET_TARGETS},
+        NOW + timedelta(seconds=1) if failure == "backwards" else NOW,
+        expires.timestamp(),
+    )
+    if failure == "expired_after_fetch":
+        current_time[0] = expires
+    elif failure == "missing_evidence":
+        values = dict(values)
+    elif failure == "expired_before_promotion":
+        symlink = runtime.os.symlink
+
+        def delayed_link(*args, **kwargs):
+            result = symlink(*args, **kwargs)
+            current_time[0] = expires
+            return result
+
+        monkeypatch.setattr(runtime.os, "symlink", delayed_link)
+    elif failure == "expired_after_fsync":
+        fsync = runtime.fsync_directory
+
+        def delayed_fsync(directory, descriptor=None):
+            result = fsync(directory, descriptor)
+            if directory == deploy:
+                current_time[0] = expires
+            return result
+
+        monkeypatch.setattr(runtime, "fsync_directory", delayed_fsync)
+    with pytest.raises(runtime.RuntimeBlocked, match="activation evidence|no longer active"):
+        runtime.hydrate(
+            manifest, deploy, root, "uuid", now=NOW, fetch=lambda *a: values,
+            mount_check=lambda *a: None, clock=lambda: current_time[0],
+        )
+    assert (old / "tws_password").read_text() == "old-synthetic"
+    assert not (deploy / ".secrets-next").exists()
+    if failure == "expired_after_fsync":
+        assert link.resolve() != old
+        assert (link / "tws_password").read_text() == "new-synthetic"
+    else:
+        assert link.resolve() == old
+        assert list(generations.iterdir()) == [old]
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Linux UID/mode/atomic symlink durability contract")
 @pytest.mark.parametrize("fail", [False, True])
 def test_all_or_nothing_generation_and_permissions(manifest, runtime_layout, fail):
@@ -244,7 +336,7 @@ def test_all_or_nothing_generation_and_permissions(manifest, runtime_layout, fai
         values = {key: "new-synthetic" for key in runtime.SECRET_TARGETS}
         if fail:
             values.pop("ib-password")
-        return values
+        return unexpiring_secrets(values)
 
     if fail:
         with pytest.raises(runtime.RuntimeBlocked, match="Partial"):
@@ -292,7 +384,7 @@ def test_failed_file_promotion_never_returns_startup_success(manifest, runtime_l
     with pytest.raises(OSError):
         runtime.hydrate(
             manifest, deploy, root, "uuid", mount_check=lambda *a: None,
-            fetch=lambda *a: {key: "new-synthetic" for key in runtime.SECRET_TARGETS},
+            fetch=lambda *a: unexpiring_secrets(),
         )
     assert (old / "tws_password").read_text() == "old-synthetic"
     assert not (deploy / ".secrets-next").is_symlink()
@@ -333,7 +425,7 @@ def test_changed_disk_path_never_writes_or_cleans_shadow_files(
     def fetch(*args):
         if phase == "fetch":
             replace_disk_path()
-        return {key: "new-synthetic" for key in runtime.SECRET_TARGETS}
+        return unexpiring_secrets()
 
     chmod, replace, fsync = runtime.os.fchmod, runtime.os.replace, runtime.fsync_directory
     switched = False
@@ -402,7 +494,7 @@ def test_hydration_lock_and_original_generation_are_not_rebindable(
             replacement.mkdir()
             link.unlink()
             link.symlink_to(replacement)
-        return {key: "new-synthetic" for key in runtime.SECRET_TARGETS}
+        return unexpiring_secrets()
 
     if fault == "overlap":
         current = runtime.hydrate(
@@ -436,7 +528,7 @@ def test_initial_directory_fsync_failure_cannot_be_swallowed(manifest, runtime_l
     with pytest.raises(FileExistsError, match="fsync failure"):
         runtime.hydrate(
             manifest, deploy, root, "uuid", mount_check=lambda *a: None,
-            fetch=lambda *a: {key: "new-synthetic" for key in runtime.SECRET_TARGETS},
+            fetch=lambda *a: unexpiring_secrets(),
         )
     assert link.is_symlink() and not link.exists()
     assert list(generations.iterdir()) == []
@@ -473,7 +565,7 @@ def test_substituted_temporary_pointer_never_credits_old_credentials_or_deletes_
     with pytest.raises(runtime.RuntimeBlocked, match="reconciliation"):
         runtime.hydrate(
             manifest, deploy, root, "uuid", mount_check=lambda *a: None,
-            fetch=lambda *a: {key: "new-synthetic" for key in runtime.SECRET_TARGETS},
+            fetch=lambda *a: unexpiring_secrets(),
         )
     pending = deploy / ".secrets-next"
     assert pending.lstat().st_ino == replacement["inode"]
@@ -520,7 +612,7 @@ def test_failed_promotion_preserves_foreign_staged_name_replacements(
     with pytest.raises(runtime.RuntimeBlocked, match="ownership changed; reconciliation"):
         runtime.hydrate(
             manifest, deploy, root, "uuid", mount_check=lambda *a: None,
-            fetch=lambda *a: {key: "new-synthetic" for key in runtime.SECRET_TARGETS},
+            fetch=lambda *a: unexpiring_secrets(),
         )
     if replacement in {"file", "directory"}:
         assert foreign["target"].read_text() == "foreign-synthetic"
