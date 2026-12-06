@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"execution-roadmap","title":"Execution-quality measurement roadmap","projects":["execution-quality"],"status":"current","kind":"roadmap","reviewed":"2026-11-14"}
+{"id":"execution-roadmap","title":"Execution-quality measurement roadmap","projects":["execution-quality"],"status":"current","kind":"roadmap","reviewed":"2026-12-05"}
 -->
 # Execution-quality measurement roadmap
 
@@ -7,6 +7,34 @@ The [portfolio paper plan](../trading-bot-mvp/2026-11-08-portfolio-paper-trading
 defines the measurement intent. Its old rollout estimates are not current status.
 Bars alone cannot measure fill slippage. Paper fills also do not establish
 real-money queue position, liquidity or execution quality.
+
+**December 5 destination decision:** the laptop was abandoned because it was
+too slow. Review the [scheduled Azure design](../trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md):
+the user accepted the scheduled D2as_v5/two-SSD design, existing Supabase,
+Key Vault secrets/private account ID and non-secret host configuration, then
+requested backtest squash and fresh-branch end-to-end preparation. Azure tasks
+are in that design. Implementation/preflight is approved; specific creation,
+private import, source stop/destination login and arming remain gates.
+Oracle remains the source until a separately approved cutover.
+Keep the five-symbol ruleset and risk limits unchanged. The
+[laptop handoff](../trading-bot-mvp/ibkr-integration/2026-11-24-laptop-paper-bot-handoff.md)
+and its uncompleted tasks below are retained as unselected historical work.
+
+```taskboard-task
+{"id":"execution-laptop-prepare","title":"Prepare the dedicated laptop without starting trading","project":"execution-quality","status":"backlog","milestone":"Dedicated collection host","note":"No longer selected: user abandoned the slow laptop on Dec 5 in favor of scheduled Azure planning. Not completed; retain the Nov 24 setup evidence. Prior research-PC preparations do not establish laptop readiness.","acceptance":"If this destination is selected again, record actual supported hardware/OS, non-root WSL Docker access, clean reviewed main and green guardrails, successful pinned image build/download, and approved power/reboot behavior; explicitly list remaining private-state prerequisites and stop before broker startup.","reviewed":"2026-12-05","depends_on":[],"refs":["laptop-paper-handoff","azure-scheduled-paper-design","portfolio-paper"]}
+```
+
+```taskboard-task
+{"id":"execution-laptop-cutover","title":"Migrate paper collection to the laptop while preserving Oracle","project":"execution-quality","status":"backlog","milestone":"Exclusive host cutover","note":"Laptop destination abandoned Dec 5; no cutover was completed by this work. Preserve the historical plan and source. Azure cutover is a separate task with fresh approvals and exposure checks.","acceptance":"If the laptop destination is selected again, refresh exposure and preflights, verify approved source stop, privately restore complete consistent runtime state and credentials with ownership/integrity checks, then record approved laptop start and exclusive paper ownership with layered verification.","reviewed":"2026-12-05","depends_on":["execution-laptop-prepare"],"refs":["laptop-paper-handoff","azure-scheduled-paper-design","gateway-evidence"]}
+```
+
+```taskboard-task
+{"id":"execution-laptop-shakedown","title":"Observe three complete laptop collection sessions","project":"execution-quality","status":"backlog","milestone":"Forward collection readiness","note":"Not observed and no longer selected after the Dec 5 Azure pivot. More compute or startup liveness does not close upstream/parity/reconciliation incidents.","acceptance":"If the laptop is selected again, retain three consecutive complete sessions with warm-up, fresh/completed per-symbol data, reconciled positions/orders, durable matched fills/benchmarks and commissions, publication, EOD and cooldown/alerts; explain disruptions and exclusions without treating paper fills as real-money proof.","reviewed":"2026-12-05","depends_on":["execution-laptop-cutover"],"refs":["laptop-paper-handoff","azure-scheduled-paper-design","gateway-evidence","portfolio-paper"]}
+```
+
+```taskboard-task
+{"id":"execution-ten-symbol-review","title":"Review ten-symbol collection after the Azure shakedown","project":"execution-quality","status":"backlog","milestone":"Collection coverage decision","note":"Still deferred until three complete sessions on the selected destination. Dec 5 Azure planning does not authorize more tickers or altered capital/concurrency limits; same-day fills remain correlated.","acceptance":"If selected, review symbol entitlements and provenance, version the exact collection universe/risk configuration, estimate constraints on fill frequency and preserve cohort separation without silently raising risk, leverage or accessing reserved research data.","reviewed":"2026-12-05","depends_on":["execution-azure-shakedown"],"refs":["azure-scheduled-paper-design","laptop-paper-handoff","portfolio-paper"]}
+```
 
 ```taskboard-task
 {"id":"execution-capture","title":"Implement portfolio paper capture and parity reports","project":"execution-quality","status":"done","milestone":"Instrumentation","note":"The portfolio plan records stages 1-5 implemented; the incident guide records deployed use. This is implementation evidence, not a clean sample.","acceptance":"Shared ruleset, portfolio risk, broker-side protection and daily parity/slippage capture are implemented with traceable order data.","reviewed":"2026-11-14","depends_on":[],"refs":["portfolio-paper","gateway-evidence"]}

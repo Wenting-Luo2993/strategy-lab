@@ -1,14 +1,16 @@
+import { mountTimeCharts, mountDiagnosticChart } from "./library-charts.mjs";
+
 const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[char]);
 const finite = Number.isFinite;
 const r = (value, digits = 3) => (finite(value) ? `${value.toFixed(digits)}R` : "n/a");
-const pct = (value) => (finite(value) ? `${(value * 100).toFixed(1)}%` : "n/a");
+const pct = (value) => (finite(value) ? `${(value * 100).toFixed(2)}%` : "n/a");
 const interval = (low, high) => (finite(low) && finite(high) ? `[${r(low)}, ${r(high)}]` : "n/a");
 const table = (headings, rows) => `<div class="table-wrap"><table><thead><tr>${headings
   .map((h) => `<th scope="col">${escape(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 
-export const KNOWN_KINDS = ["fixed_rule", "paired_comparison", "platform_validation"];
+export const KNOWN_KINDS = ["fixed_rule", "paired_comparison", "platform_validation", "condition_diagnostic"];
 
 /** The researcher's editable one-line conclusion, if one has been recorded. */
 export function conclusionHtml(conclusion) {
@@ -224,7 +226,7 @@ export function trialHtml(trial, trialsPayload) {
   if (!trial) return "";
   const total = trialsPayload?.total_trials;
   return `<p class="notice"><strong>Programme:</strong> ${escape(trial.programme)} · phase ${escape(trial.phase)} · family ${escape(trial.family)}
-    · this study counts ${escape(trial.n_trials ?? 1)} trial(s)${finite(total) ? ` · programme total ${escape(total)} trials` : ""}</p>`;
+    · this study counts ${escape(trial.n_trials ?? 1)} trial(s)${finite(total) ? ` · this database records ${escape(total)} trials (not the full programme ledger)` : ""}</p>`;
 }
 
 export function validationBadge(report) {
@@ -270,8 +272,9 @@ function fixedRuleHtml(experiment) {
     <h3>Outcome ${badgeHtml(outcomeBadge(s.outcome))}</h3>
     <p>Mean net R ${r(p.mean_r)} over ${escape(p.n)} trades, interval ${interval(p.ci_low_r, p.ci_high_r)}.
       Minimum edge ${r(s.min_edge_r, 2)} · minimum detectable effect ${r(s.mde_r)}.</p>
+    ${performanceHtml(experiment)}
     <h3>Cumulative R and drawdown</h3><div data-kind-chart="r-series"><p class="empty">Loading…</p></div>
-    <h3>Net R distribution</h3>${renderHistogram(histogramModel(s.r_histogram))}
+    <h3>Net R distribution</h3><div data-kind-chart="histogram">${renderHistogram(histogramModel(s.r_histogram))}</div>
     <h3>By year</h3>${barRows(s.by_year, "Year")}
     <h3>By symbol</h3>${barRows(s.by_symbol, "Symbol")}
     <h3>Exit reasons</h3>${table(["Reason", "n", "Share", "Mean"], exitRows)}
@@ -279,6 +282,30 @@ function fixedRuleHtml(experiment) {
     <h3>Cost sensitivity</h3><p>Mean net R ${r(cost.mean_net_r)} · break-even extra cost ${finite(cost.breakeven_extra_cost_bps) ? `${cost.breakeven_extra_cost_bps.toFixed(1)} bps` : "n/a"}.</p>
     ${powerHtml(s.power)}${robustnessHtml(s.robustness)}${dollarsHtml(s.dollars)}
     ${conditionsHtml(s.conditions)}`;
+}
+
+export function performanceHtml(experiment) {
+  const summary = experiment.result || {};
+  const number = (v) => finite(v) ? v.toFixed(2) : "n/a";
+  const rows = (experiment.runs?.items || []).map((run) => {
+    const symbol = run.symbols || run.strategyId;
+    const estimate = summary.by_symbol?.[symbol] || {};
+    const m = run.metrics || {};
+    return `<tr><th scope="row">${escape(symbol)}</th><td>${escape(run.tradeCount ?? "n/a")}</td>
+      <td>${r(estimate.mean_r ?? run.meanNetR)}</td><td>${interval(estimate.ci_low_r, estimate.ci_high_r)}</td>
+      <td>${number(m.sharpe_ratio)}</td><td>${pct(m.max_drawdown)}</td>
+      <td>${finite(m.max_drawdown_duration_days) ? m.max_drawdown_duration_days : "n/a"}</td>
+      <td>${number(run.profitFactor)}</td><td>${usd(m.total_pnl)}</td>
+      <td>${run.equityAvailable ? `<button class="link" data-run="${escape(run.runId)}">Open equity curve</button>` : "Not retained"}</td></tr>`;
+  });
+  if (!rows.length) return "";
+  return `<h3>Performance by symbol</h3>
+    <p class="chart-note">Independent per-symbol accounts, not a shared-capital portfolio.
+      Sharpe and drawdown are stored equity metrics; profit factor is total winning net dollars / absolute losing net dollars.
+      Missing values are unavailable, not zero. Drawdown duration is calendar days.</p>
+    ${table(["Symbol", "Trades", "Net expectancy", "95% CI", "Sharpe", "Max drawdown", "DD days", "Profit factor", "Net P&L", "Equity curve"], rows)}
+    <p class="notice">Intraday equity curves require retained mark-to-market points. The separate reconstructed
+      daily closed-trade equity below uses complete net P&amp;L at exit sessions; it does not recover intraday risk.</p>`;
 }
 
 function pairedHtml(experiment) {
@@ -296,6 +323,62 @@ function pairedHtml(experiment) {
     <h3>Cumulative R, baseline vs variant</h3><div data-kind-chart="r-series"><p class="empty">Loading…</p></div>
     <h3>Difference by year</h3>${barRows(s.by_year, "Year")}
     <h3>Difference by symbol</h3>${barRows(s.by_symbol, "Symbol")}`;
+}
+
+function conditionDiagnosticHtml(experiment) {
+  const summary = experiment.result;
+  const protocol = experiment.definition?.protocol;
+  if (!summary?.slices || !protocol) return '<p class="notice">Diagnostic setup or results have not been recorded.</p>';
+  const definitions = [
+    ["Opportunity", protocol.features?.opportunity?.definition, "High minus low opportunity mean net R"],
+    ["Persistence", protocol.features?.persistence?.definition, "High minus low persistence mean net R"],
+    ["Interaction", "H/L for both measurements; first letter opportunity, second persistence", "HH - HL - LH + LL mean net R"],
+  ];
+  const setup = table(["Comparison", "Measurement", "Exact contrast"], definitions.map(([name, measurement, contrast]) =>
+    `<tr><th scope="row">${escape(name)}</th><td>${escape(measurement)}</td><td>${escape(contrast)}</td></tr>`));
+  const cutoffs = table(["Symbol", "Calibration trades", "Opportunity median", "Persistence median"], Object.entries(summary.thresholds || {}).map(([symbol, values]) =>
+    `<tr><th scope="row">${escape(symbol)}</th><td>${escape(values.n)}</td><td>${finite(values.opportunity) ? escape(values.opportunity) : "n/a"}</td>
+      <td>${finite(values.persistence) ? escape(values.persistence) : "n/a"}</td></tr>`));
+  const contrasts = table(["Slice", "Comparison", "Measurable trades", "Group counts", "Difference", "Nominal 95% CI", "Three-comparison interval", "Group sufficiency"], Object.entries(summary.slices).flatMap(([slice, block]) =>
+    Object.entries(block.contrasts || {}).map(([name, contrast]) =>
+      `<tr><th scope="row">${escape(slice)}</th><td>${escape(name)}</td><td>${escape(block.measurable_n)}</td>
+        <td>${escape(Object.entries(contrast.group_sizes || {}).map(([group, count]) => `${group}: ${count}`).join(" / "))}</td>
+        <td>${r(contrast.estimate_r, 4)}</td><td>${interval(contrast.ci_low_r, contrast.ci_high_r)}</td>
+        <td>${interval(contrast.familywise_interval?.ci_low_r, contrast.familywise_interval?.ci_high_r)}</td>
+        <td>${contrast.adequate_group_sizes ? "Adequate" : "Insufficient"}</td></tr>`)));
+  const decisions = table(["Candidate", "Advance to separate gate design?", "Recorded checks"], Object.entries(summary.triage || {}).map(([name, decision]) =>
+    `<tr><th scope="row">${escape(name)}</th><td>${decision.advance_to_separate_gate_design ? "Yes" : "No"}</td>
+      <td>${escape(Object.entries(decision.checks || {}).map(([check, passed]) => `${check}: ${passed ? "pass" : "not met"}`).join(" · "))}</td></tr>`));
+  const cells = summary.slices.all?.cells || {};
+  return `${roleBanner(summary.evidence_role)}
+    <p class="notice"><strong>One diagnostic experiment, three comparisons, no new simulation runs.</strong>
+      These are conditional associations on the unchanged source trades, not an executable filtered strategy or three new equity curves.</p>
+    <h3>Source experiment</h3><p><button class="link" data-open-experiment="${escape(summary.source_experiment_id)}">${escape(summary.source_experiment_id)}</button>
+      · ${escape(summary.coverage?.n_trades)} retained trades · ${escape(summary.coverage?.measurable)} jointly measurable
+      · ${escape(summary.coverage?.missing_persistence)} missing persistence.</p>
+    <h3>Exact setup: all three comparisons</h3>${setup}
+    <p>${escape((protocol.symbols || []).join(", "))} · ${escape(protocol.start)} to ${escape(protocol.end)}
+      · calibration through ${escape(protocol.calibration_end)} · later dates are reused-data robustness, not independent confirmation.</p>
+    <p>${escape(protocol.thresholds?.method)}. ${escape(protocol.thresholds?.freeze)}.</p>
+    <p>Opportunity availability: ${escape(protocol.features?.opportunity?.availability)}.</p>
+    <p>${escape(protocol.features?.persistence?.availability)}. ${escape(protocol.features?.persistence?.missing_policy)}.</p>
+    <p>${escape(protocol.features?.persistence?.early_entries)}</p>
+    <p>Friction standardizer: ${usd(protocol.features?.opportunity?.friction_dollars, 3)}/share.
+      ${escape(protocol.features?.opportunity?.friction_definition)}. ${escape(protocol.features?.opportunity?.limitations)}</p>
+    <p class="notice"><strong>ATR seed-description erratum:</strong> the original protocol says first-observation EWM seed.
+      The pinned shared helper actually seeds with the mean of the first 20 true ranges, then Wilder recursion, shifted one session.
+      The original registration is preserved; calculations were not changed after results.</p>
+    <h3>Frozen per-symbol cutoffs</h3>${cutoffs}
+    <h3>All-period condition cells</h3>${table(["Cell", "Trades", "Mean net R", "95% CI", "Attributed net dollars"], Object.entries(cells).map(([name, cell]) =>
+      `<tr><th scope="row">${escape(name)}</th><td>${escape(cell.n)}</td><td>${r(cell.mean_r, 4)}</td>
+        <td>${interval(cell.ci_low_r, cell.ci_high_r)}</td><td>${usd(cell.net_dollars)}</td></tr>`))}
+    <h3>Registered contrasts and robustness</h3>${contrasts}
+    <p class="chart-note">Date-clustered intervals retain shared-date covariance. Three-comparison intervals do not correct the programme's full trial history.
+      Missing groups are unavailable, not zero; attributed dollars are not new filtered-account returns.</p>
+    <h3>Frozen advance rule and decisions</h3><p>${escape(protocol.analysis?.advance_rule)}</p>
+    <p>Minimum per group: ${escape(protocol.analysis?.minimum_group_trades)} trades and ${escape(protocol.analysis?.minimum_group_dates)} dates.</p>${decisions}
+    <p>${escape(protocol.analysis?.stopping_rule)}</p>
+    <details class="detail-section"><summary>Original registered protocol</summary><pre>${escape(JSON.stringify(protocol, null, 2))}</pre></details>`;
 }
 
 /** Compact, collapsed list of the runs this experiment explicitly recorded. */
@@ -319,8 +402,9 @@ export function kindDetail(experiment) {
   const kind = experiment?.definition?.kind;
   if (!isKnownKind(kind)) return null;
   const body = kind === "fixed_rule" ? fixedRuleHtml(experiment)
-    : kind === "paired_comparison" ? pairedHtml(experiment) : validationHtml(experiment);
-  const labels = { fixed_rule: "FIXED-RULE STUDY", paired_comparison: "PAIRED COMPARISON", platform_validation: "PLATFORM VALIDATION" };
+    : kind === "paired_comparison" ? pairedHtml(experiment)
+      : kind === "condition_diagnostic" ? conditionDiagnosticHtml(experiment) : validationHtml(experiment);
+  const labels = { fixed_rule: "FIXED-RULE STUDY", paired_comparison: "PAIRED COMPARISON", platform_validation: "PLATFORM VALIDATION", condition_diagnostic: "CONDITION DIAGNOSTICS" };
   return `<header class="experiment-heading"><p class="eyebrow">${labels[kind]}</p>
     <h2 tabindex="-1">${escape(experiment.title)}</h2>
     <div><small>Procedure execution</small> <span class="badge ${experiment.state === "completed" ? "good" : "warning"}">${escape(experiment.state)}</span></div></header>
@@ -329,29 +413,54 @@ export function kindDetail(experiment) {
 }
 
 /** Fill the async placeholders of a rendered kind view. */
-export function renderKindExtras(host, experiment, { rSeries, excursions, trials } = {}) {
+export function renderKindExtras(host, experiment, { rSeries, excursions, trials, dailySeries } = {}) {
+  const disposers = [];
   const trial = host.querySelector("[data-kind-trial]");
   if (trial) trial.innerHTML = trialHtml(experiment.definition?.trial, trials);
   const rHost = host.querySelector('[data-kind-chart="r-series"]');
   if (rHost) {
-    if (!rSeries?.available) rHost.innerHTML = '<p class="empty">Trade-level R series are not available for this database.</p>';
+    if (dailySeries?.runs?.length) {
+      disposers.push(mountTimeCharts(rHost, dailySeries.runs.map((run) => ({
+        name: run.label, key: run.runId,
+        group: JSON.stringify([run.candidateId, experiment.definition?.kind === "fixed_rule" ? null : run.foldIndex, run.segmentRole]),
+        points: run.rAvailable ? run.dailyR : [], prices: run.dailyPrices,
+        closed: run.dailyClosedEquity, capital: run.startingEquity,
+      })), { comparison: true }));
+    } else if (dailySeries?.error) rHost.innerHTML = `<p class="notice">Daily comparison unavailable: ${escape(dailySeries.error)}</p>`;
+    else if (!rSeries?.available) rHost.innerHTML = '<p class="empty">Trade-level R series are not available for this database.</p>';
+    else if (rSeries.inputTruncated) rHost.innerHTML = '<p class="notice">Trade input exceeds the viewer bound. Selected-range calculations are unavailable rather than computed on partial history.</p>';
     else {
       const series = (rSeries.candidates || []).map((c) => ({
-        name: c.candidateId, points: c.series.map((p) => ({ date: p.date, value: p.cumulative_r })),
+        name: c.candidateId, points: (c.daily || []).map((p) => ({ date: p.date, value: p.r })),
       }));
-      const drawdown = (rSeries.candidates || []).map((c) => ({
-        name: c.candidateId, points: c.series.map((p) => ({ date: p.date, value: p.drawdown_r })),
-      }));
-      const truncated = (rSeries.candidates || []).some((c) => c.truncated);
-      rHost.innerHTML = `${renderLineChart(lineChartModel(series), "Cumulative R")}
-        ${renderLineChart(lineChartModel(drawdown, { height: 140 }), "Drawdown in R")}
-        ${truncated ? '<p class="notice">Series truncated to the viewer row bound.</p>' : ""}`;
+      disposers.push(mountTimeCharts(rHost, series));
     }
   }
   const eHost = host.querySelector('[data-kind-chart="excursions"]');
   if (eHost) {
     eHost.innerHTML = excursions?.available
-      ? `${renderScatter(scatterModel(excursions.rows))}${excursions.sampled ? `<p class="notice">Sampled ${escape(excursions.rows.length)} of ${escape(excursions.total)} trades.</p>` : ""}`
+      ? `<div data-excursion-plot>${renderScatter(scatterModel(excursions.rows))}</div>${excursions.sampled ? `<p class="notice">Sampled ${escape(excursions.rows.length)} of ${escape(excursions.total)} trades.</p>` : ""}`
       : '<p class="empty">Excursions are not available for this database.</p>';
+    if (excursions?.available && excursions.rows?.length) {
+      const reasons = [...new Set(excursions.rows.map((p) => p.exit_reason || "UNKNOWN"))];
+      disposers.push(mountDiagnosticChart(eHost.querySelector("[data-excursion-plot]"), {
+        tooltip: { trigger: "item", formatter: (p) => `${escape(p.seriesName)} · MAE ${numberR(p.value[0])} · MFE ${numberR(p.value[1])}` },
+        xAxis: { type: "value", name: "MAE (R)", axisLabel: { formatter: (v) => v.toFixed(2) } },
+        yAxis: { type: "value", name: "MFE (R)", axisLabel: { formatter: (v) => v.toFixed(2) } },
+        series: reasons.map((reason) => ({ name: reason, type: "scatter",
+          data: excursions.rows.filter((p) => (p.exit_reason || "UNKNOWN") === reason).map((p) => [p.mae_r, p.mfe_r]) })),
+      }));
+    }
   }
+  const hHost = host.querySelector('[data-kind-chart="histogram"]');
+  const histogram = histogramModel(experiment.result?.r_histogram);
+  if (hHost && histogram) disposers.push(mountDiagnosticChart(hHost, {
+    xAxis: { type: "category", data: histogram.bars.map((b) => b.label) },
+    yAxis: { type: "value", name: "Trades" },
+    dataZoom: [{ type: "inside" }, { type: "slider" }],
+    series: [{ type: "bar", data: histogram.bars.map((b) => b.count) }],
+  }));
+  return () => disposers.forEach((dispose) => dispose());
 }
+
+const numberR = (value) => finite(value) ? `${value.toFixed(3)}R` : "n/a";

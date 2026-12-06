@@ -2,30 +2,30 @@
   {
     "id": "orb-research",
     "title": "ORB strategy research",
-    "goal": "Determine whether a precisely defined ORB rule has a credible, usable edge, and preserve what each experiment teaches us.",
-    "stage": "Exploration",
-    "next_action": "Choose a bounded next exploration; keep confirmation and final holdout locked until hypotheses are registered."
+    "goal": "Determine whether a precisely defined ORB rule can deliver credible positive net returns with less drawdown, limited overnight exposure and returns that complement buy-and-hold; preserve what each experiment teaches us.",
+    "stage": "Exploration evidence review",
+    "next_action": "Resume from the November 15 handoff: review the recommended two-arm matched stack design, supported by payoff diagnostics, while paper-fill evidence accumulates. These are documented backlog proposals, not authorized runs. Close row 13 without retuning/enabling its gates; freeze any new protocol and keep confirmation/final holdout locked."
   },
   {
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Evidence collection",
-    "next_action": "Audit usable sessions and matched fills before declaring the slippage sample sufficient."
+    "stage": "Azure implementation approved",
+    "next_action": "Land the approved December 5 design and backtest continuation by squash into main, then prepare Azure in a fresh branch: scheduled D2as_v5/two SSDs under the $50 estimate, existing Supabase, Key Vault secrets/private expected account ID and non-secret host configuration. Fault-test account binding/bootstrap, publication recovery, safe lifecycle and controller; run authorized current preflight. Creation/private import/Oracle cutover/arming retain specific approvals. Preserve five-symbol risk/history and require session evidence before ten-symbol review."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
     "stage": "Operational assurance",
-    "next_action": "Observe the next complete session on v1.4.15 / 53016ce and investigate incomplete parity/upstream timeouts. Dashboard backlog recovery is verified; unattended host recording still requires separate approval."
+    "next_action": "Implement the approved Azure lifecycle in the fresh post-squash branch: explicit expected-account/outbound-order binding, Key Vault boot ordering/redaction, Supabase acknowledgements/outbox replay, session admission, durable entry fencing and broker/data-backed stop receipts. Cooldown markers are not shutdown proof. Keep Oracle unchanged until specific cutover approval; require three complete cold-start sessions before arming. Retain unresolved upstream/parity findings."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Planned gates",
-    "next_action": "Fix the known test-harness incompatibility, then wire existing bot regressions into required CI."
+    "stage": "Azure preparation approved",
+    "next_action": "Squash validated backtest/design work into main before fresh-branch Azure implementation. Require offline lifecycle/controller fault tests, secure additive IaC validation and current price/quota/network preflight, then specific creation/cutover/arming approvals. Existing HTTPX test-harness and required-regression-gate backlog remains separate and unresolved."
   },
   {
     "id": "taskboard",

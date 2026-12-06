@@ -18,6 +18,20 @@ Classify the work, associate it with a registered project and follow
 Prefer canonical sources, preserve historical evidence, and regenerate the
 read-only taskboard after documentation changes.
 
+## Research Experiment Reports in Chat
+
+When presenting backtest/research results, follow the
+[`report-experiment-results` skill](.claude/skills/report-experiment-results/SKILL.md).
+Explain new indicators with worked examples first, then what was actually
+tested (existing-trade labels versus new simulations), results, conclusions
+and concrete next steps connected to the high-level research goal.
+
+If the skill loader reports this name unavailable, read its repository
+`SKILL.md` directly and follow it as repository guidance. Skills added during
+an active session may not appear in that session's catalog until it is
+refreshed. Do not retry the same failed load, duplicate/move a valid skill,
+or claim tool activation merely because its file is valid.
+
 ---
 
 ## Discord Notification Pattern
@@ -222,6 +236,17 @@ self.health_monitor      # System health monitoring
 ---
 
 ## Utility Patterns
+
+### Shared Indicator Architecture
+
+Implement reusable, causal calculations in `vibe/common/indicators/`, following
+its [implementation contract](vibe/common/indicators/README.md). Indicators
+must not import strategies, backtesting, live execution or research policy.
+Keep thresholds and entry/exit decisions in strategies/rulesets. Parameterize
+periods and relevant session boundaries; document units, seeds, warm-up,
+missing-data behavior and decision-time availability. Test prefix invariance,
+session/timezone boundaries and batch/incremental parity when both exist.
+Preserve defaults and refuse unsupported consumers rather than ignoring filters.
 
 ### DateTime Utilities
 
