@@ -41,7 +41,7 @@ from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublishe
 import pandas as pd
 from vibe.trading_bot.exchange.mock_exchange import MockExchange
 from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
-from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+from vibe.trading_bot.brokers.interactive_brokers import BrokerClosureEvidence, InteractiveBrokersAPI
 from vibe.trading_bot.execution.order_manager import OrderManager, OrderRetryPolicy
 from vibe.trading_bot.execution.trade_executor import (
     EntryOrderIntent,
@@ -247,6 +247,7 @@ class TradingOrchestrator:
         self._run_body_finished = asyncio.Event()
         self._run_body_finished.set()
         self._shutdown_task: Optional[asyncio.Task] = None
+        self._azure_broker_closure: Optional[BrokerClosureEvidence] = None
 
         # Health API server task
         self._health_server_task: Optional[asyncio.Task] = None
@@ -4840,7 +4841,7 @@ class TradingOrchestrator:
             await self.active_provider.disconnect()
         if self.secondary_provider is not None and self.secondary_provider is not self.active_provider:
             await self.secondary_provider.disconnect()
-        await self.exchange.close()
+        await self._close_exchange_owner()
         if self.remote_data_publisher is not None:
             await self.remote_data_publisher.close(
                 timeout_seconds=self.config.shutdown_timeout_seconds,
@@ -4851,6 +4852,45 @@ class TradingOrchestrator:
             "Application cleanup joined; safe-stop evidence remains incomplete"
             if self.azure_runtime is not None else "Graceful shutdown complete"
         )
+
+    async def _close_exchange_owner(self) -> None:
+        runtime = self.azure_runtime
+        if runtime is None:
+            await self.exchange.close()
+            return
+        broker, exchange = self._shared_ib_broker, self.exchange
+        if not isinstance(broker, InteractiveBrokersAPI) or not isinstance(
+            exchange, InteractiveBrokersExecutionEngine,
+        ):
+            raise RuntimeError("Azure terminal closure requires the actual owning IB exchange")
+        guard = runtime.entry_guard
+
+        def require_owner() -> None:
+            adopted = getattr(runtime, "_startup_broker", None)
+            if (
+                self.azure_runtime is not runtime
+                or self._shared_ib_broker is not broker or self.exchange is not exchange
+                or (adopted is not None and adopted is not broker)
+                or exchange.broker is not broker or guard is None
+                or broker.entry_guard is not guard or self.azure_runtime.entry_guard is not guard
+                or broker.account_id != self.config.broker.ib_account_id
+                or broker.client_id != self.config.broker.ib_client_id
+            ):
+                raise RuntimeError("Azure terminal closure lost its owning IB identity")
+
+        require_owner()
+        observation = await broker.get_fresh_shutdown_observation()
+        require_owner()
+        broker.assert_observation_generation_current(observation)
+        evidence = await broker.close_owner(observation)
+        require_owner()
+        broker.assert_closure_current(evidence)
+        self._recover_durable_execution_projections(strict=True)
+        if self._execution_projection_failures:
+            raise RuntimeError("Final durable execution projections require reconciliation")
+        require_owner()
+        broker.assert_closure_current(evidence)
+        self._azure_broker_closure = evidence
 
     def get_health(self) -> Dict[str, Any]:
         """Get current system health status."""

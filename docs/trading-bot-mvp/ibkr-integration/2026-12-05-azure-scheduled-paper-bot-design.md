@@ -1684,6 +1684,37 @@ Owning broker terminal integration, all-writer/source completeness,
 consistent private backups and ordered Gateway/receipt/controller work remain
 unfinished; no live operation or existing valuation/replay gate changed.
 
+A subsequent application-to-broker linkage replaces Azure's generic exchange
+disconnect with the actual owning IB terminal boundary. The runtime, originally
+adopted broker, exchange, entry guard, expected account and client identity are
+checked across awaited reconciliation/closure. A fresh complete flat/settled
+observation must pass the adapter's original response/event/clock checks;
+`close_owner()` must observe the installed SDK's actual transport-close event.
+There is no unsupported-owner or generic-disconnect fallback.
+Only after that boundary does the application strictly repair durable
+execution/commission projections and revalidate closure before retaining its
+scoped broker evidence. Projection failure leaves the final publisher open.
+Non-Azure cleanup retains its existing generic close behavior.
+
+Six actual application/installed-SDK cases cover transport joining, nonflat
+rejection, missing/foreign adoption identity, runtime replacement during close
+and final projection failure. Four originally failed against the generic
+disconnect path. The successful case also uses the real publisher/outbox:
+the final execution and derived metrics remain **pending**, with no destination
+call, after publisher-owned worker joining. Broker closure plus publisher
+joining is therefore explicitly not strict delivery or receipt readiness.
+The runtime/admission fixture in these boundary tests is synthetic; they do
+not commission Azure ownership or currency admission.
+Windows application/publisher scope passed 196 (216 warnings); the final
+combined native scope passed 705/no skips (505 warnings plus the existing
+fixture deprecation). Exact revision/image evidence remains pending.
+Nonflat rejection does not cancel orders or close the SDK transport, but the
+application body/local manager have already drained: this is not a promise of
+continuing application exit-management readiness after a stop request.
+Failure recovery/operational stop policy, all-writer/source coverage,
+consistent private backups, Gateway/receipt/controller linkage and the
+existing valuation/replay/operational approvals remain unfinished.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

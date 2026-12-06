@@ -392,6 +392,13 @@ provider/exchange closure. The publisher remains open for final projections
 and closes afterward. This does not use the manager's venue cancel-all path.
 Publisher close receives the configured shutdown wait and validates it as
 finite/positive; interruption retains its actual close worker, not a new drain.
+Azure exchange cleanup requires its actual adopted IB/guard/account/client
+identity, a fresh flat/settled observation and the SDK's joined terminal
+transport closure; it has no generic-disconnect fallback. Durable final
+execution/commission projections are repaired before publisher closure.
+The retained broker evidence is scoped: even a joined publisher may leave
+new projections pending, and nonflat failure does not promise a still-running
+application management loop. Full stop/recovery policy remains unfinished.
 Cleanup failures/timeouts stay explicit and do not establish safe-stop proof.
 The embedded Uvicorn server does not take the CLI's signals or cancel active
 requests to simulate joining. CLI signals retain one shutdown task and restore

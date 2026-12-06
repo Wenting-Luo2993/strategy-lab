@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from vibe.tests.trading_bot.test_interactive_brokers_api import terminal_broker
 from vibe.trading_bot.config.settings import AppSettings
 from vibe.trading_bot.core.market_schedulers import MockMarketScheduler
 from vibe.trading_bot.core.orchestrator import TradingOrchestrator
@@ -151,7 +152,7 @@ async def test_failed_azure_initialization_never_starts_health_or_trading_loop(
             store.close()
 
 
-def _shutdown_driver(tmp_path):
+def _shutdown_driver(tmp_path, *, actual_ib_owner=False):
     driver = TradingOrchestrator(
         config=_dashboard_config(tmp_path), ruleset=_ruleset(),
         market_scheduler=_scheduler(), testing_mode=True,
@@ -172,6 +173,8 @@ def _shutdown_driver(tmp_path):
         stop_local_producers=AsyncMock(), shutdown=AsyncMock(),
     ))
     driver.remote_data_publisher = SimpleNamespace(close=AsyncMock(), stop=AsyncMock())
+    if not actual_ib_owner:
+        driver._close_exchange_owner = AsyncMock(side_effect=driver.exchange.close)
     return driver
 
 
@@ -181,6 +184,83 @@ def _close_driver_stores(driver):
         driver.dashboard_outbox_store, driver.operational_metrics_store,
     ):
         store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [
+    None, "nonflat", "wrong_owner", "foreign_adoption", "projection", "runtime_replaced",
+])
+async def test_application_shutdown_requires_actual_owning_ib_terminal_boundary(
+    tmp_path, monkeypatch, terminal_broker, failure,
+):
+    from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
+    from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
+
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    driver.config.broker.ib_account_id = api.account_id
+    driver.config.broker.ib_client_id = api.client_id
+    driver._shared_ib_broker = api if failure != "wrong_owner" else None
+    driver.exchange = InteractiveBrokersExecutionEngine(api)
+    driver.exchange.add_execution_listener(driver._ingest_durable_ib_execution)
+    driver.azure_runtime.entry_guard = api.entry_guard = object()
+    driver.azure_runtime._startup_broker = object() if failure == "foreign_adoption" else api
+    driver.active_provider = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=False)
+    destination = SimpleNamespace(publish=AsyncMock(side_effect=AssertionError("No remote service")))
+    if failure is None:
+        driver.remote_data_publisher = RemoteDataPublisher(driver.dashboard_outbox_store, destination)
+    api.execution_store.upsert_execution(_synthetic_ib_execution())
+    if failure == "nonflat":
+        monkeypatch.setattr(api.ib, "reqPositionsAsync", AsyncMock(return_value=[
+            SimpleNamespace(account=api.account_id, position=1),
+        ]))
+    if failure == "projection":
+        monkeypatch.setattr(
+            driver, "_recover_durable_execution_projections",
+            Mock(side_effect=RuntimeError("Synthetic final projection failure")),
+        )
+    closing = asyncio.create_task(driver.shutdown())
+    try:
+        if failure in {"nonflat", "wrong_owner", "foreign_adoption"}:
+            with pytest.raises(RuntimeError, match="unsafe|owning IB"):
+                await closing
+            assert not transport.close_started.is_set()
+            assert api.ib.isConnected()
+        else:
+            await asyncio.wait_for(transport.close_started.wait(), 2)
+            assert not closing.done()
+            if failure is None:
+                assert not driver.remote_data_publisher._closing
+            else:
+                driver.remote_data_publisher.close.assert_not_awaited()
+            assert getattr(driver, "_azure_broker_closure", None) is None
+            if failure == "runtime_replaced":
+                driver.azure_runtime = SimpleNamespace(**vars(driver.azure_runtime))
+            transport.finish()
+            if failure in {"projection", "runtime_replaced"}:
+                with pytest.raises(RuntimeError, match="final projection failure|owning IB"):
+                    await closing
+            else:
+                await closing
+                evidence = driver._azure_broker_closure
+                api.assert_closure_current(evidence)
+                assert evidence.observation.flat_and_settled
+                event = driver.dashboard_outbox_store.get_event("order_event:EXECUTION:separate-entry")
+                assert event["status"] == "pending"
+                publisher = driver.remote_data_publisher
+                assert publisher._closing and publisher._close_task.done()
+                report = driver.dashboard_outbox_store.publication_evidence_report()
+                assert report["classifications"]["pending"] == report["outbox_rows"]
+                destination.publish.assert_not_awaited()
+        if failure is not None:
+            assert getattr(driver, "_azure_broker_closure", None) is None
+            driver.remote_data_publisher.close.assert_not_awaited()
+        api.ib.cancelOrder.assert_not_called()
+        api.ib.placeOrder.assert_not_called()
+    finally:
+        transport.finish()
+        await asyncio.gather(closing, return_exceptions=True)
+        _close_driver_stores(driver)
 
 
 @pytest.mark.asyncio
