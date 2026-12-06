@@ -437,6 +437,71 @@ async def _dispose_report_manager(manager):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["report_file", "metric"])
+async def test_terminal_report_context_rechecks_inside_actual_file_and_metric_writer(
+    tmp_path, monkeypatch, boundary,
+):
+    manager = _terminal_report_manager(tmp_path)
+    driver, runtime = manager.orchestrator, manager.orchestrator.azure_runtime
+    monkeypatch.setattr("vibe.trading_bot.parity.report.backtest_session", lambda *args, **kwargs: [])
+    if boundary == "report_file":
+        writing = Path.write_text
+
+        def mutate_after_file(path, *args, **kwargs):
+            result = writing(path, *args, **kwargs)
+            if path.name == f"{DAY}.json":
+                driver.azure_runtime = None
+            return result
+
+        monkeypatch.setattr(Path, "write_text", mutate_after_file)
+    else:
+        writing = driver.operational_metrics_store.record_metric
+
+        def mutate_after_metric(*args, **kwargs):
+            result = writing(*args, **kwargs)
+            driver.azure_runtime = None
+            return result
+
+        monkeypatch.setattr(driver.operational_metrics_store, "record_metric", mutate_after_metric)
+    try:
+        with pytest.raises(RuntimeError, match="Retained data source failed"):
+            await manager.finalize_reports_for_stop(2)
+        assert manager._is_azure_session()
+        assert driver.dashboard_outbox_store.status_counts() == {}
+        driver.remote_data_publisher.destination.publish.assert_not_called()
+        driver.azure_runtime = runtime
+        with pytest.raises(RuntimeError, match="Retained data source failed"):
+            await manager.finalize_reports_for_stop(2)
+        with pytest.raises(RuntimeError, match="unverified"):
+            manager._source_work.assert_closed()
+    finally:
+        driver.azure_runtime = runtime
+        await _dispose_report_manager(manager)
+
+
+@pytest.mark.asyncio
+async def test_failed_terminal_report_context_capture_cannot_rebind_after_identity_repair(tmp_path):
+    manager = _terminal_report_manager(tmp_path)
+    driver, runtime = manager.orchestrator, manager.orchestrator.azure_runtime
+    original = runtime.identity
+    runtime.identity = None
+    try:
+        with pytest.raises(AttributeError):
+            await manager.finalize_reports_for_stop(2)
+        runtime.identity = original
+        with pytest.raises(RuntimeError, match="First terminal report context capture failed"):
+            await manager.finalize_reports_for_stop(2)
+        assert manager._finalize_task is None and manager._source_work._failed
+        with pytest.raises(RuntimeError, match="cannot be reset"):
+            manager.reset()
+        assert driver.dashboard_outbox_store.status_counts() == {}
+        driver.remote_data_publisher.destination.publish.assert_not_called()
+    finally:
+        runtime.identity = original
+        await _dispose_report_manager(manager)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("interruption", ["cancel", "timeout"])
 async def test_terminal_report_retains_actual_thread_files_metrics_and_publication(
     tmp_path, monkeypatch, interruption,

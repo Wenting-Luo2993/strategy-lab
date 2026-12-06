@@ -2331,6 +2331,35 @@ snapshot, reporting-context, SDK-after-backup, consistent private backup,
 receipt/controller, CAD/replay or operational acceptance. No trading container
 or live source was started.
 
+The retained reporting correction now freezes the original Azure runtime,
+identity/session, work, config/database path, ruleset/exchange, publisher,
+supplied readers and report/maintenance callbacks before starting its worker.
+Classification cannot become legacy when the live runtime is removed.
+Checks after real history/replay/notification awaits and at actual file,
+metric/outbox, source flush and retention boundaries mark the original work
+failed on substitution. Restoring the original runtime cannot earn terminal
+credit; failed first capture is latched without recapture/reset. Actual
+`record_parity_report` accepts the retained context check at each writer
+boundary while preserving ordinary callers and non-Azure optional reporting.
+Original finalizer cancellation remains distinguishable from source failure.
+
+Five new cases cover actual application/installed-SDK cleanup with history-await
+runtime removal or same-session replacement and attempted restoration inside
+real Supabase acknowledgement, actual native file/metric writer mutation,
+and failed first capture followed by identity repair. Forbidden successor
+enqueue/HTTP and owning SDK/publisher cleanup remain absent; dead-letter
+payload/version/failure history is preserved, and restoration leaves report
+closure unverified. These are synthetic transport/history/destination cases,
+not a live admitted session or a guarantee against arbitrary in-process
+tampering. Affected Windows publication/report/application checks passed 422
+with 57 native-only skips (424 warnings). Native/exact-CI evidence and independent
+retained-context review were pending at that Windows checkpoint. The complete
+native runtime selector subsequently passed 1031/no skips (755 warnings),
+explicit exit 0. Committed/exact-CI evidence and independent retained-context
+review remain pending. Raw-source acceptance, complete
+source/snapshot/external-writer, SDK-after-backup, private backup/receipt/
+controller and all currency/operational gates remain separate and unfinished.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -2379,7 +2408,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and bounded management stop1c6c0a3/0fdac56 are accepted. Fixed-runtime strict-report correction9de6e5c independently verified; exact47678399032 passed261/1013/no skips/full build-only image. Retained reporting remains blocked by runtime removal/replacement across actual history await, restoring before outer joins; bind original context at side effects. DailyFence e7a6142 uses retained native candidate binding, exclusive descriptor-relative first creation, managed lexical disposal and frozen application/close ownership;13 cases, Windows257/native1026 passed; exact47680234796 passed261/1026/no skips/shell/Compose/full build-only image, independent raw-source review pending. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and management stop1c6c0a3/0fdac56 accepted. Fixed-runtime report9de6e5c independently verified; exact47678399032 passed261/1013/no skips. Retained-context correction now freezes original runtime/identity/session/work and writer/source owners, checks actual awaits and file/metric/enqueue boundaries, latches failure against restoration/recapture;5 actual SDK/native writer cases, Windows422/native1031 passed, native no skips/exit0; exact CI/review pending. DailyFence e7a6142 retained native candidate/first creation/disposal/original closure owner work passed exact47680234796:261/1026/no skips/full build-only image; independent raw-source review pending. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

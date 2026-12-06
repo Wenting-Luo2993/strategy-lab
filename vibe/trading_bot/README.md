@@ -422,8 +422,16 @@ parity/history/replay-thread/file/metric work, bounded publication flush and
 retention maintenance, then reconciles the broker again before leaving management.
 Direct cleanup repeats that preflight/report join/recheck before runtime sealing.
 Caller cancellation/timeout retains the same report finalizer; cancelled,
-failed or self-joining work cannot earn closure. Azure file/metric/flush/retention
-writer failures are explicit and sticky; logged legacy optional-report behavior
+failed or self-joining work cannot earn closure. Terminal Azure classification
+and session are frozen in the original report context,
+along with its work, configuration, exchange, publisher, readers and writer
+callbacks. Actual history/replay/notification awaits and file/metric/enqueue/
+retention boundaries recheck that context; temporary runtime removal or a
+same-session replacement cannot switch to legacy behavior and restore itself
+through an acknowledgement. Context failure remains unverified after restoration;
+failed first capture cannot recapture, reset or earn terminal credit.
+Azure file/metric/flush/retention writer failures are explicit and sticky;
+logged legacy optional-report behavior
 is preserved. Azure report flush validates every supplied typed source before
 any enqueue, uses strict retained trade identities and includes operational
 metrics. It never automatically revives unchanged dead letters or fabricates

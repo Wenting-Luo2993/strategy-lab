@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional, List, Dict, Any
+from typing import TYPE_CHECKING, Optional, List, Dict, Any, Callable
 
 from vibe.trading_bot.config.settings import AppSettings, get_settings
 from vibe.trading_bot.core.market_schedulers import create_scheduler, BaseMarketScheduler
@@ -1142,7 +1142,7 @@ class TradingOrchestrator:
             if strict:
                 raise
 
-    def record_parity_report(self, report: Any) -> None:
+    def record_parity_report(self, report: Any, *, require_context: Optional[Callable[[], None]] = None) -> None:
         """Persist the daily parity report and publish its summary as metrics.
 
         The full report is written as JSON next to the local databases; the
@@ -1152,6 +1152,8 @@ class TradingOrchestrator:
         """
         from vibe.trading_bot.core.azure_session import AzureSessionRuntime
 
+        if require_context is not None:
+            require_context()
         strict = isinstance(self.azure_runtime, AzureSessionRuntime)
         session = report.session_date.isoformat()
         try:
@@ -1159,9 +1161,13 @@ class TradingOrchestrator:
             directory.mkdir(parents=True, exist_ok=True)
             import json
 
+            if require_context is not None:
+                require_context()
             (directory / f"{session}.json").write_text(
                 json.dumps(report.to_dict(), indent=2, default=str), encoding="utf-8"
             )
+            if require_context is not None:
+                require_context()
         except Exception as exc:
             self.logger.error("Failed to write parity report file: %s", exc, exc_info=True)
             if strict:
@@ -1195,6 +1201,8 @@ class TradingOrchestrator:
             dimensions = {"report": "daily_parity", "session_date": session, **extra}
             aggregate_id = f"parity:{session}:{metric_name}:{extra.get('symbol', 'all')}"
             try:
+                if require_context is not None:
+                    require_context()
                 if self.operational_metrics_store is not None:
                     self.operational_metrics_store.record_metric(
                         metric_type=MetricType.TRADE.value,
@@ -1204,6 +1212,8 @@ class TradingOrchestrator:
                         timestamp=timestamp,
                         idempotency_key=aggregate_id,
                     )
+                if require_context is not None:
+                    require_context()
                 self._enqueue_dashboard_event(
                     event_id=f"metric:{aggregate_id}",
                     event_type="upsert",
@@ -1219,6 +1229,8 @@ class TradingOrchestrator:
                     original_event_timestamp=timestamp,
                     strict=strict,
                 )
+                if require_context is not None:
+                    require_context()
             except Exception as exc:
                 self.logger.warning("Parity metric %s not recorded: %s", metric_name, exc)
                 if strict:

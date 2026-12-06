@@ -20,6 +20,7 @@ import pytest
 
 from vibe.common.ruleset import RuleSetLoader
 from vibe.tests.trading_bot.test_daily_lifecycle import calendar, fixture, ready_warmup
+from vibe.tests.trading_bot.test_remote_data_publisher import supabase_http
 from vibe.trading_bot.config.settings import AppSettings
 from vibe.trading_bot.core import azure_session as module
 from vibe.trading_bot.core.azure_coordination import AzureOwnerReader
@@ -987,6 +988,74 @@ def retained_fence_phase(fixture):
         return connection.execute(
             "SELECT phase FROM daily_lifecycle WHERE session=?", (fixture.identity.session,),
         ).fetchone()[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", ["removed", "same_session"])
+async def test_actual_sdk_terminal_report_context_change_cannot_publish_and_restore_in_ack(
+    fixture, monkeypatch, tmp_path, supabase_http, replacement,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+    from vibe.trading_bot.publishing.remote_data_publisher import SupabaseRestDestination
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    driver.ruleset = RuleSetLoader.from_name("orb_resting_stop_paper_5sym")
+    driver.cooldown_manager = CooldownPhaseManager(driver)
+    driver.remote_data_publisher.destination = SupabaseRestDestination("https://example.supabase.co", "synthetic")
+    stamp = fixture.identity.session + "T13:30:00+00:00"
+    connection = driver.trade_store._get_connection()
+    connection.execute(
+        """INSERT INTO trades(trade_id,account_id,symbol,side,quantity,entry_price,
+           entry_time,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)""",
+        ("known", broker.account_id, "QQQ", "buy", 1, 100, stamp, stamp, stamp),
+    )
+    connection.commit()
+    outbox = driver.dashboard_outbox_store
+    event = list(driver.trade_store.iter_strict_publish_events(fixture.identity.session))[0]
+    outbox.enqueue_event(event)
+    claim = outbox.claim_pending(1, "synthetic")[0]
+    outbox.mark_dead_letter(event.event_id, "retained failure", expected_payload_version=claim["payload_version"])
+    original, failures = outbox.get_event(event.event_id), outbox.get_failures()
+    substitute = module.AzureSessionRuntime()
+    substitute.identity = runtime.identity
+
+    async def change_during_history(*args):
+        await asyncio.sleep(0)
+        driver.azure_runtime = None if replacement == "removed" else substitute
+        return None
+
+    def restore_in_ack(**kwargs):
+        driver.azure_runtime = runtime
+        return [supabase_http[0].post.call_args.kwargs["json"]]
+
+    monkeypatch.setattr(driver.exchange, "fetch_session_minute_bars", change_during_history)
+    supabase_http[1].json.side_effect = restore_in_ack
+    try:
+        with pytest.raises(RuntimeError, match="Retained data source failed"):
+            await driver.shutdown()
+        retained = driver.cooldown_manager._finalize_task
+        assert outbox.get_event(event.event_id) == original and outbox.get_failures() == failures
+        assert len(outbox.get_event_successors(event.event_id)) == 1
+        supabase_http[0].post.assert_not_called()
+        assert not (tmp_path / "parity_reports" / f"{fixture.identity.session}.json").exists()
+        assert broker.ib.isConnected() and not transport.close_started.is_set()
+        assert driver._azure_broker_closure is None and not driver._registered_stores_closed
+        driver.azure_runtime = runtime
+        with pytest.raises(RuntimeError, match="Retained data source failed"):
+            await driver.cooldown_manager.finalize_reports_for_stop(2)
+        assert driver.cooldown_manager._finalize_task is retained
+        with pytest.raises(RuntimeError, match="unverified"):
+            driver.cooldown_manager._source_work.assert_closed()
+    finally:
+        driver.azure_runtime = runtime
+        await runtime.close()
+        await driver.remote_data_publisher.close(1)
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+        await substitute.close()
 
 
 @pytest.mark.asyncio
