@@ -1200,12 +1200,33 @@ bootstrap work, and retains a shielded close task. Fence, reader and bootstrap
 joining run independently so a failed fence cannot skip the other retained
 workers. Interrupted callers do not cancel the retained closure; failed work
 still blocks success. This closes only these producers, not the owning IB SDK,
-ordinary exposure transmission, application writers or publisher. Exact
-follow-up CI is pending. The expanded native nine-file scope passes 361/no skips
+ordinary exposure transmission, application writers or publisher.
+The expanded native nine-file scope passes 361/no skips
 (123 warnings plus the existing fixture-scope deprecation); Windows
 owner/runtime checks pass 43 with 11 native-only skips.
 Complete shutdown/snapshot/receipt integration and all
 existing resource, broker/source, commissioning/replay and arming gates remain.
+Exact terminal-bootstrap implementation
+`4cf05f61ab4843a98cab76fc6c842bc115461253` passed
+[run 47629362007](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47629362007):
+261 deployment/361 runtime, no skips (one/18 warnings).
+
+A coupled initializer gap was found while linking shutdown: before the warmup
+cold-start rejection, legacy component initialization could restore pending
+orders and invoke `cancel_restored_expired_entries()`. Warmup-only fault
+coverage did not establish safety of that earlier path. Azure initialization
+now requires fresh complete flat/settled account/order/journal reconciliation
+immediately after exchange initialization and before lifecycle producers.
+It also excludes the legacy restoration/expiry-cancellation path entirely.
+The initialization check deliberately does not set the cold-adoption marker
+or seed/rebase E0; first warmup still takes the cold path and requires another
+fresh reconciliation. Actual synthetic initializer tests reject inherited
+positions/entries/protection without SDK transmission or cancellation and
+verify that a flat initialization never starts legacy restoration. Native
+nine-file checks pass 366/no skips (125 warnings plus the existing fixture
+deprecation); focused Windows initializer checks pass five. Exact follow-up CI
+is pending. This is an offline correction, not evidence of a deployed broker
+action or acceptance of observed-total valuation, replay, cutover or arming.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.

@@ -686,6 +686,94 @@ async def test_uncommissioned_outcome_never_requests_admission_or_treats_good_e0
 
 
 @pytest.mark.asyncio
+async def test_initialization_reconciliation_does_not_turn_first_warmup_into_recovery(fixture, monkeypatch):
+    runtime, _ = runtime_for(fixture, monkeypatch)
+    await runtime.verify_initialization_broker(fixture.broker)
+    assert runtime._startup_broker is None
+    assert runtime.begin_warmup(fixture.broker) is False
+    await runtime.verify_startup_broker(fixture.broker)
+    assert runtime._startup_broker is fixture.broker
+    with pytest.raises(LifecycleBlocked):
+        runtime.require_admission()
+    await runtime.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("inherited", ["position", "entry", "protective_stop"])
+async def test_actual_initialization_rejects_inherited_exposure_before_restore_producers(
+    fixture, monkeypatch, tmp_path, inherited,
+):
+    from vibe.trading_bot.core.orchestrator import TradingOrchestrator
+
+    runtime, _ = runtime_for(fixture, monkeypatch)
+    if inherited == "position":
+        fixture.broker.ib.reqPositionsAsync.return_value = [
+            SimpleNamespace(account=fixture.broker.account_id, position=1),
+        ]
+    else:
+        fixture.broker.ib.reqAllOpenOrdersAsync.return_value = [
+            SimpleNamespace(order=SimpleNamespace(account=fixture.broker.account_id, order_role=inherited)),
+        ]
+    orchestrator = TradingOrchestrator.__new__(TradingOrchestrator)
+    orchestrator.config = settings_for(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    orchestrator.logger = Mock()
+    orchestrator._bar_interval = "5m"
+    orchestrator.azure_runtime = runtime
+    orchestrator._shared_ib_broker = fixture.broker
+    orchestrator.exchange = SimpleNamespace(initialize=AsyncMock())
+    projections = Mock()
+    orchestrator._recover_durable_execution_projections = projections
+    with pytest.raises(LifecycleBlocked, match="operator reconciliation"):
+        await orchestrator.initialize()
+    projections.assert_not_called()
+    fixture.broker.ib.placeOrder.assert_not_called()
+    fixture.broker.ib.cancelOrder.assert_not_called()
+    assert runtime._startup_broker is None
+    await runtime.close()
+
+
+@pytest.mark.asyncio
+async def test_flat_azure_initialization_never_starts_legacy_restore_or_expiry_cancellation(
+    fixture, monkeypatch, tmp_path,
+):
+    from vibe.trading_bot.core import orchestrator as orchestration
+
+    runtime, _ = runtime_for(fixture, monkeypatch)
+    settings = settings_for(tmp_path)
+    settings.broker.broker_type = "mock"
+    settings.dashboard.enabled = False
+    settings.operational_metrics.enabled = False
+    orchestrator = orchestration.TradingOrchestrator(config=settings, testing_mode=True)
+    monkeypatch.chdir(tmp_path)
+    orchestrator.azure_runtime = runtime
+    orchestrator._shared_ib_broker = fixture.broker
+    listing = Mock(return_value=[SimpleNamespace(order_role="entry")])
+    orchestrator.exchange = SimpleNamespace(
+        initialize=AsyncMock(), list_open_orders=listing, list_durable_executions=lambda: [],
+    )
+    provider = SimpleNamespace(
+        provider_name="synthetic", provider_type=SimpleNamespace(value="interactive_brokers"),
+        is_real_time=True,
+    )
+    monkeypatch.setattr(
+        orchestration.DataProviderFactory, "create_realtime_provider", Mock(return_value=provider),
+    )
+    monkeypatch.setattr(orchestrator, "_start_dashboard_publisher", AsyncMock())
+    monkeypatch.setattr(orchestrator, "_persist_dashboard_account_and_positions", AsyncMock())
+    try:
+        assert await orchestrator.initialize()
+        listing.assert_not_called()
+        assert not orchestrator.trade_executor.order_manager._monitoring_workers
+        assert runtime._startup_broker is None
+        fixture.broker.ib.placeOrder.assert_not_called()
+        fixture.broker.ib.cancelOrder.assert_not_called()
+    finally:
+        orchestrator.trade_store.close()
+        await runtime.close()
+
+
+@pytest.mark.asyncio
 async def test_inherited_working_entry_is_not_cancelled_or_flattened_at_startup(fixture, monkeypatch):
     runtime, now = runtime_for(fixture, monkeypatch)
     fixture.broker.ib.reqAllOpenOrdersAsync.return_value = [SimpleNamespace(

@@ -249,6 +249,13 @@ work still requires reconciliation. `reader.drain()` remains a non-terminal
 join; only `reader.close()` prohibits future identity/Blob reads. These are
 bootstrap/entry-producer guarantees, not closure of broker or application writers.
 
+Azure component initialization reconciles complete broker account/orders/journal
+before any legacy restored-order monitoring or expiry cancellation. Inherited
+exposure is rejected without cancellation/flattening; the legacy restoration
+path is excluded for Azure cold starts. This initial check does not adopt the
+session or seed E0: the first warmup still performs fresh cold admission checks,
+while later same-runtime recovery remains management-only.
+
 `await order_manager.stop_local_producers()` terminally rejects new manager
 submissions, tracking/restoration and cancellations, wakes/joins monitoring
 without cancelling venue orders, and joins accepted in-flight operations and

@@ -1979,6 +1979,8 @@ class TradingOrchestrator:
             # 2. Initialize exchange
             try:
                 await self.exchange.initialize()
+                if self.azure_runtime is not None:
+                    await self.azure_runtime.verify_initialization_broker(self._shared_ib_broker)
                 self._recover_durable_execution_projections()
                 self.logger.info("Exchange initialized")
             except Exception as e:
@@ -2118,7 +2120,10 @@ class TradingOrchestrator:
                 self.strategy = ORBStrategy(config=strategy_config)
                 await self._recover_durable_lifecycle_projections()
                 list_open_orders = getattr(self.exchange, "list_open_orders", None)
-                if list_open_orders is not None and self.trade_executor is not None:
+                if (
+                    self.azure_runtime is None
+                    and list_open_orders is not None and self.trade_executor is not None
+                ):
                     open_orders = list_open_orders()
                     await self._adopt_restored_protective_stops(open_orders)
                     restored_count = self.trade_executor.order_manager.restore_open_orders(

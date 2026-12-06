@@ -388,16 +388,28 @@ class AzureSessionRuntime:
 
         return now >= self.session.closes + timedelta(minutes=5)
 
-    async def verify_startup_broker(self, broker) -> None:
+    async def _verify_cold_broker(self, broker) -> None:
         from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
 
-        if not isinstance(broker, InteractiveBrokersAPI) or self._startup_broker is not None:
+        if (
+            self._stopping or not isinstance(broker, InteractiveBrokersAPI)
+            or self._startup_broker is not None or broker.entry_guard is not self.entry_guard
+        ):
             raise LifecycleBlocked("Azure startup requires the actual owning IB broker")
         try:
             observation = await broker.get_fresh_shutdown_observation()
             broker.assert_observation_generation_current(observation)
         except (RuntimeError, OSError, sqlite3.Error, ValueError):
             raise LifecycleBlocked("Inherited account/orders/journal require operator reconciliation") from None
+        if self._stopping or self._startup_broker is not None or broker.entry_guard is not self.entry_guard:
+            raise LifecycleBlocked("Azure cold broker ownership changed during reconciliation")
+
+    async def verify_initialization_broker(self, broker) -> None:
+        """Reject inherited exposure before legacy restoration can start producers."""
+        await self._verify_cold_broker(broker)
+
+    async def verify_startup_broker(self, broker) -> None:
+        await self._verify_cold_broker(broker)
         self._startup_broker = broker
 
     async def verify_management_broker(self, broker: InteractiveBrokersAPI) -> None:
