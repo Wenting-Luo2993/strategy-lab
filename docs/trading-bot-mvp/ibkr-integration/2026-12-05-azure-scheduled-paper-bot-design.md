@@ -1869,8 +1869,36 @@ recapture or proceed to provider/exchange/publisher closure, even with the same
 runtime or a clone sharing its guard. Three actual application/installed-SDK
 regressions cover repaired same-runtime, runtime-removal and same-guard-clone
 retries while preserving the original immediate admission fence. The affected
-Windows source/application scope passed 123 (305 warnings); exact committed
-CI evidence and independent review remain pending for this correction.
+Windows source/application scope passed 123 (305 warnings). Exact correction
+`53fe49cc09360e963cca6483fc578d7705c53eb2` passed
+[run 47661222179](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47661222179):
+261 deployment/797 runtime, no skips (one/29 warnings), shell syntax,
+ShellCheck, dummy-secret Compose and the full build-only runtime image.
+The offline image ID was
+`sha256:76f7c058e80b529165ff83e91354185f7cc5d117be9173a915bc1238f03a3765`,
+not a deployed registry manifest; no trading container was started.
+Independent scoped correction review remains pending.
+
+The next SQLite primitive retains native thread-affine connections and their
+cursors in all six store classes. Terminal registration seals before its
+bounded lock wait; candidate registration that races sealing is refused and
+the unpublished candidate is closed. Closure preflights every retained owner,
+active SQL/native-backup call and pending transaction before disposing the
+set. Foreign owners must actually dispose their own handles; native thread
+affinity is not disabled. Held cursors close with the connection. Legacy
+rollback-on-close and failed native disposal stay unverified after handle
+repair. Native backup retains both managed source and target during its
+progress callbacks. Unsupported custom cursor factories/blob handles and
+database deserialization are refused rather than counted as tracked work.
+Journal fingerprint workers dispose a newly opened thread-local writable
+connection on success or failure, preserving an existing caller connection.
+
+There are 34 new actual-store/native-adoption cases. The combined native
+runtime scope passed 831/no skips (605 warnings plus the existing fixture
+deprecation), explicit pytest exit 0. Exact committed CI and independent
+review remain pending for this primitive. It is not yet application-wide
+store closure, complete source coverage, WAL/SHM consistency, strict delivery
+or consistent bot/private Gateway backup and stop-receipt proof.
 No main promotion, resource/private/source/broker/host action, valuation/replay
 waiver or arming approval is implied.
 

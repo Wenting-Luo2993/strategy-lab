@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 from vibe.trading_bot.storage.sqlite_store import (
     SQLiteFileBinding, install_connection_authority, require_connection_authority,
+    ManagedSQLiteConnection, SQLiteConnectionRegistry, require_close_timeout,
 )
 
 def permanent_order_identity(account_id: Any, permanent_order_id: Any) -> Optional[str]:
@@ -109,6 +110,7 @@ class IBExecutionStore:
             file_binding.require_current(self.db_path, initial=True)
         self._lock = threading.Lock()
         self._connection_lock = threading.Lock()
+        self._connections = SQLiteConnectionRegistry()
         self._local = threading.local()
         self._file_identity: Optional[tuple[int, int]] = (
             file_binding.signature[:2] if file_binding is not None else None
@@ -125,6 +127,7 @@ class IBExecutionStore:
             self.file_binding.require_current(self.db_path, initial=initial)
 
     def _open_connection(self) -> sqlite3.Connection:
+        self._connections.require_live()
         self._require_binding(initial=not self._adoption_opened)
         bound = self._file_identity
         if bound is not None:
@@ -134,7 +137,7 @@ class IBExecutionStore:
         if not hasattr(self._local, "connection") or self._local.connection is None:
             candidate = sqlite3.connect(
                 self.db_path.absolute().as_uri() + ("?mode=rwc" if bound is None else "?mode=rw"),
-                uri=True, timeout=5.0,
+                uri=True, timeout=5.0, factory=ManagedSQLiteConnection,
             )
             try:
                 self._require_binding(initial=not self._adoption_opened)
@@ -161,6 +164,7 @@ class IBExecutionStore:
                     self._file_identity = opened
                 elif self._file_identity != opened:
                     raise RuntimeError("Execution journal cannot rebind its first identity")
+                self._connections.register(candidate)
                 self._local.connection = candidate
                 self._adoption_opened = True
             except BaseException:
@@ -572,13 +576,32 @@ class IBExecutionStore:
         return result
 
     def close(self) -> None:
-        if hasattr(self._local, "connection") and self._local.connection is not None:
-            self._local.connection.close()
+        with self._connection_lock:
+            if getattr(self._local, "connection", None) is not None:
+                self._connections.close_current(self._local.connection)
+                self._local.connection = None
+
+    def seal_and_close(self, timeout_seconds: float) -> None:
+        require_close_timeout(timeout_seconds)
+        self._connections.begin_close()
+        if not self._connection_lock.acquire(timeout=timeout_seconds):
+            raise RuntimeError("Execution journal connection registration did not join")
+        try:
+            self._require_binding(initial=False)
+            self._connections.seal_and_close(require_authority=self.file_binding is not None)
             self._local.connection = None
+            self._connections.assert_closed()
+        finally:
+            self._connection_lock.release()
+
+    def assert_connections_closed(self) -> None:
+        with self._connection_lock:
+            self._connections.assert_closed()
 
     def durable_fingerprint(self) -> str:
         """Read all committed journal rows through a fresh, bounded WAL-aware snapshot."""
         deadline = time.monotonic() + 5
+        had_connection = getattr(self._local, "connection", None) is not None
         if not self._lock.acquire(timeout=5):
             raise TimeoutError("Execution journal verification lock timed out")
         try:
@@ -628,6 +651,8 @@ class IBExecutionStore:
             return sha.hexdigest()
         finally:
             self._lock.release()
+            if not had_connection:
+                self.close()
 
     def require_durable_write_state(self) -> None:
         connection = self._connection()

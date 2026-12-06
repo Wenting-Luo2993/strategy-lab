@@ -6,8 +6,160 @@ import os
 import sqlite3
 import stat
 import threading
+import math
+import weakref
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
+from typing import Any, Callable, TypeVar
+
+
+T = TypeVar("T")
+
+
+def _sqlite_call(method: Callable[..., T]) -> Callable[..., T]:
+    @wraps(method)
+    def guarded(self, *args: Any, **kwargs: Any) -> T:
+        owner = self if isinstance(self, ManagedSQLiteConnection) else self.connection
+        if not isinstance(owner, ManagedSQLiteConnection):
+            raise RuntimeError("SQLite operation has no retained connection owner")
+        owner._active_calls += 1
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            owner._active_calls -= 1
+
+    return guarded
+
+
+class ManagedSQLiteCursor(sqlite3.Cursor):
+    execute = _sqlite_call(sqlite3.Cursor.execute)
+    executemany = _sqlite_call(sqlite3.Cursor.executemany)
+    executescript = _sqlite_call(sqlite3.Cursor.executescript)
+    fetchone = _sqlite_call(sqlite3.Cursor.fetchone)
+    fetchmany = _sqlite_call(sqlite3.Cursor.fetchmany)
+    fetchall = _sqlite_call(sqlite3.Cursor.fetchall)
+    __next__ = _sqlite_call(sqlite3.Cursor.__next__)
+
+
+class ManagedSQLiteConnection(sqlite3.Connection):
+    """Keep native thread affinity; retain cursors for actual terminal disposal."""
+
+    def __init__(self, *args: Any, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self._cursors: weakref.WeakSet[sqlite3.Cursor] = weakref.WeakSet()
+        self._active_calls = 0
+        self._owner_closed = False
+        self._closed_with_pending_writes = False
+
+    def cursor(self, factory=None) -> sqlite3.Cursor:
+        if factory is not None and factory is not ManagedSQLiteCursor:
+            raise RuntimeError("Untracked SQLite cursor factories are unsupported")
+        cursor = super().cursor(ManagedSQLiteCursor)
+        self._cursors.add(cursor)
+        return cursor
+
+    def execute(self, *args: Any, **kwargs: Any) -> sqlite3.Cursor:
+        return self.cursor().execute(*args, **kwargs)
+
+    def executemany(self, *args: Any, **kwargs: Any) -> sqlite3.Cursor:
+        return self.cursor().executemany(*args, **kwargs)
+
+    def executescript(self, *args: Any, **kwargs: Any) -> sqlite3.Cursor:
+        return self.cursor().executescript(*args, **kwargs)
+
+    commit = _sqlite_call(sqlite3.Connection.commit)
+    rollback = _sqlite_call(sqlite3.Connection.rollback)
+    __exit__ = _sqlite_call(sqlite3.Connection.__exit__)
+
+    @_sqlite_call
+    def backup(self, target: sqlite3.Connection, *args: Any, **kwargs: Any) -> None:
+        if isinstance(target, ManagedSQLiteConnection):
+            target._active_calls += 1
+        try:
+            super().backup(target, *args, **kwargs)
+        finally:
+            if isinstance(target, ManagedSQLiteConnection):
+                target._active_calls -= 1
+
+    def blobopen(self, *args: Any, **kwargs: Any):
+        raise RuntimeError("Untracked SQLite blob handles are unsupported")
+
+    def deserialize(self, *args: Any, **kwargs: Any):
+        raise RuntimeError("SQLite database rebinding is unsupported")
+
+    def close(self) -> None:
+        if self._owner_closed:
+            return
+        if self._active_calls:
+            raise RuntimeError("An active SQLite operation cannot close its own connection")
+        self._closed_with_pending_writes = self.in_transaction
+        for cursor in list(self._cursors):
+            cursor.close()
+        super().close()
+        self._owner_closed = True
+
+
+class SQLiteConnectionRegistry:
+    """All registration/disposal occurs under the store's connection lock."""
+
+    def __init__(self):
+        self._owners: dict[ManagedSQLiteConnection, threading.Thread] = {}
+        self._sealed = threading.Event()
+        self._failed = False
+
+    def begin_close(self) -> None:
+        self._sealed.set()
+
+    def require_live(self) -> None:
+        if self._sealed.is_set():
+            raise RuntimeError("SQLite connection registration is terminally sealed")
+
+    def register(self, connection: sqlite3.Connection) -> None:
+        self.require_live()
+        if not isinstance(connection, ManagedSQLiteConnection):
+            raise RuntimeError("SQLite candidate has no retained cursor/connection authority")
+        self._owners[connection] = threading.current_thread()
+
+    def close_current(self, connection: ManagedSQLiteConnection) -> None:
+        try:
+            connection.close()
+        except BaseException:
+            self._failed = True
+            raise
+        self._failed |= connection._closed_with_pending_writes
+        self._owners.pop(connection, None)
+
+    def seal_and_close(self, *, require_authority: bool) -> None:
+        self.begin_close()
+        for connection in list(self._owners):
+            if connection._owner_closed:
+                self._failed |= connection._closed_with_pending_writes
+                del self._owners[connection]
+        if self._failed:
+            raise RuntimeError("SQLite connection disposal failed or lost pending writes; reconciliation is required")
+        if any(owner is not threading.current_thread() for owner in self._owners.values()):
+            raise RuntimeError("SQLite connection owners have not disposed their thread-affine handles")
+        if any(connection._active_calls or connection.in_transaction for connection in self._owners):
+            raise RuntimeError("SQLite operations or pending transactions have not joined")
+        # Validate the entire set before closing any connection.
+        if require_authority:
+            for connection in self._owners:
+                require_connection_authority(connection)
+        for connection in list(self._owners):
+            self.close_current(connection)
+
+    def assert_closed(self) -> None:
+        if not self._sealed.is_set() or self._failed or self._owners:
+            raise RuntimeError("All registered SQLite connection closure is unverified")
+
+
+def require_close_timeout(timeout_seconds: float) -> None:
+    if (
+        isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+        or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
+    ):
+        raise ValueError("SQLite closure requires a finite positive timeout")
 
 
 FILE_AUTHORITY_EXTENSION = Path(__file__).with_name("sqlite_file_authority.so")
@@ -103,6 +255,7 @@ class SQLiteStore:
         self._local = threading.local()
         self._lock = threading.Lock()
         self._connection_lock = threading.Lock()
+        self._connections = SQLiteConnectionRegistry()
         self._init_schema()
 
     def _require_binding(self, *, initial: bool) -> None:
@@ -111,12 +264,13 @@ class SQLiteStore:
 
     def _get_connection(self) -> sqlite3.Connection:
         with self._connection_lock:
+            self._connections.require_live()
             self._require_binding(initial=not self._adoption_opened)
             if getattr(self._local, "connection", None) is None:
                 mode = "rw" if self.file_binding is not None else "rwc"
                 candidate = sqlite3.connect(
                     self.db_path.absolute().as_uri() + f"?mode={mode}",
-                    uri=True, timeout=self.timeout,
+                    uri=True, timeout=self.timeout, factory=ManagedSQLiteConnection,
                 )
                 try:
                     # Recheck before any PRAGMA/schema operation can modify an
@@ -133,6 +287,7 @@ class SQLiteStore:
                     self._require_binding(initial=False)
                     if self.file_binding is not None:
                         require_connection_authority(candidate)
+                    self._connections.register(candidate)
                     self._local.connection = candidate
                     self._adoption_opened = True
                 except BaseException:
@@ -146,7 +301,25 @@ class SQLiteStore:
         raise NotImplementedError
 
     def close(self) -> None:
-        """Close only this thread's connection; other writers are not joined."""
-        if getattr(self._local, "connection", None) is not None:
-            self._local.connection.close()
+        """Dispose this owner's handles; this does not seal other registration."""
+        with self._connection_lock:
+            if getattr(self._local, "connection", None) is not None:
+                self._connections.close_current(self._local.connection)
+                self._local.connection = None
+
+    def seal_and_close(self, timeout_seconds: float) -> None:
+        require_close_timeout(timeout_seconds)
+        self._connections.begin_close()
+        if not self._connection_lock.acquire(timeout=timeout_seconds):
+            raise RuntimeError("SQLite connection registration did not join")
+        try:
+            self._require_binding(initial=False)
+            self._connections.seal_and_close(require_authority=self.file_binding is not None)
             self._local.connection = None
+            self._connections.assert_closed()
+        finally:
+            self._connection_lock.release()
+
+    def assert_connections_closed(self) -> None:
+        with self._connection_lock:
+            self._connections.assert_closed()

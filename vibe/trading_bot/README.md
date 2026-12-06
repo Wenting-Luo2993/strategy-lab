@@ -431,6 +431,18 @@ publisher closure. They do not register/close every SQLite connection, inventory
 all retained sources, verify strict delivery or establish consistent snapshots.
 Legacy cleanup also joins these newly retained known data sources before its
 generic exchange close; it does not inherit Azure broker/account acceptance.
+The six SQLite store classes retain actual native connections and their cursors.
+`seal_and_close(timeout_seconds)` seals registration before waiting for its
+lock, refuses live foreign-thread owners, active SQL/backup calls and pending
+transactions, and closes held cursors without disabling native thread affinity.
+`assert_connections_closed()` verifies this registered set only. Foreign
+owners must dispose their own handles; legacy rollback-on-close or failed
+native disposal cannot later count as verified terminal closure. Journal
+verification workers dispose newly opened thread-local connections in `finally`,
+including failed verification, while retaining an existing caller connection.
+Untracked cursor factories/blob handles and database deserialization are
+unsupported. Application-wide store closure, complete retained-source inventory,
+WAL/SHM consistency and backup/receipt linkage remain unfinished.
 The embedded Uvicorn server does not take the CLI's signals or cancel active
 requests to simulate joining. CLI signals retain one shutdown task and restore
 only owned handlers; replacements are preserved and rejected. These joins do

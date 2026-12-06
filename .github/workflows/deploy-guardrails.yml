@@ -40,6 +40,7 @@ on:
       - "vibe/tests/trading_bot/test_ib_exchange.py"
       - "vibe/tests/trading_bot/test_ib_shared_client.py"
       - "vibe/tests/trading_bot/test_source_closure.py"
+      - "vibe/tests/trading_bot/test_sqlite_closure.py"
       - "vibe/tests/trading_bot/test_data.py"
   pull_request:
     paths:
@@ -78,6 +79,7 @@ on:
       - "vibe/tests/trading_bot/test_ib_exchange.py"
       - "vibe/tests/trading_bot/test_ib_shared_client.py"
       - "vibe/tests/trading_bot/test_source_closure.py"
+      - "vibe/tests/trading_bot/test_sqlite_closure.py"
       - "vibe/tests/trading_bot/test_data.py"
   workflow_dispatch:
 
@@ -156,6 +158,7 @@ jobs:
             vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py \
             vibe/tests/trading_bot/test_lifecycle_simulation.py \
             vibe/tests/trading_bot/test_source_closure.py \
+            vibe/tests/trading_bot/test_sqlite_closure.py \
             vibe/tests/trading_bot/test_data.py \
             vibe/tests/trading_bot/test_health.py::test_managed_health_server_preserves_signals_and_joins_active_request \
             vibe/tests/trading_bot/test_health.py::test_managed_health_server_failure_is_not_suppressed \
