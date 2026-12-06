@@ -82,3 +82,33 @@ class AzureOwnerReader:
         import asyncio
 
         return await asyncio.to_thread(self.read)
+
+
+class StorageManagedIdentity:
+    """SDK token credential constrained to the same VM/storage identity endpoint."""
+
+    def __init__(
+        self, request: Callable = read_json_url,
+        clock: Callable = lambda: datetime.now(timezone.utc),
+    ):
+        self.request, self.clock = request, clock
+
+    def get_token(self, *scopes, **kwargs):
+        from azure.core.credentials import AccessToken
+
+        if scopes != ("https://storage.azure.com/.default",):
+            raise LifecycleBlocked("Recovery credentials are restricted to Azure Storage")
+        document = self.request(
+            "http://169.254.169.254/metadata/identity/oauth2/token"
+            "?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F",
+            {"Metadata": "true"},
+        )
+        token, expiry = document.get("access_token"), document.get("expires_on")
+        if (
+            not isinstance(token, str) or not token or any(c in token for c in "\r\n\x00")
+            or type(expiry) not in {int, str}
+            or not str(expiry).isdigit() or len(str(expiry)) > 12
+            or int(expiry) <= self.clock().timestamp() + 30
+        ):
+            raise LifecycleBlocked("Managed identity storage authorization is unavailable")
+        return AccessToken(token, int(expiry))

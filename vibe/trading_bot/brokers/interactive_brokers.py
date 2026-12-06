@@ -1144,7 +1144,10 @@ class InteractiveBrokersAPI:
         executions = self.list_durable_executions()
         if any(not execution.get("account_id") for execution in executions):
             raise RuntimeError("Execution journal account visibility is incomplete")
-        unresolved = sum(execution.get("commission") is None for execution in executions)
+        unresolved = sum(
+            execution.get("account_id") == self.account_id and execution.get("commission") is None
+            for execution in executions
+        )
         return BrokerShutdownObservation(
             account_id=self.account_id, observed_at=datetime.now(timezone.utc),
             connection_generation=generation, event_sequence=sequence,

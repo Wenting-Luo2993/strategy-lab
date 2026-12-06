@@ -441,10 +441,18 @@ Supabase and preserve local restart state, not a second trading database.
 Verify the existing Supabase plan's retention, backups/export recovery and
 usage limits separately; no destructive cleanup or plan upgrade is authorized.
 Bound local Docker/file logs
-and backup versions; proposed initial retention is 14 daily backups, plus
-separately retained research evidence. Apply lifecycle rules to backups only,
-never active leases/receipts. Archive or revise the budget before discarding
-irreplaceable research data.
+and backup versions. Retain the newest complete verified recovery set and its
+manifest through an indefinite pause until a successor is verified; 14 completed
+sessions is not 14 elapsed calendar days. Immutable `sets/<session>/<nonce>/`
+objects are uploaded and completely checksum-read back before manifest publication.
+After verifying the newest successor, retain the newest complete set for each of
+14 completed sessions. Prune only verified superseded objects and matching
+versions/snapshots under a renewable exclusive backup lease. The previous draft
+age-deletion rule on all `backups/` objects was unsafe and has been removed.
+No lifecycle rule may expire the only latest recovery set, active owner or receipts.
+Unknown/interrupted or checksum-conflicting history is preserved and reported for
+reconciliation, not silently deleted. Price those bytes and 7-day soft-deleted
+residuals; archive or revise the budget before discarding irreplaceable evidence.
 
 Target recovery point: last verified completed session; recovery time:
 operator-led before a future session, **not guaranteed automatic failover**.
@@ -541,6 +549,27 @@ The rounded core subtotal remains $28.39 at 176 compute/730 IPv4 hours.
 The $45.39 envelope still includes engineering allowances, **not a complete
 verified quote**. Final monitoring/ingestion, Automation runtime, Blob
 operations/retention, egress and contingency consumption remain gates.
+Subsequent coordinator refreshes observed paid Automation Basic Runtime
+$0.002/minute, Analytics ingestion $2.30/GB and Standard Key Vault operations
+$0.03/10,000. Hot LRS Blob capacity is conservatively $0.0208/GB-month,
+write/list/create $0.05/10,000 and read/other operations $0.004/10,000.
+Do not assume unused shared free allowances or volume discounts. The exact
+15-minute Monitor meter is still unverified. Full recovery-set size and growth,
+retained/soft-deleted/interrupted bytes, multipart/full readback/pruning and
+coordination/lease requests, disk transactions, egress and bounded job minutes
+are still needed: the $2 Blob allowance is not a verified conclusion.
+At `2026-12-06T02:17:46Z`, the operator's separately approved metadata-only
+`sudo-n du-sb` measured bot data 164,780,418 bytes and Gateway state 17,767,280
+bytes, total 182,547,698 apparent bytes, exit 0 with no errors. The initial
+unprivileged measurement had one permission denial and was rejected; comparing
+those two totals would not measure growth. Fourteen complete copies at that
+footprint have approximately $0.05/month capacity-only cost, before growth,
+separate logs/deployment evidence, soft deletion, interrupted/staging data,
+archive overhead and actual requests/transactions/egress. Daily growth is unknown.
+No permissions changed and no contents were inspected. The previously inaccessible
+subtree must be preserved and reconciled during separately approved private
+transfer/recovery; size enumeration does not establish consistent or readable
+snapshot coverage, source stop, transfer approval or recovery completeness.
 An observed supported image is
 `Canonical:ubuntu-24_04-lts:server:24.04.202612030`, x64/Gen2; no VM has booted it.
 The original declined-inventory history is preserved rather than rewritten.
@@ -553,6 +582,27 @@ These contracts are not yet connected to the orchestrator or daily harness.
 There is no final stop receipt, consistent uploaded backup or external controller.
 No local clock, liveness, data structure or contract test is shutdown authorization.
 
+The foundation revision `086152fab014dc6cfcbbc3aa9dc9c71a10465d76` is pushed on
+the Azure branch, not landed on main. Its Linux
+[Deploy Guardrails run](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47594259696)
+passed 125 checks, including actual Compose raw-env parsing and synthetic
+Linux descriptor/fsync/symlink failure cases. Windows affected checks were
+196 passed / 6 Linux-only skips. This is not actual Azure mount/UID/reboot evidence.
+
+Further offline reporting fixes preserve the separate dashboard scope in fills,
+metrics and durable trade replay, exclude known foreign-account history, retain
+historical identity conflicts and propagate nested store/outbox failures during
+strict recovery. Recovery-set retention and managed-identity Blob operations now
+have synthetic prolonged-pause, failed replacement, checksum/version/snapshot,
+lease-loss and duplicate-operation coverage. They are not yet connected to a
+complete consistent snapshot producer or ordered stop receipt. Gateway settings
+must be classified privately to retain required state without archiving credentials;
+the generic non-secret snapshot component list does not establish that completeness.
+The affected Windows deployment/reporting/broker/cloud-sync suite passes
+244 checks with 6 Linux filesystem skips. Actual Azure Blob SDK 12.30.3 requests
+were exercised through a synthetic HTTP transport, including `If-None-Match: *`
+and the 60-second acquire/release lease protocol, not a cloud connection.
+
 Draft Bicep under `infra/` compiles and its Checkov 3.4.14 source scan reports
 48 passed / 0 failed / 6 resource-scoped documented findings for selected
 platform-key/VM-Agent/public-authenticated-Blob/LRS choices and computed naming.
@@ -561,8 +611,9 @@ are not compiled; do not count these as unqualified security passes or final
 security approval. Resolve the exact scanner IDs/resources and compensating
 controls before the IaC gate passes; the
 [infrastructure README](../../../infra/README.md) preserves each exact ID,
-resource and scoped rationale. Raw compiled ARM reports 44 passes / 6 failures,
-zero parsing errors and 28 resource definitions. The source suppressions do
+resource and scoped rationale. After removing unsafe age-based backup deletion,
+raw compiled ARM reports 44 passes / 6 failures,
+zero parsing errors and 27 resource definitions. The source suppressions do
 not make this an approved resource-creation gate.
 Coordinator preflight verified D2as_v5 EncryptionAtHostSupported=True.
 Microsoft.Compute/EncryptionAtHost was initially NotRegistered, then Registered
@@ -638,7 +689,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Offline account binding, credential adapter, no-restart overlay, full-day calendar/transactional fence, authenticated owner reads and fresh all-client broker observations exist. They are not yet orchestrator/daily-harness integrated. Linux filesystem durability, publication-aware ordered shutdown/backup and final receipts remain unfinished. Existing cooldown/logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Offline account/credential/calendar/fence/owner/broker foundations and synthetic Linux fsync/descriptor failures passed. Reporting identity separation, nested recovery write failures and immutable checksum/readback recovery-set retention now have focused offline coverage; newest backups cannot expire during a prolonged pause. Complete consistent snapshot/Gateway non-secret-state classification, orchestrator/daily-harness admission, remote publication proof, ordered stop and final receipts remain unfinished. No resources, backup upload or deployment; cooldown/logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

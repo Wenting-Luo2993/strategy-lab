@@ -53,5 +53,5 @@ jobs:
 
       - name: Guardrail tests
         run: |
-          pip install pytest pyyaml
+          pip install pytest pyyaml azure-storage-blob==12.30.3
           python -m pytest tests/deploy -q -p no:cacheprovider

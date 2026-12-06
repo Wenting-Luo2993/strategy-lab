@@ -50,7 +50,18 @@ require final security resolution before the IaC gate can pass.
 Compiled ARM does not retain inline skip comments, so its corresponding raw
 findings must also be retained and reviewed, not silently counted as passes.
 The current raw ARM output is 44 passed / 6 failed / 0 skipped, zero parsing
-errors, 28 resource definitions. It is **not** a passing deployment gate.
+errors, 27 resource definitions after removal of unsafe age-based backup deletion.
+It is **not** a passing deployment gate.
+
+No storage lifecycle rule expires complete backup sets. Private recovery uses
+immutable `sets/<session>/<nonce>/` objects and manifest-last checksum readback.
+The newest verified complete set remains through an indefinite pause; verified
+successor/count-based pruning retains 14 completed sessions and checks named
+versions/snapshots before conditional deletion. Unknown or inconsistent objects
+remain for reconciliation, so 14 sets is not a hard upper bound on billed bytes.
+Include seven-day soft-delete residuals and failed/interrupted uploads in pricing.
+The non-secret snapshot producer, Gateway-settings classification and final
+ordered-stop receipt still require integration; this is not actual restore evidence.
 
 | Check ID | Exact draft resource | Finding and scoped assessment |
 | --- | --- | --- |

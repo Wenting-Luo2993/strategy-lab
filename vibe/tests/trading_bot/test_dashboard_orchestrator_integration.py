@@ -58,6 +58,152 @@ def _scheduler():
     )
 
 
+def _synthetic_ib_execution(execution_id="separate-entry", side="buy", price=100.0):
+    return {
+        "execution_id": execution_id,
+        "broker_order_id": execution_id,
+        "account_id": "DU-SYNTHETIC",
+        "symbol": "AAPL", "side": side, "quantity": 2, "price": price,
+        "filled_at": datetime(2026, 7, 20, 14, 35, tzinfo=timezone.utc).isoformat(),
+        "trade_currency": "USD", "commission": 0.5, "commission_currency": "USD",
+        "order_metadata": {"strategy_stop_price": 95, "exit_reason": "eod" if side == "sell" else None},
+    }
+
+
+@pytest.mark.parametrize("configured_broker", [None, "DU-SYNTHETIC"])
+def test_distinct_broker_account_does_not_replace_reporting_fill_identity(tmp_path, configured_broker):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = configured_broker
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    execution = _synthetic_ib_execution()
+    orchestrator._ingest_durable_ib_execution(execution)
+    row = orchestrator.dashboard_store.get_row("order_events", "event_id", "EXECUTION:separate-entry")
+    event = next(
+        event for event in orchestrator.dashboard_outbox_store.claim_pending(limit=20, claimed_by="synthetic")
+        if event["aggregate_type"] == "order_event"
+    )
+    assert row["account_id"] == "DU123"
+    assert event["payload"]["account_id"] == "DU123"
+    assert execution["account_id"] == "DU-SYNTHETIC"
+
+
+@pytest.mark.asyncio
+async def test_distinct_broker_account_replay_uses_existing_reporting_trade_scope(tmp_path):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-SYNTHETIC"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    executions = [_synthetic_ib_execution(), _synthetic_ib_execution("separate-exit", "sell", 101)]
+    orchestrator.exchange = SimpleNamespace(list_durable_executions=lambda: executions)
+    orchestrator.strategy = ORBStrategy(ORBStrategyConfig(name="test"))
+    orchestrator.trade_executor = TradeExecutor(
+        exchange=orchestrator.exchange, order_manager=SimpleNamespace(),
+        position_sizer=PositionSizer(risk_pct=0.01),
+    )
+    await orchestrator._recover_durable_lifecycle_projections()
+    await orchestrator._recover_durable_lifecycle_projections()
+    rows = orchestrator.trade_store.get_trades(account_id="DU123", status="closed")
+    assert len(rows) == 1 and rows[0]["pnl"] == pytest.approx(2.0)
+    assert orchestrator.trade_store.get_trades(account_id="DU-SYNTHETIC") == []
+    assert executions[0]["account_id"] == "DU-SYNTHETIC"
+
+
+def test_historical_projection_identity_conflict_is_retained_and_blocks_strict_recovery(tmp_path):
+    from vibe.trading_bot.storage.dashboard_store import OrderEvent
+
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-SYNTHETIC"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    orchestrator.dashboard_store.upsert_order_event(OrderEvent(
+        event_id="EXECUTION:separate-entry", execution_id="separate-entry",
+        account_id="historical-report", broker="interactive_brokers",
+        broker_order_id="separate-entry", event_type="ORDER_FILLED",
+        symbol="AAPL", side="buy", quantity=2, price=100,
+        occurred_at=datetime(2026, 7, 20, 14, 35, tzinfo=timezone.utc),
+    ))
+    with pytest.raises(RuntimeError, match="reporting identity"):
+        orchestrator._ingest_durable_ib_execution(_synthetic_ib_execution(), strict=True)
+    row = orchestrator.dashboard_store.get_row("order_events", "event_id", "EXECUTION:separate-entry")
+    assert row["account_id"] == "historical-report"
+    assert orchestrator.dashboard_outbox_store.count_by_status("pending") == 0
+
+
+def test_foreign_execution_does_not_enter_reporting_scope_or_poison_account_cache(tmp_path):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-EXPECTED"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    execution = _synthetic_ib_execution()
+    orchestrator.exchange = SimpleNamespace(list_durable_executions=lambda: [execution])
+    orchestrator._recover_durable_execution_projections(strict=True)
+    assert orchestrator.dashboard_store.get_row("order_events", "event_id", "EXECUTION:separate-entry") is None
+    assert orchestrator.dashboard_outbox_store.count_by_status("pending") == 0
+    assert orchestrator._resolved_dashboard_account_id is None
+
+
+@pytest.mark.parametrize("failure", ["metric_write", "outbox_write", "missing_account"])
+def test_strict_execution_recovery_surfaces_nested_failures_and_can_replay(tmp_path, monkeypatch, failure):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-SYNTHETIC"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    execution = _synthetic_ib_execution()
+    orchestrator.exchange = SimpleNamespace(list_durable_executions=lambda: [execution])
+
+    def reject(*args, **kwargs):
+        raise OSError("synthetic durable write failure")
+
+    with monkeypatch.context() as faults:
+        if failure == "metric_write":
+            faults.setattr(orchestrator.operational_metrics_store, "record_metric", reject)
+        elif failure == "outbox_write":
+            faults.setattr(orchestrator.dashboard_outbox_store, "enqueue_event", reject)
+        else:
+            faults.setitem(execution, "account_id", "")
+        with pytest.raises((OSError, RuntimeError)):
+            orchestrator._recover_durable_execution_projections(strict=True)
+        assert "separate-entry" in orchestrator._execution_projection_failures
+    orchestrator._recover_durable_execution_projections(strict=True)
+    orchestrator._recover_durable_execution_projections(strict=True)
+    assert orchestrator._execution_projection_failures == set()
+    row = orchestrator.dashboard_store.get_row("order_events", "event_id", "EXECUTION:separate-entry")
+    assert row["account_id"] == "DU123"
+
+
+@pytest.mark.asyncio
+async def test_historical_trade_watermark_identity_is_preserved_on_recovery_conflict(tmp_path):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-SYNTHETIC"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    execution = _synthetic_ib_execution()
+    row, _ = orchestrator.trade_store.apply_entry_execution_projection(
+        execution_id=execution["execution_id"], broker_order_id=execution["broker_order_id"],
+        account_id="historical-report", symbol="AAPL", side="buy", quantity=2,
+        price=100, entry_time=datetime.fromisoformat(execution["filled_at"]),
+        pnl_currency="USD", strategy="test",
+    )
+    orchestrator.exchange = SimpleNamespace(list_durable_executions=lambda: [execution])
+    orchestrator.strategy = ORBStrategy(ORBStrategyConfig(name="test"))
+    orchestrator.trade_executor = TradeExecutor(
+        exchange=orchestrator.exchange, order_manager=SimpleNamespace(),
+        position_sizer=PositionSizer(risk_pct=0.01),
+    )
+    with pytest.raises(RuntimeError, match="reporting identity"):
+        await orchestrator._recover_durable_lifecycle_projections()
+    rows = orchestrator.trade_store.get_trades(account_id="historical-report")
+    assert len(rows) == 1 and rows[0]["id"] == row["id"]
+    assert orchestrator.trade_store.get_trades(account_id="DU123") == []
+
+
 def test_completed_bar_persists_price_bar_and_outbox_event(tmp_path):
     orchestrator = TradingOrchestrator(
         config=_dashboard_config(tmp_path),

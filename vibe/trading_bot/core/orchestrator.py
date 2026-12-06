@@ -176,6 +176,7 @@ class TradingOrchestrator:
         self._dashboard_order_sent_at: Dict[str, datetime] = {}
         self._dashboard_exit_order_progress: Dict[str, tuple[float, float]] = {}
         self._pending_exit_reasons: Dict[str, str] = {}
+        self._execution_projection_failures: set[str] = set()
         self._position_publication_process_id = uuid.uuid4().hex
         self._positions_published_this_process: set[str] = set()
         if self.config.dashboard.enabled:
@@ -430,8 +431,11 @@ class TradingOrchestrator:
         aggregate_id: str,
         payload: Dict[str, Any],
         original_event_timestamp: datetime | str,
+        strict: bool = False,
     ) -> bool:
         if self.dashboard_outbox_store is None:
+            if strict and self._dashboard_enabled():
+                raise RuntimeError("Required dashboard publication outbox is unavailable")
             return False
         try:
             enqueued = self.dashboard_outbox_store.enqueue_event(PublishOutboxEvent(
@@ -447,6 +451,8 @@ class TradingOrchestrator:
             return enqueued or self.dashboard_outbox_store.is_published(event_id)
         except Exception as exc:
             self.logger.warning("Dashboard outbox enqueue failed for %s: %s", event_id, exc)
+            if strict:
+                raise
             return False
 
     def _trade_payload_from_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
@@ -899,8 +905,11 @@ class TradingOrchestrator:
         self,
         *,
         event: OrderEvent,
+        strict: bool = False,
     ) -> None:
         if self.operational_metrics_store is None:
+            if strict and self.config.operational_metrics.enabled:
+                raise RuntimeError("Required execution metrics store is unavailable")
             return
         try:
             if event.execution_id is None:
@@ -981,9 +990,12 @@ class TradingOrchestrator:
                         "timestamp": _iso_datetime(event.filled_at or event.occurred_at),
                     },
                     original_event_timestamp=event.filled_at or event.occurred_at,
+                    strict=strict,
                 )
         except Exception as exc:
             self.logger.warning("Dashboard fill metric persistence failed for %s: %s", event.execution_id, exc)
+            if strict:
+                raise
 
     def record_parity_report(self, report: Any) -> None:
         """Persist the daily parity report and publish its summary as metrics.
@@ -1059,11 +1071,36 @@ class TradingOrchestrator:
             except Exception as exc:
                 self.logger.warning("Parity metric %s not recorded: %s", metric_name, exc)
 
-    def _ingest_durable_ib_execution(self, execution: Dict[str, Any]) -> None:
+    def _durable_execution_is_in_scope(
+        self, execution: Dict[str, Any], *, strict: bool = False,
+        legacy_account: Optional[str] = None,
+    ) -> bool:
+        configured_account = str(self.config.broker.ib_account_id or legacy_account or "").strip()
+        execution_account = str(execution.get("account_id") or "").strip()
+        if strict and not configured_account:
+            raise RuntimeError("Strict execution recovery requires an explicit broker account identity")
+        if configured_account and not execution_account and strict:
+            raise RuntimeError("Durable execution is missing the required broker account identity")
+        if configured_account and execution_account and execution_account != configured_account:
+            self.logger.warning(
+                "Skipping known foreign-account execution projection %s",
+                execution.get("execution_id"),
+            )
+            return False
+        return True
+
+    def _ingest_durable_ib_execution(
+        self, execution: Dict[str, Any], *, strict: bool = False,
+    ) -> None:
         """Project one durable IB execution or commission correction idempotently."""
         if self.dashboard_store is None and self.operational_metrics_store is None:
+            if strict:
+                raise RuntimeError("Required durable execution projection stores are unavailable")
             return
+        execution_id = str(execution.get("execution_id") or "unknown_execution")
         try:
+            if not self._durable_execution_is_in_scope(execution, strict=strict):
+                return
             if execution.get("account_id"):
                 self._resolved_dashboard_account_id = str(execution["account_id"])
             metadata = execution.get("order_metadata") or {}
@@ -1094,6 +1131,7 @@ class TradingOrchestrator:
                 event_id=event_id,
                 execution_id=str(execution["execution_id"]),
                 account_id=(
+                    self._dashboard_account_id() if self._dashboard_enabled() else
                     execution.get("account_id")
                     or getattr(self.config.broker, "ib_account_id", None)
                     or "unknown"
@@ -1136,24 +1174,30 @@ class TradingOrchestrator:
                 raw_status="Filled",
             )
             if self._dashboard_enabled():
-                self._persist_and_publish_order_event(event)
-            self._record_dashboard_fill_metrics(event=event)
+                self._persist_and_publish_order_event(event, strict=True)
+            self._record_dashboard_fill_metrics(event=event, strict=True)
+            self._execution_projection_failures.discard(execution_id)
         except Exception as exc:
+            self._execution_projection_failures.add(execution_id)
             self.logger.exception(
                 "Durable IB execution projection failed for %s: %s",
                 execution.get("execution_id"),
                 exc,
             )
+            if strict:
+                raise
 
-    def _recover_durable_execution_projections(self) -> None:
+    def _recover_durable_execution_projections(self, *, strict: bool = False) -> None:
         """Repair execution projections and metrics across crash boundaries."""
         list_executions = getattr(self.exchange, "list_durable_executions", None)
+        if strict and list_executions is None:
+            raise RuntimeError("Required durable broker execution journal is unavailable")
         if list_executions is not None:
             for execution in list_executions():
-                self._ingest_durable_ib_execution(execution)
+                self._ingest_durable_ib_execution(execution, strict=strict)
         if self.dashboard_store is not None:
             for event in self.dashboard_store.iter_execution_order_events():
-                self._record_dashboard_fill_metrics(event=event)
+                self._record_dashboard_fill_metrics(event=event, strict=strict)
 
     async def _recover_durable_lifecycle_projections(self) -> None:
         """Replay durable executions into trades and live strategy state."""
@@ -1187,23 +1231,13 @@ class TradingOrchestrator:
             execution_id = str(execution["execution_id"])
             order_id = execution_order_identity(execution)
             execution_account_id = str(execution.get("account_id") or "").strip()
-            if (
-                configured_account_id
-                and execution_account_id
-                and execution_account_id != configured_account_id
-            ):
-                self.logger.warning(
-                    "Ignoring durable execution %s for foreign account %s "
-                    "(configured account=%s)",
-                    execution_id,
-                    execution_account_id,
-                    configured_account_id,
-                )
+            if not self._durable_execution_is_in_scope(execution, legacy_account=configured_account_id):
                 continue
-            account_id = str(
+            broker_account_id = str(
                 execution_account_id
                 or configured_account_id
             )
+            account_id = self._dashboard_account_id() if self._dashboard_enabled() else broker_account_id
             symbol = str(execution["symbol"])
             side = str(execution["side"])
             quantity = abs(float(execution["quantity"]))
@@ -1214,7 +1248,7 @@ class TradingOrchestrator:
                     f"Durable execution {execution_id} is missing filled_at"
                 )
             metadata = execution.get("order_metadata") or {}
-            key = (account_id, symbol)
+            key = (broker_account_id, symbol)
             state = positions.setdefault(
                 key,
                 {
@@ -1247,6 +1281,8 @@ class TradingOrchestrator:
                     strategy=metadata.get("strategy_name")
                     or self.strategy.config.name,
                 )
+                if row.get("account_id") != account_id:
+                    raise RuntimeError("Existing trade projection has conflicting reporting identity")
                 previous_quantity = abs(previous_signed)
                 total_quantity = previous_quantity + quantity
                 state["avg_price"] = (
@@ -1859,7 +1895,10 @@ class TradingOrchestrator:
             removed += self.dashboard_store.complete_equity_retention_job(job["job_id"])
         return removed
 
-    def _persist_and_publish_order_event(self, event: OrderEvent) -> None:
+    def _persist_and_publish_order_event(self, event: OrderEvent, *, strict: bool = False) -> None:
+        existing = self.dashboard_store.get_row("order_events", "event_id", event.event_id)
+        if existing is not None and existing.get("account_id") != event.account_id:
+            raise RuntimeError("Existing order event has conflicting reporting identity")
         self.dashboard_store.upsert_order_event(event)
         payload = {
             key: _iso_datetime(value) if isinstance(value, datetime) else value
@@ -1872,6 +1911,7 @@ class TradingOrchestrator:
             aggregate_id=event.event_id,
             payload=payload,
             original_event_timestamp=event.occurred_at,
+            strict=strict,
         )
 
     async def initialize(self) -> bool:

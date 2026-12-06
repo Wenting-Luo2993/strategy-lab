@@ -281,27 +281,8 @@ resource containers 'Microsoft.Storage/storageAccounts/blobServices/containers@2
   name: name
   properties: { publicAccess: 'None' }
 }]
-resource retention 'Microsoft.Storage/storageAccounts/managementPolicies@2025-01-01' = {
-  parent: storage
-  name: 'default'
-  properties: {
-    policy: {
-      rules: [{
-        name: 'completed-backups-only'
-        enabled: true
-        type: 'Lifecycle'
-        definition: {
-          filters: { blobTypes: ['blockBlob'], prefixMatch: ['backups/'] }
-          actions: {
-            baseBlob: { delete: { daysAfterModificationGreaterThan: 14 } }
-            version: { delete: { daysAfterCreationGreaterThan: 14 } }
-            snapshot: { delete: { daysAfterCreationGreaterThan: 14 } }
-          }
-        }
-      }]
-    }
-  }
-}
+// No age-based deletion: a long pause must not expire the newest recovery set.
+// Pruning requires a verified successor and count-based complete-session policy.
 resource automation 'Microsoft.Automation/automationAccounts@2024-10-23' = {
   name: 'aa-strategylab-paper-eus'
   location: location

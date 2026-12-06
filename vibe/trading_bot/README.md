@@ -110,8 +110,30 @@ IB orders explicitly bind `BrokerSettings.ib_account_id` on every regular and
 bracket/OCA leg. A configured account must be visible on the connected Gateway
 and in account summaries; conflicting order metadata is rejected before sending.
 `DashboardSettings.account_id` remains an independent reporting identity.
+Durable fills, execution metrics and recovered trade projections use that
+reporting scope, while broker account IDs remain unchanged in the raw execution
+journal. Known foreign-account executions are excluded. Historical event/trade
+identity conflicts are retained and block recovery rather than being remapped.
+Strict execution recovery propagates local-store/outbox failures and permits
+idempotent retry; an enqueued event is not evidence of remote publication.
 The Azure migration is not deployed; its lifecycle/credential rollout gates are
 tracked in the [scheduled paper design](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md).
+
+Azure recovery uses `core/recovery_sets.py` and the managed-identity
+`AzureRecoveryStorage` in `storage/sync.py`, not the legacy connection-string,
+overwrite-in-place `DatabaseSync`. It publishes immutable
+`sets/<session>/<nonce>/` components and a manifest only after complete SHA-256
+readback. An exclusive renewable Blob lease serializes mutations. Keep the
+newest verified complete set indefinitely during a pause; prune verified
+superseded sets by 14 completed sessions, never elapsed days. Unknown or
+checksum-conflicting versions/snapshots remain for operator reconciliation.
+The adapter requires Azure Blob SDK 12.30.3+ (below 13); CI pins the tested version.
+It accepts only explicitly selected non-secret `data/`, `logs/` and
+`deployment/` snapshot files. Callers must first produce and verify a complete
+consistent snapshot with all writers drained; a successful upload does not
+prove consistency, Gateway-settings completeness or safe shutdown. These
+caller/receipt/harness integrations are still unfinished, and no backup has
+been uploaded to Azure.
 
 Settings are organized into logical groups:
 

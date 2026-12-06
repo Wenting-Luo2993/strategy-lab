@@ -246,7 +246,7 @@ async def test_invisible_expected_account_prevents_any_transmission(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["position", "option", "pending_cancel", "other_client", "commission", "unknown_position", "unknown_order"])
+@pytest.mark.parametrize("failure", ["position", "option", "pending_cancel", "other_client", "commission", "unknown_position", "unknown_order", "unknown_execution"])
 async def test_fresh_shutdown_blocks_exposure_and_incomplete_identity(
     account_bound_api, failure, monkeypatch,
 ):
@@ -268,7 +268,10 @@ async def test_fresh_shutdown_blocks_exposure_and_incomplete_identity(
             orderStatus=SimpleNamespace(status="PendingCancel"),
         )]
     else:
-        executions = [{"account_id": "DU-SYNTHETIC", "commission": None}]
+        executions = [{
+            "account_id": None if failure == "unknown_execution" else "DU-SYNTHETIC",
+            "commission": None,
+        }]
 
     async def request_positions():
         return positions
@@ -316,7 +319,7 @@ async def test_shutdown_queries_fail_closed(account_bound_api, failure):
 
 
 @pytest.mark.asyncio
-async def test_safe_fresh_observation_ignores_local_cache_but_expires_on_any_event(account_bound_api):
+async def test_safe_fresh_observation_ignores_local_cache_but_expires_on_any_event(account_bound_api, monkeypatch):
     api = account_bound_api
     api.ib.positions = lambda: [SimpleNamespace(account="DU-SYNTHETIC", position=9)]
 
@@ -328,7 +331,11 @@ async def test_safe_fresh_observation_ignores_local_cache_but_expires_on_any_eve
 
     api.ib.reqPositionsAsync = fresh_positions
     api.ib.reqAllOpenOrdersAsync = fresh_orders
+    monkeypatch.setattr(api, "list_durable_executions", lambda: [
+        {"account_id": "DU-OTHER", "commission": None},
+    ])
     observation = await api.get_fresh_shutdown_observation()
+    assert observation.unresolved_commissions == 0
     api.assert_shutdown_observation_current(observation)
     with pytest.raises(RuntimeError, match="stale"):
         api.assert_shutdown_observation_current(

@@ -2,16 +2,23 @@
 
 import asyncio
 import gzip
+import hashlib
 import logging
 import os
+import re
+import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Dict, Any
 
 try:
-    from azure.storage.blob import BlobClient
+    from azure.storage.blob import BlobClient, ContainerClient
+    from azure.core import MatchConditions
+    from azure.core.exceptions import AzureError, ResourceExistsError, ResourceNotFoundError
 except ImportError:
     BlobClient = None
+    ContainerClient = None
 
 try:
     import boto3
@@ -131,6 +138,161 @@ class AzureBlobStorageProvider(CloudStorageProvider):
         except Exception as e:
             logger.warning(f"Failed to get Azure blob info: {e}")
             return None
+
+
+class AzureRecoveryStorage:
+    """Managed-identity immutable recovery, distinct from legacy mutable DB sync."""
+
+    def __init__(self, storage_name: str):
+        from vibe.trading_bot.core.azure_coordination import StorageManagedIdentity
+        from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+        if not isinstance(storage_name, str) or not re.fullmatch(r"[a-z0-9]{3,24}", storage_name):
+            raise LifecycleBlocked("Explicit valid recovery storage account required")
+        if ContainerClient is None:
+            raise ImportError("azure-storage-blob is required for verified recovery")
+        self.container = ContainerClient(
+            account_url=f"https://{storage_name}.blob.core.windows.net",
+            container_name="backups", credential=StorageManagedIdentity(),
+            retry_total=0, retry_connect=0, retry_read=0, retry_status=0,
+            connection_timeout=5, read_timeout=10,
+            logging_enable=False, use_env_settings=False,
+        )
+        self._lease = None
+        self._renewed_at = 0.0
+
+    @contextmanager
+    def _operation(self):
+        from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+        try:
+            yield
+        except AzureError:
+            raise LifecycleBlocked("Authenticated recovery storage operation failed") from None
+
+    def _renew(self, *, required: bool = False) -> None:
+        from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+        if self._lease is None:
+            if required:
+                raise LifecycleBlocked("Exclusive recovery lease is required for mutations")
+        elif time.monotonic() - self._renewed_at >= 20:
+            self._lease.renew(timeout=10)
+            self._renewed_at = time.monotonic()
+
+    @contextmanager
+    def exclusive(self):
+        from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+        if self._lease is not None:
+            raise LifecycleBlocked("Recovery operation is already in progress")
+        with self._operation():
+            lock = self.container.get_blob_client("retention.lock")
+            try:
+                lock.upload_blob(b"", overwrite=False, timeout=10)
+            except ResourceExistsError:
+                pass  # The shared lease anchor already exists; never replace it.
+            lease = lock.acquire_lease(lease_duration=60, timeout=10)
+            self._lease = lease
+            self._renewed_at = time.monotonic()
+            try:
+                yield
+            finally:
+                self._lease = None
+                lease.release(timeout=10)
+
+    def create(self, name: str, source: Path) -> None:
+        with self._operation():
+            self._renew(required=True)
+            with source.open("rb") as stream:
+                self.container.get_blob_client(name).upload_blob(
+                    stream, length=source.stat().st_size, overwrite=False,
+                    max_concurrency=1, timeout=10,
+                    raw_response_hook=lambda response: self._renew(required=True),
+                )
+
+    def maintain_lease(self) -> None:
+        with self._operation():
+            self._renew(required=True)
+
+    def read(self, name: str, limit: int) -> bytes:
+        from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+        with self._operation():
+            self._renew()
+            stream = self.container.get_blob_client(name).download_blob(
+                offset=0, length=limit + 1, max_concurrency=1, timeout=10,
+            )
+            body = stream.readall()
+            if len(body) > limit:
+                raise LifecycleBlocked("Recovery document exceeds its bounded schema")
+            return body
+
+    def _verify_blob(self, blob, size: int, sha256: str) -> bool:
+        actual_size, sha = 0, hashlib.sha256()
+        self._renew()
+        stream = blob.download_blob(max_concurrency=1, timeout=10)
+        for chunk in stream.chunks():
+            self._renew()
+            actual_size += len(chunk)
+            if actual_size > size:
+                return False
+            sha.update(chunk)
+        return actual_size == size and sha.hexdigest() == sha256
+
+    def verify(self, name: str, size: int, sha256: str) -> bool:
+        with self._operation():
+            return self._verify_blob(self.container.get_blob_client(name), size, sha256)
+
+    def list_names(self, prefix: str) -> list[str]:
+        from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+        with self._operation():
+            self._renew()
+            names = []
+            for item in self.container.list_blobs(name_starts_with=prefix, timeout=10):
+                self._renew()
+                names.append(item.name)
+                if len(names) > 100000:
+                    raise LifecycleBlocked("Recovery inventory exceeds its bounded policy")
+            return names
+
+    def delete(self, name: str, size: int, sha256: str) -> None:
+        from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+        with self._operation():
+            self._renew(required=True)
+            blob = self.container.get_blob_client(name)
+            properties = blob.get_blob_properties(timeout=10)
+            if not self._verify_blob(blob, size, sha256):
+                raise LifecycleBlocked("Superseded recovery object changed before deletion")
+            references = []
+            for item in self.container.list_blobs(
+                name_starts_with=name, include=["versions", "snapshots"], timeout=10,
+            ):
+                self._renew(required=True)
+                if item.name != name:
+                    continue
+                version, snapshot = item.get("version_id"), item.get("snapshot")
+                if version or snapshot:
+                    reference = self.container.get_blob_client(name, snapshot=snapshot, version_id=version)
+                    if not self._verify_blob(reference, size, sha256):
+                        raise LifecycleBlocked("Unreconciled recovery version/snapshot blocks pruning")
+                    references.append(reference)
+            self._renew(required=True)
+            blob.delete_blob(
+                delete_snapshots="include", etag=properties.etag,
+                match_condition=MatchConditions.IfNotModified, timeout=10,
+            )
+            for reference in references:
+                self._renew(required=True)
+                try:
+                    reference.delete_blob(timeout=10)
+                except ResourceNotFoundError:
+                    pass  # Base deletion can already remove the verified snapshots.
+
+    def close(self) -> None:
+        self.container.close()
 
 
 class S3StorageProvider(CloudStorageProvider):
