@@ -45,7 +45,7 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
         row = os.fstat(stream.fileno())
         self._stream_owner = self._stream_reference = (stream, stream.fileno(), row.st_dev, row.st_ino)
 
-    def _require_owner(self) -> None:
+    def _require_owner(self, *, check_stream: bool | None = None) -> None:
         if (
             type(self) is not OwnedRotatingFileHandler
             or self._source_work is not self._work_owner
@@ -62,7 +62,9 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
         ):
             self._work_owner.mark_failed()
             raise RuntimeError("Logging writer ownership changed")
-        if not self._active_calls and not getattr(self._context_owner, "depth", 0) and not self._disposed:
+        if check_stream is None:
+            check_stream = not self._active_calls and not getattr(self._context_owner, "depth", 0)
+        if not self._disposed and check_stream:
             stream, descriptor, device, inode = self._stream_reference
             try:
                 row = os.fstat(descriptor)
@@ -80,25 +82,32 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
 
     @contextmanager
     def _operation(self):
-        self._require_owner()
         context = self._context_owner
         depth = getattr(context, "depth", 0)
         with self._count_owner:
+            self._require_owner(check_stream=False)
             if not depth:
                 self._work_owner.require_live()
             self._active_calls += 1
         context.depth = depth + 1
         completed = False
         try:
+            self._require_owner()
             yield
             completed = True
         finally:
-            context.depth = depth
-            with self._count_owner:
-                self._active_calls -= 1
             if not completed:
                 self._work_owner.mark_failed()
-            self._require_owner()
+            try:
+                with self._lock_owner:
+                    self._require_owner(check_stream=not depth)
+            except BaseException:
+                self._work_owner.mark_failed()
+                raise
+            finally:
+                context.depth = depth
+                with self._count_owner:
+                    self._active_calls -= 1
 
     def _open(self):
         if not self._initializing and not getattr(self._context_owner, "depth", 0):
@@ -119,28 +128,35 @@ class OwnedRotatingFileHandler(RotatingFileHandler):
                 record = accepted
             if accepted:
                 with self._lock_owner:
+                    self._require_owner(check_stream=True)
                     self.emit(record)
             return accepted
 
     def emit(self, record: logging.LogRecord) -> None:
         with self._operation():
             with self._lock_owner:
+                self._require_owner(check_stream=True)
                 super().emit(record)
 
     def doRollover(self) -> None:
         with self._operation():
             with self._lock_owner:
+                self._require_owner(check_stream=True)
                 super().doRollover()
 
     def rotate(self, source: str, dest: str) -> None:
         with self._operation():
-            super().rotate(source, dest)
+            with self._lock_owner:
+                self._require_owner(check_stream=self._context_owner.depth == 1)
+                super().rotate(source, dest)
 
     def flush(self) -> None:
         if self._initializing or self._disposed:
             return
         with self._operation():
-            super().flush()
+            with self._lock_owner:
+                self._require_owner(check_stream=True)
+                super().flush()
 
     def handleError(self, record: logging.LogRecord) -> None:
         self._work_owner.mark_failed()

@@ -2883,6 +2883,64 @@ unchanged. Final affected native and Windows scopes each pass 25/no skips
 (38/37 warnings); the prior exact `47705813410` remains evidence for `26db568`,
 not this follow-up. Exact committed correction CI/build/review remains pending.
 
+Visibility follow-up persisted at `186ba77dc40e1d3ce447aaa1e7df26ca65d17fdb`.
+The implementer personally inspected exact
+[47706802370](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47706802370):
+completed/success at that full head, 280 deployment/1215 runtime/no skips
+(1/34 warnings), shell/ShellCheck/dummy-secret Compose and full build-only image
+`sha256:b3099556184357977d7a8d239a908a0e54017ca4ad551c27b4b075ab4bc04f83`.
+No image started. The parent independently executed both actual-stream-write
+verbosity controls and five AST-extracted logging configuration methods: seven
+native passes, not a complete pytest fixture/application/session execution.
+That review's first CI inspection was still in progress; the completed result
+above is the implementer's later inspection.
+
+**Known logging joining is not independently accepted.** At `26db568` the parent
+reproduced a real complete-call race using actual `asyncio.to_thread(handle)`,
+native write/flush/fstat/close and an event holding only the return from the
+original trailing fstat. `_operation` had already removed the call from its count,
+so source closure closed the original descriptor and granted closure while its
+real writer future still waited in the final ownership guard. Releasing that
+guard then caused sticky ownership failure. The visibility correction leaves
+this race unchanged. This is known native handler/helper evidence, not a whole
+application/SDK/session failure independently executed by the parent.
+
+The correction registers calls before entry guards and retains registration
+through final ownership/failure classification under the original handler lock.
+The count lock protects validation/admission/sealing without native IO.
+Closing polls the actual admitted count without taking the handler lock while a
+call remains pending. Native stream guards at owned IO boundaries remain covered
+by the call registration, including valid nested rollover. Failure is recorded
+before decrement; invalid negative/Boolean/string counts refuse before native
+write, and restoring the count cannot erase their failure.
+
+Four entry/exit-by-success/injected-EIO controls execute real native metadata
+and, for exit, real stream write and flush. The exit gate selects the original
+outer operation guard, not a nested flush guard caught by standard `emit`.
+Against the actual committed `186ba77` backend loaded in an isolated test process,
+all four fail the expected no-closure assertion; no workspace source was reverted.
+The corrected controls retain the original live FD and withheld closure until
+the real call finishes; success then closes with EBADF, while injected guard
+failure preserves the original FD/history and remains sticky after restoration.
+The test joins the original retained caller during cleanup, including failure,
+rather than leave an unobserved exception to leak diagnostics into later tests.
+
+An initial expanded run had one native assertion failure because its exit gate
+selected nested flush rather than final call classification. That gate was
+corrected. An intermediate portable full run failed waiting for the exit event;
+its four-case rerun passed but exposed an unobserved retained-caller exception.
+Cleanup now observes the original caller. These diagnostics are distinct from
+the final native source/bootstrap/logging configuration scope: 266 passed/
+no skips (319 warnings); Windows: 173 passed/93 native-only skips (233 warnings).
+These full scopes include existing installed-SDK/application controls; the seven
+new guard/count cases are handler/helper controls, not a new whole-session
+reproduction. Exact committed correction CI and independent re-review remain
+pending. Recovered logging provenance/inventory/latest projection, complete
+external writer/reader/sidecar/tree-to-snapshot coverage, private backup before
+SDK closure, bot/Gateway backup/receipts/controller, CAD/replay and every
+main/resource/private/source/broker/host/session/arming gate remain unfinished.
+No operational action.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -2931,7 +2989,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded acceptances preserved;7743bf8/839f528/7ca6369/0cb9587/1f9dad8 independently accepted with exact CI/build evidence. Incompatible local deployment252/18 tooling/SDK failures and initial indicator stalled/124 diagnostics remain separate. Recovery-root EISDIR leak corrected with native177/Windows104with73native-only skips and personally inspected exact47704040051 success280/1190/no skips; parent executed actual original FD refusal/disposal/positive helpers, not whole prepare/admission. Known logging26db568 has native258/Windows165with93native-only skips and exact47705813410 success280/1214/no skips, shell/Compose/full build-only image. Coupled verbosity-disabled actual IO visibility failure reproduced/fixed with redacted stderr; affected native/Windows25/no skips, correction exact CI/review pending. File inventory, recovered provenance/latest projection and all external logging remain unverified. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded7743bf8/839f528/7ca6369/0cb9587/1f9dad8 acceptances and exact CI/build evidence preserved. Incompatible local deployment252/18 failures, indicator stalled/124 and recovery EISDIR diagnostics remain separate. Known logging26db568 exact47705813410 success280/1214/no skips does not close its independently reproduced complete-call guard race. Redacted IO visibility186ba77 exact47706802370 success280/1215/no skips; parent independently executed7 native controls, not a complete fixture/application/session. Entry/exit guard race correction passes native266/Windows173with93native-only skips; actual committed186ba77 fails all4 new guard controls.7 new handler guard/count controls are not whole-session evidence; exact corrected CI/re-review pending. File inventory, recovered provenance/latest projection and all external logging remain unverified. Complete external-writer/source/tree/sidecar/snapshot, backup-before-SDK, consistent private bot/Gateway backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

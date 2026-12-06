@@ -606,8 +606,12 @@ The existing logging configuration constructs its owned rotating handler inside
 the logging factory, after old-handler cleanup. JSON/console formats, 10-MB
 rotation and five backups are preserved. Original handler/stream-reference/
 lock/configuration and file-route owners are retained. Synchronous emit, flush,
-open and rotation calls are counted, including real thread writers; a shielded
-original `OwnedSourceWork` worker joins them after timeout/caller cancellation.
+open and rotation calls are counted, including real thread writers. Registration
+precedes entry guards and remains until final ownership/failure classification
+finishes under the original handler lock. Counter validation and sealing use the
+original count lock without native IO; async joining does not take the handler
+lock while an admitted call is pending. A shielded original `OwnedSourceWork`
+worker joins them after timeout/caller cancellation.
 Self-joining, actual IO/disposal failure or substituted owners cannot earn
 closure after restoration. Attached unknown file handlers are refused.
 IO failure emits a redacted stderr notice even when standard logging exception

@@ -1,6 +1,7 @@
 """Offline retained historical work, cache and aggregation closure regressions."""
 
 import asyncio
+import errno
 import logging
 import io
 import os
@@ -29,6 +30,7 @@ from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublishe
 from vibe.common.indicators.engine import IncrementalIndicatorEngine, IndicatorState
 from vibe.trading_bot.core import owned_indicator_state as indicator_module
 from vibe.trading_bot.core.owned_logging import OwnedLoggingSource, OwnedRotatingFileHandler
+from vibe.trading_bot.core import owned_logging as logging_module
 
 
 NOW = datetime(2026, 7, 20, 13, 35, tzinfo=timezone.utc)
@@ -127,6 +129,113 @@ async def test_owned_logging_joins_actual_thread_emit_after_caller_abandons(logg
     finally:
         release.set()
         await asyncio.gather(*(item for item in (writer, closing) if item is not None), return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exit_failure", [False, True])
+@pytest.mark.parametrize("phase", ["entry", "exit"])
+async def test_logging_join_waits_for_actual_operation_exit_guard_and_classification(
+    logging_source, monkeypatch, exit_failure, tmp_path, phase,
+):
+    source, _ = logging_source
+    handler, main_thread = source.handler, threading.get_ident()
+    descriptor = handler.stream.fileno()
+    written, flushed, guarded, release = (
+        threading.Event(), threading.Event(), threading.Event(), threading.Event(),
+    )
+    real_write, real_flush, real_fstat = handler.stream.write, handler.stream.flush, logging_module.os.fstat
+
+    def write(message):
+        result = real_write(message)
+        written.set()
+        return result
+
+    def flush():
+        result = real_flush()
+        flushed.set()
+        return result
+
+    def fstat(selected):
+        result = real_fstat(selected)
+        if (
+            selected == descriptor and threading.get_ident() != main_thread
+            and (
+                phase == "entry" or (
+                    written.is_set() and flushed.is_set()
+                    and handler._active_calls <= 1 and getattr(handler._context_owner, "depth", 0) <= 1
+                )
+            )
+            and not guarded.is_set()
+        ):
+            guarded.set()
+            if not release.wait(2):
+                raise OSError("Test exit guard was not released")
+            if exit_failure:
+                raise OSError(errno.EIO, "synthetic actual native exit guard failure")
+        return result
+
+    monkeypatch.setattr(handler.stream, "write", write)
+    monkeypatch.setattr(handler.stream, "flush", flush)
+    monkeypatch.setattr(logging_module.os, "fstat", fstat)
+    writer = asyncio.create_task(asyncio.to_thread(
+        handler.handle, logging.makeLogRecord({"msg": "actual exit record"}),
+    ))
+    try:
+        assert await asyncio.to_thread(guarded.wait, 1)
+        assert not writer.done()
+        with pytest.raises(RuntimeError, match="did not join"):
+            await source.close(.02)
+        assert not handler.stream.closed and real_fstat(descriptor)
+        with pytest.raises(RuntimeError, match="unverified"):
+            source.assert_closed()
+        retained = handler._join_caller
+        release.set()
+        if exit_failure:
+            with pytest.raises(RuntimeError, match="stream ownership"):
+                await writer
+            with pytest.raises(RuntimeError):
+                await source.close(1)
+            assert not handler.stream.closed and real_fstat(descriptor)
+            assert handler._work_owner._failed and handler._active_calls == 0
+        else:
+            await writer
+            await source.close(1)
+            assert handler._join_caller is retained
+            source.assert_closed()
+            assert not handler._work_owner._failed and handler._active_calls == 0
+            with pytest.raises(OSError):
+                real_fstat(descriptor)
+        expected = "" if phase == "entry" and exit_failure else "actual exit record\n"
+        assert (tmp_path / "retained.log").read_text() == expected
+    finally:
+        release.set()
+        await asyncio.gather(*(
+            item for item in (writer, handler._join_caller) if item is not None
+        ), return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [-1, True, "1"])
+async def test_logging_registration_refuses_invalid_count_before_native_write(
+    logging_source, tmp_path, count,
+):
+    source, _ = logging_source
+    handler = source.handler
+    descriptor = handler.stream.fileno()
+    history = (tmp_path / "retained.log").read_bytes()
+    handler._active_calls = count
+    try:
+        with pytest.raises(RuntimeError, match="writer ownership"):
+            handler.handle(logging.makeLogRecord({"msg": "forbidden invalid-count record"}))
+        assert handler._active_calls is count and handler._work_owner._failed
+        assert not handler.stream.closed and os.fstat(descriptor)
+        assert (tmp_path / "retained.log").read_bytes() == history
+    finally:
+        handler._active_calls = 0
+    with pytest.raises(RuntimeError, match="writer failed"):
+        await source.close(1)
+    assert not handler.stream.closed and os.fstat(descriptor)
+    assert (tmp_path / "retained.log").read_bytes() == history
 
 
 @pytest.mark.asyncio
