@@ -17,6 +17,11 @@ from typing import Callable, TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from vibe.trading_bot.brokers.base import BrokerOrder, BrokerShutdownObservation
+from vibe.trading_bot.storage.sqlite_store import (
+    ManagedSQLiteConnection, SQLiteConnectionRegistry, SQLiteFileBinding,
+    install_connection_authority, require_connection_authority, require_close_timeout,
+    retained_sqlite_inventory,
+)
 
 if TYPE_CHECKING:
     from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
@@ -180,11 +185,23 @@ def verify_entry_window(identity: Identity, session: Session, now: datetime) -> 
 class DailyFence:
     """SQLite transactions preserve admission closure and attempt history across boots."""
 
-    def __init__(self, path: Path, expected_file_identity: tuple[int, int] | None = None):
+    def __init__(
+        self, path: Path, expected_file_identity: tuple[int, int] | None = None, *,
+        file_binding: SQLiteFileBinding | None = None,
+    ):
         if not path.parent.is_dir():
             raise LifecycleBlocked("Existing persistent lifecycle directory required")
         self.path = path
         self._file_identity = expected_file_identity
+        self.file_binding = file_binding
+        self._binding_opened = False
+        self._connection_lock = threading.Lock()
+        self._connections = SQLiteConnectionRegistry()
+        if file_binding is not None:
+            file_binding.require_current(path, initial=True)
+            if expected_file_identity is not None and expected_file_identity != file_binding.signature[:2]:
+                raise LifecycleBlocked("Daily fence identity conflicts with its verified recovery binding")
+            self._file_identity = file_binding.signature[:2]
         with self.transaction() as connection:
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS daily_lifecycle (
@@ -196,36 +213,78 @@ class DailyFence:
 
     @contextmanager
     def transaction(self):
-        bound = self._file_identity
-        if bound is not None and self._path_identity() != bound:
-            raise LifecycleBlocked("Daily fence was replaced after binding")
-        connection = sqlite3.connect(
-            self.path.absolute().as_uri() + ("?mode=rwc" if bound is None else "?mode=rw"),
-            uri=True, timeout=5, isolation_level=None,
-        )
-        connection.row_factory = sqlite3.Row
+        with self._connection_lock:
+            self._connections.require_live()
+            bound = self._file_identity
+            if bound is not None and self._path_identity() != bound:
+                raise LifecycleBlocked("Daily fence was replaced after binding")
+            self._require_binding(initial=not self._binding_opened)
+            connection = sqlite3.connect(
+                self.path.absolute().as_uri() + ("?mode=rwc" if bound is None else "?mode=rw"),
+                uri=True, timeout=5, isolation_level=None, factory=ManagedSQLiteConnection,
+            )
+            try:
+                opened = self._path_identity()
+                if bound is not None and opened != bound:
+                    raise LifecycleBlocked("Daily fence was replaced during connection opening")
+                self._require_binding(initial=not self._binding_opened)
+                if self.file_binding is not None:
+                    install_connection_authority(connection)
+                    require_connection_authority(connection)
+                if self._file_identity is None:
+                    self._file_identity = opened
+                elif opened != self._file_identity:
+                    raise LifecycleBlocked("Daily fence cannot rebind its first identity")
+                connection.row_factory = sqlite3.Row
+                self._connections.register(connection)
+                self._binding_opened = True
+            except BaseException:
+                connection.close()
+                raise
         try:
-            opened = self._path_identity()
-            if bound is not None and opened != bound:
-                raise LifecycleBlocked("Daily fence was replaced during connection opening")
-            if self._file_identity is None:
-                self._file_identity = opened
-            elif opened != self._file_identity:
-                raise LifecycleBlocked("Daily fence cannot rebind its first identity")
             connection.execute("PRAGMA synchronous=FULL")
             connection.execute("BEGIN IMMEDIATE")
             if self._path_identity() != self._file_identity:
                 raise LifecycleBlocked("Daily fence changed while acquiring its transaction")
+            self._require_binding(initial=False, connection=connection)
             yield connection
             if self._path_identity() != self._file_identity:
                 raise LifecycleBlocked("Daily fence changed before committing its transaction")
+            self._require_binding(initial=False, connection=connection)
             connection.execute("COMMIT")
         except BaseException:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
             raise
         finally:
-            connection.close()
+            with self._connection_lock:
+                self._connections.close_current(connection)
+
+    def _require_binding(self, *, initial: bool, connection: sqlite3.Connection | None = None) -> None:
+        if self.file_binding is not None:
+            self.file_binding.require_current(self.path, initial=initial)
+            if connection is not None:
+                require_connection_authority(connection)
+
+    def seal_and_close(self, timeout_seconds: float) -> None:
+        require_close_timeout(timeout_seconds)
+        self._connections.begin_close()
+        if not self._connection_lock.acquire(timeout=timeout_seconds):
+            raise LifecycleBlocked("Daily fence connection registration did not join")
+        try:
+            self._require_binding(initial=False)
+            self._connections.seal_and_close(require_authority=self.file_binding is not None)
+            self._connections.assert_closed()
+        finally:
+            self._connection_lock.release()
+
+    def assert_connections_closed(self) -> None:
+        with self._connection_lock:
+            self._connections.assert_closed()
+
+    def retained_inventory(self) -> dict:
+        self.assert_connections_closed()
+        return retained_sqlite_inventory(self.path, self.file_binding)
 
     def _path_identity(self) -> tuple[int, int]:
         row = self.path.lstat()

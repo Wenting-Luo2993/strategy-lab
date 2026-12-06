@@ -319,10 +319,7 @@ class AzureSessionRuntime:
             runtime._owner = owner
             runtime.assert_pre_store_current(settings)
             fence_path = ROOTS["data/trading-bot"] / "local" / "daily_lifecycle.db"
-            inherited_fence = runtime._files.get(fence_path)
-            runtime.fence = await runtime._off_loop(
-                DailyFence, fence_path, inherited_fence[:2] if inherited_fence is not None else None,
-            )
+            runtime.fence = await runtime._off_loop(runtime._prepare_fence, fence_path)
             await runtime._off_loop(runtime.fence.resume, runtime.identity, runtime.session, datetime.now(timezone.utc))
             runtime.entry_guard = EntryGuard(
                 runtime.fence, runtime.identity, runtime.manifest, runtime.read_owner,
@@ -498,6 +495,59 @@ class AzureSessionRuntime:
             if current != self._files[path]:
                 raise LifecycleBlocked("An inherited store changed after recovery verification")
 
+    def _prepare_fence(self, path: Path) -> DailyFence:
+        """Create only the missing default-closed fence, anchored to the retained root."""
+        root = ROOTS["data/trading-bot"]
+        if (
+            self._binding is None or self._stopping or root not in self._roots
+            or path != root / "local" / "daily_lifecycle.db"
+        ):
+            raise LifecycleBlocked("Daily fence requires its verified persistent location")
+        if path not in self._files:
+            root_descriptor, device, inode = self._roots[root]
+            current, opened = root.lstat(), os.fstat(root_descriptor)
+            if (
+                not stat.S_ISDIR(current.st_mode) or root.resolve() != root.absolute()
+                or (current.st_dev, current.st_ino) != (device, inode)
+                or (opened.st_dev, opened.st_ino) != (device, inode)
+            ):
+                raise LifecycleBlocked("Daily fence root changed before first creation")
+            with ExitStack() as handles:
+                parent_descriptor = os.open(
+                    "local", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_descriptor,
+                )
+                handles.callback(os.close, parent_descriptor)
+                parent = os.fstat(parent_descriptor)
+                named_parent = path.parent.lstat()
+                if (
+                    (parent.st_dev, parent.st_ino) != (named_parent.st_dev, named_parent.st_ino)
+                    or path.parent.resolve() != path.parent.absolute()
+                    or parent.st_uid != os.getuid() or stat.S_IMODE(parent.st_mode) & 0o022
+                ):
+                    raise LifecycleBlocked("Daily fence parent is not its restricted persistent directory")
+                try:
+                    descriptor = os.open(
+                        path.name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                        0o600, dir_fd=parent_descriptor,
+                    )
+                except FileExistsError:
+                    raise LifecycleBlocked("An unadopted existing daily fence cannot be rebound") from None
+                self._handles.callback(os.close, descriptor)
+                os.fsync(descriptor)
+                os.fsync(parent_descriptor)
+                metadata, named = os.fstat(descriptor), path.lstat()
+                current_parent = path.parent.lstat()
+                if (
+                    not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
+                    or stat.S_IMODE(metadata.st_mode) != 0o600
+                    or file_signature(metadata) != file_signature(named)
+                    or (current_parent.st_dev, current_parent.st_ino) != (parent.st_dev, parent.st_ino)
+                    or path.resolve() != path.absolute()
+                ):
+                    raise LifecycleBlocked("First daily fence creation lost its original file/root authority")
+                self._files[path] = file_signature(metadata)
+        return DailyFence(path, file_binding=self.bind_store(str(path)))
+
     def bind_store(self, path: str) -> SQLiteFileBinding:
         """Carry independently verified file/root identity into actual opening."""
         selected, root = Path(path).absolute(), ROOTS["data/trading-bot"]
@@ -549,20 +599,30 @@ class AzureSessionRuntime:
         await self._join_operations(operations)
 
     async def _close_workers(self) -> None:
+        guard = getattr(self, "entry_guard", None)
+        fence = getattr(self, "fence", None)
+
         async def close_fence():
-            if hasattr(self, "entry_guard"):
+            if guard is not None:
                 try:
                     if self._entry_close_task is not None:
                         await asyncio.shield(self._entry_close_task)
                     else:
-                        await self.entry_guard.close_entries("runtime_stopping")
+                        await guard.close_entries("runtime_stopping")
                 finally:
-                    await self.entry_guard.drain_fence_work()
+                    await guard.drain_fence_work()
 
         operations = [close_fence(), self._drain_bootstrap_work()]
         if hasattr(self, "reader"):
             operations.append(self.reader.close())
         await self._join_operations(operations)
+        if (
+            getattr(self, "entry_guard", None) is not guard or getattr(self, "fence", None) is not fence
+            or (guard is not None and fence is not None and getattr(guard, "fence", None) is not fence)
+        ):
+            raise LifecycleBlocked("Original daily fence closure ownership changed")
+        if fence is not None:
+            fence.seal_and_close(TERMINAL_CLOSE_TIMEOUT_SECONDS)
 
     @staticmethod
     def _close_done(task: asyncio.Task) -> None:

@@ -2280,6 +2280,50 @@ This does not clear the separate raw DailyFence, complete source/external-writer
 snapshot, SDK-after-backup, private backup/receipt/controller, CAD/replay or
 operational gates. Nothing was deployed or started.
 
+The coordinator independently executed all six exact `9de6e5c` cases and
+inspected exact CI, confirming the fixed-runtime legacy-reconciliation
+correction. Retained reporting still remains blocked: its actual parity-history
+await can temporarily remove/replace the live runtime, causing a later report
+flush to select legacy classification; restoring the original runtime inside
+a synthetic acknowledgement hides that change from outer joins. The reproduced
+dead-letter successor publication is helper/report-worker evidence, not a
+whole admitted main/SDK session. Bind terminal classification, session and
+writer strictness to the original retained context and check at side-effect
+boundaries; this correction is pending separately from raw-source work.
+
+The raw DailyFence correction now carries the actual retained SQLite file/root
+binding into every native candidate before PRAGMA, schema or transaction
+access. It reuses the reviewed native main-file authority and managed
+cursor/connection registry rather than adding pathname-only checks.
+The only permitted missing-fence creation is an exclusive, 0600,
+descriptor-relative first-boot file under the verified persistent parent,
+synced before native adoption. Unexpected existing files and restored foreign
+parent candidates are refused before schema writes. Failed creations remain
+explicit and unverified rather than deleting an unknown file.
+
+Lexical transactions dispose their actual registered owner-thread handles and
+held managed cursors; runtime close joins retained fence work before sealing
+new registration. First stop retains the original fence/guard linkage,
+registry, path and binding across joins, and a replacement during retained
+close cannot earn source credit. Closed inventory uses read-only native
+candidate authority. Legacy creation/admission defaults are preserved.
+Thirteen new cases cover actual inherited schema/transaction restored-root
+ABA, descriptor-relative first creation during a restored-root swap,
+unadopted-file/foreign-parent refusal, owner-thread native disposal and held
+cursor/TRUNCATE readback, foreign-owner refusal, five installed-SDK/application
+fence substitutions and retained-close substitution. The schema-candidate
+disposal check runs on its original worker thread, so a foreign-thread affinity
+error is not misreported as closed-handle evidence.
+
+Affected Windows lifecycle/application checks passed 257 with 58 native-only
+skips (391 warnings). The full native runtime selector passed 1026/no skips
+(745 warnings), explicit exit 0. Committed/exact-CI evidence and independent
+raw-source review remain pending. This is main-file candidate/registered
+fence-source integration, not complete WAL/SHM or external-writer/source/
+snapshot, reporting-context, SDK-after-backup, consistent private backup,
+receipt/controller, CAD/replay or operational acceptance. No trading container
+or live source was started.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -2328,7 +2372,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and bounded admission-only/original-management stop1c6c0a3/0fdac56 are independently accepted. Reporting7870587/2344bbd review found actual legacy reconciliation causing dead-letter revival and fabricated NULL trade identity. Correction9de6e5c uses strict all-before-any validation, no unchanged-dead-letter retry, operational metrics and original session date; six actual source/outbox/destination/report controls added. Windows238/native1013 passed; exact47678399032 passed261/1013, no skips, shell/Compose/full build-only image. Independent correction review pending. Raw DailyFence candidate authority, complete external-writer/source/snapshot coverage, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. Original management/fence/E0 evidence is not complete-session/general recovery proof. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and bounded management stop1c6c0a3/0fdac56 are accepted. Fixed-runtime strict-report correction9de6e5c independently verified; exact47678399032 passed261/1013/no skips/full build-only image. Retained reporting remains blocked by runtime removal/replacement across actual history await, restoring before outer joins; bind original context at side effects. Raw DailyFence now uses retained native candidate binding, exclusive descriptor-relative first creation, managed lexical disposal and frozen application/close ownership;13 cases, Windows257/native1026 passed, native no skips/exit0; exact CI/independent raw-source review pending. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished and unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

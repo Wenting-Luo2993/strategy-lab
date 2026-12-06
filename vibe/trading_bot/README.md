@@ -506,6 +506,16 @@ including failed verification, while retaining an existing caller connection.
 Directly constructed managed cursors register at their native constructor
 boundary too; cursor/connection rebinding, untracked factories/blob handles
 and database deserialization are unsupported.
+Azure DailyFence now uses the same retained recovery binding and native
+main-file candidate authority before schema/transaction access. First-boot
+creation is exclusive, restricted and descriptor-relative to the verified
+parent; an unexpected existing file is never adopted. Every lexical fence
+connection uses managed cursor disposal and registered thread ownership.
+Runtime close joins fence work before sealing registration. First stop retains
+the original fence/guard linkage, registry, path and binding; replacements
+cannot earn closure. Closed fence inventory is read-only. Legacy fence creation
+and daily admission semantics remain unchanged. This is main-file/registered
+source evidence, not complete sidecar, external-writer or snapshot coverage.
 After actual owning-IB terminal projections and real publisher closure, Azure
 cleanup preflights every retained store set before disposing any. Original
 store/registry/path/binding and publisher/outbox owners are rechecked. A foreign

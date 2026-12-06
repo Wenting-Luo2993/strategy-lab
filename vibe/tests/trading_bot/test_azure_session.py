@@ -161,6 +161,19 @@ def bootstrap(tmp_path, calendar, monkeypatch, file_authority_extension):
             return {"resourceId": policy["vm_id"]}
         return copy.deepcopy(owner)
 
+    def adopt_current_files():
+        nonlocal body
+        files.clear()
+        for relative, root in roots.items():
+            for path in root.rglob("*"):
+                if path.is_file():
+                    raw = path.read_bytes()
+                    files[relative + "/" + path.relative_to(root).as_posix()] = {
+                        "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+                    }
+        body = json.dumps(recovery_document).encode()
+        binding["recovery"]["sha256"] = hashlib.sha256(body).hexdigest()
+
     class Storage:
         def read(self, name, limit):
             assert name == recovery_name and limit == module.MAX_MANIFEST_BYTES
@@ -191,6 +204,7 @@ def bootstrap(tmp_path, calendar, monkeypatch, file_authority_extension):
     return SimpleNamespace(
         settings=settings, roots=roots, binding=binding, owner=owner, requests=requests,
         now=now, path=tmp_path / "binding.json",
+        adopt_current_files=adopt_current_files,
     )
 
 
@@ -472,6 +486,164 @@ async def test_actual_store_connect_window_rejects_replaced_persistent_root(
                 await runtime.close()  # The old daily fence cannot follow the replacement root.
         finally:
             runtime._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native inherited fence candidate authority")
+@pytest.mark.parametrize("boundary", ["schema", "transaction"])
+async def test_actual_inherited_fence_rejects_restored_root_foreign_candidate(
+    bootstrap, monkeypatch, boundary,
+):
+    from vibe.trading_bot.core.daily_lifecycle import DailyFence
+    from vibe.trading_bot.storage.sqlite_store import ManagedSQLiteConnection
+
+    root = bootstrap.roots["data/trading-bot"]
+    path = root / "local" / "daily_lifecycle.db"
+    original_fence = DailyFence(path)
+    with original_fence.transaction() as connection:
+        connection.execute("CREATE TABLE probe(value TEXT)")
+        connection.execute("INSERT INTO probe VALUES ('original')")
+    bootstrap.adopt_current_files()
+    runtime = None
+    if boundary == "transaction":
+        runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    foreign_root, displaced_root = root.with_name("foreign-fence"), root.with_name("displaced-fence")
+    shutil.copytree(root, foreign_root)
+    foreign_path = foreign_root / "local" / path.name
+    with closing(sqlite3.connect(foreign_path)) as connection:
+        connection.execute("UPDATE probe SET value='foreign'")
+        connection.commit()
+    original_bytes, foreign_bytes = path.read_bytes(), foreign_path.read_bytes()
+    connect, candidates, disposed = sqlite3.connect, [], []
+    closing_candidate = ManagedSQLiteConnection.close
+
+    def substitute_then_restore(database, *args, **kwargs):
+        if Path(unquote(urlsplit(str(database)).path)) != path:
+            return connect(database, *args, **kwargs)
+        root.rename(displaced_root)
+        foreign_root.rename(root)
+        try:
+            candidate = connect(database, *args, **kwargs)
+            candidates.append(candidate)
+            return candidate
+        finally:
+            root.rename(foreign_root)
+            displaced_root.rename(root)
+
+    def verify_native_disposal(candidate):
+        closing_candidate(candidate)
+        if candidate in candidates:
+            with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                candidate.execute("SELECT 1")
+            disposed.append(candidate)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(sqlite3, "connect", substitute_then_restore)
+            patch.setattr(ManagedSQLiteConnection, "close", verify_native_disposal)
+            with pytest.raises(sqlite3.OperationalError, match="connection file changed"):
+                if boundary == "schema":
+                    await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+                else:
+                    with runtime.fence.transaction():
+                        pytest.fail("A foreign candidate cannot supply fence history")
+        assert len(candidates) == 1 and candidates[0]._owner_closed
+        assert disposed == candidates
+        assert path.read_bytes() == original_bytes
+        assert foreign_path.read_bytes() == foreign_bytes
+        for selected, expected in ((path, "original"), (foreign_path, "foreign")):
+            with closing(connect(selected.absolute().as_uri() + "?mode=ro", uri=True)) as connection:
+                assert connection.execute("SELECT value FROM probe").fetchone()[0] == expected
+    finally:
+        if runtime is not None:
+            await runtime.close()
+            runtime._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native unadopted fence creation race")
+async def test_first_fence_creation_refuses_new_unadopted_file_without_schema_writes(bootstrap, monkeypatch):
+    path = bootstrap.roots["data/trading-bot"] / "local" / "daily_lifecycle.db"
+    preparing = module.AzureSessionRuntime._prepare_fence
+    original = b"synthetic unadopted fence"
+
+    def inject_before_creation(runtime, selected):
+        path.write_bytes(original)
+        return preparing(runtime, selected)
+
+    monkeypatch.setattr(module.AzureSessionRuntime, "_prepare_fence", inject_before_creation)
+    with pytest.raises(LifecycleBlocked, match="unadopted existing daily fence"):
+        await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    assert path.read_bytes() == original
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native first fence parent authority")
+async def test_first_fence_refuses_restored_parent_candidate_before_file_creation(bootstrap, monkeypatch):
+    root = bootstrap.roots["data/trading-bot"]
+    parent = root / "local"
+    foreign, displaced = root / "foreign-local", root / "displaced-local"
+    opening = os.open
+
+    def substitute_parent(selected, flags, *args, **kwargs):
+        if selected != "local" or "dir_fd" not in kwargs:
+            return opening(selected, flags, *args, **kwargs)
+        foreign.mkdir()
+        parent.rename(displaced)
+        foreign.rename(parent)
+        try:
+            return opening(selected, flags, *args, **kwargs)
+        finally:
+            parent.rename(foreign)
+            displaced.rename(parent)
+
+    monkeypatch.setattr(os, "open", substitute_parent)
+    with pytest.raises(LifecycleBlocked, match="restricted persistent directory"):
+        await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    assert not (parent / "daily_lifecycle.db").exists()
+    assert not (foreign / "daily_lifecycle.db").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native first fence openat authority")
+async def test_actual_first_fence_creation_uses_retained_parent_during_restored_root_swap(bootstrap, monkeypatch):
+    root = bootstrap.roots["data/trading-bot"]
+    path = root / "local" / "daily_lifecycle.db"
+    foreign_root, displaced_root = root.with_name("foreign-create"), root.with_name("displaced-create")
+    shutil.copytree(root, foreign_root)
+    opening, created = os.open, []
+
+    def substitute_during_creation(selected, flags, *args, **kwargs):
+        if selected != path.name or "dir_fd" not in kwargs:
+            return opening(selected, flags, *args, **kwargs)
+        root.rename(displaced_root)
+        foreign_root.rename(root)
+        try:
+            descriptor = opening(selected, flags, *args, **kwargs)
+            created.append(os.fstat(descriptor))
+            return descriptor
+        finally:
+            root.rename(foreign_root)
+            displaced_root.rename(root)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", substitute_during_creation)
+        runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    try:
+        assert len(created) == 1 and not (foreign_root / "local" / path.name).exists()
+        assert (path.stat().st_dev, path.stat().st_ino) == (created[0].st_dev, created[0].st_ino)
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert runtime.fence.file_binding is runtime._store_bindings[path]
+        assert runtime.fence.file_binding.descriptor >= 0
+        await runtime.close()
+        runtime.fence.assert_connections_closed()
+        assert runtime.fence.retained_inventory()["tables"]["daily_lifecycle"]["row_count"] == 1
+        with pytest.raises(RuntimeError, match="terminally sealed"):
+            with runtime.fence.transaction():
+                pytest.fail("A sealed first fence cannot reopen a writer")
+    finally:
+        await runtime.close()
+        runtime._handles.close()
 
 
 @pytest.mark.asyncio
@@ -815,6 +987,87 @@ def retained_fence_phase(fixture):
         return connection.execute(
             "SELECT phase FROM daily_lifecycle WHERE session=?", (fixture.identity.session,),
         ).fetchone()[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", ["runtime", "guard", "registry", "path", "binding"])
+async def test_first_stop_retains_original_fence_before_any_sdk_or_publisher_cleanup(
+    fixture, monkeypatch, tmp_path, replacement,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.core.daily_lifecycle import DailyFence
+    from vibe.trading_bot.storage.sqlite_store import SQLiteConnectionRegistry
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    original = runtime.fence
+    fields = (original._connections, original.path, original.file_binding)
+    substitute = DailyFence(tmp_path / "foreign-fence.db")
+    try:
+        driver.request_shutdown()
+        if replacement == "runtime":
+            runtime.fence = substitute
+        elif replacement == "guard":
+            runtime.entry_guard.fence = substitute
+        elif replacement == "registry":
+            original._connections = SQLiteConnectionRegistry()
+        elif replacement == "path":
+            original.path = substitute.path
+        else:
+            original.file_binding = object()
+        with pytest.raises(RuntimeError, match="daily fence stop ownership changed"):
+            await driver.shutdown()
+        assert broker.ib.isConnected() and not transport.close_started.is_set()
+        assert not driver.remote_data_publisher._closing
+        assert driver._azure_broker_closure is None and not driver._registered_stores_closed
+        assert runtime._entry_close_requested and runtime.entry_guard._closed
+        with pytest.raises(RuntimeError, match="unverified"):
+            substitute.assert_connections_closed()
+    finally:
+        runtime.fence = runtime.entry_guard.fence = original
+        original._connections, original.path, original.file_binding = fields
+        await runtime.close()
+        await driver.remote_data_publisher.close(1)
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+        substitute.seal_and_close(1)
+
+
+@pytest.mark.asyncio
+async def test_retained_runtime_close_does_not_seal_replacement_fence_after_join(fixture, monkeypatch, tmp_path):
+    from vibe.trading_bot.core.daily_lifecycle import DailyFence
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+    original = runtime.fence
+    substitute = DailyFence(tmp_path / "foreign-fence.db")
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def close_reader():
+        entered.set()
+        await release.wait()
+
+    runtime.reader.close = close_reader
+    closing_runtime = asyncio.create_task(runtime.close())
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        runtime.fence = runtime.entry_guard.fence = substitute
+        release.set()
+        with pytest.raises(LifecycleBlocked, match="closure ownership changed"):
+            await closing_runtime
+        retained = runtime._close_task
+        runtime.fence = runtime.entry_guard.fence = original
+        with pytest.raises(LifecycleBlocked, match="closure ownership changed"):
+            await runtime.close()
+        assert runtime._close_task is retained
+        with pytest.raises(RuntimeError, match="unverified"):
+            substitute.assert_connections_closed()
+    finally:
+        release.set()
+        await asyncio.gather(closing_runtime, return_exceptions=True)
+        runtime.fence = runtime.entry_guard.fence = original
+        original.seal_and_close(1)
+        substitute.seal_and_close(1)
 
 
 @pytest.mark.asyncio

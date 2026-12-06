@@ -137,6 +137,7 @@ class _ApplicationStopOwner:
     strategy: Optional[ORBStrategy]
     cooldown: Optional["CooldownPhaseManager"]
     report_work: Optional[object]
+    fence: _StoreStopOwner
 
 
 def _iso_datetime(value: datetime | str) -> str:
@@ -4917,6 +4918,7 @@ class TradingOrchestrator:
         runtime = self.azure_runtime
         risk = self.portfolio_risk_manager
         snapshot = risk.snapshot if risk is not None else None
+        fence = getattr(runtime, "fence", None)
         return _ApplicationStopOwner(
             runtime, self._shared_ib_broker, self.exchange,
             getattr(runtime, "entry_guard", None),
@@ -4969,6 +4971,10 @@ class TradingOrchestrator:
             risk, snapshot, self._stop_snapshot_sha(snapshot), getattr(risk, "state_path", None),
             self.trade_executor, getattr(self.trade_executor, "order_manager", None), self.strategy,
             self.cooldown_manager, getattr(self.cooldown_manager, "_source_work", None),
+            _StoreStopOwner(
+                "daily_fence", fence, getattr(fence, "_connections", None),
+                getattr(fence, "path", None), getattr(fence, "file_binding", None),
+            ),
         )
 
     def request_shutdown(self) -> None:
@@ -5046,6 +5052,15 @@ class TradingOrchestrator:
             raise RuntimeError("Application stop ownership changed; reconciliation is required")
         if owner.runtime is None:
             return
+        fence = owner.fence
+        if (
+            getattr(owner.runtime, "fence", None) is not fence.store
+            or getattr(owner.guard, "fence", None) is not fence.store
+            or getattr(fence.store, "_connections", None) is not fence.connections
+            or getattr(fence.store, "path", None) != fence.path
+            or getattr(fence.store, "file_binding", None) is not fence.binding
+        ):
+            raise RuntimeError("Application daily fence stop ownership changed; reconciliation is required")
         if self.cooldown_manager is not owner.cooldown or (
             owner.cooldown is not None and (
                 getattr(owner.cooldown, "orchestrator", None) is not self

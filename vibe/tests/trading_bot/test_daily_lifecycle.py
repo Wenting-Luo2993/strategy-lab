@@ -874,3 +874,63 @@ def test_daily_fence_connect_window_replacement_rejects_valid_clone(tmp_path, mo
     assert fence._file_identity == bound
     with pytest.raises(sqlite3.ProgrammingError, match="closed"):
         opened[0].execute("SELECT 1")
+
+
+def test_daily_fence_disposes_held_native_cursor_and_seals_lexical_writers(tmp_path):
+    from contextlib import closing
+    import sqlite3
+
+    fence = DailyFence(tmp_path / "fence.db")
+    with closing(sqlite3.connect(fence.path)) as connection:
+        assert connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        connection.execute("CREATE TABLE probe(value INTEGER)")
+        connection.executemany("INSERT INTO probe VALUES (?)", [(1,), (2,), (3,)])
+        connection.commit()
+    with fence.transaction() as original:
+        held = original.execute("SELECT value FROM probe")
+        assert held.fetchone()[0] == 1
+    assert original._owner_closed
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        held.fetchone()
+    fence.seal_and_close(1)
+    fence.assert_connections_closed()
+    with closing(sqlite3.connect(fence.path)) as observer:
+        assert observer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0, 0, 0)
+        assert observer.execute("SELECT value FROM probe ORDER BY value").fetchall() == [(1,), (2,), (3,)]
+    assert fence.retained_inventory()["tables"]["probe"]["row_count"] == 3
+    with pytest.raises(RuntimeError, match="terminally sealed"):
+        with fence.transaction():
+            pytest.fail("Closed source evidence cannot reopen a fence writer")
+
+
+def test_daily_fence_refuses_foreign_thread_disposal_until_original_writer_joins(tmp_path):
+    import threading
+
+    fence = DailyFence(tmp_path / "fence.db")
+    started, release = threading.Event(), threading.Event()
+    failures = []
+
+    def writer():
+        try:
+            with fence.transaction() as connection:
+                connection.execute("CREATE TABLE probe(value INTEGER)")
+                connection.execute("INSERT INTO probe VALUES (1)")
+                started.set()
+                assert release.wait(2)
+        except BaseException as exc:
+            failures.append(exc)
+
+    worker = threading.Thread(target=writer)
+    worker.start()
+    try:
+        assert started.wait(2)
+        with pytest.raises(RuntimeError, match="thread-affine"):
+            fence.seal_and_close(1)
+        with pytest.raises(RuntimeError, match="unverified"):
+            fence.assert_connections_closed()
+    finally:
+        release.set()
+        worker.join(2)
+    assert not worker.is_alive() and not failures
+    fence.seal_and_close(1)
+    assert fence.retained_inventory()["tables"]["probe"]["row_count"] == 1
