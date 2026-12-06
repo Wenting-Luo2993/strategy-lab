@@ -7,13 +7,13 @@ import json
 import math
 import os
 import re
-import shutil
 import stat
 import subprocess
-import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -199,13 +199,18 @@ def verify_data_mount(root: Path, expected_uuid: str) -> None:
         if (
             not directory.is_dir() or directory.is_symlink()
             or directory.stat().st_uid != 1000
+            or stat.S_IMODE(directory.stat().st_mode) & 0o022
+            or directory.stat().st_dev != root.stat().st_dev
             or not directory.resolve().is_relative_to(root.resolve())
         ):
             raise RuntimeBlocked("Persistent runtime directory/UID prerequisite failed")
 
 
-def fsync_directory(directory: Path) -> None:
-    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+def fsync_directory(directory: Path, descriptor: int | None = None) -> None:
+    if descriptor is not None:
+        os.fsync(descriptor)
+        return
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         os.fsync(descriptor)
     finally:
@@ -220,12 +225,31 @@ def verify_deploy_links(deploy: Path, data_root: Path) -> None:
 
 
 def read_reviewed_manifest(path: Path) -> dict:
-    if (
-        not path.is_absolute() or path.is_symlink() or not path.is_file()
-        or path.stat().st_uid != 0 or stat.S_IMODE(path.stat().st_mode) & 0o022
-    ):
-        raise RuntimeBlocked("Credential version manifest must be root-owned and not writable by deployment users")
-    return strict_json(path.read_text(encoding="utf-8"))
+    if not path.is_absolute() or path.resolve() != path.absolute():
+        raise RuntimeBlocked("Unaliased reviewed credential manifest required")
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as stream:
+        metadata = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
+            or metadata.st_uid != 0 or stat.S_IMODE(metadata.st_mode) & 0o022
+            or metadata.st_size > 131072
+        ):
+            raise RuntimeBlocked("Bounded regular root-owned reviewed credential manifest required")
+        raw = stream.read(131073)
+        finished = os.fstat(stream.fileno())
+        current = path.lstat()
+        if (
+            len(raw) > 131072
+            or (current.st_dev, current.st_ino) != (metadata.st_dev, metadata.st_ino)
+            or current.st_nlink != 1 or current.st_uid != 0
+            or stat.S_IMODE(current.st_mode) & 0o022
+            or path.resolve() != path.absolute()
+            or (finished.st_size, finished.st_mtime_ns, finished.st_ctime_ns)
+            != (metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns)
+        ):
+            raise RuntimeBlocked("Reviewed credential manifest changed during readback")
+    return strict_json(raw.decode("utf-8"))
 
 
 def env_line(key: str, value: str) -> str:
@@ -265,19 +289,89 @@ def hydrate(
         raise RuntimeBlocked("Azure secrets must use the reviewed runtime symlink layout")
     if not link.resolve().is_relative_to(generations.resolve()):
         raise RuntimeBlocked("Secrets symlink is outside the approved runtime directory")
-    values = fetch(manifest, now)
-    if set(values) != set(SECRET_TARGETS):
-        raise RuntimeBlocked("Partial credential retrieval blocks startup")
-    for value in values.values():
-        validate_value(value)
-    generations.mkdir(mode=0o700, exist_ok=True)
-    if generations.is_symlink() or stat.S_IMODE(generations.stat().st_mode) != 0o700:
-        raise RuntimeBlocked("Credential directory must be owner-only")
-    staging = Path(tempfile.mkdtemp(prefix="generation-", dir=generations))
-    committed = False
-    temporary_link = deploy / ".secrets-next"
-    owns_temporary_link = False
-    try:
+    import fcntl
+
+    with ExitStack() as handles:
+        def directory(name, parent=None):
+            descriptor = os.open(
+                name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent,
+            )
+            handles.callback(os.close, descriptor)
+            if parent is not None and os.fstat(descriptor).st_dev != os.fstat(parent).st_dev:
+                raise RuntimeBlocked("Runtime directory is on a different filesystem")
+            return descriptor
+
+        root_fd, deploy_fd = directory(data_root), directory(deploy)
+        runtime_fd = directory("runtime", root_fd)
+        bound_lock = None
+        # Retain the symlink inode so unlink/recreate cannot reuse its identity.
+        original_link_fd = os.open("secrets", os.O_PATH | os.O_NOFOLLOW, dir_fd=deploy_fd)
+        handles.callback(os.close, original_link_fd)
+        original_link = os.fstat(original_link_fd)
+        if not stat.S_ISLNK(original_link.st_mode):
+            raise RuntimeBlocked("Active credentials must remain a symlink")
+
+        def verify_current_paths(expected_link=original_link):
+            mount_check(data_root, expected_uuid)
+            layout_check(deploy, data_root)
+            for path, descriptor in (
+                (data_root, root_fd), (deploy, deploy_fd),
+                (data_root / "runtime", runtime_fd),
+            ):
+                actual, opened = path.lstat(), os.fstat(descriptor)
+                if (actual.st_dev, actual.st_ino) != (opened.st_dev, opened.st_ino):
+                    raise RuntimeBlocked("Verified hydration directory changed identity")
+            active = os.stat("secrets", dir_fd=deploy_fd, follow_symlinks=False)
+            if (active.st_dev, active.st_ino) != (expected_link.st_dev, expected_link.st_ino):
+                raise RuntimeBlocked("Active credential generation changed concurrently")
+            if not link.resolve().is_relative_to(generations.resolve()):
+                raise RuntimeBlocked("Secrets symlink is outside the approved runtime directory")
+            if bound_lock is not None:
+                active_lock = os.stat(".hydration.lock", dir_fd=runtime_fd, follow_symlinks=False)
+                if (
+                    (active_lock.st_dev, active_lock.st_ino) != bound_lock
+                    or os.fstat(lock_fd).st_nlink != 1
+                ):
+                    raise RuntimeBlocked("Hydration lock changed identity")
+
+        verify_current_paths()
+        lock_fd = os.open(
+            ".hydration.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+            0o600, dir_fd=runtime_fd,
+        )
+        handles.callback(os.close, lock_fd)
+        lock_info = os.fstat(lock_fd)
+        if (
+            not stat.S_ISREG(lock_info.st_mode) or lock_info.st_nlink != 1
+            or stat.S_IMODE(lock_info.st_mode) != 0o600
+        ):
+            raise RuntimeBlocked("Restricted hydration lock required")
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeBlocked("Concurrent credential hydration blocks startup") from None
+        bound_lock = (lock_info.st_dev, lock_info.st_ino)
+        values = fetch(manifest, now)
+        if set(values) != set(SECRET_TARGETS):
+            raise RuntimeBlocked("Partial credential retrieval blocks startup")
+        for value in values.values():
+            validate_value(value)
+        verify_current_paths()
+        try:
+            os.mkdir("credentials", mode=0o700, dir_fd=runtime_fd)
+        except FileExistsError:
+            pass
+        else:
+            fsync_directory(data_root / "runtime", runtime_fd)
+        generations_fd = directory("credentials", runtime_fd)
+        if stat.S_IMODE(os.fstat(generations_fd).st_mode) != 0o700:
+            raise RuntimeBlocked("Credential directory must be owner-only")
+        generation_name = f"generation-{uuid.uuid4().hex}"
+        os.mkdir(generation_name, mode=0o700, dir_fd=generations_fd)
+        staging = generations / generation_name
+        staging_fd = directory(generation_name, generations_fd)
+        committed, owns_temporary_link = False, False
+        created_files = []
         contents = {"trading-bot.env": "", "ib-gateway.env": "", "tws_password": ""}
         for name, (filename, key) in SECRET_TARGETS.items():
             value = values[name]
@@ -286,29 +380,53 @@ def hydrate(
             )
         for key, value in manifest["config"].items():
             contents["trading-bot.env"] += env_line(key, value)
-        for filename, content in contents.items():
-            path = staging / filename
-            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400 if filename == "tws_password" else 0o600)
-            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
-                os.fchmod(stream.fileno(), 0o400 if filename == "tws_password" else 0o600)
-                stream.write(content)
-                stream.flush()
-                os.fsync(stream.fileno())
-        fsync_directory(staging)
-        fsync_directory(generations)
-        if temporary_link.exists() or temporary_link.is_symlink():
-            raise RuntimeBlocked("Concurrent or interrupted credential promotion requires review")
-        temporary_link.symlink_to(staging, target_is_directory=True)
-        owns_temporary_link = True
-        os.replace(temporary_link, link)
-        committed = True
-        fsync_directory(deploy)
-        return staging
-    finally:
-        if not committed:
-            if owns_temporary_link and temporary_link.is_symlink():
-                temporary_link.unlink()
-            shutil.rmtree(staging)
+        try:
+            for filename, content in contents.items():
+                mode = 0o400 if filename == "tws_password" else 0o600
+                descriptor = os.open(
+                    filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    mode, dir_fd=staging_fd,
+                )
+                created_files.append(filename)
+                with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
+                    os.fchmod(stream.fileno(), mode)
+                    stream.write(content)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            fsync_directory(staging, staging_fd)
+            fsync_directory(generations, generations_fd)
+            verify_current_paths()
+            current = generations.lstat()
+            opened = os.fstat(generations_fd)
+            if (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino):
+                raise RuntimeBlocked("Credential directory changed before promotion")
+            try:
+                os.stat(".secrets-next", dir_fd=deploy_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise RuntimeBlocked("Concurrent or interrupted credential promotion requires review")
+            os.symlink(staging, ".secrets-next", target_is_directory=True, dir_fd=deploy_fd)
+            owns_temporary_link = True
+            next_link_fd = os.open(".secrets-next", os.O_PATH | os.O_NOFOLLOW, dir_fd=deploy_fd)
+            handles.callback(os.close, next_link_fd)
+            next_link = os.fstat(next_link_fd)
+            os.replace(".secrets-next", "secrets", src_dir_fd=deploy_fd, dst_dir_fd=deploy_fd)
+            committed = True
+            verify_current_paths(next_link)
+            actual, opened = staging.lstat(), os.fstat(staging_fd)
+            if (actual.st_dev, actual.st_ino) != (opened.st_dev, opened.st_ino):
+                raise RuntimeBlocked("Promoted credential generation changed identity")
+            fsync_directory(deploy, deploy_fd)
+            verify_current_paths(next_link)
+            return staging
+        finally:
+            if not committed:
+                if owns_temporary_link:
+                    os.unlink(".secrets-next", dir_fd=deploy_fd)
+                for filename in created_files:
+                    os.unlink(filename, dir_fd=staging_fd)
+                os.rmdir(generation_name, dir_fd=generations_fd)
 
 
 def main() -> int:

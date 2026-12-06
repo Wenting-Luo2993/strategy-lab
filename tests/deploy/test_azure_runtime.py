@@ -270,18 +270,18 @@ def test_failed_file_promotion_never_returns_startup_success(manifest, runtime_l
         descriptors.append(descriptor)
         raise OSError("Synthetic permission failure")
 
-    def fail_replace(*args):
+    def fail_replace(*args, **kwargs):
         raise OSError("Synthetic promotion failure")
 
     fsync = runtime.fsync_directory
 
-    def fail_fsync(directory):
+    def fail_fsync(directory, descriptor=None):
         if (
             stage == "staging_fsync" and directory.parent == generations
             or stage == "promoted_fsync" and directory == deploy
         ):
             raise OSError("Synthetic durability failure")
-        fsync(directory)
+        fsync(directory, descriptor)
 
     if stage == "chmod":
         monkeypatch.setattr(runtime.os, "fchmod", fail_chmod)
@@ -305,3 +305,288 @@ def test_failed_file_promotion_never_returns_startup_success(manifest, runtime_l
     for descriptor in descriptors:
         with pytest.raises(OSError):
             os.fstat(descriptor)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native anchored directory and promotion contract")
+@pytest.mark.parametrize("phase", ["fetch", "write", "promote", "final_fsync"])
+def test_changed_disk_path_never_writes_or_cleans_shadow_files(
+    manifest, runtime_layout, monkeypatch, phase,
+):
+    deploy, root, generations, old, link = runtime_layout
+    saved = root.with_name("original-disk")
+    original_link_inode = link.lstat().st_ino
+    shadows = []
+
+    def replace_disk_path():
+        root.rename(saved)
+        for relative in ("data", "logs", "state", "runtime/credentials/old"):
+            (root / relative).mkdir(parents=True, exist_ok=True)
+        original_generations = saved / "runtime" / "credentials"
+        for generation in original_generations.iterdir():
+            shadow = root / "runtime" / "credentials" / generation.name
+            shadow.mkdir(exist_ok=True)
+            for filename in ("trading-bot.env", "ib-gateway.env", "tws_password"):
+                target = shadow / filename
+                target.write_text("untouched-shadow-synthetic")
+                shadows.append(target)
+
+    def fetch(*args):
+        if phase == "fetch":
+            replace_disk_path()
+        return {key: "new-synthetic" for key in runtime.SECRET_TARGETS}
+
+    chmod, replace, fsync = runtime.os.fchmod, runtime.os.replace, runtime.fsync_directory
+    switched = False
+
+    def change_on_write(descriptor, mode):
+        nonlocal switched
+        if not switched:
+            replace_disk_path()
+            switched = True
+        chmod(descriptor, mode)
+
+    def change_on_promotion(*args, **kwargs):
+        replace(*args, **kwargs)
+        replace_disk_path()
+
+    def change_on_final_fsync(directory, descriptor=None):
+        fsync(directory, descriptor)
+        if directory == deploy:
+            replace_disk_path()
+
+    if phase == "write":
+        monkeypatch.setattr(runtime.os, "fchmod", change_on_write)
+    elif phase == "promote":
+        monkeypatch.setattr(runtime.os, "replace", change_on_promotion)
+    elif phase == "final_fsync":
+        monkeypatch.setattr(runtime, "fsync_directory", change_on_final_fsync)
+    with pytest.raises(runtime.RuntimeBlocked, match="changed identity"):
+        runtime.hydrate(
+            manifest, deploy, root, "uuid", fetch=fetch, mount_check=lambda *a: None,
+        )
+    assert all(path.read_text() == "untouched-shadow-synthetic" for path in shadows)
+    original_generations = saved / "runtime" / "credentials"
+    assert (original_generations / "old" / "tws_password").read_text() == "old-synthetic"
+    if phase in {"fetch", "write"}:
+        assert link.lstat().st_ino == original_link_inode
+        assert [path.name for path in original_generations.iterdir()] == ["old"]
+    else:
+        assert link.lstat().st_ino != original_link_inode
+        promoted = [path for path in original_generations.iterdir() if path.name != "old"]
+        assert len(promoted) == 1
+        assert (promoted[0] / "tws_password").read_text() == "new-synthetic"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native file-description locking contract")
+@pytest.mark.parametrize("fault", ["overlap", "replaced_lock", "changed_secrets"])
+def test_hydration_lock_and_original_generation_are_not_rebindable(
+    manifest, runtime_layout, fault,
+):
+    deploy, root, generations, old, link = runtime_layout
+    fetched = []
+
+    def fetch(*args):
+        if fault == "overlap":
+            with pytest.raises(runtime.RuntimeBlocked, match="Concurrent credential hydration"):
+                runtime.hydrate(
+                    manifest, deploy, root, "uuid", mount_check=lambda *a: None,
+                    fetch=lambda *a: fetched.append(True),
+                )
+        elif fault == "replaced_lock":
+            lock = root / "runtime" / ".hydration.lock"
+            lock.unlink()
+            lock.write_text("")
+            lock.chmod(0o600)
+        else:
+            replacement = generations / "other"
+            replacement.mkdir()
+            link.unlink()
+            link.symlink_to(replacement)
+        return {key: "new-synthetic" for key in runtime.SECRET_TARGETS}
+
+    if fault == "overlap":
+        current = runtime.hydrate(
+            manifest, deploy, root, "uuid", fetch=fetch, mount_check=lambda *a: None,
+        )
+        assert link.resolve() == current
+        assert not fetched
+    else:
+        with pytest.raises(runtime.RuntimeBlocked, match="changed (identity|concurrently)"):
+            runtime.hydrate(
+                manifest, deploy, root, "uuid", fetch=fetch, mount_check=lambda *a: None,
+            )
+        assert not any(path.name.startswith("generation-") for path in generations.iterdir())
+    assert (old / "tws_password").read_text() == "old-synthetic"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native first-generation directory fsync contract")
+def test_initial_directory_fsync_failure_cannot_be_swallowed(manifest, runtime_layout, monkeypatch):
+    deploy, root, generations, old, link = runtime_layout
+    (old / "tws_password").unlink()
+    old.rmdir()
+    generations.rmdir()
+    fsync = runtime.fsync_directory
+
+    def fail_initial_fsync(directory, descriptor=None):
+        if directory == root / "runtime":
+            raise FileExistsError("Synthetic directory fsync failure")
+        fsync(directory, descriptor)
+
+    monkeypatch.setattr(runtime, "fsync_directory", fail_initial_fsync)
+    with pytest.raises(FileExistsError, match="fsync failure"):
+        runtime.hydrate(
+            manifest, deploy, root, "uuid", mount_check=lambda *a: None,
+            fetch=lambda *a: {key: "new-synthetic" for key in runtime.SECRET_TARGETS},
+        )
+    assert link.is_symlink() and not link.exists()
+    assert list(generations.iterdir()) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native directory descriptor metadata contract")
+def test_nested_runtime_filesystem_is_rejected_before_retrieval(manifest, runtime_layout, monkeypatch):
+    deploy, root, generations, old, link = runtime_layout
+    runtime_inode = (root / "runtime").stat().st_ino
+    fstat = runtime.os.fstat
+    fetched = []
+
+    def different_device(descriptor):
+        actual = fstat(descriptor)
+        if actual.st_ino == runtime_inode:
+            return SimpleNamespace(st_dev=actual.st_dev + 1)
+        return actual
+
+    monkeypatch.setattr(runtime.os, "fstat", different_device)
+    with pytest.raises(runtime.RuntimeBlocked, match="different filesystem"):
+        runtime.hydrate(
+            manifest, deploy, root, "uuid", mount_check=lambda *a: None,
+            fetch=lambda *a: fetched.append(True),
+        )
+    assert not fetched
+    assert link.resolve() == old
+    assert not (root / "runtime" / ".hydration.lock").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native mount directory metadata contract")
+@pytest.mark.parametrize("fault", ["writable", "different_device"])
+def test_verified_mount_rejects_unsafe_runtime_directory_metadata(tmp_path, monkeypatch, fault):
+    root = tmp_path / "disk"
+    for relative in ("data/trading-bot", "logs/trading-bot", "state/tws_settings", "runtime"):
+        (root / relative).mkdir(parents=True)
+    if fault == "writable":
+        (root / "runtime").chmod(0o777)
+    path_stat = Path.stat
+
+    def reviewed_uid(path, *args, **kwargs):
+        actual = path_stat(path, *args, **kwargs)
+        metadata = SimpleNamespace(**{
+            field: getattr(actual, field) for field in dir(actual) if field.startswith("st_")
+        })
+        metadata.st_uid = 1000
+        if fault == "different_device" and path == root / "runtime":
+            metadata.st_dev += 1
+        return metadata
+
+    monkeypatch.setattr(Path, "stat", reviewed_uid)
+    monkeypatch.setattr(
+        runtime.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="uuid"),
+    )
+    with pytest.raises(runtime.RuntimeBlocked, match="directory/UID prerequisite"):
+        runtime.verify_data_mount(root, "uuid")
+
+
+@pytest.fixture
+def synthetic_root_metadata(monkeypatch):
+    """Simulate root ownership, retaining actual native identity/mode/timestamps."""
+    fstat, lstat = runtime.os.fstat, Path.lstat
+    fields = (
+        "st_dev", "st_ino", "st_uid", "st_nlink", "st_mode", "st_size",
+        "st_mtime_ns", "st_ctime_ns",
+    )
+
+    def owned(actual):
+        metadata = {field: getattr(actual, field) for field in fields}
+        metadata["st_uid"] = 0
+        return SimpleNamespace(**metadata)
+
+    monkeypatch.setattr(runtime.os, "fstat", lambda descriptor: owned(fstat(descriptor)))
+    monkeypatch.setattr(Path, "lstat", lambda path, *a, **k: owned(lstat(path, *a, **k)))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native no-follow bounded manifest descriptor contract")
+@pytest.mark.parametrize("fault", [
+    "valid", "oversize", "writable", "wrong_owner", "hardlink", "fifo", "replaced", "inplace",
+])
+def test_reviewed_manifest_bound_descriptor_and_metadata(
+    tmp_path, monkeypatch, synthetic_root_metadata, fault,
+):
+    path = tmp_path / "manifest.json"
+    path.write_text('{"schema":1}')
+    if fault == "oversize":
+        path.write_bytes(b" " * 131073)
+    elif fault == "writable":
+        path.chmod(0o666)
+    elif fault == "wrong_owner":
+        fstat = runtime.os.fstat
+
+        def wrong_owner(descriptor):
+            actual = fstat(descriptor)
+            actual.st_uid = 9876
+            return actual
+
+        monkeypatch.setattr(runtime.os, "fstat", wrong_owner)
+    elif fault == "hardlink":
+        os.link(path, tmp_path / "alias")
+    elif fault == "fifo":
+        path.unlink()
+        os.mkfifo(path)
+    elif fault == "replaced":
+        fdopen = runtime.os.fdopen
+
+        def mutate_after_open(descriptor, *args, **kwargs):
+            path.rename(tmp_path / "original.json")
+            path.write_text('{"schema":2}')
+            return fdopen(descriptor, *args, **kwargs)
+
+        monkeypatch.setattr(runtime.os, "fdopen", mutate_after_open)
+    elif fault == "inplace":
+        fstat = runtime.os.fstat
+        changed = False
+
+        def mutate_after_initial_metadata(descriptor):
+            nonlocal changed
+            actual = fstat(descriptor)
+            if not changed:
+                path.write_text('{"schema":12345}')
+                changed = True
+            return actual
+
+        monkeypatch.setattr(runtime.os, "fstat", mutate_after_initial_metadata)
+    if fault == "valid":
+        assert runtime.read_reviewed_manifest(path) == {"schema": 1}
+    else:
+        with pytest.raises(runtime.RuntimeBlocked):
+            runtime.read_reviewed_manifest(path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native manifest open-window symlink rejection")
+def test_reviewed_manifest_rejects_symlink_inserted_inside_open_window(tmp_path, monkeypatch):
+    path = tmp_path / "manifest.json"
+    path.write_text('{"schema":1}')
+    target = tmp_path / "synthetic-unreviewed.json"
+    target.write_text('{"schema":2}')
+    open_file = runtime.os.open
+    descriptors = []
+
+    def replace_inside_open(name, flags, *args, **kwargs):
+        if Path(name) == path:
+            path.unlink()
+            path.symlink_to(target)
+        descriptor = open_file(name, flags, *args, **kwargs)
+        descriptors.append(descriptor)
+        return descriptor
+
+    monkeypatch.setattr(runtime.os, "open", replace_inside_open)
+    with pytest.raises(OSError):
+        runtime.read_reviewed_manifest(path)
+    assert not descriptors
+    assert target.read_text() == '{"schema":2}'

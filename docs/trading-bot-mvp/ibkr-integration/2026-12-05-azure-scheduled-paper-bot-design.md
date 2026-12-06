@@ -922,6 +922,40 @@ native Linux guardrails pass 199 checks without skips at
 including the valid-clone second-thread connect-window regression. No source, broker or cloud
 operation occurred; mount/adoption and the full safe-stop/controller remain open.
 
+**Anchored credential preparation (offline only).** The previous path-based
+hydrator could re-resolve its data/runtime paths after a long retrieval and
+write or recursively clean a replacement directory. It now retains opened
+data/runtime/deployment directories, writes/fsyncs through their descriptors,
+and removes only the files and directory created by that attempt. Mount/layout
+and directory identity are rechecked before retrieval, after retrieval, before
+promotion and after promotion/fsync. Nested runtime filesystems are refused.
+A nonblocking file-description lock prevents overlapping hydrations and its
+identity cannot be rebound. Retained original/new symlink descriptors prevent
+unlink/recreate inode reuse from hiding a concurrent generation change.
+A failed post-promotion check leaves the new generation intact for operator
+review, returns failure and never selects an older credential fallback.
+
+The reviewed manifest is read through one bounded no-follow descriptor with
+root ownership, nonwritable-to-deployment-user mode, single-link, identity and
+modification checks; FIFOs, oversized files and open-window substitutions fail.
+Focused native WSL tests use synthetic values and native rename/shadow, lock,
+symlink and file-descriptor operations, not actual Azure mounts or Key Vault.
+The focused native run passed 67 tests, explicitly deselecting eight unchanged
+Compose-parser cases: WSL exposes a Docker Desktop stub without integration,
+which caused those eight cases to fail in the initial WSL run. They pass in the
+Windows deployment scope (179 passes/40 native-IO skips); exact-revision Linux
+guardrails remain required for the complete native suite. One isolated-WSL
+warning concerns an unavailable asyncio pytest plugin, unused by these
+synchronous hydration tests. Test dependencies are session-isolated; no WSL
+system packages or Docker settings changed.
+
+This hardens credential preparation only. Explicit pre-store runtime selection,
+actual boot/release/image/config/calendar/adoption checks, all writer/readback
+drain, consistent backups, ordered stop/receipts and controller remain unfinished.
+No secret import, broker/source operation, main promotion, deployment, Azure
+resource creation or arming occurred. CAD observed-total admission and full
+cash/FX replay acceptance remain separate unresolved gates.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -970,7 +1004,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Latest correction: 703 affected passes/20 Windows native-IO skips; Linux 199 passes/no skips at 2e6209c. First inode binding is preserved across the native connect window; off-loop journal readback retains actual completed broker-response availability, rechecks queued events/generation/age, and cannot publish late or overlap after cancellation. Admission consumes actual structured warmup, durable E0/risk blockers and owning broker/current WAL-aware journal evidence; verified hashes survive fencing. Prior correction evidence remains in the document. SOFTWARE_USD normalizes observed whole CAD totals with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without bypass. Inherited working entries require fresh all-client reconciliation/approved cutover; guards do not cancel them. CAD cash/FX replay has no waiver. Mount/adoption, consistent snapshots/Gateway classification, harness, publication proof, off-loop fence/drain integration, ordered stop/receipts and controller remain unfinished. No resources, upload or deployment; logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Anchored hydration has 67 native WSL passes/8 explicitly deselected unchanged Compose cases; Windows deploy scope 179 passes/40 native-IO skips. Complete exact-revision Linux guardrails remain required. Bounded no-follow root manifest reads, retained directory/symlink descriptors and local locking prevent changed paths, concurrent generations and inode reuse from rebinding credential preparation; cleanup never follows OS shadows. Prior journal correction: 703 affected passes/20 Windows native-IO skips; Linux 199 passes/no skips at 2e6209c. First inode binding survives the connect window; off-loop journal readback preserves response availability, rechecks events/generation/age and cannot publish late or overlap after cancellation. Admission consumes structured warmup, durable E0/risk blockers and owning broker/current WAL-aware journal evidence; audit hashes survive fencing. SOFTWARE_USD normalizes observed whole CAD totals with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without bypass. Inherited working entries require fresh all-client reconciliation/approved cutover; guards do not cancel them. CAD cash/FX replay has no waiver. Actual mount/boot/adoption/runtime selection, consistent snapshots/Gateway classification, harness, publication proof, off-loop fence/drain, ordered stop/receipts and controller remain unfinished. No resources, upload or deployment; logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

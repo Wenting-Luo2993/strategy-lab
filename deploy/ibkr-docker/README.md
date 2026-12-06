@@ -50,13 +50,28 @@ It requires Linux UID 1000, the exact filesystem UUID and existing UID-1000 data
 directories, a reviewed secrets symlink into the persistent runtime directory,
 and every explicitly approved secret version. It rejects partial/disabled/expired
 retrieval, redirects, extra configuration keys and mixed persistence endpoints.
-Account-wide USD, the five dashboard symbols, existing timeframes/metrics table
+The independently reviewed broker base currency is preserved; SOFTWARE_USD
+valuation and its unresolved CAD admission/replay gates are described in the
+canonical design. The five dashboard symbols, existing timeframes/metrics table
 and remote publication remain fixed; invalid flags or unbounded account-data
 timeouts are rejected rather than silently accepted.
 One atomic symlink promotion publishes a complete `600`/`400` generation;
 credential generations are excluded from recovery archives and are never
 authoritative. No operator should run it against real credentials before the
 separate secret-import/bootstrap approval and complete lifecycle integration.
+
+Reviewed manifests use bounded, no-follow descriptor reads with root ownership,
+mode, hard-link, identity and modification checks. Hydration retains data/runtime/
+deployment directory descriptors, uses a nonblocking local lock, and checks the
+mount/layout before retrieval, after retrieval and around promotion/fsync.
+Credential writes and failure cleanup stay anchored to the original data disk;
+no recursive cleanup can follow a replacement path into an OS-disk shadow.
+Held symlink descriptors prevent unlink/recreate inode reuse from silently
+rebinding the active generation. Nested runtime filesystems, changed mounts,
+replaced locks and concurrent generation changes block startup. A failure after
+promotion preserves the new generation for review and does not authorize start
+or fall back to older credentials. These are host-preparation checks, not boot,
+adoption, cloud ownership, shutdown or complete-session evidence.
 
 The Azure-only Compose overlay disables automatic container restarts, including
 unexpected guest/daemon reboot recovery. It is not selected by the current harness
