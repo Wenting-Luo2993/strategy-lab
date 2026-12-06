@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import hashlib
 import logging
 import io
 import os
@@ -30,6 +31,7 @@ from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEng
 from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublisher
 from vibe.common.indicators.engine import IncrementalIndicatorEngine, IndicatorState
 from vibe.trading_bot.core import owned_indicator_state as indicator_module
+from vibe.trading_bot.core import durable_files
 from vibe.trading_bot.core.owned_logging import OwnedLoggingSource, OwnedRotatingFileHandler
 from vibe.trading_bot.core import owned_logging as logging_module
 
@@ -555,14 +557,14 @@ async def test_recovered_indicator_first_io_refuses_changed_missing_or_unadopted
     displaced = tmp_path / "original-indicator.pkl"
     if change == "unadopted":
         key, path = "foreign", fixture.directory / "foreign.pkl"
-        indicator_module.atomic_write_durable(path, pickle.dumps(fixture.state))
+        durable_files.atomic_write_durable(path, pickle.dumps(fixture.state))
     else:
         path.rename(displaced)
         if change != "missing":
             raw = original if change == "identical" else pickle.dumps(
                 IndicatorState("ema", {"length": 3}, "QQQ", "5m"),
             )
-            indicator_module.atomic_write_durable(path, raw)
+            durable_files.atomic_write_durable(path, raw)
     history = {item: item.read_bytes() for item in tmp_path.rglob("*") if item.is_file()}
     with pytest.raises(RuntimeError, match="failed"):
         source.load(key) if operation == "load" else source.save(key, fixture.state)
@@ -607,13 +609,295 @@ async def test_recovered_indicator_first_read_updates_and_new_seeds_keep_borrowe
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native recovered indicator complete IO guards")
+async def test_indicator_inventory_retains_initial_and_written_files_without_decoding_unknowns(
+    recovered_indicator_source, monkeypatch,
+):
+    fixture = recovered_indicator_source
+    source = fixture.source
+    source.save("new_seed", fixture.state)
+    unknown = fixture.directory / "unknown.pkl"
+    unknown.write_bytes(b"synthetic undecodable retained history")
+    fifo = fixture.directory / "unknown.fifo"
+    os.mkfifo(fifo)
+    actual_read, read_names = indicator_module.read_regular_file_evidence, []
+
+    def read(path, **kwargs):
+        read_names.append(path.name)
+        return actual_read(path, **kwargs)
+
+    monkeypatch.setattr(indicator_module, "read_regular_file_evidence", read)
+    await source.close(1)
+    inventory = source.retained_file_inventory()
+    assert inventory["provenance"] == "native_bound"
+    assert inventory["source_coverage"] == inventory["projection"] == "unverified"
+    assert sorted(read_names) == ["new_seed.pkl", "retained.pkl"]
+    for name in read_names:
+        raw = (fixture.directory / name).read_bytes()
+        assert inventory["files"][name] == {
+            "publication_role": "local_only", "size_bytes": len(raw),
+            "content_sha256": hashlib.sha256(raw).hexdigest(), "projection": "unverified",
+        }
+    for name in ("unknown.pkl", "unknown.fifo"):
+        assert inventory["files"][name]["publication_role"] == "unsupported_unverified"
+        assert inventory["files"][name]["content_sha256"] is None
+    inventory["files"].clear()
+    assert len(source.retained_file_inventory()["files"]) == 4
+    assert "retained" not in source._verified_keys
+    for descriptor in (source._authority[0], source._authority[2]):
+        with pytest.raises(OSError) as closed:
+            os.fstat(descriptor)
+        assert closed.value.errno == errno.EBADF
+    assert os.fstat(fixture.recovery.parent.parent_descriptor)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native retained indicator inventory provenance")
+@pytest.mark.parametrize("change", ["identical", "different", "missing", "same_inode"])
+async def test_indicator_inventory_refuses_changed_owned_io_and_keeps_failure_after_restoration(
+    recovered_indicator_source, tmp_path, change,
+):
+    fixture = recovered_indicator_source
+    source = fixture.source
+    source.save("retained", fixture.state)
+    raw = fixture.path.read_bytes()
+    displaced = tmp_path / "owned-indicator.pkl"
+    if change == "same_inode":
+        with fixture.path.open("r+b") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        row = fixture.path.stat()
+        os.utime(fixture.path, ns=(row.st_atime_ns, row.st_mtime_ns + 1000000))
+    else:
+        fixture.path.rename(displaced)
+        if change != "missing":
+            durable_files.atomic_write_durable(
+                fixture.path, raw if change == "identical" else b"foreign retained candidate",
+            )
+    history = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    with pytest.raises(RuntimeError, match="source failed"):
+        await source.close(1)
+    assert source._file_inventory is None and source._work_owner._failed and not source._handles_closed
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == history
+    for offset in (0, 2):
+        row = os.fstat(source._authority[offset])
+        assert (row.st_dev, row.st_ino) == source._authority[offset + 1]
+    if change != "same_inode":
+        if fixture.path.exists():
+            fixture.path.rename(tmp_path / "foreign-indicator.pkl")
+        displaced.rename(fixture.path)
+    with pytest.raises(RuntimeError, match="source failed"):
+        await source.close(1)
+    with pytest.raises(RuntimeError, match="unverified"):
+        source.retained_file_inventory()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native indicator inventory candidate readback")
+async def test_indicator_inventory_rechecks_earlier_candidate_after_later_actual_read(
+    recovered_indicator_source, monkeypatch,
+):
+    fixture = recovered_indicator_source
+    source = fixture.source
+    source.save("a_seed", fixture.state)
+    earlier = fixture.directory / "a_seed.pkl"
+    actual_read = indicator_module.read_regular_file_evidence
+
+    def read(path, **kwargs):
+        evidence = actual_read(path, **kwargs)
+        if path == fixture.path:
+            with earlier.open("r+b") as handle:
+                handle.write(b"late mutation")
+                handle.flush()
+                os.fsync(handle.fileno())
+            row = earlier.stat()
+            os.utime(earlier, ns=(row.st_atime_ns, row.st_mtime_ns + 1000000))
+        return evidence
+
+    monkeypatch.setattr(indicator_module, "read_regular_file_evidence", read)
+    with pytest.raises(RuntimeError, match="source failed"):
+        await source.close(1)
+    assert source._file_inventory is None and not source._handles_closed
+    assert earlier.read_bytes().startswith(b"late mutation")
+    assert os.fstat(source._authority[0]) and os.fstat(source._authority[2])
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native retained indicator inventory worker")
+@pytest.mark.parametrize("interruption", ["timeout", "cancel"])
+async def test_indicator_inventory_original_worker_survives_interrupted_join_without_disposal(
+    recovered_indicator_source, monkeypatch, interruption,
+):
+    source = recovered_indicator_source.source
+    entered, release = threading.Event(), threading.Event()
+    actual_read, reads = indicator_module.read_regular_file_evidence, []
+
+    def read(path, **kwargs):
+        evidence = actual_read(path, **kwargs)
+        reads.append(path.name)
+        entered.set()
+        if not release.wait(3):
+            raise RuntimeError("Original inventory read was not released")
+        return evidence
+
+    monkeypatch.setattr(indicator_module, "read_regular_file_evidence", read)
+    caller = asyncio.create_task(source.close(.2 if interruption == "timeout" else 1))
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        original_task = source._inventory_task
+        original_join = source._work_owner._close_task
+        assert original_task is not None and original_join is not None
+        if interruption == "cancel":
+            caller.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await caller
+        else:
+            with pytest.raises(RuntimeError, match="did not join"):
+                await caller
+        assert not original_task.done() and not original_join.done()
+        assert source._work_owner._threads and not source._handles_closed and source._calls == 1
+        assert os.fstat(source._authority[0]) and os.fstat(source._authority[2])
+        assert not source._work_owner._failed
+        with pytest.raises(RuntimeError, match="sealed"):
+            source.save("forbidden_seed", recovered_indicator_source.state)
+        release.set()
+        await source.close(1)
+        assert source._inventory_task is original_task and source._work_owner._close_task is original_join
+        assert reads == ["retained.pkl"]
+        assert source.retained_file_inventory()["files"]["retained.pkl"]["publication_role"] == "local_only"
+        for descriptor in (source._authority[0], source._authority[2]):
+            with pytest.raises(OSError) as closed:
+                os.fstat(descriptor)
+            assert closed.value.errno == errno.EBADF
+    finally:
+        release.set()
+        await asyncio.gather(caller, return_exceptions=True)
+        if source._inventory_task is not None:
+            await asyncio.gather(source._inventory_task, return_exceptions=True)
+        if source._work_owner._close_task is not None:
+            await asyncio.gather(source._work_owner._close_task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native indicator readback has no writer authority")
+async def test_indicator_inventory_refuses_unregistered_executor_call(recovered_indicator_source):
+    fixture = recovered_indicator_source
+    raw = fixture.path.read_bytes()
+    with pytest.raises(RuntimeError, match="Original retained"):
+        await asyncio.to_thread(fixture.source._read_file_inventory)
+    assert fixture.path.read_bytes() == raw and fixture.source._calls == 0
+    assert fixture.source._inventory_task is None and fixture.source._file_inventory is None
+    assert fixture.source._work_owner._failed and not fixture.source._handles_closed
+    with pytest.raises(RuntimeError, match="source failed"):
+        await fixture.source.close(1)
+    assert os.fstat(fixture.source._authority[0]) and os.fstat(fixture.source._authority[2])
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native indicator readback has no writer authority")
+async def test_indicator_inventory_worker_cannot_write_state(
+    recovered_indicator_source, monkeypatch,
+):
+    fixture = recovered_indicator_source
+    actual_read = indicator_module.read_regular_file_evidence
+
+    def read(path, **kwargs):
+        evidence = actual_read(path, **kwargs)
+        fixture.source.save("forbidden", fixture.state)
+        return evidence
+
+    monkeypatch.setattr(indicator_module, "read_regular_file_evidence", read)
+    with pytest.raises(RuntimeError, match="source failed"):
+        await fixture.source.close(1)
+    assert not (fixture.directory / "forbidden.pkl").exists()
+    assert fixture.source._work_owner._failed and not fixture.source._handles_closed
+    assert fixture.source._file_inventory is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered indicator complete IO guards")
+@pytest.mark.parametrize("change", ["none", "runtime", "file_records"])
+async def test_actual_sdk_indicator_inventory_joins_original_readback_and_application_before_disposal(
+    fixture, recovered_indicator_source, monkeypatch, tmp_path, change,
+):
+    from vibe.tests.trading_bot.test_azure_session import actual_stop_driver
+
+    driver, runtime, broker, transport, _ = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    recovered = recovered_indicator_source
+    source = recovered.source
+    driver.indicator_engine = IncrementalIndicatorEngine(source.state_dir, source)
+    actual_read = indicator_module.read_regular_file_evidence
+    entered, release = threading.Event(), threading.Event()
+    original_records = source._file_records
+
+    def read(path, **kwargs):
+        evidence = actual_read(path, **kwargs)
+        entered.set()
+        if not release.wait(3):
+            raise RuntimeError("Original application inventory was not released")
+        return evidence
+
+    monkeypatch.setattr(indicator_module, "read_regular_file_evidence", read)
+    driver.request_shutdown()
+    stopping = asyncio.create_task(driver.shutdown())
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        assert source._work_owner._threads and not transport.close_started.is_set()
+        assert os.fstat(source._authority[0]) and os.fstat(source._authority[2])
+        if change == "runtime":
+            driver.azure_runtime = None
+        elif change == "file_records":
+            source._file_records = dict(original_records)
+        if change == "none":
+            release.set()
+            await asyncio.wait_for(transport.close_started.wait(), 2)
+            source.assert_closed()
+            transport.finish()
+            await asyncio.wait_for(stopping, 2)
+            inventory = driver._retained_source_inventory["indicator_state"]["file_inventory"]
+            assert inventory["provenance"] == "native_bound"
+            assert inventory["files"]["retained.pkl"]["content_sha256"] == hashlib.sha256(
+                recovered.path.read_bytes(),
+            ).hexdigest()
+        else:
+            with pytest.raises(RuntimeError, match="ownership"):
+                await asyncio.wait_for(stopping, 1)
+            assert broker.ib.isConnected() and not transport.close_started.is_set()
+            assert not source._handles_closed and source._work_owner._failed
+            assert os.fstat(source._authority[0]) and os.fstat(source._authority[2])
+            driver.azure_runtime, source._file_records = runtime, original_records
+            release.set()
+            with pytest.raises(RuntimeError):
+                await driver.shutdown()
+            assert driver._retained_source_inventory is None
+        driver.remote_data_publisher.destination.publish.assert_not_awaited()
+    finally:
+        driver.azure_runtime, source._file_records = runtime, original_records
+        release.set()
+        await asyncio.gather(stopping, return_exceptions=True)
+        if source._inventory_task is not None:
+            await asyncio.gather(source._inventory_task, return_exceptions=True)
+        if source._work_owner._close_task is not None:
+            await asyncio.gather(source._work_owner._close_task, return_exceptions=True)
+        transport.finish()
+        if driver._shutdown_task is not None:
+            await asyncio.gather(driver._shutdown_task, return_exceptions=True)
+        await runtime.close()
+        await driver.remote_data_publisher.close(1)
+        broker.ib.disconnect()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovered indicator complete IO guards")
 @pytest.mark.parametrize("phase", ["entry", "exit"])
 async def test_recovered_indicator_call_remains_registered_through_native_parent_guards(
     recovered_indicator_source, monkeypatch, phase,
 ):
     fixture = recovered_indicator_source
     source = fixture.source
-    real_fstat, real_read = os.fstat, indicator_module.read_regular_file
+    real_fstat, real_read = os.fstat, indicator_module.read_regular_file_evidence
     read_completed, invoked = False, False
 
     def read(*args, **kwargs):
@@ -637,7 +921,7 @@ async def test_recovered_indicator_call_remains_registered_through_native_parent
                 closing.close()
         return result
 
-    monkeypatch.setattr(indicator_module, "read_regular_file", read)
+    monkeypatch.setattr(indicator_module, "read_regular_file_evidence", read)
     monkeypatch.setattr(indicator_module.os, "fstat", fstat)
     history = fixture.path.read_bytes()
     with pytest.raises(RuntimeError, match="cannot join itself"):
@@ -998,7 +1282,7 @@ async def test_native_indicator_io_failure_preserves_history_and_cannot_be_repai
             raise OSError("synthetic file IO")
 
         with monkeypatch.context() as context:
-            context.setattr(indicator_module, "atomic_write_durable", failed)
+            context.setattr(indicator_module, "atomic_write_durable_evidence", failed)
             with pytest.raises(RuntimeError, match="persistence failed"):
                 source.save("retained", state)
         assert path.read_bytes() == raw
@@ -1059,7 +1343,9 @@ async def test_indicator_io_refuses_foreign_constructor_parent_and_preserves_bot
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native actual indicator/application ownership")
-@pytest.mark.parametrize("change", ["none", "backend", "states", "handles", "recovery", "verified_keys", "failed_io"])
+@pytest.mark.parametrize("change", [
+    "none", "backend", "states", "handles", "recovery", "verified_keys", "file_records", "failed_io",
+])
 async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_before_disposal(
     fixture, monkeypatch, tmp_path, change,
 ):
@@ -1086,8 +1372,10 @@ async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_befor
         source._recovery = object()
     elif change == "verified_keys":
         source._verified_keys = set(source._verified_keys)
+    elif change == "file_records":
+        source._file_records = dict(source._file_records)
     try:
-        if change in {"backend", "states", "handles", "recovery", "verified_keys"}:
+        if change in {"backend", "states", "handles", "recovery", "verified_keys", "file_records"}:
             with pytest.raises(RuntimeError, match="indicator stop ownership"):
                 await driver.shutdown()
             assert driver._shutdown_task is None and not transport.close_started.is_set()
@@ -1095,6 +1383,7 @@ async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_befor
             engine.states = driver._shutdown_owner.indicators.states
             source._recovery = driver._shutdown_owner.indicators.recovery
             source._verified_keys = driver._shutdown_owner.indicators.verified_keys
+            source._file_records = driver._shutdown_owner.indicators.file_records
             if change == "handles":
                 source._handles.close()
                 source._handles = driver._shutdown_owner.indicators.disposer
@@ -1116,7 +1405,8 @@ async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_befor
             transport.finish()
             await asyncio.wait_for(stopping, 2)
             assert driver._retained_source_inventory["indicator_state"] == {
-                "status": "joined_known_state_calls", "file_inventory": "unverified",
+                "status": "joined_known_state_calls",
+                "file_inventory": {"provenance": "unverified", "inventory": "unverified"},
                 "recovered_source_coverage": "unverified", "final_projection": "unverified",
             }
         assert (source.state_dir / "retained.pkl").read_bytes() == raw
@@ -1126,6 +1416,7 @@ async def test_actual_sdk_stop_retains_original_indicator_source_and_joins_befor
         engine.states = driver._shutdown_owner.indicators.states
         source._recovery = driver._shutdown_owner.indicators.recovery
         source._verified_keys = driver._shutdown_owner.indicators.verified_keys
+        source._file_records = driver._shutdown_owner.indicators.file_records
         if change == "handles":
             source._handles.close()
             source._handles = driver._shutdown_owner.indicators.disposer

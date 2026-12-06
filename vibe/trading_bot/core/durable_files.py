@@ -20,6 +20,16 @@ def _signature(row: os.stat_result) -> tuple[int, int, int, int, int]:
 
 
 @dataclass(frozen=True)
+class DurableFileReadback:
+    data: bytes
+    signature: tuple[int, int, int, int, int]
+
+    @property
+    def content_sha256(self) -> str:
+        return hashlib.sha256(self.data).hexdigest()
+
+
+@dataclass(frozen=True)
 class DurableFileBinding:
     """Borrow original native root/parent handles; the runtime retains their lifetime."""
 
@@ -60,6 +70,17 @@ def read_regular_file(
     expected_uid: int | None = None, forbidden_write_bits: int = 0,
     file_binding: DurableFileBinding | None = None, initial: bool = False,
 ) -> bytes:
+    return read_regular_file_evidence(
+        path, maximum_bytes, expected_uid=expected_uid, forbidden_write_bits=forbidden_write_bits,
+        file_binding=file_binding, initial=initial,
+    ).data
+
+
+def read_regular_file_evidence(
+    path: Path, maximum_bytes: int = 1048576, *,
+    expected_uid: int | None = None, forbidden_write_bits: int = 0,
+    file_binding: DurableFileBinding | None = None, initial: bool = False,
+) -> DurableFileReadback:
     descriptor = None
     try:
         if path.resolve() != path.absolute() or maximum_bytes <= 0:
@@ -120,7 +141,7 @@ def read_regular_file(
                 file_binding.require_current(path)
         if len(data) > maximum_bytes:
             raise DurableFileError("State file exceeds its bounded schema")
-        return data
+        return DurableFileReadback(data, _signature(metadata))
     except DurableFileError:
         raise
     except (OSError, RuntimeError):
@@ -145,6 +166,12 @@ def atomic_write_durable(
     path: Path, data: bytes, *, file_binding: DurableFileBinding | None = None,
 ) -> str:
     """Flush the file and rename directory, then verify the exact restricted bytes."""
+    return atomic_write_durable_evidence(path, data, file_binding=file_binding).content_sha256
+
+
+def atomic_write_durable_evidence(
+    path: Path, data: bytes, *, file_binding: DurableFileBinding | None = None,
+) -> DurableFileReadback:
     temporary = None
     directory_descriptor = None
     parent_identity = None
@@ -244,7 +271,7 @@ def atomic_write_durable(
         ):
             raise DurableFileError("Durable-state readback disagrees with its write")
         _require_directory(path.parent, directory_descriptor, parent_identity)
-        return hashlib.sha256(data).hexdigest()
+        return DurableFileReadback(readback, _signature(written))
     except DurableFileError:
         raise
     except (OSError, RuntimeError):

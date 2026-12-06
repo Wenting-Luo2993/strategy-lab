@@ -52,13 +52,18 @@ class OwnedSourceWork:
             # success, but abandoned exceptions must still be retrieved.
             future.exception()
 
-    async def run(self, operation: Callable[[], Awaitable[T]]) -> T:
+    def start(self, operation: Callable[[], Awaitable[T]]) -> asyncio.Task[T]:
+        """Register before sealing; the original task retains executor work."""
         self._require_loop()
         if asyncio.current_task() not in self._tasks:
             self.require_live()
         task = asyncio.create_task(operation())
         self._tasks.add(task)
         task.add_done_callback(self._task_done)
+        return task
+
+    async def run(self, operation: Callable[[], Awaitable[T]]) -> T:
+        task = self.start(operation)
         return await asyncio.shield(task)
 
     async def run_thread(self, operation: Callable[..., T], *args: Any) -> T:
@@ -91,7 +96,9 @@ class OwnedSourceWork:
         if self._failed:
             raise RuntimeError("Retained data source failed; reconciliation is required")
 
-    async def close(self, timeout_seconds: float) -> None:
+    async def close(
+        self, timeout_seconds: float, require_current: Callable[[], None] | None = None,
+    ) -> None:
         if (
             isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
             or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
@@ -105,6 +112,21 @@ class OwnedSourceWork:
         if self._close_task is None:
             self._close_task = asyncio.create_task(self._join())
             self._close_task.add_done_callback(self._close_done)
+        if require_current is not None:
+            deadline = asyncio.get_running_loop().time() + timeout_seconds
+            while True:
+                try:
+                    require_current()
+                except BaseException:
+                    self.mark_failed()
+                    raise
+                if self._close_task.done():
+                    await asyncio.shield(self._close_task)
+                    return
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise RuntimeError("Retained data source did not join; reconciliation is required")
+                await asyncio.wait({self._close_task}, timeout=min(.01, remaining))
         try:
             await asyncio.wait_for(asyncio.shield(self._close_task), timeout_seconds)
         except asyncio.TimeoutError:

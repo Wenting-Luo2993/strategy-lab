@@ -7,20 +7,23 @@ import math
 import os
 import pickle
 import re
+import stat
 import threading
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Callable
 
 from vibe.common.indicators.engine import IndicatorState
 from vibe.trading_bot.core.durable_files import (
-    DurableFileBinding, DurableFileError, _require_directory,
-    atomic_write_durable, read_regular_file,
+    DurableFileBinding, DurableFileError, DurableFileReadback, _require_directory, _signature,
+    atomic_write_durable_evidence, read_regular_file, read_regular_file_evidence,
 )
 from vibe.trading_bot.data.owned_work import OwnedSourceWork
 from vibe.trading_bot.core.recovery_sets import MAX_COMPONENTS
 
 logger = logging.getLogger(__name__)
+_InventoryRow = tuple[str, tuple[str, tuple[int, int, int, int, int], str | None]]
 
 
 def _require_state_key(key: str) -> None:
@@ -88,6 +91,11 @@ class OwnedIndicatorStateStore:
         self._uid_owner = expected_uid
         self._recovery = self._recovery_owner = recovery
         self._verified_keys = self._verified_keys_owner = set()
+        self._file_records: dict[str, DurableFileReadback | None] = {}
+        self._file_records_owner = self._file_records
+        self._inventory_task = self._inventory_task_owner = None
+        self._inventory_thread_owner = None
+        self._file_inventory = self._file_inventory_owner = None
         try:
             root = self.state_dir.parent
             if recovery is not None:
@@ -97,6 +105,7 @@ class OwnedIndicatorStateStore:
                     or recovery.parent.expected_uid != expected_uid
                 ):
                     raise DurableFileError("Original recovered indicator parent required")
+                self._file_records_owner.update((key, None) for key, _ in recovery.files)
                 recovery.require_parent()
                 root_descriptor = os.dup(recovery.parent.parent_descriptor)
             else:
@@ -140,7 +149,7 @@ class OwnedIndicatorStateStore:
             self._handles_owner.close()
             raise
 
-    def _require_source_owner(self, *, check_recovery: bool = True) -> None:
+    def _require_source_owner(self, *, check_recovery: bool = True, readback: bool = False) -> None:
         if (
             type(self) is not OwnedIndicatorStateStore
             or self._source_work is not self._work_owner
@@ -149,10 +158,15 @@ class OwnedIndicatorStateStore:
             or self._handles is not self._handles_owner
             or self._expected_uid != self._uid_owner
             or self._thread_owner is not self._source_thread
-            or threading.current_thread() is not self._thread_owner
+            or (threading.current_thread() is not self._thread_owner and not (
+                readback and threading.current_thread() is self._inventory_thread_owner
+            ))
             or type(self._calls) is not int or self._calls < 0
             or self._recovery is not self._recovery_owner
             or self._verified_keys is not self._verified_keys_owner
+            or self._file_records is not self._file_records_owner
+            or self._inventory_task is not self._inventory_task_owner
+            or self._file_inventory is not self._file_inventory_owner
         ):
             self.mark_failed()
             raise RuntimeError("Indicator state source ownership changed")
@@ -216,14 +230,15 @@ class OwnedIndicatorStateStore:
                     return None
                 if initial and binding.initial_signature is None:
                     raise DurableFileError("Unadopted indicator history cannot be loaded")
-                raw = read_regular_file(
+                evidence = read_regular_file_evidence(
                     binding.path, file_binding=binding, forbidden_write_bits=0o022, initial=initial,
                 )
-                state = pickle.loads(raw)
+                state = pickle.loads(evidence.data)
                 if type(state) is not IndicatorState:
                     raise ValueError("Unsupported indicator state")
                 binding.require_current(binding.path)
                 self._verified_keys_owner.add(key)
+                self._file_records_owner[key] = evidence
                 return state
             except (DurableFileError, OSError, pickle.PickleError, EOFError, ValueError, TypeError,
                     AttributeError, ImportError):
@@ -250,26 +265,45 @@ class OwnedIndicatorStateStore:
                             binding.path, file_binding=binding, forbidden_write_bits=0o022, initial=True,
                         )
                 raw = pickle.dumps(state)
-                atomic_write_durable(binding.path, raw, file_binding=binding)
+                evidence = atomic_write_durable_evidence(binding.path, raw, file_binding=binding)
                 self._verified_keys_owner.add(key)
+                self._file_records_owner[key] = evidence
             except (DurableFileError, OSError, pickle.PickleError, ValueError, TypeError):
                 self.mark_failed()
                 logger.error("Indicator state persistence failed; retained history requires reconciliation")
                 raise RuntimeError("Indicator state persistence failed") from None
 
-    async def close(self, timeout_seconds: float) -> None:
+    async def close(
+        self, timeout_seconds: float, require_current: Callable[[], None] | None = None,
+    ) -> None:
         if (
             isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
             or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
         ):
             raise ValueError("Indicator source close requires a finite positive timeout")
         self._require_source_owner()
-        if self._calls:
+        if self._work_owner._failed:
+            raise RuntimeError("Retained data source failed; indicator closure is unverified")
+        if self._calls and self._inventory_thread_owner is None:
             self.mark_failed()
             raise RuntimeError("Indicator state IO cannot join itself")
-        await self._work_owner.close(timeout_seconds)
+        if self._inventory_task_owner is None and not self._work_owner._closing:
+            self._inventory_task = self._inventory_task_owner = self._work_owner.start(
+                lambda: self._work_owner.run_thread(self._read_file_inventory),
+            )
+        def require_owner() -> None:
+            self._require_source_owner()
+            if require_current is not None:
+                require_current()
+
+        await self._work_owner.close(timeout_seconds, require_owner)
         self._require_source_owner()
         self._work_owner.assert_closed()
+        if self._calls:
+            self.mark_failed()
+            raise RuntimeError("Indicator inventory calls have not joined")
+        if self._inventory_task_owner is not None and self._file_inventory_owner is None:
+            self._file_inventory = self._file_inventory_owner = self._inventory_task_owner.result()
         closed = False
         try:
             self._handles_owner.close()
@@ -283,5 +317,93 @@ class OwnedIndicatorStateStore:
     def assert_closed(self) -> None:
         self._require_source_owner()
         self._work_owner.assert_closed()
-        if not self._handles_closed:
+        if self._calls or not self._handles_closed:
             raise RuntimeError("Indicator state handles have not closed")
+
+    def _read_file_inventory(self) -> tuple[_InventoryRow, ...] | None:
+        if (
+            self._inventory_task_owner is None or self._inventory_task_owner.done()
+            or not self._work_owner._closing or self._inventory_thread_owner is not None
+        ):
+            self.mark_failed()
+            raise RuntimeError("Original retained indicator inventory worker required")
+        self._inventory_thread_owner = threading.current_thread()
+        self._require_source_owner(check_recovery=False, readback=True)
+        self._calls += 1
+        completed = False
+        try:
+            self._require_source_owner(readback=True)
+            if self._recovery_owner is None:
+                completed = True
+                return None
+            root_fd, root_identity, parent_fd, parent_identity = self._authority_owner
+            self._binding("probe").require_current(self.state_dir / "probe.pkl")
+            _require_directory(self.state_dir.parent, root_fd, root_identity)
+            _require_directory(self.state_dir, parent_fd, parent_identity)
+            before = _signature(os.fstat(parent_fd))
+            names = sorted(os.listdir(parent_fd))
+            if len(names) > MAX_COMPONENTS:
+                raise DurableFileError("Indicator file inventory exceeds its bounded namespace")
+            records: list[_InventoryRow] = []
+            for name in names:
+                row = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                key = name[:-4] if name.endswith(".pkl") else None
+                if key is None or key not in self._file_records_owner:
+                    records.append((name, ("unsupported_unverified", _signature(row), None)))
+                    continue
+                binding = self._binding(key)
+                previous = self._file_records_owner[key]
+                if previous is not None:
+                    if type(previous) is not DurableFileReadback:
+                        raise DurableFileError("Original indicator file evidence required")
+                    binding = replace(binding, initial_signature=previous.signature)
+                evidence = read_regular_file_evidence(
+                    binding.path, file_binding=binding, forbidden_write_bits=0o022, initial=True,
+                )
+                if previous is not None and evidence.content_sha256 != previous.content_sha256:
+                    raise DurableFileError("Indicator file disagrees with its owned IO")
+                records.append((name, ("local_only", evidence.signature, evidence.content_sha256)))
+            if any(f"{key}.pkl" not in names for key in self._file_records_owner):
+                raise DurableFileError("Known indicator inventory file is missing")
+            for name, record in records:
+                if _signature(os.stat(name, dir_fd=parent_fd, follow_symlinks=False)) != record[1]:
+                    raise DurableFileError("Indicator inventory candidate changed during readback")
+            self._binding("probe").require_current(self.state_dir / "probe.pkl")
+            _require_directory(self.state_dir, parent_fd, parent_identity)
+            if (
+                _signature(os.fstat(parent_fd)) != before
+                or sorted(os.listdir(parent_fd)) != names
+                or not stat.S_ISDIR(os.fstat(parent_fd).st_mode)
+            ):
+                raise DurableFileError("Indicator namespace changed during inventory")
+            self._require_source_owner(readback=True)
+            completed = True
+            return tuple(records)
+        except (DurableFileError, OSError):
+            logger.error("Indicator inventory readback failed; retained history requires reconciliation")
+            raise RuntimeError("Indicator inventory readback failed") from None
+        finally:
+            if not completed:
+                self.mark_failed()
+            try:
+                self._require_source_owner(readback=True)
+            finally:
+                self._calls -= 1
+
+    def retained_file_inventory(self) -> dict:
+        self.assert_closed()
+        if self._recovery_owner is None:
+            return {"provenance": "unverified", "inventory": "unverified"}
+        if self._file_inventory_owner is None:
+            raise RuntimeError("Indicator file inventory has not joined")
+        return {
+            "provenance": "native_bound",
+            "files": {
+                name: {
+                    "publication_role": record[0], "size_bytes": record[1][2],
+                    "content_sha256": record[2], "projection": "unverified",
+                }
+                for name, record in self._file_inventory_owner
+            },
+            "source_coverage": "unverified", "projection": "unverified",
+        }

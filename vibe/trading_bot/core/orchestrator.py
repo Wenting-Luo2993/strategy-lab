@@ -128,6 +128,7 @@ class _IndicatorStopOwner:
     disposer: Optional[object]
     recovery: Optional[object]
     verified_keys: Optional[object]
+    file_records: Optional[object]
 
 
 @dataclass(frozen=True, repr=False)
@@ -5054,6 +5055,7 @@ class TradingOrchestrator:
                 getattr(indicator_store, "_handles_owner", None),
                 getattr(indicator_store, "_recovery_owner", None),
                 getattr(indicator_store, "_verified_keys_owner", None),
+                getattr(indicator_store, "_file_records_owner", None),
             ),
             _LoggingStopOwner(
                 logging_source, log_handler, getattr(logging_source, "_routes_owner", None),
@@ -5183,6 +5185,8 @@ class TradingOrchestrator:
             or getattr(indicator.store, "_recovery_owner", None) is not indicator.recovery
             or getattr(indicator.store, "_verified_keys", None) is not indicator.verified_keys
             or getattr(indicator.store, "_verified_keys_owner", None) is not indicator.verified_keys
+            or getattr(indicator.store, "_file_records", None) is not indicator.file_records
+            or getattr(indicator.store, "_file_records_owner", None) is not indicator.file_records
         ):
             if isinstance(indicator.store, OwnedIndicatorStateStore):
                 indicator.store.mark_failed()
@@ -5480,11 +5484,14 @@ class TradingOrchestrator:
         if owner.indicators.engine is None:
             self._indicator_source_inventory = {"status": "missing_unverified"}
             return
-        await owner.indicators.store.close(self.config.shutdown_timeout_seconds)
+        await owner.indicators.store.close(
+            self.config.shutdown_timeout_seconds, self._require_azure_stop_owner,
+        )
         self._require_azure_stop_owner()
         owner.indicators.store.assert_closed()
         self._indicator_source_inventory = {
-            "status": "joined_known_state_calls", "file_inventory": "unverified",
+            "status": "joined_known_state_calls",
+            "file_inventory": owner.indicators.store.retained_file_inventory(),
             "recovered_source_coverage": "unverified", "final_projection": "unverified",
         }
 

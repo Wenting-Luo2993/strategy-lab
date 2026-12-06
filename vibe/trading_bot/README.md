@@ -606,9 +606,23 @@ an intervening directory or a failed flush cannot become a fallback.
 Native entry/exit parent guards remain inside the original registered call,
 including self-joining refusal. The application freezes recovery/initialization
 owners as well as the original disposer across stopping. These initial-file
-checks do not certify subsequent external mutations, pickle trust, signing,
-complete inventory or latest projection. Inventory still leaves indicator files,
-complete recovered-source coverage and latest projection unverified.
+checks do not certify pickle trust, signing or arbitrary external tampering.
+The selected backend also retains the actual opened/read and staged/write
+signatures and bytes from its known IO. After sealing, one registered read-only
+executor inventories indicator files through the original native directory
+handles before disposal. It matches known files against recovered or owned-IO
+signatures/hashes, rechecks earlier candidates and directory membership, and
+never decodes unknown history. Unknown entries remain `unsupported_unverified`;
+known indicator files are `local_only`, not publication acknowledgements.
+Timeout/caller cancellation retains that original worker/join; it grants no
+state-write authority. Original source/application ownership is checked while
+joining and before disposal; failure remains sticky after restoration.
+Only the joined original task's immutable metadata is retained for later
+inventory reads. Returned dictionaries are copies and cannot rewrite it.
+Constructor-only unbound mode remains explicitly unverified. These are bounded
+within-join file/readback checks, not a snapshot producer, subsequent snapshot-time
+immutability, complete recovered/external-source coverage or latest-projection
+certification; all wider backup and stop gates remain open.
 UID1000 is required by the production initializer; test-process UID substitutions
 are not commissioning. Ordinary non-Azure indicator behavior is unchanged.
 
