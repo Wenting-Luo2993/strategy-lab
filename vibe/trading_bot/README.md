@@ -202,6 +202,16 @@ conflicting ownership fail closed rather than constructing a fresh journal.
 The approved five symbols, paper endpoint/client and separate Supabase identity
 remain required; legacy cloud-sync backup is not selected.
 
+Recovery traversal/readback uses the original native root descriptors and
+parent-relative directory/file opens, not a pathname-only tree walk. Actual
+opened candidates must match their original named identities; directory/file
+counts are bounded. All directory memberships and file signatures are checked
+again before the complete verified map is published. Changed/unreadable roots,
+foreign identical-byte candidates or late extra history refuse adoption and
+preserve history; lexical handles close on failure. These are within-call native
+root/candidate/readback guarantees, not complete external-writer coverage,
+authenticated arbitrary-tamper detection or a consistent shutdown snapshot.
+
 The launcher must independently verify the filesystem UUID, actual immutable
 cached image and private Gateway transfer/start prerequisites before issuing
 that binding. The binding's image/Gateway hashes are compared with authenticated

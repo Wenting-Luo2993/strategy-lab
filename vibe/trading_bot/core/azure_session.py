@@ -13,7 +13,7 @@ import stat
 from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from vibe.common.ruleset.loader import RuleSetLoader
 from vibe.trading_bot.config.settings import AppSettings
@@ -21,7 +21,9 @@ from vibe.trading_bot.core.azure_coordination import AzureOwnerReader, read_json
 from vibe.trading_bot.core.daily_lifecycle import (
     DailyFence, EntryGuard, Identity, LifecycleBlocked, SessionManifest, digest, verify_owner,
 )
-from vibe.trading_bot.core.durable_files import DurableFileBinding, read_regular_file
+from vibe.trading_bot.core.durable_files import (
+    DurableFileBinding, DurableFileError, _require_directory, read_regular_file,
+)
 from vibe.trading_bot.core.recovery_sets import (
     MAX_COMPONENTS, MAX_MANIFEST_BYTES, VerifiedRecoverySets, parse_manifest,
 )
@@ -122,24 +124,37 @@ def _check_settings(settings: AppSettings, policy: dict) -> None:
         raise LifecycleBlocked("Actual immutable ruleset conflicts with the reviewed runtime policy")
 
 
-def _file_fingerprint(path: Path) -> tuple[tuple[int, int, int, int, int], int, str]:
-    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+def _file_fingerprint(
+    path: Path, parent_descriptor: int, require_current: Callable[[], None],
+) -> tuple[tuple[int, int, int, int, int], int, str]:
+    require_current()
+    named = os.stat(path.name, dir_fd=parent_descriptor, follow_symlinks=False)
+    descriptor = os.open(
+        path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_descriptor,
+    )
     with os.fdopen(descriptor, "rb") as stream:
         before = os.fstat(stream.fileno())
         if (
             not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+            or file_signature(before) != file_signature(named)
             or path.resolve() != path.absolute()
         ):
             raise LifecycleBlocked("Recovery source is not a regular unaliased file")
+        require_current()
         checksum, size = hashlib.sha256(), 0
         while chunk := stream.read(1048576):
             checksum.update(chunk)
             size += len(chunk)
-        after, current = os.fstat(stream.fileno()), path.lstat()
-        signature = lambda row: (row.st_dev, row.st_ino, row.st_size, row.st_mtime_ns, row.st_ctime_ns)
-        if signature(before) != signature(after) or signature(before) != signature(current):
+        after = os.fstat(stream.fileno())
+        current = os.stat(path.name, dir_fd=parent_descriptor, follow_symlinks=False)
+        require_current()
+        if (
+            file_signature(before) != file_signature(after)
+            or file_signature(before) != file_signature(current)
+            or size != before.st_size or after.st_nlink != 1 or current.st_nlink != 1
+        ):
             raise LifecycleBlocked("Recovery source changed during bootstrap verification")
-    return signature(before), size, checksum.hexdigest()
+    return file_signature(before), size, checksum.hexdigest()
 
 
 def _required_stores(settings: AppSettings) -> list[Path]:
@@ -257,34 +272,88 @@ class AzureSessionRuntime:
         document = parse_manifest(raw, recovery["manifest"])
         if VerifiedRecoverySets(storage).verify(recovery["manifest"]) != document:
             raise LifecycleBlocked("Adopted private recovery set changed during verification")
-        selected = {}
-        for relative, root in ROOTS.items():
-            pending = [root]
-            while pending:
-                parent = pending.pop()
-                with os.scandir(parent) as entries:
-                    children = list(entries)
-                for entry in children:
-                    path = Path(entry.path)
-                    mode = entry.stat(follow_symlinks=False).st_mode
-                    if stat.S_ISDIR(mode):
-                        pending.append(path)
-                        continue
-                    if not stat.S_ISREG(mode):
-                        raise LifecycleBlocked("Recovery tree contains an unsupported alias/special file")
-                    name = relative + "/" + path.relative_to(root).as_posix()
-                    if path.name == ".azure-runtime.lock" and path.parent == ROOTS["data/trading-bot"]:
-                        continue
-                    selected[name] = path
-                    if len(selected) > MAX_COMPONENTS:
-                        raise LifecycleBlocked("Local recovery coverage exceeds the reviewed component bound")
-        if set(selected) != set(document["files"]):
-            raise LifecycleBlocked("Local durable history does not match complete adopted recovery coverage")
-        for name, path in selected.items():
-            fingerprint, size, checksum = _file_fingerprint(path)
-            if document["files"][name] != {"size": size, "sha256": checksum}:
-                raise LifecycleBlocked("Local durable history conflicts with adopted recovery checksums")
-            self._files[path] = fingerprint
+        roots = self._roots
+        declared = tuple(ROOTS.items())
+        if set(roots) != {root for _, root in declared}:
+            raise LifecycleBlocked("Recovery requires the original complete root authority")
+        authority = tuple((relative, root, roots[root]) for relative, root in declared)
+
+        def require_roots():
+            if self._roots is not roots or tuple(ROOTS.items()) != declared:
+                raise LifecycleBlocked("Recovery root authority changed")
+            for _, root, binding in authority:
+                if roots.get(root) != binding:
+                    raise LifecycleBlocked("Recovery root authority changed")
+                descriptor, device, inode = binding
+                _require_directory(root, descriptor, (device, inode))
+
+        selected, directories, fingerprints = {}, [], {}
+        try:
+            with ExitStack() as handles:
+                require_roots()
+                for relative, root, (root_descriptor, device, inode) in authority:
+                    pending = [(root, root_descriptor, (device, inode))]
+                    while pending:
+                        parent, parent_descriptor, identity = pending.pop()
+                        require_roots()
+                        _require_directory(parent, parent_descriptor, identity)
+                        names = []
+                        with os.scandir(parent_descriptor) as entries:
+                            for entry in entries:
+                                names.append(entry.name)
+                                if len(names) > MAX_COMPONENTS * 2:
+                                    raise LifecycleBlocked("Recovery directory exceeds its bounded inventory")
+                                require_roots()
+                                _require_directory(parent, parent_descriptor, identity)
+                                path = parent / entry.name
+                                row = os.stat(entry.name, dir_fd=parent_descriptor, follow_symlinks=False)
+                                if row.st_dev != device:
+                                    raise LifecycleBlocked("Recovery tree crossed its original filesystem")
+                                if stat.S_ISDIR(row.st_mode):
+                                    if len(directories) + len(pending) >= MAX_COMPONENTS:
+                                        raise LifecycleBlocked("Recovery directory coverage exceeds its bound")
+                                    child_descriptor = os.open(
+                                        entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                        dir_fd=parent_descriptor,
+                                    )
+                                    handles.callback(os.close, child_descriptor)
+                                    child_identity = (row.st_dev, row.st_ino)
+                                    _require_directory(path, child_descriptor, child_identity)
+                                    pending.append((path, child_descriptor, child_identity))
+                                    continue
+                                if not stat.S_ISREG(row.st_mode):
+                                    raise LifecycleBlocked("Recovery tree contains an unsupported alias/special file")
+                                if path.name == ".azure-runtime.lock" and parent == ROOTS["data/trading-bot"]:
+                                    continue
+                                name = relative + "/" + path.relative_to(root).as_posix()
+                                selected[name] = (path, parent_descriptor, identity)
+                                if len(selected) > MAX_COMPONENTS:
+                                    raise LifecycleBlocked("Local recovery coverage exceeds the reviewed component bound")
+                        directories.append((parent, parent_descriptor, identity, sorted(names)))
+                if set(selected) != set(document["files"]):
+                    raise LifecycleBlocked("Local durable history does not match complete adopted recovery coverage")
+                for name, (path, parent_descriptor, identity) in selected.items():
+                    def require_parent():
+                        require_roots()
+                        _require_directory(path.parent, parent_descriptor, identity)
+
+                    fingerprint, size, checksum = _file_fingerprint(path, parent_descriptor, require_parent)
+                    if document["files"][name] != {"size": size, "sha256": checksum}:
+                        raise LifecycleBlocked("Local durable history conflicts with adopted recovery checksums")
+                    fingerprints[path] = fingerprint
+                require_roots()
+                for parent, descriptor, identity, names in directories:
+                    _require_directory(parent, descriptor, identity)
+                    if sorted(os.listdir(descriptor)) != names:
+                        raise LifecycleBlocked("Recovery directory membership changed during readback")
+                for path, parent_descriptor, identity in selected.values():
+                    _require_directory(path.parent, parent_descriptor, identity)
+                    if file_signature(os.stat(path.name, dir_fd=parent_descriptor, follow_symlinks=False)) != fingerprints[path]:
+                        raise LifecycleBlocked("Recovery file changed before complete adoption")
+                require_roots()
+        except (DurableFileError, OSError):
+            raise LifecycleBlocked("Recovery directory/file authority is unavailable") from None
+        self._files.update(fingerprints)
 
     @classmethod
     async def prepare(cls, path: Path, settings: AppSettings) -> AzureSessionRuntime:

@@ -243,6 +243,165 @@ async def test_explicit_bootstrap_verifies_adoption_before_actual_store_construc
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native recovery verification")
+@pytest.mark.parametrize("relative", ["logs/trading-bot", "deployment"])
+async def test_recovery_readback_cannot_credit_restored_foreign_nonstore_root(
+    bootstrap, monkeypatch, tmp_path, relative,
+):
+    root = bootstrap.roots[relative]
+    retained = root.parent / "retained-root"
+    foreign = root.parent / "foreign-root"
+    shutil.copytree(root, foreign)
+    original = root.stat()
+    real_scan, real_fingerprint = module.os.scandir, module._file_fingerprint
+    swapped = False
+    injected = False
+    runtime = None
+
+    def restore():
+        nonlocal swapped
+        if swapped:
+            root.rename(foreign)
+            retained.rename(root)
+            swapped = False
+
+    def scan(path):
+        nonlocal swapped, injected
+        selected = path == root or (
+            isinstance(path, int)
+            and (os.fstat(path).st_dev, os.fstat(path).st_ino) == (original.st_dev, original.st_ino)
+        )
+        if selected and not injected:
+            root.rename(retained)
+            foreign.rename(root)
+            swapped = True
+            injected = True
+        return real_scan(path)
+
+    def fingerprint(path, *args, **kwargs):
+        result = real_fingerprint(path, *args, **kwargs)
+        if root in path.parents:
+            restore()
+        return result
+
+    monkeypatch.setattr(module.os, "scandir", scan)
+    monkeypatch.setattr(module, "_file_fingerprint", fingerprint)
+    try:
+        with pytest.raises(LifecycleBlocked, match="directory|root|authority"):
+            runtime = await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    finally:
+        restore()
+        if runtime is not None:
+            await runtime.close()
+            runtime._handles.close()
+    for path in root.rglob("*"):
+        if path.is_file():
+            assert path.read_bytes() == (foreign / path.relative_to(root)).read_bytes()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovery verification")
+@pytest.mark.parametrize("change", ["file", "membership"])
+async def test_recovery_refuses_changes_after_earlier_source_readback(bootstrap, monkeypatch, change):
+    directory = bootstrap.roots["data/trading-bot"] / "empty-history"
+    directory.mkdir()
+    prior = bootstrap.roots["logs/trading-bot"] / "prior.log"
+    real_fingerprint, real_probe = module._file_fingerprint, module.AzureSessionRuntime._probe_mounts
+    captured = []
+
+    def probe(runtime, binding):
+        captured.append(runtime)
+        real_probe(runtime, binding)
+
+    def fingerprint(path, *args, **kwargs):
+        result = real_fingerprint(path, *args, **kwargs)
+        if path.parent == bootstrap.roots["deployment"]:
+            if change == "file":
+                prior.write_bytes(b"new preserved history")
+            else:
+                (directory / "new-history.json").write_bytes(b"unadopted history")
+        return result
+
+    monkeypatch.setattr(module.AzureSessionRuntime, "_probe_mounts", probe)
+    monkeypatch.setattr(module, "_file_fingerprint", fingerprint)
+    with pytest.raises(LifecycleBlocked, match="changed"):
+        await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    assert captured[0]._files == {}
+    if change == "file":
+        assert prior.read_bytes() == b"new preserved history"
+    else:
+        assert (directory / "new-history.json").read_bytes() == b"unadopted history"
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovery directory candidate")
+@pytest.mark.parametrize("identical", [False, True])
+async def test_recovery_refuses_actual_foreign_file_candidate_before_checksum_credit(
+    bootstrap, monkeypatch, tmp_path, identical,
+):
+    path = bootstrap.roots["logs/trading-bot"] / "prior.log"
+    original = path.read_bytes()
+    foreign = tmp_path / "foreign-source"
+    foreign_bytes = original if identical else b"different preserved history"
+    foreign.write_bytes(foreign_bytes)
+    real_open = module.os.open
+    candidates = []
+
+    def opened(selected, flags, *args, **kwargs):
+        if selected == path.name and "dir_fd" in kwargs:
+            descriptor = real_open(foreign, flags)
+            candidates.append(descriptor)
+            return descriptor
+        return real_open(selected, flags, *args, **kwargs)
+
+    monkeypatch.setattr(module.os, "open", opened)
+    with pytest.raises(LifecycleBlocked, match="unaliased file"):
+        await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    assert len(candidates) == 1
+    with pytest.raises(OSError):
+        os.fstat(candidates[0])
+    assert path.read_bytes() == original and foreign.read_bytes() == foreign_bytes
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovery directory candidate")
+async def test_recovery_refuses_and_closes_actual_foreign_directory_candidate(bootstrap, monkeypatch, tmp_path):
+    directory = bootstrap.roots["data/trading-bot"] / "state-history"
+    directory.mkdir()
+    foreign = tmp_path / "foreign-directory"
+    foreign.mkdir()
+    real_open = module.os.open
+    candidates = []
+
+    def opened(path, flags, *args, **kwargs):
+        if path == directory.name and flags & os.O_DIRECTORY:
+            descriptor = real_open(foreign, flags)
+            candidates.append(descriptor)
+            return descriptor
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(module.os, "open", opened)
+    with pytest.raises(LifecycleBlocked, match="authority"):
+        await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    assert len(candidates) == 1
+    with pytest.raises(OSError):
+        os.fstat(candidates[0])
+    assert directory.is_dir() and foreign.is_dir()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native bounded recovery directory inventory")
+async def test_recovery_bounds_empty_directories_without_deleting_unadopted_history(bootstrap, monkeypatch):
+    root = bootstrap.roots["data/trading-bot"]
+    for index in range(20):
+        (root / f"empty-{index}").mkdir()
+    monkeypatch.setattr(module, "MAX_COMPONENTS", 16)
+    with pytest.raises(LifecycleBlocked, match="directory.*bound"):
+        await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
+    assert all((root / f"empty-{index}").is_dir() for index in range(20))
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native recovery verification")
 @pytest.mark.parametrize("fault", ["missing", "changed", "extra", "alias", "grant", "recovery", "gateway"])
 async def test_bootstrap_refuses_incomplete_or_conflicting_adoption(bootstrap, fault):
     path = module._required_stores(bootstrap.settings)[1]
@@ -585,9 +744,16 @@ async def test_first_fence_refuses_restored_parent_candidate_before_file_creatio
     parent = root / "local"
     foreign, displaced = root / "foreign-local", root / "displaced-local"
     opening = os.open
+    preparing = module.AzureSessionRuntime._prepare_fence
+    creating = False
+
+    def prepare_fence(runtime, selected):
+        nonlocal creating
+        creating = True
+        return preparing(runtime, selected)
 
     def substitute_parent(selected, flags, *args, **kwargs):
-        if selected != "local" or "dir_fd" not in kwargs:
+        if not creating or selected != "local" or "dir_fd" not in kwargs:
             return opening(selected, flags, *args, **kwargs)
         foreign.mkdir()
         parent.rename(displaced)
@@ -599,6 +765,7 @@ async def test_first_fence_refuses_restored_parent_candidate_before_file_creatio
             displaced.rename(parent)
 
     monkeypatch.setattr(os, "open", substitute_parent)
+    monkeypatch.setattr(module.AzureSessionRuntime, "_prepare_fence", prepare_fence)
     with pytest.raises(LifecycleBlocked, match="restricted persistent directory"):
         await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
     assert not (parent / "daily_lifecycle.db").exists()
@@ -2953,13 +3120,17 @@ def test_unexpected_nested_code_mount_is_not_credited_as_a_read_only_image(monke
 @pytest.mark.skipif(os.name != "posix", reason="Native strict directory traversal")
 async def test_recovery_permission_failure_is_not_silently_skipped(bootstrap, monkeypatch):
     original = module.os.scandir
+    target = bootstrap.roots["logs/trading-bot"].stat()
 
     def unreadable(path):
-        if Path(path) == bootstrap.roots["logs/trading-bot"]:
+        if (
+            isinstance(path, int)
+            and (os.fstat(path).st_dev, os.fstat(path).st_ino) == (target.st_dev, target.st_ino)
+        ) or (not isinstance(path, int) and Path(path) == bootstrap.roots["logs/trading-bot"]):
             raise PermissionError("synthetic inaccessible subtree")
         return original(path)
 
     monkeypatch.setattr(module.os, "scandir", unreadable)
-    with pytest.raises(PermissionError):
+    with pytest.raises(LifecycleBlocked, match="authority"):
         await module.AzureSessionRuntime.prepare(bootstrap.path, bootstrap.settings)
     assert not (bootstrap.roots["data/trading-bot"] / "local" / "daily_lifecycle.db").exists()
