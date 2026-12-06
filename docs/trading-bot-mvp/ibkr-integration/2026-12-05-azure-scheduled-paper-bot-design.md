@@ -2229,6 +2229,23 @@ passed. Image
 was not deployed or started. Independent reporting-boundary review remains
 pending; none of the separate source/snapshot or operational gates is cleared.
 
+The next raw-source check reproduced a separate `DailyFence.transaction()`
+candidate-authority gap at `2344bbd` (unchanged in canonical-only `68d9318`).
+Using actual committed `DailyFence`, isolated valid checkpointed WAL databases
+and a temporary native `sqlite3.connect` root substitution restored before
+return, the lexical transaction read the foreign synthetic `probe` row while
+the retained original pathname device/inode still matched. Its connection
+closed afterward. This is a helper-level native source diagnostic, not an
+application/admission, live broker or host execution. Temporary databases were
+cleaned; no private data or service was involved.
+
+The separately accepted six-store SQLite candidate authority does not extend
+to this raw fence path. Bind the actual fence candidate before schema,
+transaction or evidence access and prove source disposal independently before
+crediting complete snapshot coverage. Correction and exact validation remain
+pending; reporting/management scoped evidence does not clear this raw-source
+boundary.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
