@@ -199,7 +199,8 @@ async def test_shutdown_joins_active_main_body_once_and_keeps_final_projection_s
         driver._ingest_durable_ib_execution(_synthetic_ib_execution())
         sequence.append("exchange")
 
-    async def publisher_close():
+    async def publisher_close(timeout_seconds):
+        assert timeout_seconds == driver.config.shutdown_timeout_seconds
         assert driver.dashboard_outbox_store.get_event("order_event:EXECUTION:separate-entry")
         sequence.append("publisher")
 
@@ -432,6 +433,101 @@ async def test_shutdown_joins_health_producer_before_resources_and_retains_failu
     finally:
         release.set()
         await asyncio.gather(server, *([stopping] if stopping is not None else []), return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interruption", ["none", "cancel", "timeout", "worker_failure"])
+async def test_application_shutdown_runs_actual_publisher_close_after_final_projection(
+    tmp_path, monkeypatch, interruption,
+):
+    driver = _shutdown_driver(tmp_path)
+    started, release, closing = (asyncio.Event() for _ in range(3))
+
+    class Destination:
+        async def publish(self, event):
+            assert event["event_id"] == "order_event:EXECUTION:separate-entry"
+            started.set()
+            await release.wait()
+            if interruption == "worker_failure":
+                raise RuntimeError("Synthetic destination failure")
+            # A legacy synthetic outcome tests joining, not strict delivery.
+            return None
+
+    publisher = RemoteDataPublisher(
+        driver.dashboard_outbox_store, Destination(), wake_event=driver.dashboard_publish_wake_event,
+    )
+    driver.remote_data_publisher = publisher
+    actual_close_worker = publisher._close_owned
+
+    async def observed_close_worker():
+        assert driver.dashboard_outbox_store.get_event("order_event:EXECUTION:separate-entry")
+        closing.set()
+        await actual_close_worker()
+
+    monkeypatch.setattr(publisher, "_close_owned", observed_close_worker)
+    if interruption == "worker_failure":
+        def failure_history(*_args, **_kwargs):
+            raise OSError("Synthetic failure-history writer failed")
+        monkeypatch.setattr(driver.dashboard_outbox_store, "record_failure", failure_history)
+    actual_trade_close = driver.trade_store.close
+    trade_close = Mock(wraps=actual_trade_close)
+    monkeypatch.setattr(driver.trade_store, "close", trade_close)
+
+    async def exchange_close():
+        driver._ingest_durable_ib_execution(_synthetic_ib_execution())
+        if interruption == "timeout":
+            await asyncio.sleep(0.05)
+        await publisher.start()
+        await started.wait()
+
+    driver.exchange.close.side_effect = exchange_close
+    if interruption == "timeout":
+        driver.config.shutdown_timeout_seconds = 1
+    first = asyncio.create_task(driver.shutdown())
+    close_wait = asyncio.create_task(closing.wait())
+    try:
+        done, _ = await asyncio.wait({first, close_wait}, timeout=2, return_when=asyncio.FIRST_COMPLETED)
+        if first in done:
+            await first
+        assert close_wait in done and publisher._closing
+        trade_close.assert_not_called()
+        assert publisher._close_task is not None and not publisher._close_task.done()
+        retained = driver._shutdown_task
+        if interruption == "cancel":
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+        elif interruption == "timeout":
+            with pytest.raises(RuntimeError, match="retained cleanup"):
+                await first
+        release.set()
+        if interruption == "worker_failure":
+            for _ in range(2):
+                with pytest.raises(RuntimeError, match="publisher worker failed"):
+                    await driver.shutdown()
+            trade_close.assert_not_called()
+            assert publisher._producer_failed
+        else:
+            await driver.shutdown()
+            assert driver._shutdown_task is retained and not retained.cancelled()
+            assert publisher._close_task.done() and not publisher._close_task.cancelled()
+            assert not publisher._loop_tasks and not publisher._flush_tasks
+            trade_close.assert_called_once()
+            assert driver.dashboard_outbox_store.publication_evidence_report()["classifications"]["published_unverified"] == 1
+        driver.exchange.close.assert_awaited_once()
+    finally:
+        release.set()
+        close_wait.cancel()
+        tasks = [first, close_wait]
+        if driver._shutdown_task is not None:
+            tasks.append(driver._shutdown_task)
+        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await publisher.close(2)
+        except RuntimeError:
+            if interruption != "worker_failure":
+                raise
         _close_driver_stores(driver)
 
 

@@ -4842,7 +4842,9 @@ class TradingOrchestrator:
             await self.secondary_provider.disconnect()
         await self.exchange.close()
         if self.remote_data_publisher is not None:
-            await self.remote_data_publisher.close()
+            await self.remote_data_publisher.close(
+                timeout_seconds=self.config.shutdown_timeout_seconds,
+            )
         if self.trade_store is not None:
             self.trade_store.close()
         self.logger.info(

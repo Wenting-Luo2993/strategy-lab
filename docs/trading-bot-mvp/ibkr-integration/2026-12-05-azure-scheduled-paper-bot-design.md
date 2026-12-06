@@ -1658,6 +1658,25 @@ one SDK transport-fixture `Chunks.response` failure under local cached
 were not masked or changed; the subsequently inspected exact native CI passed
 the full deployment gate with its configured SDK and real checkout/Compose.
 
+Subsequent review found a real sink call-contract defect in `a944044`:
+application cleanup omitted the required `RemoteDataPublisher.close`
+`timeout_seconds`. The prior ordering tests used permissive close mocks and
+did not exercise that signature; their passing counts are not evidence that
+the actual configured publisher closed. Four actual application/publisher/
+outbox regressions failed with that `TypeError` before correction.
+Cleanup now supplies the configured shutdown wait; the actual publisher
+validates that it is finite and positive. Its real retained close worker
+starts after final projection, preserves caller cancellation/timeout, and
+retains producer failure without closing the trade-store dependency.
+The synthetic destination's successful legacy result remains
+`published_unverified`, not a strict acknowledgement or receipt.
+Affected Windows application/publisher checks passed 190; combined native
+runtime checks passed 699/no skips (493 warnings plus the existing fixture
+deprecation). Exact corrected-revision CI/image evidence is pending.
+Owning broker terminal integration, all-writer/source completeness,
+consistent private backups and ordered Gateway/receipt/controller work remain
+unfinished; no live operation or existing valuation/replay gate changed.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

@@ -390,6 +390,8 @@ Application `run()` owns its main body and one shielded cleanup worker.
 local order-manager producers and the gracefully stopped API server before
 provider/exchange closure. The publisher remains open for final projections
 and closes afterward. This does not use the manager's venue cancel-all path.
+Publisher close receives the configured shutdown wait and validates it as
+finite/positive; interruption retains its actual close worker, not a new drain.
 Cleanup failures/timeouts stay explicit and do not establish safe-stop proof.
 The embedded Uvicorn server does not take the CLI's signals or cancel active
 requests to simulate joining. CLI signals retain one shutdown task and restore
