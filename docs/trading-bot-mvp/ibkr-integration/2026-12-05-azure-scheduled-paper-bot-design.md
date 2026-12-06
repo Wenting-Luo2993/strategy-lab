@@ -1225,7 +1225,11 @@ positions/entries/protection without SDK transmission or cancellation and
 verify that a flat initialization never starts legacy restoration. Native
 nine-file checks pass 366/no skips (125 warnings plus the existing fixture
 deprecation); focused Windows initializer checks pass five. Exact follow-up CI
-is pending. This is an offline correction, not evidence of a deployed broker
+passed at `c3defd6412f5e9d97c267deb873f62baa37d3804`:
+[run 47630089067](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47630089067),
+261 deployment/366 runtime, no skips (one/18 warnings), with shell syntax,
+ShellCheck and real dummy-secret Compose validation also successful.
+This is an offline correction, not evidence of a deployed broker
 action or acceptance of observed-total valuation, replay, cutover or arming.
 
 Existing bot notifications
