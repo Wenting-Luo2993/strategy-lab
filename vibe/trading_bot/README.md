@@ -301,6 +301,8 @@ joins retained loop/flush workers. Cancelled flush or stop callers do not interr
 the remote-write/local-acknowledgement sequence or release flush serialization.
 Cancelled/timed-out terminal callers retain the same close task for a bounded
 retry; failed workers, including an earlier restarted loop, prevent success.
+SQL startup-reset/pruning errors also invalidate terminal proof, including
+retention failures whose legacy maintenance API logs the error and returns zero.
 Ordinary `stop()` remains restartable. Terminal closure rejects future start,
 flush, reconciliation and retention maintenance, without deleting failure history.
 This is publisher-owned joining only: durable retryable failures can remain.

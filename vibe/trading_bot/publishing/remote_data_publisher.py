@@ -490,7 +490,11 @@ class RemoteDataPublisher:
         claimed_before = datetime.now(timezone.utc) - timedelta(
             seconds=self.claim_timeout_seconds
         )
-        reset = self.outbox_store.reset_stale_publishing(claimed_before)
+        try:
+            reset = self.outbox_store.reset_stale_publishing(claimed_before)
+        except sqlite3.Error:
+            self._producer_failed = True
+            raise
         if reset:
             logger.warning("Reset %s stale dashboard publication claims", reset)
         return reset
@@ -510,10 +514,14 @@ class RemoteDataPublisher:
 
     def prune_published_before(self, cutoff_timestamp: datetime | str, batch_size: Optional[int] = None) -> int:
         self._require_live()
-        return self.outbox_store.prune_published_before(
-            cutoff_timestamp,
-            batch_size=batch_size or self.prune_batch_size,
-        )
+        try:
+            return self.outbox_store.prune_published_before(
+                cutoff_timestamp,
+                batch_size=batch_size or self.prune_batch_size,
+            )
+        except sqlite3.Error:
+            self._producer_failed = True
+            raise
 
     def run_retention_maintenance(self, *, force: bool = False, max_batches: int = 10) -> int:
         """Prune old confirmed rows in bounded batches and report operational timing."""

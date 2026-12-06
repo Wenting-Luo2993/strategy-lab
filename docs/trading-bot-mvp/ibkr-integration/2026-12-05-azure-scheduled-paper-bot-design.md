@@ -1343,12 +1343,28 @@ No live Supabase call or schema operation was performed.
 Focused Windows publisher plus existing local equity-retention progression
 checks pass 79 (26 warnings). Combined native ten-file runtime/broker/publisher
 scope plus that single retention selector passes 476/no skips (128 warnings plus
-the existing fixture-scope deprecation). Exact revised CI awaits committed
-dispatch/inspection. The existing ledger/failure history is preserved, not
+the existing fixture-scope deprecation). Exact implementation
+`8364ab25ead18c26cdfa5de2c44f43eff049cb5d` passed
+[run 47636083576](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47636083576):
+261 deployment/476 runtime, no skips (one/18 warnings), plus shell syntax,
+ShellCheck and actual dummy-secret Compose validation. The existing ledger/failure history is preserved, not
 retroactively verified or relabeled. Durable acknowledgement-version provenance
 and complete explained-backlog evidence still need integration, as do all
 application writer, backup/private Gateway, ordered receipt, controller and
 separate promotion/resource/source/broker/valuation/replay/arming gates.
+
+A coupled maintenance/startup failure gap was corrected while preparing durable
+publication evidence: a synchronous stale-claim reset could fail before creating
+the loop task, and legacy retention maintenance logs SQL failure/returns zero.
+Neither necessarily left a failed async worker for terminal joining to inspect.
+SQL failures in startup reset or pruning now also set the sticky producer-failure
+marker. Existing maintenance reporting behavior is preserved, but terminal close
+rejects these failures rather than crediting a clean drain. Three focused tests
+cover startup, direct pruning and caught maintenance failure. Combined native
+checks pass 479/no skips (128 warnings plus the existing fixture-scope deprecation);
+Windows publisher/retention checks pass 82 (26 warnings). Exact follow-up CI remains
+pending. This is still a publisher-local correction, not all-writer, durable
+acknowledgement-version/backlog, backup or receipt proof.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.

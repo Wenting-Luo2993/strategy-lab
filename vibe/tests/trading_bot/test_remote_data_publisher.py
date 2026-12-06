@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, Mock
@@ -546,6 +547,29 @@ async def test_terminal_join_checks_finished_failure_before_done_hook(tmp_path):
     with pytest.raises(RuntimeError, match="worker failed"):
         await publisher.close(1)
     assert publisher._producer_failed
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["start", "prune", "maintenance"])
+async def test_caught_or_synchronous_outbox_writer_failure_blocks_terminal_proof(tmp_path, monkeypatch, operation):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(outbox, FakeDestination())
+    failure = Mock(side_effect=sqlite3.OperationalError("Synthetic outbox writer failure"))
+    if operation == "start":
+        monkeypatch.setattr(outbox, "reset_stale_publishing", failure)
+        with pytest.raises(sqlite3.OperationalError):
+            await publisher.start()
+    else:
+        monkeypatch.setattr(outbox, "prune_published_before", failure)
+        if operation == "maintenance":
+            assert publisher.run_retention_maintenance(force=True) == 0
+        else:
+            with pytest.raises(sqlite3.OperationalError):
+                publisher.prune_published_before(datetime(2026, 7, 20))
+    with pytest.raises(RuntimeError, match="worker failed"):
+        await publisher.close(1)
+    assert publisher._producer_failed and not publisher._flush_tasks
     outbox.close()
 
 
