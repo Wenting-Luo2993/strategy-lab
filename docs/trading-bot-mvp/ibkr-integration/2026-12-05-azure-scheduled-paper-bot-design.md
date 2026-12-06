@@ -2399,10 +2399,63 @@ passed 14/no skips (52 warnings), explicit exit 0. Committed
 shell syntax, ShellCheck, dummy-secret Compose and actual build-only image
 `sha256:89dbd153c8880fc6cd3d9df7b88236e5af62a484f1c0fd6c84121afc560cc50a`
 passed. No container was deployed or started. Independent inventory review
-remains pending. Risk/report/cache/log/deployment/
+was pending at that checkpoint. The coordinator subsequently executed the
+unbound actual application/installed-SDK/native-SQLite inventory and unsupported
+owner cases, read the native-bound variant through exact CI and accepted the
+bounded closed-fence application inventory. The broader local 1061-check scope
+is not substituted for exact CI's 1034. Risk/report/cache/log/deployment/
 Gateway and external-writer coverage, SDK-after-backup ordering, consistent
 private backups/receipts/controller and currency/operational gates remain
 unfinished. No service, private source, broker or host was accessed.
+
+The next bounded native-file diagnostic used the actual committed helpers at
+`bd10bbe465843584bcba6f82a4338f9ee4f5186f` and isolated synthetic files. Default
+readers accepted foreign descriptors after root restoration, including identical
+bytes. A write could credit a foreign parent flush or a native rename into a
+foreign destination whose original destination already contained identical
+bytes. Failed-write cleanup could delete an unknown staging replacement,
+including through a restored foreign root. The nine selected new native cases
+produced seven failures and two passing restricted-reader controls before
+correction. One of the seven was a positive original-parent rename control:
+the old pathname-only rename failed conservatively during the root swap.
+Two actual unchanged `PortfolioRiskManager` consumer cases also failed against
+the committed old helpers: identical foreign JSON incorrectly proved persisted
+E0, and foreign-parent recovery flush incorrectly reused E0. These were native
+file operations and synthetic state, not a live risk/broker/session probe.
+Windows Git supplied the committed source to a fresh native process because
+this Windows worktree's metadata path cannot be resolved by native WSL Git.
+
+The correction binds named/opened file identity before and after every read,
+including unrestricted default reads. Descriptor and pathname size/mtime/ctime
+versions are compared against their own initial metadata, not across APIs.
+An intermediate cross-API comparison caused two real Windows E0 regressions:
+native descriptor ctime followed last write while pathname ctime retained
+creation time. API-local version comparisons resolved them without skipping
+Windows readback checks. Atomic writes retain and check the original parent
+descriptor before staging, at descriptor-relative rename/directory flush and
+through final readback. The destination must retain the actual staged inode,
+regular single-link 0600 mode and exact bytes/version. Cleanup uses the retained
+parent and preserves an unknown replacement rather than deleting it.
+The existing native release in-place mutation fixture now advances mtime
+explicitly: replacing `+00:00` with `Z` and changing JSON spacing can preserve
+length and a coarse filesystem timestamp. This does not add signing,
+double-read or arbitrary same-metadata tamper guarantees.
+
+Final native file/release/all-risk consumers passed 111/no skips (44 warnings),
+explicit exit 0, including all 23 file-helper cases and both actual E0 cases.
+Final Windows consumers passed 75 with 36 native-only skips (44 warnings).
+The exact updated native runtime selector, retaining all three health node IDs
+and adding the two E0 cases, passed 1036/no skips (761 warnings), explicit exit 0.
+Windows deployment checks passed 194 with 76 native-only skips. The full local
+native deployment attempt was not green: 252 passed and 18 failed, comprising
+nine Windows-worktree Git metadata failures, eight unavailable WSL Docker
+Compose parser cases and one unchanged Blob stream fixture under cached SDK
+12.31.1 instead of the declared 12.30.3 (which the Windows checks used).
+Committed exact CI, its declared dependencies/build-only image and independent
+durable-file review remain pending. This closes neither independent recovered
+root authority nor risk/log/Gateway/external writers, complete snapshots,
+SDK-after-backup, private backup/receipt/controller, CAD/replay or operational
+gates. Nothing was deployed, started or armed.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -2452,7 +2505,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and management stop1c6c0a3/0fdac56 accepted. Fixed-runtime report9de6e5c independently verified; exact47678399032 passed261/1013/no skips. Retained-context d85bb0c freezes original runtime/identity/session/work and writer/source owners, checks actual awaits and file/metric/enqueue boundaries, latches failure against restoration/recapture;5 actual SDK/native writer cases, exact47681564022 passed261/1031/no skips/full build-only image; bounded retained reporting/strict-repair correction independently accepted. DailyFence e7a6142 passed exact47680234796:261/1026/no skips/full build-only image; bounded native candidate/anchored creation/registered lexical closure/original owner correction independently accepted. Application closed-fence inventory7a57c9f retains known local-only and unknown unverified history without publication credit, rejects unsupported classes before six-store disposal and labels missing/unbound sources explicitly; exact47683335471 passed261/1034/no skips/full build-only image, inventory review pending. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and management stop1c6c0a3/0fdac56 accepted. Fixed-runtime report9de6e5c independently verified; exact47678399032 passed261/1013/no skips. Retained-context d85bb0c freezes original runtime/identity/session/work and writer/source owners, checks actual awaits and file/metric/enqueue boundaries, latches failure against restoration/recapture;5 actual SDK/native writer cases, exact47681564022 passed261/1031/no skips/full build-only image; bounded retained reporting/strict-repair correction independently accepted. DailyFence e7a6142 passed exact47680234796:261/1026/no skips/full build-only image; bounded native candidate/anchored creation/registered lexical closure/original owner correction independently accepted. Application closed-fence inventory7a57c9f retains known local-only and unknown unverified history without publication credit, rejects unsupported classes before six-store disposal and labels missing/unbound sources explicitly; exact47683335471 passed261/1034/no skips/full build-only image, bounded inventory independently accepted. New native durable-file candidate/parent/rename/cleanup correction reproduces actual E0 impact and preserves Windows API-local version checks; final native consumers111 and exact runtime1036/no skips passed, Windows consumers75/36 and deployment194/76 passed. Local native full deployment252/18 failed on tooling/SDK mismatch; committed exact CI and bounded review remain pending. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

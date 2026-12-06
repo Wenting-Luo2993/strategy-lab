@@ -529,6 +529,16 @@ separately from the six publishing stores. Known lifecycle rows are local-only;
 unknown tables remain unsupported/unverified, and a missing or unbound fence
 does not gain native provenance or publication credit. Unsupported fence owner
 classes are refused before the six registered store sets are disposed.
+State-file reads bind the opened descriptor to the named inode before and
+after reading, including default readers without optional owner/write-bit
+restrictions. Descriptor and pathname versions are checked against their own
+initial metadata because Windows ctime semantics differ between those APIs.
+Durable writes retain the original parent descriptor through descriptor-relative
+rename, directory flush and exact readback; the destination must be the actual
+restricted staged inode. Cleanup is parent-relative and refuses an unknown
+replacement at the staging name. These are within-call file/parent checks,
+not recovered-root, risk-writer closure, arbitrary-tamper or complete-snapshot
+proof.
 After actual owning-IB terminal projections and real publisher closure, Azure
 cleanup preflights every retained store set before disposing any. Original
 store/registry/path/binding and publisher/outbox owners are rechecked. A foreign

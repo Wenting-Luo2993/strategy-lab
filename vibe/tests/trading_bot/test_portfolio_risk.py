@@ -278,6 +278,48 @@ def _require_e0(manager, account="DU1", session=SESSION):
     )
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Native actual file/parent descriptor authority")
+@pytest.mark.parametrize("boundary", ["readback", "recovery_flush"])
+def test_durable_e0_refuses_restored_root_candidate_or_foreign_flush(
+    durable_manager, tmp_path, monkeypatch, boundary,
+):
+    from vibe.trading_bot.core import durable_files
+
+    owner, foreign, displaced = (tmp_path / name for name in ("owner", "foreign", "displaced"))
+    owner.mkdir()
+    foreign.mkdir()
+    durable_manager.state_path = owner / "session_risk_state.json"
+    durable_manager.record_snapshot(_snapshot())
+    raw = durable_manager.state_path.read_bytes()
+    other = foreign / durable_manager.state_path.name
+    other.write_bytes(raw)
+    native_open = durable_files.os.open
+    selected = durable_manager.state_path if boundary == "readback" else owner
+
+    def opened(path, *args, **kwargs):
+        if path != selected:
+            return native_open(path, *args, **kwargs)
+        owner.rename(displaced)
+        foreign.rename(owner)
+        try:
+            descriptor = native_open(path, *args, **kwargs)
+        finally:
+            owner.rename(foreign)
+            displaced.rename(owner)
+        return descriptor
+
+    monkeypatch.setattr(durable_files.os, "open", opened)
+    if boundary == "readback":
+        with pytest.raises(DurableFileError, match="readback"):
+            _require_e0(durable_manager)
+        assert durable_manager.snapshot == _snapshot()
+    else:
+        durable_manager.session_date = None
+        assert durable_manager.begin_session(SESSION) is None
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+    assert durable_manager.state_path.read_bytes() == raw and other.read_bytes() == raw
+
+
 def test_durable_equity_requires_exact_state_readback_and_scope(durable_manager):
     durable_manager.record_snapshot(_snapshot())
     assert _require_e0(durable_manager) == _snapshot()

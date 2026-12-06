@@ -138,6 +138,7 @@ def test_artifact_modified_after_bound_metadata_is_not_credited(
     fdopen = durable_files.os.fdopen
 
     def change_after_metadata(descriptor, *args, **kwargs):
+        before = path.stat()
         document = json.loads(path.read_bytes())
         if mutation == "replaced_path":
             path.rename(tmp_path / "displaced.json")
@@ -146,6 +147,9 @@ def test_artifact_modified_after_bound_metadata_is_not_credited(
             document["built_at"] = "2026-12-06T00:00:01Z"
         path.write_text(json.dumps(document))
         path.chmod(0o444)
+        if mutation == "inplace":
+            # Equal-length rewrites can share a timestamp on coarse filesystems.
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
         return fdopen(descriptor, *args, **kwargs)
 
     monkeypatch.setattr(durable_files.os, "fdopen", change_after_metadata)
