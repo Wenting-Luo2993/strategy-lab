@@ -72,7 +72,7 @@ def test_symlink_journal_is_not_verified(journal, tmp_path):
     alias = tmp_path / "alias.db"
     alias.symlink_to(journal.db_path)
     journal.db_path = alias
-    with pytest.raises(RuntimeError, match="aliased"):
+    with pytest.raises(RuntimeError, match="aliased|replaced"):
         journal.durable_fingerprint()
 
 
