@@ -307,6 +307,8 @@ class TradingOrchestrator:
                 entry_guard=self.azure_runtime.entry_guard if self.azure_runtime is not None else None,
             )
             self._shared_ib_broker.ib.errorEvent += self._on_ib_connectivity_error
+            if hasattr(self._shared_ib_broker.ib, "disconnectedEvent"):
+                self._shared_ib_broker.ib.disconnectedEvent += self._on_ib_disconnect
             return InteractiveBrokersExecutionEngine(self._shared_ib_broker)
         return MockExchange()
 
@@ -321,8 +323,19 @@ class TradingOrchestrator:
             reason = "Awaiting fresh account verification"
         else:
             return
+        self._warmup_ready = False
+        if getattr(self, "azure_runtime", None) is not None:
+            self.azure_runtime.invalidate_admission(reason)
         self._dependency_failures["ib_upstream"] = reason
         set_readiness_blocker("ib_upstream", reason)
+
+    def _on_ib_disconnect(self) -> None:
+        self._warmup_ready = False
+        reason = "IB execution connection lost"
+        self._dependency_failures["ib_upstream"] = reason
+        set_readiness_blocker("ib_upstream", reason)
+        if getattr(self, "azure_runtime", None) is not None:
+            self.azure_runtime.invalidate_admission(reason)
 
     async def _report_dependency_failure(
         self, component: str, reason: Optional[str],

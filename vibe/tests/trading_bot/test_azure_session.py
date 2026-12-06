@@ -234,6 +234,11 @@ async def test_replaced_journal_is_refused_before_any_orchestrator_store_opens(b
 
 
 def runtime_for(fixture, monkeypatch):
+    from vibe.trading_bot.api import health
+
+    monkeypatch.setattr(health, "_health_state", health.HealthState(
+        websocket_connected=True, recent_heartbeat=True,
+    ))
     runtime = module.AzureSessionRuntime()
     runtime.identity, runtime.session, runtime.manifest = fixture.identity, fixture.session, fixture.calendar
     runtime.fence = fixture.fence
@@ -252,7 +257,10 @@ def runtime_for(fixture, monkeypatch):
     runtime.entry_guard = EntryGuard(
         runtime.fence, runtime.identity, runtime.manifest, runtime.read_owner, lambda: now,
         admission_check=runtime.require_admission,
+        admission_invalidator=runtime.invalidate_admission,
     )
+    fixture.broker.entry_guard = runtime.entry_guard
+    fixture.broker.account_base_currency = "USD"
     return runtime, now
 
 
@@ -264,6 +272,247 @@ async def test_actual_runtime_admission_uses_durable_e0_and_owning_broker(fixtur
     await runtime.close()
     with pytest.raises(LifecycleBlocked, match="not completed"):
         runtime.require_admission()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("loss", ["disconnect", 1100, 2110, 1101])
+async def test_connection_loss_revokes_actual_admission_and_api_readiness(fixture, monkeypatch, loss):
+    from fastapi import HTTPException
+    from vibe.trading_bot.api import health
+    from vibe.trading_bot.brokers.base import BrokerOrder
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+    await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+    ready = next(route.endpoint for route in health.create_health_app().routes if route.path == "/health/ready")
+    assert (await ready()).status == "ready"
+    original_risk = fixture.risk.state_path.read_bytes()
+    if loss == "disconnect":
+        fixture.broker._handle_ib_disconnect()
+    else:
+        fixture.broker._handle_ib_error(-1, loss, "synthetic connectivity event")
+    with pytest.raises(HTTPException) as failure:
+        await ready()
+    assert failure.value.status_code == 503
+    with pytest.raises(LifecycleBlocked):
+        runtime.require_admission()
+    with pytest.raises(LifecycleBlocked):
+        await fixture.broker.submit_order(
+            BrokerOrder("QQQ", "buy", 1, order_role="entry"), qualified_contract=object(),
+        )
+    # A healthy socket/returned farm does not authorize readmission.
+    fixture.broker._handle_ib_error(-1, 1102, "synthetic connectivity restored")
+    with pytest.raises(LifecycleBlocked):
+        await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+    fixture.broker.ib.placeOrder.assert_not_called()
+    fixture.broker.ib.cancelOrder.assert_not_called()
+    assert fixture.risk.state_path.read_bytes() == original_risk
+    await runtime.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("loss", ["disconnect", 1100, "silent_generation"])
+async def test_final_sdk_recheck_rejects_connection_change_inside_reservation(fixture, monkeypatch, loss):
+    from datetime import timedelta
+    from vibe.trading_bot.brokers.base import BrokerOrder
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+    await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+    now += timedelta(minutes=8)
+    fixture.owner["observed_at"] = now.isoformat()
+    runtime.entry_guard.clock = lambda: now
+    original = fixture.broker._prepare_order_identity
+
+    def invalidate_after_preparation(*args, **kwargs):
+        prepared = original(*args, **kwargs)
+        if loss == "disconnect":
+            fixture.broker._handle_ib_disconnect()
+        elif loss == "silent_generation":
+            fixture.broker._connection_generation += 1
+        else:
+            fixture.broker._handle_ib_error(-1, loss, "synthetic upstream loss")
+        return prepared
+
+    monkeypatch.setattr(fixture.broker, "_prepare_order_identity", invalidate_after_preparation)
+    with pytest.raises(LifecycleBlocked):
+        await fixture.broker.submit_order(
+            BrokerOrder("QQQ", "buy", 1, order_role="entry"), qualified_contract=object(),
+        )
+    fixture.broker.ib.placeOrder.assert_not_called()
+    assert fixture.broker.execution_store.list_submitted_orders() == []
+    await runtime.close()
+
+
+def management_warmup(fixture, runtime, now, monkeypatch):
+    from vibe.trading_bot.brokers.base import BrokerAccount, BrokerQuote
+    from vibe.trading_bot.core.phases.warmup import WarmupPhaseManager
+    from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
+    from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
+    from vibe.trading_bot.core.orchestrator import TradingOrchestrator
+
+    broker = fixture.broker
+    monkeypatch.setattr(broker, "connect", AsyncMock(return_value=True))
+    monkeypatch.setattr(broker, "get_account_info", AsyncMock(return_value=BrokerAccount(
+        broker.account_id, 10000, 10000, 10000, currency="USD",
+    )))
+    monkeypatch.setattr(broker, "get_market_data", AsyncMock(return_value=BrokerQuote(
+        "QQQ", 99.99, 100.01, 100, 100, timestamp=now,
+    )))
+    monkeypatch.setattr(broker, "get_positions", AsyncMock(return_value=[]))
+    exchange = InteractiveBrokersExecutionEngine(broker)
+    orchestrator = SimpleNamespace(
+        azure_runtime=runtime, _shared_ib_broker=broker, exchange=exchange,
+        portfolio_risk_manager=fixture.risk, active_symbols=["QQQ"],
+        config=SimpleNamespace(
+            broker=SimpleNamespace(
+                broker_type="interactive_brokers", health_check_enabled=True,
+                health_check_symbol="QQQ", ib_account_id=broker.account_id,
+                ib_connect_max_retries=1,
+            ),
+            strategy=SimpleNamespace(carryover_position_policy="flatten_at_market_open"),
+            notifications=SimpleNamespace(discord_webhook_url=None),
+        ),
+        primary_provider=InteractiveBrokersDataProvider(broker, owns_broker_lifecycle=False),
+        secondary_provider=None,
+        market_scheduler=SimpleNamespace(
+            timezone=now.tzinfo, get_open_time=lambda *args: fixture.session.opens,
+        ),
+        _ib_upstream_error=None, _dependency_failures={}, _dependency_alerted=set(),
+        _warmup_ready=True, _send_operator_alert=AsyncMock(),
+    )
+    orchestrator._report_dependency_failure = TradingOrchestrator._report_dependency_failure.__get__(orchestrator)
+    orchestrator._on_ib_connectivity_error = TradingOrchestrator._on_ib_connectivity_error.__get__(orchestrator)
+    manager = WarmupPhaseManager(orchestrator)
+    manager._cleanup_stale_data = Mock()
+    manager._prefetch_historical_data = AsyncMock(return_value=True)
+    manager._verify_bar_aggregators = AsyncMock(return_value=True)
+    manager._precalculate_indicators = AsyncMock()
+    manager._run_health_checks = AsyncMock(return_value=({}, True))
+    manager._apply_carryover_position_policy = AsyncMock()
+    manager._take_session_equity_snapshot = AsyncMock(wraps=manager._take_session_equity_snapshot)
+    manager._send_discord_notification = AsyncMock()
+    monkeypatch.setattr("vibe.trading_bot.core.phases.warmup.get_market_now", lambda scheduler: now)
+    return manager, orchestrator
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("currency", ["USD", "CAD"])
+async def test_owned_intraday_exposure_recovers_management_without_readmission_or_rebasing(
+    fixture, monkeypatch, currency,
+):
+    from datetime import timedelta
+    from vibe.common.risk.valuation import OBSERVED_USD_ADMISSION_UNCOMMISSIONED, FxQuote, SoftwareUSDValuation
+    from vibe.trading_bot.execution.portfolio_risk import SessionEquitySnapshot
+    from vibe.trading_bot.api import health
+    from vibe.trading_bot.brokers import interactive_brokers as broker_module
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+    await runtime.verify_startup_broker(fixture.broker)
+    if currency == "USD":
+        await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+    else:
+        fixture.risk.account_base_currency = "CAD"
+        fixture.broker.account_base_currency = "CAD"
+        valuation = SoftwareUSDValuation("CAD", now, FxQuote("USD", "CAD", 1.5, 1.5, now, now, 123))
+        fixture.risk.record_snapshot(SessionEquitySnapshot(
+            now.date(), 10000, now, fixture.broker.account_id, equity_currency="USD",
+            native_equity=15000, native_equity_currency="CAD", risk_valuation=valuation.to_dict(),
+            account_available_at=now,
+        ))
+    original_e0 = fixture.risk.snapshot
+    original_risk = fixture.risk.state_path.read_bytes()
+    now += timedelta(minutes=8)
+    broker_module.datetime.now.return_value = now
+    fixture.broker._handle_ib_disconnect()
+    fixture.broker.ib.reqPositionsAsync.return_value = [
+        SimpleNamespace(account=fixture.broker.account_id, position=1),
+    ]
+    fixture.broker.ib.reqAllOpenOrdersAsync.return_value = [
+        SimpleNamespace(order=SimpleNamespace(account=fixture.broker.account_id)),
+    ]
+    manager, orchestrator = management_warmup(fixture, runtime, now, monkeypatch)
+    orchestrator._on_ib_connectivity_error(-1, 1102, "synthetic restored")
+    assert not orchestrator._warmup_ready
+    assert await manager.execute(send_notification=False)
+    assert orchestrator.primary_provider.connected
+    manager._verify_bar_aggregators.assert_awaited_once()
+    manager._apply_carryover_position_policy.assert_not_awaited()
+    manager._take_session_equity_snapshot.assert_not_awaited()
+    outcome = manager.last_outcome
+    assert outcome.prepared and outcome.equity_ready and outcome.exit_management_ready
+    assert not outcome.entry_ready
+    assert outcome.entry_blocked_reason == (
+        OBSERVED_USD_ADMISSION_UNCOMMISSIONED if currency == "CAD" else runtime.recovery_entry_blocked_reason()
+    )
+    assert "azure_admission" in health.get_health_state().readiness_blockers
+    assert fixture.risk.snapshot is original_e0
+    assert fixture.risk.state_path.read_bytes() == original_risk
+    fixture.broker.ib.placeOrder.assert_not_called()
+    fixture.broker.ib.cancelOrder.assert_not_called()
+    await runtime.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("currency", ["USD", "CAD"])
+@pytest.mark.parametrize("role", ["exit", "protective_stop"])
+async def test_revoked_admission_preserves_actual_exposure_transmissions(fixture, monkeypatch, currency, role):
+    from vibe.trading_bot.brokers.base import BrokerOrder
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+    fixture.broker.account_base_currency = currency
+    if currency == "USD":
+        await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+    else:
+        await runtime.verify_startup_broker(fixture.broker)
+    fixture.broker.ib.isConnected.return_value = False
+    fixture.broker._handle_ib_disconnect()
+    fixture.broker.ib.isConnected.return_value = True
+    fixture.broker._handle_ib_error(-1, 1102, "synthetic restored connection")
+
+    def placed(contract, order):
+        order.orderId, order.permId = 10, 20
+        return SimpleNamespace(order=order)
+
+    fixture.broker.ib.placeOrder.side_effect = placed
+    order = BrokerOrder(
+        "QQQ", "sell", 1, order_type="stop" if role == "protective_stop" else "market",
+        stop_price=99 if role == "protective_stop" else None,
+        order_role=role, exit_reason="protective_stop" if role == "protective_stop" else "stop_loss",
+    )
+    assert await fixture.broker.submit_order(order, qualified_contract=object()) == "10"
+    fixture.broker.ib.placeOrder.assert_called_once()
+    with pytest.raises(LifecycleBlocked):
+        runtime.require_admission()
+    await runtime.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["visibility", "journal", "missing_e0", "cold_exposure"])
+async def test_recovery_faults_never_restore_entry_readiness_or_rebase(fixture, monkeypatch, fault):
+    from vibe.trading_bot.api import health
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+    if fault != "cold_exposure":
+        await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+    manager, orchestrator = management_warmup(fixture, runtime, now, monkeypatch)
+    if fault == "visibility":
+        fixture.broker.ib.reqPositionsAsync.return_value = None
+    elif fault == "journal":
+        monkeypatch.setattr(fixture.broker, "_verify_journal_off_loop", AsyncMock(side_effect=OSError("synthetic journal loss")))
+    elif fault == "missing_e0":
+        fixture.risk.snapshot = None
+    else:
+        fixture.broker.ib.reqPositionsAsync.return_value = [SimpleNamespace(account=fixture.broker.account_id, position=1)]
+    if fault == "cold_exposure":
+        with pytest.raises(LifecycleBlocked, match="operator reconciliation"):
+            await manager.execute(send_notification=False)
+    else:
+        assert await manager.execute(send_notification=False) is (fault == "missing_e0")
+        assert not manager.last_outcome.entry_ready
+        assert manager.last_outcome.exit_management_ready is (fault == "missing_e0")
+        manager._take_session_equity_snapshot.assert_not_awaited()
+    assert "azure_admission" in health.get_health_state().readiness_blockers
+    fixture.broker.ib.placeOrder.assert_not_called()
+    fixture.broker.ib.cancelOrder.assert_not_called()
+    await runtime.close()
 
 
 @pytest.mark.asyncio

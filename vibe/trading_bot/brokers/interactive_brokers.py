@@ -181,6 +181,7 @@ class InteractiveBrokersAPI:
             self._last_upstream_code = error_code
         if error_code in {1100, 1101, 1102, 2110, 10197, 326, 322}:
             self._broker_event_sequence += 1
+            self._invalidate_entry_admission(f"IB connectivity requires recovery (code {error_code})")
             logger.warning(
                 "[IB CONNECTIVITY] client_id=%s generation=%s req_id=%s code=%s "
                 "socket_connected=%s",
@@ -193,6 +194,12 @@ class InteractiveBrokersAPI:
     def _handle_ib_disconnect(self) -> None:
         self._connection_generation += 1
         self._broker_event_sequence += 1
+        self._invalidate_entry_admission("IB execution connection lost")
+
+    def _invalidate_entry_admission(self, reason: str) -> None:
+        invalidate = getattr(self.entry_guard, "invalidate_admission", None)
+        if invalidate is not None:
+            invalidate(reason)
 
     def _record_broker_event(self, *args: Any) -> None:
         self._broker_event_sequence += 1
@@ -686,7 +693,7 @@ class InteractiveBrokersAPI:
         return prepared
 
     def validate_risk_valuation(self, order: BrokerOrder) -> None:
-        if order.order_role in {"protective_stop", "eod", "flatten"}:
+        if order.order_role in {"exit", "protective_stop", "eod", "flatten"}:
             return
         if order.risk_valuation is None:
             if self.account_base_currency == "CAD":
@@ -1415,13 +1422,22 @@ class InteractiveBrokersAPI:
         self, observation: BrokerShutdownObservation, max_age_seconds: float = 5.0,
     ) -> None:
         """Check delivered broker generation/events/response age without journal I/O."""
+        self.assert_management_observation_current(observation, max_age_seconds)
+        if not observation.flat_and_settled:
+            raise RuntimeError("Shutdown observation is unsafe, stale or invalidated by a broker event")
+
+    def assert_management_observation_current(
+        self, observation: BrokerShutdownObservation, max_age_seconds: float = 5.0,
+    ) -> None:
+        """Verify response visibility/freshness, not flatness or entry/stop authority."""
         self.validate_expected_account()
         age = (datetime.now(timezone.utc) - observation.observed_at).total_seconds()
         if (
             observation is not self._last_shutdown_observation
-            or not observation.flat_and_settled or observation.account_id != self.account_id
+            or observation.account_id != self.account_id
             or observation.connection_generation != self._connection_generation
             or observation.event_sequence != self._broker_event_sequence
+            or self._last_upstream_code in {1100, 2110}
             or age < 0 or age > max_age_seconds
         ):
             raise RuntimeError("Shutdown observation is unsafe, stale or invalidated by a broker event")

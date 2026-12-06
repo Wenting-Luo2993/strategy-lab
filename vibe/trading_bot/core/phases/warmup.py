@@ -6,6 +6,7 @@ and running health checks.
 """
 
 import asyncio
+import sqlite3
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Dict, Any
@@ -70,6 +71,11 @@ class WarmupPhaseManager(BasePhase):
             True if warm-up successful, False if errors occurred
         """
         self.last_outcome = None
+        azure_runtime = getattr(self.orchestrator, "azure_runtime", None)
+        recovering = (
+            azure_runtime.begin_warmup(self.orchestrator._shared_ib_broker)
+            if azure_runtime is not None else False
+        )
         self.logger.info("=" * 60)
         if send_notification:
             self.logger.info("PRE-MARKET WARM-UP PHASE")
@@ -92,7 +98,6 @@ class WarmupPhaseManager(BasePhase):
         # Borrowed IB data providers need their execution owner connected first.
         broker_healthy = await self._verify_broker_health()
         warmup_success &= broker_healthy
-        azure_runtime = getattr(self.orchestrator, "azure_runtime", None)
 
         # Step 2: Connect to real-time provider
         warmup_success &= await self._connect_realtime_provider()
@@ -106,7 +111,23 @@ class WarmupPhaseManager(BasePhase):
         risk_manager = getattr(self.orchestrator, "portfolio_risk_manager", None)
         equity_ready = False
         if broker_healthy:
-            if azure_runtime is None:
+            if recovering:
+                try:
+                    await azure_runtime.verify_management_broker(self.orchestrator._shared_ib_broker)
+                except (RuntimeError, OSError, ValueError, sqlite3.Error) as error:
+                    warmup_success = False
+                    self.logger.error("Azure management reconciliation failed: %s", error, exc_info=True)
+                if risk_manager is not None:
+                    try:
+                        now = get_market_now(self.market_scheduler)
+                        risk_manager.require_persisted_snapshot(
+                            now.date(), self.config.broker.ib_account_id,
+                            self.market_scheduler.get_open_time(now), now,
+                        )
+                        equity_ready = True
+                    except (RuntimeError, OSError, ValueError) as error:
+                        self.logger.error("Original Azure E0 is unavailable; no recovery rebasing: %s", error)
+            elif azure_runtime is None:
                 warmup_success &= await self._apply_carryover_position_policy(
                     send_notification=send_notification
                 )
@@ -115,8 +136,9 @@ class WarmupPhaseManager(BasePhase):
                 # carryover flatten path, even after an earlier flat response.
                 await azure_runtime.verify_startup_broker(self.orchestrator._shared_ib_broker)
             # A snapshot failure blocks entries, but not exit management.
-            snapshot_ok = await self._take_session_equity_snapshot()
-            equity_ready = snapshot_ok and risk_manager is not None and risk_manager.snapshot is not None
+            if not recovering:
+                snapshot_ok = await self._take_session_equity_snapshot()
+                equity_ready = snapshot_ok and risk_manager is not None and risk_manager.snapshot is not None
         else:
             # A transient disconnect must not persist a session-long E0 failure.
             self.logger.error(
@@ -129,6 +151,8 @@ class WarmupPhaseManager(BasePhase):
         requires_equity = risk_manager is not None and risk_manager.require_durable_state
         preparation_ready = warmup_success and (not requires_equity or equity_ready)
         entry_blocked_reason = risk_manager.entries_blocked_reason() if risk_manager is not None else None
+        if recovering and entry_blocked_reason is None:
+            entry_blocked_reason = azure_runtime.recovery_entry_blocked_reason()
         if entry_blocked_reason is None and not preparation_ready:
             entry_blocked_reason = "Warm-up preparation/equity is not ready"
         if entry_blocked_reason is None and not all_healthy:
@@ -142,16 +166,17 @@ class WarmupPhaseManager(BasePhase):
         if azure_runtime is not None:
             from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
 
-            try:
-                await azure_runtime.admit(
-                    self.orchestrator._shared_ib_broker, risk_manager, self.last_outcome,
-                )
-            except LifecycleBlocked as error:
-                entry_ready = False
-                entry_blocked_reason = str(error)
-                self.last_outcome = replace(
-                    self.last_outcome, entry_ready=False, entry_blocked_reason=entry_blocked_reason,
-                )
+            if not recovering:
+                try:
+                    await azure_runtime.admit(
+                        self.orchestrator._shared_ib_broker, risk_manager, self.last_outcome,
+                    )
+                except LifecycleBlocked as error:
+                    entry_ready = False
+                    entry_blocked_reason = str(error)
+                    self.last_outcome = replace(
+                        self.last_outcome, entry_ready=False, entry_blocked_reason=entry_blocked_reason,
+                    )
             set_readiness_blocker("azure_admission", None if entry_ready else entry_blocked_reason)
 
         # Summary

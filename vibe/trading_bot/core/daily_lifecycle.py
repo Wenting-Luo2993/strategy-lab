@@ -375,12 +375,14 @@ class EntryGuard:
         self, fence: DailyFence, identity: Identity, manifest: SessionManifest,
         read_owner: Callable, clock: Callable = lambda: datetime.now(timezone.utc),
         *, admission_check: Callable[[], None] | None = None,
+        admission_invalidator: Callable[[str], None] | None = None,
     ):
         self.fence, self.identity, self.manifest = fence, identity, manifest
         if identity.calendar_sha != manifest.hash:
             raise LifecycleBlocked("Host and controller calendar hashes disagree")
         self.read_owner, self.clock = read_owner, clock
         self.admission_check = admission_check
+        self.admission_invalidator = admission_invalidator
         self._owner: dict | None = None
         self._closed = False
         self._fence_tasks: set[asyncio.Task] = set()
@@ -388,6 +390,12 @@ class EntryGuard:
         self._scope_context: ContextVar[tuple[dict, Session, threading.Event] | None] = ContextVar(
             "daily_entry_reservation", default=None,
         )
+
+    def invalidate_admission(self, reason: str) -> None:
+        """Revoke local entry authority without resetting the durable daily fence."""
+        self._owner = None
+        if self.admission_invalidator is not None:
+            self.admission_invalidator(reason)
 
     async def _fence_work(self, operation: Callable, *args) -> None:
         task = asyncio.create_task(asyncio.to_thread(operation, *args))

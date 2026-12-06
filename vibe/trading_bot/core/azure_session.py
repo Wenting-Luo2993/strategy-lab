@@ -12,6 +12,7 @@ import stat
 from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from vibe.common.ruleset.loader import RuleSetLoader
 from vibe.trading_bot.config.settings import AppSettings
@@ -25,6 +26,9 @@ from vibe.trading_bot.core.recovery_sets import (
 )
 from vibe.trading_bot.core.release_identity import require_image_release
 from vibe.trading_bot.storage.sync import AzureRecoveryStorage
+
+if TYPE_CHECKING:
+    from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
 
 ROOTS = {
     "data/trading-bot": Path("/app/data"),
@@ -153,6 +157,10 @@ class AzureSessionRuntime:
         self._work: set[asyncio.Task] = set()
         self._stopping = False
         self._admitted_identity: str | None = None
+        self._startup_broker: InteractiveBrokersAPI | None = None
+        self._admitted_broker: InteractiveBrokersAPI | None = None
+        self._admitted_generation: int | None = None
+        self._admission_revoked_reason: str | None = None
         self._binding: dict | None = None
 
     async def _off_loop(self, operation, *args):
@@ -305,6 +313,7 @@ class AzureSessionRuntime:
             runtime.entry_guard = EntryGuard(
                 runtime.fence, runtime.identity, runtime.manifest, runtime.read_owner,
                 admission_check=runtime.require_admission,
+                admission_invalidator=runtime.invalidate_admission,
             )
             return runtime
         except BaseException:
@@ -329,6 +338,39 @@ class AzureSessionRuntime:
     def require_admission(self) -> None:
         if self._stopping or self._admitted_identity != self.identity.sha:
             raise LifecycleBlocked("This actual Azure runtime has not completed entry admission")
+        broker = self._admitted_broker
+        if (
+            broker is None or broker is not self._startup_broker
+            or broker.entry_guard is not self.entry_guard
+            or broker._connection_generation != self._admitted_generation
+            or not broker.ib.isConnected() or broker._last_upstream_code in {1100, 2110}
+        ):
+            self.invalidate_admission("Azure admission lost its owning IB connection incarnation")
+            raise LifecycleBlocked(self._admission_revoked_reason)
+
+    def invalidate_admission(self, reason: str) -> None:
+        from vibe.trading_bot.api.health import set_readiness_blocker
+
+        if self._startup_broker is not None or self._admitted_identity is not None:
+            self._admission_revoked_reason = self._admission_revoked_reason or reason
+        self._admitted_identity = None
+        set_readiness_blocker("azure_admission", self._admission_revoked_reason or reason)
+
+    def begin_warmup(self, broker: InteractiveBrokersAPI) -> bool:
+        """Cold adoption runs once; an owned session can recover management only."""
+        from vibe.trading_bot.api.health import set_readiness_blocker
+
+        if self._stopping or (self._startup_broker is not None and self._startup_broker is not broker):
+            raise LifecycleBlocked("Azure recovery cannot replace the owning session broker")
+        recovering = self._startup_broker is broker
+        if recovering:
+            self.invalidate_admission("Azure same-session recovery is management-only; entry readmission is not approved")
+        else:
+            set_readiness_blocker("azure_admission", "Azure daily entry admission is pending")
+        return recovering
+
+    def recovery_entry_blocked_reason(self) -> str:
+        return self._admission_revoked_reason or "Azure entry admission has not completed"
 
     def session_finished(self, now: datetime) -> bool:
         from datetime import timedelta
@@ -338,13 +380,20 @@ class AzureSessionRuntime:
     async def verify_startup_broker(self, broker) -> None:
         from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
 
-        if not isinstance(broker, InteractiveBrokersAPI):
+        if not isinstance(broker, InteractiveBrokersAPI) or self._startup_broker is not None:
             raise LifecycleBlocked("Azure startup requires the actual owning IB broker")
         try:
             observation = await broker.get_fresh_shutdown_observation()
             broker.assert_observation_generation_current(observation)
         except (RuntimeError, OSError, sqlite3.Error, ValueError):
             raise LifecycleBlocked("Inherited account/orders/journal require operator reconciliation") from None
+        self._startup_broker = broker
+
+    async def verify_management_broker(self, broker: InteractiveBrokersAPI) -> None:
+        if self._stopping or self._startup_broker is not broker:
+            raise LifecycleBlocked("Management recovery requires the original cold-adopted session broker")
+        observation = await broker.get_fresh_shutdown_observation()
+        broker.assert_management_observation_current(observation)
 
     async def admit(self, broker, risk_manager, outcome) -> None:
         from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
@@ -360,6 +409,12 @@ class AzureSessionRuntime:
             raise LifecycleBlocked("Actual owning broker, durable risk and structured warm-up are required")
         if self._stopping:
             raise LifecycleBlocked("Azure runtime is terminally stopping")
+        if self._admission_revoked_reason is not None:
+            raise LifecycleBlocked(self._admission_revoked_reason)
+        if broker.entry_guard is not self.entry_guard or (
+            self._startup_broker is not None and self._startup_broker is not broker
+        ):
+            raise LifecycleBlocked("Azure admission requires its original guarded IB broker")
         if outcome.entry_ready is not True:
             raise LifecycleBlocked(outcome.entry_blocked_reason or "Actual warm-up entry readiness is blocked")
         owner = await self.read_owner()
@@ -381,11 +436,17 @@ class AzureSessionRuntime:
             # Hashing ran off-loop; queued broker callbacks must not be hidden
             # by crediting the commit time as a new response timestamp.
             broker.assert_observation_generation_current(observation)
-            if self._stopping or risk_manager.entries_blocked_reason() is not None:
+            if (
+                self._stopping or self._admission_revoked_reason is not None
+                or risk_manager.entries_blocked_reason() is not None
+            ):
                 raise LifecycleBlocked("Runtime/risk admission changed during durable verification")
         except (RuntimeError, OSError, sqlite3.Error, ValueError):
             await self.entry_guard.close_entries("admission_failed")
             raise LifecycleBlocked("Actual broker/risk/durable admission failed; entries remain closed") from None
+        self._startup_broker = broker
+        self._admitted_broker = broker
+        self._admitted_generation = observation.connection_generation
         self._admitted_identity = self.identity.sha
 
     def assert_pre_store_current(self, settings: AppSettings) -> None:

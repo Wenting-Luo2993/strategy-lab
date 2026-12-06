@@ -1133,7 +1133,32 @@ function entirely for Azure. An earlier flat response must not authorize that
 function after intervening realtime-provider awaits. Ordinary non-Azure warmup
 retains its existing behavior. The focused notification test asserts that the
 Azure path never invokes carryover handling; native runtime scope again passes
-205/no skips, with exact-revision CI pending for this narrow correction.
+205/no skips. Exact revision `14f8bbc0c56c7758571156688465d8fce6743f47`
+passed [run 47625025190](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47625025190):
+261 deployment/no skips and 205 runtime/no skips, with shell syntax, ShellCheck
+and actual dummy-secret Compose validation. This evidence does not accept the
+subsequently identified reconnect authority/recovery gaps.
+
+The next offline correction binds successful entry admission to the actual
+owning IB object and connection incarnation. Observed disconnect/upstream
+loss/return and recovery entry immediately revoke local authority/readiness;
+final synchronous rechecks reject changed incarnations without reopening or
+resetting the daily fence. Cold-start adoption still rejects inherited
+exposure without cancellation/flattening. Later same-runtime recovery instead
+reconnects management/data/aggregator paths, obtains fresh complete broker
+visibility and journal verification without requiring flatness, and reads
+original durable E0 without taking a new snapshot. Its structured outcome is
+always entry-degraded; missing E0 does not block genuinely recovered exit
+management, while incomplete broker/journal visibility does. Existing explicit
+ordinary-exit metadata now bypasses the CAD entry-valuation rejection just like
+protective-stop metadata; this does not relax the separate observed-loss
+flattening or CAD admission/replay gates. Actual runtime/IB/guard tests cover
+loss, restored health, failed/nonflat reconciliation, the final held-reservation
+SDK rejection, retained E0 and USD/CAD exposure management. The final native
+six-file runtime scope passes 222/no skips (60 warnings and the existing
+fixture-scope deprecation); combined Windows runtime/risk/execution/resting-stop
+checks pass 387 with 12 native-only skips. Exact-revision CI remains pending for
+this correction; no deployment or admission acceptance is implied.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.

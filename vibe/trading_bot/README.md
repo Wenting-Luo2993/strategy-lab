@@ -210,14 +210,28 @@ or Gateway-state classification. No operator should manufacture a binding or
 run this path on a host while the reviewed launcher/approval gates remain unfinished.
 
 The actual IB adapter receives the daily guard and the portfolio manager selects
-strict durable state. Warmup rejects inherited positions/working orders through
+strict durable state. Cold-start warmup rejects inherited positions/working orders through
 fresh all-client reconciliation immediately before E0, without entering the
 legacy automatic carryover-flatten path or cancelling orders. Admission consumes
-actual warmup, E0, risk and
-broker/journal evidence off-loop, then rechecks delivered events/response age.
+actual warmup, E0, risk and broker/journal evidence off-loop, then rechecks
+delivered events/response age.
 CAD observed-total commissioning remains hard-blocked. Admission failure is
 reported before ready logs/embeds and keeps API entry readiness blocked while
 preserving the legacy exit-management return.
+
+Successful admission is bound to the actual owning IB object and connection
+incarnation. Disconnects, upstream loss/return requiring verification, or a
+later warmup revoke local entry authority and API readiness immediately; the
+final synchronous transmission check rejects a changed incarnation even inside
+an already-held reservation. Fresh health does not reopen the persisted daily
+fence or authorize readmission. Same-runtime recovery of a cold-adopted session
+reconnects data/aggregators and requires fresh complete broker/journal
+visibility, but allows existing positions/protection for management only. It
+reads the original durable E0 without taking a new snapshot, reports degraded
+entry readiness, and never invokes carryover flattening. Missing E0 still blocks
+entries without withholding otherwise recovered exit management. Ordinary
+explicit exits/protective stops retain their transmission path, including CAD
+accounts; this is not permission for observed-FX-loss flattening or shutdown.
 
 Opening groups reserve the existing cross-process fence off-loop and retain it
 through synchronous SDK transmission/journaling; OCA legs cannot interleave

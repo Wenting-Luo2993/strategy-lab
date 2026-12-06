@@ -368,6 +368,7 @@ async def test_azure_admission_failure_precedes_ready_log_and_notification(
 
     case = reconnecting_warmup
     runtime = SimpleNamespace(
+        begin_warmup=Mock(return_value=False),
         verify_startup_broker=AsyncMock(),
         admit=AsyncMock(side_effect=LifecycleBlocked("synthetic broker admission stale")),
     )
