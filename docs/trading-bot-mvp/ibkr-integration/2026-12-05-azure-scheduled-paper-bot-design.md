@@ -2325,7 +2325,11 @@ raw-source review were pending at that local checkpoint. Committed
 shell syntax, ShellCheck, dummy-secret Compose and actual build-only image
 `sha256:c4faf24e54480af78694b2c4c18e8bfc3422cb7367392eb89eb355b9239a8101`
 passed. No container was deployed or started. Independent raw-source review
-remains pending. This is main-file candidate/registered
+was pending at that checkpoint. The coordinator subsequently read all thirteen
+implementation/test cases, independently executed the exact native
+cursor/TRUNCATE/inventory and foreign-owner/owner-side-disposal cases, and
+personally inspected the exact CI. The bounded raw-source correction is
+accepted. This is main-file candidate/registered
 fence-source integration, not complete WAL/SHM or external-writer/source/
 snapshot, reporting-context, SDK-after-backup, consistent private backup,
 receipt/controller, CAD/replay or operational acceptance. No trading container
@@ -2356,7 +2360,14 @@ with 57 native-only skips (424 warnings). Native/exact-CI evidence and independe
 retained-context review were pending at that Windows checkpoint. The complete
 native runtime selector subsequently passed 1031/no skips (755 warnings),
 explicit exit 0. Committed/exact-CI evidence and independent retained-context
-review remain pending. Raw-source acceptance, complete
+review were pending at that local checkpoint. Committed
+`d85bb0cfab0f66973cdce8f74ac5b9f16acba874` passed exact
+[Deploy Guardrails 47681564022](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47681564022):
+261 deployment checks (1 warning), 1031 runtime checks (34 warnings), no skips;
+shell syntax, ShellCheck, dummy-secret Compose and actual build-only image
+`sha256:59d5444028d6e610c62ccb14504a13b22d65536cde3799467c36f3eee0f9d6a8`
+passed. No container was deployed or started. Independent retained-context
+review remains pending. Complete
 source/snapshot/external-writer, SDK-after-backup, private backup/receipt/
 controller and all currency/operational gates remain separate and unfinished.
 
@@ -2408,7 +2419,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and management stop1c6c0a3/0fdac56 accepted. Fixed-runtime report9de6e5c independently verified; exact47678399032 passed261/1013/no skips. Retained-context correction now freezes original runtime/identity/session/work and writer/source owners, checks actual awaits and file/metric/enqueue boundaries, latches failure against restoration/recapture;5 actual SDK/native writer cases, Windows422/native1031 passed, native no skips/exit0; exact CI/review pending. DailyFence e7a6142 retained native candidate/first creation/disposal/original closure owner work passed exact47680234796:261/1026/no skips/full build-only image; independent raw-source review pending. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched; canonical history preserves exact evidence. Publisher297a203/b1f4236 and management stop1c6c0a3/0fdac56 accepted. Fixed-runtime report9de6e5c independently verified; exact47678399032 passed261/1013/no skips. Retained-context d85bb0c freezes original runtime/identity/session/work and writer/source owners, checks actual awaits and file/metric/enqueue boundaries, latches failure against restoration/recapture;5 actual SDK/native writer cases, Windows422/native1031 passed, native no skips/exit0; exact47681564022 passed261/1031/no skips/full build-only image, independent review pending. DailyFence e7a6142 retained native candidate/first creation/disposal/original closure owner work passed exact47680234796:261/1026/no skips/full build-only image; bounded raw-source correction independently accepted. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
