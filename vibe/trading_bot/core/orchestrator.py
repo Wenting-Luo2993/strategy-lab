@@ -73,6 +73,7 @@ from vibe.trading_bot.notifications.payloads import (
 
 if TYPE_CHECKING:
     from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
 
 
 @dataclass(frozen=True, repr=False)
@@ -134,6 +135,8 @@ class _ApplicationStopOwner:
     executor: Optional[TradeExecutor]
     order_manager: Optional[OrderManager]
     strategy: Optional[ORBStrategy]
+    cooldown: Optional["CooldownPhaseManager"]
+    report_work: Optional[object]
 
 
 def _iso_datetime(value: datetime | str) -> str:
@@ -1146,6 +1149,9 @@ class TradingOrchestrator:
         and dashboard outbox (synced to Supabase), so no new remote table is
         needed. Each metric is idempotent per session date.
         """
+        from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
+        strict = isinstance(self.azure_runtime, AzureSessionRuntime)
         session = report.session_date.isoformat()
         try:
             directory = Path(self.config.database_path).parent / "parity_reports"
@@ -1157,6 +1163,8 @@ class TradingOrchestrator:
             )
         except Exception as exc:
             self.logger.error("Failed to write parity report file: %s", exc, exc_info=True)
+            if strict:
+                raise
 
         timestamp = datetime.now(timezone.utc).isoformat()
         samples: List[tuple[str, float, Dict[str, Any]]] = [
@@ -1208,9 +1216,12 @@ class TradingOrchestrator:
                         "timestamp": timestamp,
                     },
                     original_event_timestamp=timestamp,
+                    strict=strict,
                 )
             except Exception as exc:
                 self.logger.warning("Parity metric %s not recorded: %s", metric_name, exc)
+                if strict:
+                    raise
 
     def _durable_execution_is_in_scope(
         self, execution: Dict[str, Any], *, strict: bool = False,
@@ -4957,6 +4968,7 @@ class TradingOrchestrator:
             ),
             risk, snapshot, self._stop_snapshot_sha(snapshot), getattr(risk, "state_path", None),
             self.trade_executor, getattr(self.trade_executor, "order_manager", None), self.strategy,
+            self.cooldown_manager, getattr(self.cooldown_manager, "_source_work", None),
         )
 
     def request_shutdown(self) -> None:
@@ -5013,6 +5025,12 @@ class TradingOrchestrator:
         observation = await broker.get_fresh_shutdown_observation()
         self._require_azure_stop_owner()
         broker.assert_management_observation_current(observation)
+        if observation.flat_and_settled:
+            await self._join_azure_reporting(owner)
+            self._require_azure_stop_owner()
+            observation = await broker.get_fresh_shutdown_observation()
+            self._require_azure_stop_owner()
+            broker.assert_management_observation_current(observation)
         if not observation.flat_and_settled:
             self.logger.warning(
                 "Azure stop is blocked by broker exposure/orders/unresolved executions; "
@@ -5028,6 +5046,13 @@ class TradingOrchestrator:
             raise RuntimeError("Application stop ownership changed; reconciliation is required")
         if owner.runtime is None:
             return
+        if self.cooldown_manager is not owner.cooldown or (
+            owner.cooldown is not None and (
+                getattr(owner.cooldown, "orchestrator", None) is not self
+                or getattr(owner.cooldown, "_source_work", None) is not owner.report_work
+            )
+        ):
+            raise RuntimeError("Application daily reporting stop ownership changed; reconciliation is required")
         if (
             self.portfolio_risk_manager is not owner.risk
             or getattr(owner.risk, "snapshot", None) is not owner.risk_snapshot
@@ -5164,6 +5189,11 @@ class TradingOrchestrator:
             observation = await broker.get_fresh_shutdown_observation()
             self._require_azure_stop_owner()
             broker.assert_observation_generation_current(observation)
+            await self._join_azure_reporting(owner)
+            self._require_azure_stop_owner()
+            observation = await broker.get_fresh_shutdown_observation()
+            self._require_azure_stop_owner()
+            broker.assert_observation_generation_current(observation)
         if runtime is not None:
             await runtime.close()
         self._require_shutdown_owner()
@@ -5223,6 +5253,25 @@ class TradingOrchestrator:
             "Application cleanup joined; safe-stop evidence remains incomplete"
             if runtime is not None else "Graceful shutdown complete"
         )
+
+    async def _join_azure_reporting(self, owner: _ApplicationStopOwner) -> None:
+        from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+
+        self._require_azure_stop_owner()
+        if owner.cooldown is None:
+            self._reporting_source_inventory = {"status": "missing_unverified"}
+            return
+        if type(owner.cooldown) is not CooldownPhaseManager:
+            raise RuntimeError("Azure daily reporting requires the actual original phase manager")
+        report = await owner.cooldown.finalize_reports_for_stop(self.config.shutdown_timeout_seconds)
+        self._require_azure_stop_owner()
+        owner.cooldown._source_work.assert_closed()
+        self._reporting_source_inventory = {
+            "status": "joined",
+            "parity": "unavailable_unverified" if report is None else report.to_dict(),
+            "source_coverage": "unverified",
+            "delivery": "unverified",
+        }
 
     def _close_registered_stores(self, owner: _ApplicationStopOwner) -> None:
         self._require_azure_stop_owner()

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import asyncio
+import threading
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
@@ -17,6 +19,7 @@ from vibe.common.ruleset.loader import RuleSetLoader
 from vibe.common.ruleset.models import StrategyRuleSet
 from vibe.trading_bot.core.market_schedulers import MockMarketScheduler
 from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+from vibe.trading_bot.core.orchestrator import TradingOrchestrator
 from vibe.trading_bot.notifications.formatter import DiscordNotificationFormatter
 from vibe.trading_bot.notifications.payloads import ParityReportPayload
 from vibe.trading_bot.parity.report import (
@@ -350,7 +353,6 @@ async def test_cooldown_skips_rulesets_without_resting_stops():
 
 def test_orchestrator_persists_report_file_and_metrics(tmp_path, backtest_trade):
     from vibe.trading_bot.config.settings import AppSettings
-    from vibe.trading_bot.core.orchestrator import TradingOrchestrator
 
     orchestrator = TradingOrchestrator(
         config=AppSettings(
@@ -393,6 +395,204 @@ def test_orchestrator_persists_report_file_and_metrics(tmp_path, backtest_trade)
     assert names["parity_errors"]["metric_value"] == 1.0
     assert "parity_symbol_matched" not in names
     orchestrator.trade_store.close()
+
+
+def _terminal_report_manager(tmp_path):
+    from unittest.mock import AsyncMock
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import (
+        _shutdown_driver, _synthetic_publication_ack,
+    )
+    from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+    from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublisher
+
+    driver = _shutdown_driver(tmp_path)
+    driver.azure_runtime = AzureSessionRuntime()
+    driver.azure_runtime.identity = SimpleNamespace(session=DAY.isoformat())
+    driver.ruleset = _ruleset()
+    driver.exchange = SimpleNamespace(
+        list_durable_executions=lambda: [],
+        fetch_session_minute_bars=AsyncMock(return_value=session_minutes()),
+    )
+    driver.portfolio_risk_manager = SimpleNamespace(
+        session_equity=E0, snapshot=SimpleNamespace(
+            equity_currency="USD", native_equity_currency="USD",
+        ),
+    )
+    driver.remote_data_publisher = RemoteDataPublisher(
+        driver.dashboard_outbox_store, SimpleNamespace(publish=AsyncMock(side_effect=_synthetic_publication_ack)),
+    )
+    driver.cooldown_manager = CooldownPhaseManager(driver)
+    return driver.cooldown_manager
+
+
+async def _dispose_report_manager(manager):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+
+    driver = manager.orchestrator
+    try:
+        await driver.remote_data_publisher.close(2)
+    finally:
+        await driver.azure_runtime.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interruption", ["cancel", "timeout"])
+async def test_terminal_report_retains_actual_thread_files_metrics_and_publication(
+    tmp_path, monkeypatch, interruption,
+):
+    manager = _terminal_report_manager(tmp_path)
+    driver = manager.orchestrator
+    started, release = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    marker = tmp_path / "report-thread.txt"
+    calls = []
+
+    def replay(*args, **kwargs):
+        calls.append((args[4], kwargs["session_equity_currency"]))
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(3)
+        marker.write_text("joined original thread", encoding="utf-8")
+        return []
+
+    monkeypatch.setattr("vibe.trading_bot.parity.report.backtest_session", replay)
+    driver.market_scheduler.set_date(2026, 7, 21, 0, 1)
+    waiting = asyncio.create_task(manager.finalize_reports_for_stop(.02 if interruption == "timeout" else 2))
+    try:
+        await asyncio.wait_for(started.wait(), 1)
+        if interruption == "cancel":
+            waiting.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await waiting
+        else:
+            with pytest.raises(RuntimeError, match="did not join"):
+                await waiting
+        retained = manager._finalize_task
+        assert not retained.done() and manager._source_work._threads
+        assert not marker.exists() and not driver.remote_data_publisher._closing
+        release.set()
+        report = await manager.finalize_reports_for_stop(2)
+        assert manager._finalize_task is retained and calls == [(DAY, "USD")]
+        manager._source_work.assert_closed()
+        assert marker.read_text(encoding="utf-8") == "joined original thread"
+        assert report.session_date == DAY and report.errors == {}
+        assert (tmp_path / "parity_reports" / "bars" / f"AAA_{DAY}.csv").is_file()
+        assert json.loads((tmp_path / "parity_reports" / f"{DAY}.json").read_text())["errors"] == {}
+        assert driver.dashboard_outbox_store.get_event(f"metric:parity:{DAY}:parity_errors:all")["status"] == "published"
+        with pytest.raises(RuntimeError, match="cannot be reset"):
+            manager.reset()
+    finally:
+        release.set()
+        await asyncio.gather(waiting, manager._finalize_task, return_exceptions=True)
+        await _dispose_report_manager(manager)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["bars_file", "report_file", "metric", "flush", "retention"])
+async def test_terminal_report_writer_failure_is_sticky_and_not_replaced(tmp_path, monkeypatch, failure):
+    from unittest.mock import AsyncMock, Mock
+
+    manager = _terminal_report_manager(tmp_path)
+    driver = manager.orchestrator
+    monkeypatch.setattr("vibe.trading_bot.parity.report.backtest_session", lambda *args, **kwargs: [])
+    if failure == "bars_file":
+        monkeypatch.setattr(pd.DataFrame, "to_csv", Mock(side_effect=OSError("synthetic bars write failure")))
+    elif failure == "report_file":
+        monkeypatch.setattr(Path, "write_text", Mock(side_effect=OSError("synthetic report write failure")))
+    elif failure == "metric":
+        monkeypatch.setattr(driver.operational_metrics_store, "record_metric", Mock(side_effect=OSError("metric write")))
+    elif failure == "flush":
+        monkeypatch.setattr(driver.remote_data_publisher, "flush_pending", AsyncMock(side_effect=RuntimeError("flush")))
+    else:
+        monkeypatch.setattr(driver, "run_dashboard_retention_maintenance", Mock(side_effect=OSError("retention")))
+    try:
+        with pytest.raises(RuntimeError, match="Retained data source failed"):
+            await manager.finalize_reports_for_stop(2)
+        retained = manager._finalize_task
+        with pytest.raises(RuntimeError, match="Retained data source failed"):
+            await manager.finalize_reports_for_stop(2)
+        assert manager._finalize_task is retained and manager._source_work._failed
+        assert not manager._source_work._threads and not manager._source_work._tasks
+        with pytest.raises(RuntimeError, match="unverified"):
+            manager._source_work.assert_closed()
+    finally:
+        await _dispose_report_manager(manager)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_terminal_report_joins_its_original_thread_but_cannot_earn_closure(
+    tmp_path, monkeypatch,
+):
+    manager = _terminal_report_manager(tmp_path)
+    started, release = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    marker = tmp_path / "cancelled-report-thread.txt"
+
+    def replay(*args, **kwargs):
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(3)
+        marker.write_text("original thread joined", encoding="utf-8")
+        return []
+
+    monkeypatch.setattr("vibe.trading_bot.parity.report.backtest_session", replay)
+    waiting = asyncio.create_task(manager.finalize_reports_for_stop(2))
+    try:
+        await asyncio.wait_for(started.wait(), 1)
+        retained = manager._finalize_task
+        retained.cancel()
+        await asyncio.sleep(0)
+        assert not retained.done() and manager._source_work._threads
+        release.set()
+        with pytest.raises(RuntimeError, match="Original daily reporting was cancelled"):
+            await waiting
+        with pytest.raises(RuntimeError, match="Original daily reporting was cancelled"):
+            await manager.finalize_reports_for_stop(2)
+        assert manager._finalize_task is retained and retained.cancelled()
+        assert marker.is_file() and not manager._source_work._threads and not manager._source_work._tasks
+        with pytest.raises(RuntimeError, match="unverified"):
+            manager._source_work.assert_closed()
+    finally:
+        release.set()
+        await asyncio.gather(waiting, manager._finalize_task, return_exceptions=True)
+        await _dispose_report_manager(manager)
+
+
+@pytest.mark.asyncio
+async def test_terminal_report_refuses_its_own_source_join(tmp_path, monkeypatch):
+    manager = _terminal_report_manager(tmp_path)
+    attempted = []
+
+    async def report():
+        attempted.append(True)
+        await manager.finalize_reports_for_stop(1)
+
+    monkeypatch.setattr(manager, "_run_parity_report", report)
+    try:
+        with pytest.raises(RuntimeError, match="Retained data source failed"):
+            await manager.finalize_reports_for_stop(2)
+        assert attempted == [True] and manager._source_work._failed
+        assert not manager._source_work._tasks and not manager._source_work._threads
+    finally:
+        await _dispose_report_manager(manager)
+
+
+@pytest.mark.asyncio
+async def test_terminal_report_preserves_cad_replay_error_without_running_usd_simulation(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    manager = _terminal_report_manager(tmp_path)
+    manager.orchestrator.portfolio_risk_manager.snapshot.native_equity_currency = "CAD"
+    replay = Mock(side_effect=AssertionError("CAD replay remains unsupported"))
+    monkeypatch.setattr("vibe.trading_bot.parity.report.backtest_session", replay)
+    try:
+        report = await manager.finalize_reports_for_stop(2)
+        manager._source_work.assert_closed()
+        replay.assert_not_called()
+        assert "USD-only" in report.errors["session_equity"] and "USD-only" in report.errors["AAA"]
+        saved = json.loads((tmp_path / "parity_reports" / f"{DAY}.json").read_text())
+        assert saved["errors"] == report.errors
+    finally:
+        await _dispose_report_manager(manager)
 
 
 def _script():

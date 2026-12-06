@@ -157,6 +157,8 @@ jobs:
             vibe/tests/trading_bot/test_storage.py \
             vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py \
             vibe/tests/trading_bot/test_lifecycle_simulation.py \
+            vibe/tests/trading_bot/test_cooldown_dashboard_notifications.py \
+            vibe/tests/trading_bot/test_parity_report.py \
             vibe/tests/trading_bot/test_source_closure.py \
             vibe/tests/trading_bot/test_sqlite_closure.py \
             vibe/tests/trading_bot/test_data.py \

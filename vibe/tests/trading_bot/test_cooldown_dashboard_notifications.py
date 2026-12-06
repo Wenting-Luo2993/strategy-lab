@@ -141,3 +141,24 @@ async def test_retention_failure_does_not_skip_disconnect_or_log_rotation(monkey
     await manager._complete_cooldown()
 
     assert calls == ["flush", "retention", "disconnect", "rotate"]
+
+
+@pytest.mark.asyncio
+async def test_actual_azure_elapsed_cooldown_requests_stop_without_generic_disconnect(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+    from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
+    manager = _manager({"published": 0, "failed": 0, "pending": 0})
+    manager.orchestrator.azure_runtime = AzureSessionRuntime()
+    manager.orchestrator.request_shutdown = Mock()
+    disconnect, rotate, report = AsyncMock(), AsyncMock(), AsyncMock()
+    monkeypatch.setattr(manager, "_disconnect_provider", disconnect)
+    monkeypatch.setattr(manager, "_rotate_tick_logs", rotate)
+    monkeypatch.setattr(manager, "_run_parity_report", report)
+
+    await manager._complete_cooldown()
+
+    manager.orchestrator.request_shutdown.assert_called_once_with()
+    disconnect.assert_not_awaited()
+    rotate.assert_not_awaited()
+    report.assert_not_awaited()

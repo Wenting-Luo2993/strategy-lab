@@ -1086,6 +1086,98 @@ async def test_management_and_polling_cadence_wait_does_not_spin_on_latched_entr
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["joined", "late_position", "report_failed"])
+async def test_actual_application_joins_report_and_rechecks_broker_before_irreversible_cleanup(
+    fixture, monkeypatch, tmp_path, outcome,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    await runtime.admit(broker, fixture.risk, ready_warmup(now))
+    manager = driver.cooldown_manager = CooldownPhaseManager(driver)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def report():
+        entered.set()
+        await release.wait()
+        if outcome == "report_failed":
+            raise OSError("Synthetic report persistence failure")
+        return None
+
+    monkeypatch.setattr(manager, "_run_parity_report", report)
+    stopping = asyncio.create_task(driver.shutdown())
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        assert driver._shutdown_owner.cooldown is manager
+        assert not runtime._stopping and broker.ib.isConnected() and not transport.close_started.is_set()
+        assert not driver.remote_data_publisher._closing and not driver._registered_stores_closed
+        runtime.reader.begin_close.assert_not_called()
+        if outcome == "late_position":
+            broker.ib.reqPositionsAsync.return_value = [SimpleNamespace(account=broker.account_id, position=1)]
+        release.set()
+        if outcome == "joined":
+            await asyncio.wait_for(transport.close_started.wait(), 2)
+            manager._source_work.assert_closed()
+            transport.finish()
+            await stopping
+            assert driver._reporting_source_inventory == {
+                "status": "joined", "parity": "unavailable_unverified",
+                "source_coverage": "unverified", "delivery": "unverified",
+            }
+            assert driver._registered_stores_closed
+        else:
+            with pytest.raises(RuntimeError, match="unsafe|Retained data source failed"):
+                await stopping
+            assert not runtime._stopping and broker.ib.isConnected() and not transport.close_started.is_set()
+            assert not driver.remote_data_publisher._closing and not driver._registered_stores_closed
+            runtime.reader.begin_close.assert_not_called()
+        assert broker.ib.reqPositionsAsync.await_count >= (2 if outcome != "report_failed" else 1)
+    finally:
+        release.set()
+        await asyncio.gather(stopping, return_exceptions=True)
+        await runtime.close()
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", ["manager", "work", "orchestrator"])
+async def test_first_stop_retains_original_reporting_manager_and_work(
+    fixture, monkeypatch, tmp_path, replacement,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+    from vibe.trading_bot.data.owned_work import OwnedSourceWork
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    await runtime.admit(broker, fixture.risk, ready_warmup(now))
+    original = driver.cooldown_manager = CooldownPhaseManager(driver)
+    driver.request_shutdown()
+    try:
+        if replacement == "manager":
+            driver.cooldown_manager = CooldownPhaseManager(driver)
+        elif replacement == "work":
+            original._source_work = OwnedSourceWork()
+        else:
+            original.orchestrator = SimpleNamespace()
+        with pytest.raises(RuntimeError, match="daily reporting stop ownership changed"):
+            await driver.shutdown()
+        assert driver._shutdown_owner.cooldown is original and driver._shutdown_task is None
+        assert not runtime._stopping and broker.ib.isConnected() and not transport.close_started.is_set()
+        assert not driver.remote_data_publisher._closing
+        runtime.reader.begin_close.assert_not_called()
+    finally:
+        await runtime.close()
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["position", "pending_cancel", "missing_visibility", "unresolved_commission"])
 async def test_actual_cleanup_refuses_unsafe_preflight_before_sealing_management_sources(
     fixture, monkeypatch, tmp_path, state,

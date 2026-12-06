@@ -415,6 +415,20 @@ can promptly reconcile the broker. Management-only cadence/backoff and retained
 REST polling still wait on terminal shutdown only; a latched entry-stop request
 does not spin these producers. The helper disposes its own event waiters on
 wakeup, timeout or caller cancellation without sealing management readers.
+For Azure, elapsed cooldown requests this stop protocol rather than generically
+disconnecting IB. First stop also freezes the actual cooldown manager and its
+report-work scope. After fresh flatness, the original main body joins retained
+parity/history/replay-thread/file/metric work, bounded publication flush and
+retention maintenance, then reconciles the broker again before leaving management.
+Direct cleanup repeats that preflight/report join/recheck before runtime sealing.
+Caller cancellation/timeout retains the same report finalizer; cancelled,
+failed or self-joining work cannot earn closure. Azure file/metric/flush/retention
+writer failures are explicit and sticky; logged legacy optional-report behavior
+is preserved. The report uses the immutable Azure session date even across
+midnight, and keeps unsupported CAD replay errors rather than running a USD
+simulation. Joined, missing/unavailable reports and publication/source coverage
+remain separate: report joining proves neither parity completeness nor delivery,
+latest-final-projection coverage or a consistent recovery snapshot.
 `shutdown()` joins the body, retained runtime work, the current REST poll,
 local order-manager producers and the gracefully stopped API server before
 provider/exchange closure. The publisher remains open for final projections

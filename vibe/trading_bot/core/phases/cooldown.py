@@ -5,11 +5,14 @@ which processes final data, disconnects providers, and prepares for the next tra
 """
 
 import asyncio
-from datetime import datetime, timedelta
+import math
+from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from vibe.trading_bot.core.phases.base import BasePhase
+from vibe.trading_bot.data.owned_work import OwnedSourceWork, owned_source_operation
 from vibe.trading_bot.notifications.helper import discord_notification_context
 from vibe.trading_bot.notifications.payloads import SystemAlertPayload
 from vibe.trading_bot.utils.datetime_utils import get_market_now
@@ -51,6 +54,8 @@ class CooldownPhaseManager(BasePhase):
         self._cooldown_start_time: Optional[datetime] = None
         self._cooldown_started = False  # Dedicated flag to prevent re-entry
         self._market_closed_logged = False
+        self._source_work = OwnedSourceWork()
+        self._finalize_task: Optional[asyncio.Task] = None
 
     def should_enter_cooldown(self) -> bool:
         """Check if should enter cooldown phase.
@@ -93,6 +98,8 @@ class CooldownPhaseManager(BasePhase):
 
     def reset(self) -> None:
         """Reset cooldown state for next trading day."""
+        if self._finalize_task is not None:
+            raise RuntimeError("Terminal daily reporting cannot be reset or readmitted")
         self._cooldown_start_time = None
         self._cooldown_started = False
         self._market_closed_logged = False
@@ -158,6 +165,10 @@ class CooldownPhaseManager(BasePhase):
 
     async def _complete_cooldown(self) -> None:
         """Complete cooldown phase: rotate logs, disconnect provider."""
+        if self._is_azure_session():
+            # Elapsed cooldown requests reconciliation, never provider disposal.
+            self.orchestrator.request_shutdown()
+            return
         self.logger.info("=" * 60)
         self.logger.info("COOLDOWN PHASE COMPLETE")
         self.logger.info("=" * 60)
@@ -198,6 +209,58 @@ class CooldownPhaseManager(BasePhase):
                 except Exception as exc:
                     self.logger.exception("Tick log rotation failed during cooldown: %s", exc)
 
+    def _is_azure_session(self) -> bool:
+        from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
+        return isinstance(getattr(self.orchestrator, "azure_runtime", None), AzureSessionRuntime)
+
+    async def finalize_reports_for_stop(self, timeout_seconds: float) -> Optional[Any]:
+        """Join report/thread work without certifying parity or delivery."""
+        if (
+            isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
+        ):
+            raise ValueError("Daily reporting requires a finite positive join timeout")
+        if not self._is_azure_session():
+            raise RuntimeError("Terminal daily reporting requires the original Azure session")
+        if asyncio.current_task() in self._source_work._tasks:
+            self._source_work.mark_failed()
+            raise RuntimeError("An owned report cannot join itself")
+        if self._finalize_task is None:
+            self._finalize_task = asyncio.create_task(self._finalize_reports(timeout_seconds))
+            self._finalize_task.add_done_callback(self._report_done)
+        try:
+            return await asyncio.wait_for(asyncio.shield(self._finalize_task), timeout_seconds)
+        except asyncio.TimeoutError:
+            raise RuntimeError("Retained daily reporting did not join; reconciliation is required") from None
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling() or not self._finalize_task.cancelled():
+                raise
+            raise RuntimeError("Original daily reporting was cancelled; reconciliation is required") from None
+
+    def _report_done(self, task: asyncio.Task) -> None:
+        if task.cancelled() or task.exception() is not None:
+            self._source_work.mark_failed()
+            self.logger.error("Retained daily reporting failed; no report-closure evidence")
+
+    async def _finalize_reports(self, timeout_seconds: float) -> Optional[Any]:
+        work = self._source_work
+        try:
+            report = await work.run(self._complete_reports)
+        finally:
+            await work.close(timeout_seconds)
+        work.assert_closed()
+        return report
+
+    async def _complete_reports(self) -> Optional[Any]:
+        report = await self._run_parity_report()
+        await self._flush_dashboard_publisher()
+        maintenance = getattr(self.orchestrator, "run_dashboard_retention_maintenance", None)
+        if maintenance is not None:
+            maintenance()
+        return report
+
+    @owned_source_operation
     async def _run_parity_report(self) -> Optional[Any]:
         """Replay today's session through the backtester and diff it with live.
 
@@ -225,7 +288,10 @@ class CooldownPhaseManager(BasePhase):
         )
 
         now = get_market_now(self.market_scheduler)
-        session_date = now.date()
+        session_date = (
+            date.fromisoformat(self.orchestrator.azure_runtime.identity.session)
+            if self._is_azure_session() else now.date()
+        )
         errors: dict[str, str] = {}
         risk_manager = getattr(self.orchestrator, "portfolio_risk_manager", None)
         session_equity = risk_manager.session_equity if risk_manager is not None else None
@@ -250,10 +316,10 @@ class CooldownPhaseManager(BasePhase):
                 self._save_session_bars(symbol, session_date, bars)
                 if "session_equity" in errors:
                     raise ValueError(errors["session_equity"])
-                backtests[symbol] = await asyncio.to_thread(
+                backtests[symbol] = await self._source_work.run_thread(partial(
                     backtest_session, ruleset, symbol, bars, session_equity, session_date,
                     session_equity_currency=session_equity_currency,
-                )
+                ))
             except Exception as exc:
                 self.logger.error("Parity replay failed for %s: %s", symbol, exc, exc_info=True)
                 errors[symbol] = str(exc)
@@ -294,6 +360,9 @@ class CooldownPhaseManager(BasePhase):
             frame.to_csv(directory / f"{symbol}_{session_date.isoformat()}.csv")
         except Exception as exc:
             self.logger.error("Failed to save parity bars for %s: %s", symbol, exc, exc_info=True)
+            if self._is_azure_session():
+                self._source_work.mark_failed()
+                raise
 
     async def _send_parity_report(self, report: Any, entry_fills: int) -> None:
         webhook_url = getattr(self.config.notifications, "discord_webhook_url", None)
@@ -397,6 +466,8 @@ class CooldownPhaseManager(BasePhase):
             await self._send_dashboard_publish_alert(summary, result)
         except Exception as e:
             self.logger.warning("Dashboard cooldown publish flush failed: %s", e)
+            if self._is_azure_session():
+                raise
 
     async def _send_dashboard_publish_alert(self, summary: dict, result: Any = None) -> None:
         """Send a Discord alert if cooldown leaves unresolved publish rows."""
