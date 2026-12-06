@@ -991,6 +991,122 @@ def retained_fence_phase(fixture):
 
 
 @pytest.mark.asyncio
+async def test_actual_sdk_cleanup_joins_original_risk_writer_without_file_snapshot_credit(
+    fixture, monkeypatch, tmp_path,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.execution.portfolio_risk import DAILY_LOSS_LIMIT
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    risk = driver.portfolio_risk_manager
+    stopping = asyncio.create_task(driver.shutdown())
+    try:
+        await asyncio.wait_for(transport.close_started.wait(), 2)
+        assert not risk._source_work._closing
+        risk.halt(DAILY_LOSS_LIMIT)
+        raw = risk.state_path.read_bytes()
+        transport.finish()
+        await asyncio.wait_for(stopping, 2)
+        risk.assert_state_source_closed()
+        assert driver._retained_source_inventory["risk_state"] == {
+            "status": "joined_state_writer", "file_inventory": "unverified",
+            "final_projection": "unverified", "source_coverage": "unverified",
+        }
+        assert driver._shutdown_owner.risk_work is risk._source_work
+        assert risk.state_path.read_bytes() == raw
+        with pytest.raises(RuntimeError, match="terminally sealed"):
+            risk.halt("synthetic late halt")
+        assert risk.state_path.read_bytes() == raw
+        assert driver._retained_source_inventory["publication_coverage"] == "unverified"
+        driver.remote_data_publisher.destination.publish.assert_not_awaited()
+    finally:
+        transport.finish()
+        await asyncio.gather(stopping, return_exceptions=True)
+        await runtime.close()
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("attribute", [
+    "_source_work", "require_durable_state", "_state_calls", "_state_count_lock",
+])
+async def test_first_stop_retains_risk_source_owner_before_actual_sdk_cleanup(
+    fixture, monkeypatch, tmp_path, attribute,
+):
+    import threading
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.data.owned_work import OwnedSourceWork
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    risk = driver.portfolio_risk_manager
+    original, raw = getattr(risk, attribute), risk.state_path.read_bytes()
+    driver.request_shutdown()
+    replacement = {
+        "_source_work": OwnedSourceWork(), "require_durable_state": False,
+        "_state_calls": threading.local(), "_state_count_lock": threading.Lock(),
+    }
+    setattr(risk, attribute, replacement[attribute])
+    try:
+        with pytest.raises(RuntimeError, match="management/E0 stop ownership"):
+            await driver.shutdown()
+        assert driver._shutdown_task is None
+        assert broker.ib.isConnected() and not transport.close_started.is_set()
+        assert driver._azure_broker_closure is None and driver._retained_source_inventory is None
+        assert not driver._registered_stores_closed and not risk._state_source_owner._closing
+        assert risk.state_path.read_bytes() == raw
+        setattr(risk, attribute, original)
+        with pytest.raises(RuntimeError, match="Risk state source failed"):
+            await driver.shutdown()
+        retained = driver._shutdown_task
+        assert broker.ib.isConnected() and not transport.close_started.is_set()
+        with pytest.raises(RuntimeError, match="Risk state source failed"):
+            await driver.shutdown()
+        assert driver._shutdown_task is retained
+    finally:
+        setattr(risk, attribute, original)
+        await runtime.close()
+        await driver.remote_data_publisher.close(1)
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_actual_risk_read_failure_blocks_sdk_closure_and_preserves_failed_history(
+    fixture, monkeypatch, tmp_path,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.core.durable_files import DurableFileError
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    risk = driver.portfolio_risk_manager
+    raw = b'{"synthetic_retained_unknown_history":'
+    risk.state_path.write_bytes(raw)
+    with pytest.raises(DurableFileError, match="Verified session-risk readback"):
+        risk.verify_durable_state()
+    try:
+        with pytest.raises(RuntimeError, match="Risk state source failed"):
+            await driver.shutdown()
+        assert broker.ib.isConnected() and not transport.close_started.is_set()
+        assert risk.state_path.read_bytes() == raw
+        assert driver._azure_broker_closure is None and driver._risk_source_inventory is None
+        assert not driver._registered_stores_closed
+        assert not runtime._stopping and not driver.trade_store._connections._sealed.is_set()
+        driver.remote_data_publisher.destination.publish.assert_not_awaited()
+    finally:
+        await runtime.close()
+        await driver.remote_data_publisher.close(1)
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("replacement", ["removed", "same_session"])
 async def test_actual_sdk_terminal_report_context_change_cannot_publish_and_restore_in_ack(
     fixture, monkeypatch, tmp_path, supabase_http, replacement,

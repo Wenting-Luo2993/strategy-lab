@@ -278,6 +278,258 @@ def _require_e0(manager, account="DU1", session=SESSION):
     )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", [
+    "session", "snapshot", "failure", "alert", "halt",
+    "equity", "require", "verify", "load", "save",
+])
+async def test_closed_durable_risk_source_refuses_actual_state_mutation(durable_manager, operation):
+    from datetime import timezone
+    from vibe.common.risk.valuation import SoftwareUSDValuation
+
+    durable_manager.record_snapshot(_snapshot())
+    if operation == "alert":
+        durable_manager.record_snapshot_failure(SESSION, "synthetic")
+    before, raw = durable_manager._state_payload(), durable_manager.state_path.read_bytes()
+    calls = {
+        "session": lambda: durable_manager.begin_session(date(2026, 7, 21)),
+        "snapshot": lambda: durable_manager.record_snapshot(_snapshot(12345)),
+        "failure": lambda: durable_manager.record_snapshot_failure(SESSION, "synthetic"),
+        "alert": durable_manager.take_unsent_failure_alert,
+        "halt": lambda: durable_manager.halt(DAILY_LOSS_LIMIT),
+        "equity": lambda: durable_manager.current_equity(
+            SimpleNamespace(
+                base_currency="USD", equity_currency="USD",
+                broker_equity=11000, account_id="DU1",
+            ),
+            SoftwareUSDValuation("USD", datetime.now(timezone.utc)),
+        ),
+        "require": lambda: _require_e0(durable_manager, account="DU-FOREIGN"),
+        "verify": durable_manager.verify_durable_state,
+        "load": lambda: durable_manager._load_state(SESSION),
+        "save": durable_manager._save_state,
+    }
+    await durable_manager.close_state_source(1)
+    with pytest.raises(RuntimeError, match="terminally sealed"):
+        calls[operation]()
+    durable_manager.assert_state_source_closed()
+    assert durable_manager._state_payload() == before
+    assert durable_manager.state_path.read_bytes() == raw
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("attribute", ["_source_work", "require_durable_state", "_state_calls"])
+async def test_risk_source_substitution_cannot_be_repaired_into_closure(durable_manager, attribute):
+    import threading
+    from vibe.trading_bot.data.owned_work import OwnedSourceWork
+
+    durable_manager.record_snapshot(_snapshot())
+    original, raw = getattr(durable_manager, attribute), durable_manager.state_path.read_bytes()
+    replacement = {
+        "_source_work": OwnedSourceWork(), "require_durable_state": False,
+        "_state_calls": threading.local(),
+    }
+    setattr(durable_manager, attribute, replacement[attribute])
+    with pytest.raises(RuntimeError, match="ownership"):
+        durable_manager.halt(DAILY_LOSS_LIMIT)
+    setattr(durable_manager, attribute, original)
+    with pytest.raises(RuntimeError, match="failed"):
+        await durable_manager.close_state_source(1)
+    with pytest.raises(RuntimeError):
+        durable_manager.assert_state_source_closed()
+    assert durable_manager.snapshot == _snapshot() and durable_manager.halted_reason is None
+    assert durable_manager.state_path.read_bytes() == raw
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+
+
+@pytest.mark.asyncio
+async def test_invalid_risk_source_join_budget_does_not_seal_its_writer(durable_manager):
+    durable_manager.record_snapshot(_snapshot())
+    with pytest.raises(ValueError):
+        await durable_manager.close_state_source(0)
+    durable_manager.halt(DAILY_LOSS_LIMIT)
+    assert json.loads(durable_manager.state_path.read_bytes())["halted_reason"] == DAILY_LOSS_LIMIT
+    await durable_manager.close_state_source(1)
+
+
+@pytest.mark.asyncio
+async def test_rejected_valuation_without_state_io_is_not_a_failed_risk_writer(durable_manager):
+    durable_manager.record_snapshot(_snapshot())
+    account = SimpleNamespace(
+        base_currency="USD", equity_currency="USD",
+        broker_equity=None, account_id="DU1",
+    )
+    raw = durable_manager.state_path.read_bytes()
+    with pytest.raises(ValueError, match=NET_LIQUIDATION_UNAVAILABLE):
+        durable_manager.current_equity(account)
+    assert durable_manager.state_path.read_bytes() == raw
+    account.broker_equity = 11000
+    assert durable_manager.current_equity(account) == 11000
+    durable_manager.halt(DAILY_LOSS_LIMIT)
+    assert json.loads(durable_manager.state_path.read_bytes())["halted_reason"] == DAILY_LOSS_LIMIT
+    await durable_manager.close_state_source(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_caller", [False, True])
+async def test_owned_risk_readback_retains_real_worker_through_bounded_close(
+    durable_manager, monkeypatch, cancel_caller,
+):
+    import asyncio
+    import threading
+    import vibe.trading_bot.execution.portfolio_risk as risk_module
+
+    durable_manager.record_snapshot(_snapshot())
+    raw = durable_manager.state_path.read_bytes()
+    entered, release = threading.Event(), threading.Event()
+    reading = risk_module.read_regular_file
+
+    def held_read(*args, **kwargs):
+        entered.set()
+        assert release.wait(2), "The retained worker must be explicitly released"
+        return reading(*args, **kwargs)
+
+    monkeypatch.setattr(risk_module, "read_regular_file", held_read)
+    caller = asyncio.create_task(durable_manager.run_state_readback(lambda: _require_e0(durable_manager)))
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        if cancel_caller:
+            caller.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await caller
+        with pytest.raises(RuntimeError, match="did not join"):
+            await durable_manager.close_state_source(0.01)
+        original_close = durable_manager._source_work._close_task
+        with pytest.raises(RuntimeError):
+            durable_manager.assert_state_source_closed()
+        assert durable_manager.state_path.read_bytes() == raw
+    finally:
+        release.set()
+    if not cancel_caller:
+        assert await caller is durable_manager.snapshot
+    await durable_manager.close_state_source(1)
+    assert durable_manager._source_work._close_task is original_close
+    durable_manager.assert_state_source_closed()
+    assert durable_manager.state_path.read_bytes() == raw
+    forbidden = Mock(side_effect=AssertionError("A sealed reader cannot start a worker"))
+    with pytest.raises(RuntimeError, match="terminally sealed"):
+        await durable_manager.run_state_readback(forbidden)
+    forbidden.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_owned_risk_readback_cannot_authorize_an_off_thread_writer(durable_manager):
+    durable_manager.record_snapshot(_snapshot())
+    raw = durable_manager.state_path.read_bytes()
+    with pytest.raises(RuntimeError, match="original thread owner"):
+        await durable_manager.run_state_readback(lambda: durable_manager.halt(DAILY_LOSS_LIMIT))
+    assert durable_manager.state_path.read_bytes() == raw and durable_manager.halted_reason is None
+    with pytest.raises(RuntimeError, match="failed"):
+        await durable_manager.close_state_source(1)
+
+
+@pytest.mark.asyncio
+async def test_unowned_thread_cannot_borrow_risk_readback_authority(durable_manager):
+    import asyncio
+
+    durable_manager.record_snapshot(_snapshot())
+    raw = durable_manager.state_path.read_bytes()
+    with pytest.raises(RuntimeError, match="original thread owner"):
+        await asyncio.to_thread(durable_manager.verify_durable_state)
+    assert durable_manager.state_path.read_bytes() == raw
+    assert await durable_manager.run_state_readback(lambda: _require_e0(durable_manager)) is durable_manager.snapshot
+    await durable_manager.close_state_source(1)
+
+
+@pytest.mark.asyncio
+async def test_unsupported_durable_risk_class_cannot_claim_source_closure(durable_manager):
+    class UnsupportedRisk(PortfolioRiskManager):
+        pass
+
+    durable_manager.record_snapshot(_snapshot())
+    raw = durable_manager.state_path.read_bytes()
+    unsupported = UnsupportedRisk(
+        _config(), PositionSizer(risk_pct=0.01),
+        state_path=durable_manager.state_path, require_durable_state=True,
+        account_base_currency="USD",
+    )
+    with pytest.raises(RuntimeError, match="ownership"):
+        await unsupported.close_state_source(1)
+    assert durable_manager.state_path.read_bytes() == raw
+    await durable_manager.close_state_source(1)
+
+
+@pytest.mark.asyncio
+async def test_legacy_risk_writers_do_not_gain_native_closure(tmp_path):
+    manager = _manager(state_path=tmp_path / "legacy.json")
+    manager.record_snapshot(_snapshot())
+    with pytest.raises(RuntimeError, match="Legacy"):
+        await manager.close_state_source(1)
+    manager.halt(DAILY_LOSS_LIMIT)
+    assert json.loads(manager.state_path.read_bytes())["halted_reason"] == DAILY_LOSS_LIMIT
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native risk file writer/thread owner")
+async def test_native_risk_writer_refuses_foreign_thread_without_claiming_its_disposal(durable_manager):
+    import asyncio
+
+    durable_manager.record_snapshot(_snapshot())
+    raw = durable_manager.state_path.read_bytes()
+    with pytest.raises(RuntimeError, match="original thread owner"):
+        await asyncio.to_thread(durable_manager.halt, DAILY_LOSS_LIMIT)
+    assert durable_manager.state_path.read_bytes() == raw and durable_manager.halted_reason is None
+    durable_manager.halt(DAILY_LOSS_LIMIT)
+    assert json.loads(durable_manager.state_path.read_bytes())["halted_reason"] == DAILY_LOSS_LIMIT
+    await durable_manager.close_state_source(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native risk file flush/self-seal")
+async def test_native_risk_write_cannot_credit_its_own_reentrant_seal(durable_manager, monkeypatch):
+    from vibe.trading_bot.core import durable_files
+
+    durable_manager.record_snapshot(_snapshot())
+    raw = durable_manager.state_path.read_bytes()
+
+    def flushed(descriptor):
+        durable_manager.begin_state_source_close()
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(durable_files.os, "fsync", flushed)
+        durable_manager.halt(DAILY_LOSS_LIMIT)
+    assert durable_manager.persistence_error == RISK_STATE_UNAVAILABLE
+    assert durable_manager.state_path.read_bytes() == raw
+    with pytest.raises(RuntimeError, match="failed"):
+        await durable_manager.close_state_source(1)
+    with pytest.raises(RuntimeError):
+        durable_manager.assert_state_source_closed()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Actual native unexpected writer failure")
+async def test_unexpected_native_risk_write_failure_stays_unverified_after_retry(durable_manager, monkeypatch):
+    from vibe.trading_bot.core import durable_files
+
+    durable_manager.record_snapshot(_snapshot())
+    raw = durable_manager.state_path.read_bytes()
+
+    def flushed(descriptor):
+        raise AssertionError("synthetic unexpected write failure")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(durable_files.os, "fsync", flushed)
+        with pytest.raises(AssertionError, match="unexpected write"):
+            durable_manager.halt(DAILY_LOSS_LIMIT)
+    assert durable_manager.state_path.read_bytes() == raw
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+    durable_manager.halt(DAILY_LOSS_LIMIT)
+    assert json.loads(durable_manager.state_path.read_bytes())["halted_reason"] == DAILY_LOSS_LIMIT
+    with pytest.raises(RuntimeError, match="failed"):
+        await durable_manager.close_state_source(1)
+
+
 @pytest.mark.skipif(os.name != "posix", reason="Native actual file/parent descriptor authority")
 @pytest.mark.parametrize("boundary", ["readback", "recovery_flush"])
 def test_durable_e0_refuses_restored_root_candidate_or_foreign_flush(

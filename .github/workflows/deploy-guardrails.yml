@@ -166,7 +166,7 @@ jobs:
             vibe/tests/trading_bot/test_source_closure.py \
             vibe/tests/trading_bot/test_sqlite_closure.py \
             vibe/tests/trading_bot/test_data.py \
-            vibe/tests/trading_bot/test_portfolio_risk.py::test_durable_e0_refuses_restored_root_candidate_or_foreign_flush \
+            vibe/tests/trading_bot/test_portfolio_risk.py \
             vibe/tests/trading_bot/test_health.py::test_managed_health_server_preserves_signals_and_joins_active_request \
             vibe/tests/trading_bot/test_health.py::test_managed_health_server_failure_is_not_suppressed \
             vibe/tests/trading_bot/test_health.py::test_managed_health_server_does_not_start_after_stop_request

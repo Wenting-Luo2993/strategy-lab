@@ -19,10 +19,12 @@ import math
 import os
 import re
 import tempfile
+import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from functools import partial, wraps
 from pathlib import Path
-from typing import Dict, Iterable, Optional
+from typing import Any, Callable, Dict, Iterable, Optional, TypeVar
 from zoneinfo import ZoneInfo
 
 from vibe.common.models import Position
@@ -50,6 +52,7 @@ from vibe.trading_bot.core.durable_files import (
     atomic_write_durable,
     read_regular_file,
 )
+from vibe.trading_bot.data.owned_work import OwnedSourceWork
 from vibe.trading_bot.execution.trade_executor import (
     RiskCheckResult,
     SimpleRiskManager,
@@ -63,6 +66,33 @@ DAILY_LOSS_LIMIT = "daily_loss_limit"
 RISK_EVALUATION_FAILED = "risk_evaluation_failed"
 NET_LIQUIDATION_UNAVAILABLE = "net_liquidation_unavailable"
 RISK_STATE_UNAVAILABLE = "session_risk_state_unavailable"
+
+T = TypeVar("T")
+
+
+def _owned_state_operation(method: Callable[..., T], *, readback: bool = False) -> Callable[..., T]:
+    @wraps(method)
+    def guarded(self, *args: Any, **kwargs: Any) -> T:
+        self._require_state_source_owner(readback=readback)
+        if not self._state_source_mode:
+            return method(self, *args, **kwargs)
+        work = self._state_source_owner
+        depth = getattr(self._state_calls, "depth", 0)
+        if not depth and not getattr(self._state_calls, "readback", False):
+            work.require_live()
+        self._state_calls.depth = depth + 1
+        with self._state_count_lock:
+            self._state_active_calls += 1
+        try:
+            result = method(self, *args, **kwargs)
+            self._require_state_source_owner(readback=readback)
+            return result
+        finally:
+            self._state_calls.depth = depth
+            with self._state_count_lock:
+                self._state_active_calls -= 1
+
+    return guarded
 
 
 @dataclass(frozen=True)
@@ -142,11 +172,87 @@ class PortfolioRiskManager(SimpleRiskManager):
         self.account_base_currency = account_base_currency
         self.expected_account_id = expected_account_id
         self.last_equity_evidence: Optional[dict] = None
+        self._state_source_mode = require_durable_state
+        self._state_source_thread = threading.current_thread()
+        self._source_work = OwnedSourceWork()
+        self._state_source_owner = self._source_work
+        self._state_active_calls = 0
+        self._state_calls = threading.local()
+        self._state_context_owner = self._state_calls
+        self._state_count_lock = threading.Lock()
+
+    def _require_state_source_owner(self, *, readback: bool = False) -> None:
+        if (
+            self.require_durable_state is not self._state_source_mode
+            or self._source_work is not self._state_source_owner
+            or type(self._source_work) is not OwnedSourceWork
+            or self._state_calls is not self._state_context_owner
+            or (self._state_source_mode and type(self) is not PortfolioRiskManager)
+        ):
+            self._state_source_owner.mark_failed()
+            raise RuntimeError("Risk state source ownership changed; reconciliation is required")
+        if self._state_source_mode and threading.current_thread() is not self._state_source_thread and not (
+            readback and getattr(self._state_calls, "readback", False)
+        ):
+            raise RuntimeError("Durable risk state belongs to its original thread owner")
+
+    async def run_state_readback(self, operation: Callable[[], T]) -> T:
+        """Retain an admission worker; only its state readback may run off-thread."""
+        self._require_state_source_owner()
+        if not self._state_source_mode:
+            raise RuntimeError("Legacy risk state has no verified durable source readback")
+        work, context = self._state_source_owner, self._state_context_owner
+
+        def execute() -> T:
+            context.readback = True
+            try:
+                self._require_state_source_owner(readback=True)
+                result = operation()
+                self._require_state_source_owner(readback=True)
+                return result
+            finally:
+                context.readback = False
+
+        result = await work.run(lambda: work.run_thread(execute))
+        self._require_state_source_owner()
+        return result
+
+    def begin_state_source_close(self) -> None:
+        """Seal synchronous writers without pretending to join an active call."""
+        self._require_state_source_owner()
+        if not self._state_source_mode:
+            raise RuntimeError("Legacy risk state has no verified durable source closure")
+        self._state_source_owner.begin_close()
+        if getattr(self._state_calls, "depth", 0):
+            self._state_source_owner.mark_failed()
+            raise RuntimeError("An active risk state operation cannot join itself")
+
+    async def close_state_source(self, timeout_seconds: float) -> None:
+        self._require_state_source_owner()
+        if not self._state_source_mode:
+            raise RuntimeError("Legacy risk state has no verified durable source closure")
+        if (
+            isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
+        ):
+            raise ValueError("Risk state close requires a finite positive timeout")
+        if getattr(self._state_calls, "depth", 0):
+            self.begin_state_source_close()
+        work = self._state_source_owner
+        await work.close(timeout_seconds)
+        self.assert_state_source_closed()
+
+    def assert_state_source_closed(self) -> None:
+        self._require_state_source_owner()
+        if not self._state_source_mode or self._state_active_calls:
+            raise RuntimeError("Durable risk state source closure is unverified")
+        self._state_source_owner.assert_closed()
 
     # ------------------------------------------------------------------
     # Session lifecycle
     # ------------------------------------------------------------------
 
+    @_owned_state_operation
     def begin_session(self, session_date: date) -> Optional[SessionEquitySnapshot]:
         """Start (or resume) ``session_date``; returns a persisted snapshot if any.
 
@@ -165,6 +271,7 @@ class PortfolioRiskManager(SimpleRiskManager):
             self._load_state(session_date)
         return self.snapshot
 
+    @_owned_state_operation
     def record_snapshot(self, snapshot: SessionEquitySnapshot) -> None:
         if snapshot.equity <= 0:
             raise ValueError("session equity snapshot must be positive")
@@ -176,6 +283,7 @@ class PortfolioRiskManager(SimpleRiskManager):
             self.halt_detail = None
         self._save_state()
 
+    @_owned_state_operation
     def record_snapshot_failure(self, session_date: date, error: str) -> None:
         """Block entries for the session; the first failure arms one alert."""
         self.begin_session(session_date)
@@ -187,6 +295,7 @@ class PortfolioRiskManager(SimpleRiskManager):
             self.halt_detail = error
         self._save_state()
 
+    @_owned_state_operation
     def take_unsent_failure_alert(self) -> bool:
         """True exactly once per session for a snapshot failure needing an alert."""
         if self.halted_reason != SNAPSHOT_FAILED or self.failure_alerted:
@@ -195,6 +304,7 @@ class PortfolioRiskManager(SimpleRiskManager):
         self._save_state()
         return True
 
+    @_owned_state_operation
     def halt(self, reason: str, detail: Optional[str] = None) -> None:
         """Block new entries until the next session."""
         self.halted_reason = reason
@@ -206,6 +316,10 @@ class PortfolioRiskManager(SimpleRiskManager):
         return self.snapshot.equity if self.snapshot is not None else None
 
     def entries_blocked_reason(self) -> Optional[str]:
+        if self._state_source_mode and (
+            self._state_source_owner._closing or self._state_source_owner._failed
+        ):
+            return RISK_STATE_UNAVAILABLE
         if self.require_durable_state and (
             self.persistence_error is not None
             or (self.snapshot is not None and self._durable_state_sha is None)
@@ -279,6 +393,7 @@ class PortfolioRiskManager(SimpleRiskManager):
             raise ValueError("Historical E0 account scope conflicts with current account")
         return value
 
+    @_owned_state_operation
     def current_equity(self, account: object, valuation: Optional[SoftwareUSDValuation] = None) -> float:
         """Normalize observed broker totals; this does not certify synchronized marks."""
         native = self.native_equity(account)
@@ -516,6 +631,7 @@ class PortfolioRiskManager(SimpleRiskManager):
     # Persistence
     # ------------------------------------------------------------------
 
+    @partial(_owned_state_operation, readback=True)
     def require_persisted_snapshot(
         self, session_date: date, expected_account_id: str,
         market_open: datetime, now: datetime,
@@ -561,12 +677,14 @@ class PortfolioRiskManager(SimpleRiskManager):
             raise DurableFileError("Durable account-scoped pre-open equity evidence required")
         return snapshot
 
+    @partial(_owned_state_operation, readback=True)
     def verify_durable_state(self) -> None:
         if (
             not self.require_durable_state or self.state_path is None
             or self.persistence_error is not None or self._durable_state_sha is None
         ):
             raise DurableFileError("Successful durable session-risk persistence required")
+        succeeded = False
         try:
             raw = read_regular_file(self.state_path)
             actual = self._decode_durable_state(raw)
@@ -578,11 +696,15 @@ class PortfolioRiskManager(SimpleRiskManager):
                 or hashlib.sha256(raw).hexdigest() != self._durable_state_sha
             ):
                 raise DurableFileError("Persisted session-risk state conflicts with memory")
+            succeeded = True
         except (DurableFileError, ValueError, TypeError, UnicodeError):
             self._state_load_failed = True
             self.persistence_error = RISK_STATE_UNAVAILABLE
             logger.error("Durable session-risk readback failed; entries remain blocked")
             raise DurableFileError("Verified session-risk readback required") from None
+        finally:
+            if not succeeded:
+                self._state_source_owner.mark_failed()
 
     def _decode_durable_state(self, raw: bytes) -> dict:
         def unique(pairs):
@@ -667,6 +789,7 @@ class PortfolioRiskManager(SimpleRiskManager):
                 raise ValueError("Invalid USD risk evaluation provenance")
         return data
 
+    @_owned_state_operation
     def _load_state(self, session_date: date) -> None:
         """Restore persisted state; strict mode never recovers by file mtime.
 
@@ -684,12 +807,14 @@ class PortfolioRiskManager(SimpleRiskManager):
                 return
             if not self.state_path.exists() and not self.state_path.is_symlink():
                 return
+            succeeded = False
             try:
                 raw = read_regular_file(self.state_path)
                 data = self._decode_durable_state(raw)
                 if data["session_date"] != session_date.isoformat():
                     if date.fromisoformat(data["session_date"]) > session_date:
                         raise ValueError("Future session state")
+                    succeeded = True
                     return
                 if data["equity"] is not None and "equity_currency" not in data:
                     raise ValueError("Unproven historical equity units")
@@ -710,6 +835,7 @@ class PortfolioRiskManager(SimpleRiskManager):
                 self.failure_alerted = data["failure_alerted"]
                 self.last_equity_evidence = data.get("last_equity_evidence")
                 self._durable_state_sha = verified_sha
+                succeeded = True
             except (DurableFileError, ValueError, TypeError, UnicodeError):
                 self._state_load_failed = True
                 self.persistence_error = RISK_STATE_UNAVAILABLE
@@ -717,6 +843,9 @@ class PortfolioRiskManager(SimpleRiskManager):
                 self.halted_reason = SNAPSHOT_FAILED
                 self.halt_detail = RISK_STATE_UNAVAILABLE
                 logger.error("Unreadable durable session-risk state preserved; entries blocked")
+            finally:
+                if not succeeded:
+                    self._state_source_owner.mark_failed()
             return
         if self.state_path is None or not self.state_path.is_file():
             return
@@ -801,8 +930,10 @@ class PortfolioRiskManager(SimpleRiskManager):
             data["last_equity_evidence"] = self.last_equity_evidence
         return data
 
+    @_owned_state_operation
     def _save_state(self) -> None:
         if self.require_durable_state:
+            succeeded = False
             try:
                 if self.state_path is None or self.session_date is None or self._state_load_failed:
                     raise DurableFileError("Existing coherent session-risk state required")
@@ -810,10 +941,14 @@ class PortfolioRiskManager(SimpleRiskManager):
                 self._decode_durable_state(raw)
                 self._durable_state_sha = atomic_write_durable(self.state_path, raw)
                 self.persistence_error = None
+                succeeded = True
             except (DurableFileError, ValueError, TypeError):
                 self.persistence_error = RISK_STATE_UNAVAILABLE
                 self._durable_state_sha = None
                 logger.error("Durable session-risk persistence failed; new entries blocked")
+            finally:
+                if not succeeded:
+                    self._state_source_owner.mark_failed()
             return
         if self.state_path is None or self.session_date is None:
             return

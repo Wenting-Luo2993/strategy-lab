@@ -132,6 +132,11 @@ class _ApplicationStopOwner:
     risk_snapshot: Optional[SessionEquitySnapshot]
     risk_snapshot_sha: Optional[str]
     risk_state_path: Optional[Path]
+    risk_work: Optional[object]
+    risk_thread: Optional[object]
+    risk_context: Optional[object]
+    risk_lock: Optional[object]
+    risk_mode: Optional[bool]
     executor: Optional[TradeExecutor]
     order_manager: Optional[OrderManager]
     strategy: Optional[ORBStrategy]
@@ -325,6 +330,7 @@ class TradingOrchestrator:
         self._azure_broker_closure: Optional[BrokerClosureEvidence] = None
         self._registered_stores_closed = False
         self._retained_source_inventory: Optional[Dict[str, Any]] = None
+        self._risk_source_inventory: Optional[Dict[str, Any]] = None
         self._final_publication_report: Optional[Dict[str, Any]] = None
 
         # Health API server task
@@ -4981,6 +4987,9 @@ class TradingOrchestrator:
                 for name, store in self._stop_stores()
             ),
             risk, snapshot, self._stop_snapshot_sha(snapshot), getattr(risk, "state_path", None),
+            getattr(risk, "_state_source_owner", None), getattr(risk, "_state_source_thread", None),
+            getattr(risk, "_state_context_owner", None), getattr(risk, "_state_count_lock", None),
+            getattr(risk, "_state_source_mode", None),
             self.trade_executor, getattr(self.trade_executor, "order_manager", None), self.strategy,
             self.cooldown_manager, getattr(self.cooldown_manager, "_source_work", None),
             _StoreStopOwner(
@@ -5080,11 +5089,21 @@ class TradingOrchestrator:
             )
         ):
             raise RuntimeError("Application daily reporting stop ownership changed; reconciliation is required")
+        risk_source_changed = (
+            getattr(owner.risk, "_source_work", None) is not owner.risk_work
+            or getattr(owner.risk, "_state_source_thread", None) is not owner.risk_thread
+            or getattr(owner.risk, "_state_calls", None) is not owner.risk_context
+            or getattr(owner.risk, "_state_count_lock", None) is not owner.risk_lock
+            or getattr(owner.risk, "require_durable_state", None) is not owner.risk_mode
+        )
+        if risk_source_changed and isinstance(owner.risk, PortfolioRiskManager):
+            owner.risk._state_source_owner.mark_failed()
         if (
             self.portfolio_risk_manager is not owner.risk
             or getattr(owner.risk, "snapshot", None) is not owner.risk_snapshot
             or self._stop_snapshot_sha(getattr(owner.risk, "snapshot", None)) != owner.risk_snapshot_sha
             or getattr(owner.risk, "state_path", None) != owner.risk_state_path
+            or risk_source_changed
             or self.trade_executor is not owner.executor
             or getattr(owner.executor, "order_manager", None) is not owner.order_manager
             or self.strategy is not owner.strategy
@@ -5221,6 +5240,8 @@ class TradingOrchestrator:
             observation = await broker.get_fresh_shutdown_observation()
             self._require_azure_stop_owner()
             broker.assert_observation_generation_current(observation)
+            if owner.risk is not None:
+                self._preflight_risk_state_source(owner)
         if runtime is not None:
             await runtime.close()
         self._require_shutdown_owner()
@@ -5254,8 +5275,12 @@ class TradingOrchestrator:
         ):
             await self._close_data_sources(owner.data)
             self._require_shutdown_owner()
+        if runtime is not None and owner.risk is not None:
+            self._preflight_risk_state_source(owner)
         await self._close_exchange_owner()
         self._require_shutdown_owner()
+        if runtime is not None:
+            await self._close_risk_state_source(owner)
         if self.remote_data_publisher is not None:
             if runtime is not None and isinstance(owner.publisher, RemoteDataPublisher):
                 sources = [
@@ -5280,6 +5305,30 @@ class TradingOrchestrator:
             "Application cleanup joined; safe-stop evidence remains incomplete"
             if runtime is not None else "Graceful shutdown complete"
         )
+
+    def _preflight_risk_state_source(self, owner: _ApplicationStopOwner) -> None:
+        self._require_azure_stop_owner()
+        if type(owner.risk) is not PortfolioRiskManager or owner.risk_mode is not True:
+            raise RuntimeError("Azure risk closure requires the actual original durable state owner")
+        owner.risk._require_state_source_owner()
+        if owner.risk._state_source_owner._failed:
+            raise RuntimeError("Risk state source failed; reconciliation is required before SDK closure")
+
+    async def _close_risk_state_source(self, owner: _ApplicationStopOwner) -> None:
+        self._require_azure_stop_owner()
+        if owner.risk is None:
+            self._risk_source_inventory = {"status": "missing_unverified"}
+            return
+        self._preflight_risk_state_source(owner)
+        await owner.risk.close_state_source(self.config.shutdown_timeout_seconds)
+        self._require_azure_stop_owner()
+        owner.risk.assert_state_source_closed()
+        self._risk_source_inventory = {
+            "status": "joined_state_writer",
+            "file_inventory": "unverified",
+            "final_projection": "unverified",
+            "source_coverage": "unverified",
+        }
 
     async def _join_azure_reporting(self, owner: _ApplicationStopOwner) -> None:
         from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
@@ -5387,6 +5436,7 @@ class TradingOrchestrator:
             "missing_stores": [binding.name for binding in owner.stores if binding.store is None],
             "unidentified_source_rows": unidentified,
             "daily_fence": fence_inventory,
+            "risk_state": self._risk_source_inventory,
             "publication_coverage": "unverified",
         }
         self._registered_stores_closed = True

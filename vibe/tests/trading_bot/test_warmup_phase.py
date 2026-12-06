@@ -299,9 +299,13 @@ async def test_good_e0_separates_entry_readiness_in_outcome_log_and_embed(
         net_liquidation_currency=currency, available_funds=native,
         available_funds_currency=currency,
     ))
-    case.risk.account_base_currency = currency
-    case.risk.expected_account_id = "DU123"
-    case.risk.require_durable_state = True
+    case.risk = PortfolioRiskManager(
+        case.risk.config, case.risk.position_sizer, state_path=case.risk.state_path,
+        require_durable_state=True, account_base_currency=currency,
+        expected_account_id="DU123",
+    )
+    case.orchestrator.portfolio_risk_manager = case.risk
+    case.orchestrator.trade_executor.risk_manager = case.risk
 
     def semantic_write(path, raw):
         path.write_bytes(raw)

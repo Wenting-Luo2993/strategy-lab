@@ -31,6 +31,7 @@ from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding, file_signat
 
 if TYPE_CHECKING:
     from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+    from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
 
 logger = logging.getLogger(__name__)
 TERMINAL_CLOSE_TIMEOUT_SECONDS = 120
@@ -172,10 +173,14 @@ class AzureSessionRuntime:
         self._binding: dict | None = None
         self._close_task: asyncio.Task | None = None
 
-    async def _off_loop(self, operation, *args):
+    async def _off_loop(self, operation, *args, state_source: PortfolioRiskManager | None = None):
         if self._stopping:
             raise LifecycleBlocked("Azure bootstrap producer is terminally closed")
-        task = asyncio.create_task(asyncio.to_thread(operation, *args))
+        pending = (
+            asyncio.to_thread(operation, *args) if state_source is None
+            else state_source.run_state_readback(lambda: operation(*args))
+        )
+        task = asyncio.create_task(pending)
         self._work.add(task)
         task.add_done_callback(lambda completed: None if completed.cancelled() else completed.exception())
         try:
@@ -460,7 +465,7 @@ class AzureSessionRuntime:
                 finally:
                     broker.execution_store.close()
 
-            await self._off_loop(commit)
+            await self._off_loop(commit, state_source=risk_manager)
             # Hashing ran off-loop; queued broker callbacks must not be hidden
             # by crediting the commit time as a new response timestamp.
             broker.assert_observation_generation_current(observation)

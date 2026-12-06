@@ -353,7 +353,7 @@ class DailyFence:
                 snapshot = risk_manager.require_persisted_snapshot(
                     date.fromisoformat(session.day), expected_account_id, session.opens, now,
                 )
-            except (DurableFileError, ValueError, TypeError):
+            except (DurableFileError, RuntimeError, ValueError, TypeError):
                 raise LifecycleBlocked("Verified durable pre-open risk admission evidence required") from None
             blocked = risk_manager.entries_blocked_reason()
             if blocked is not None:

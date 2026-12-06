@@ -539,6 +539,19 @@ restricted staged inode. Cleanup is parent-relative and refuses an unknown
 replacement at the staging name. These are within-call file/parent checks,
 not recovered-root, risk-writer closure, arbitrary-tamper or complete-snapshot
 proof.
+Durable portfolio risk now retains its original state work, constructor mode
+and thread. Known state mutations remain on that thread; Azure admission
+readback uses the same retained executor future through `run_state_readback`,
+without granting that worker write authority. `close_state_source` seals known
+calls and joins the original readback/close task after timeout or caller
+cancellation. State IO failures and owner replacement remain unverified after
+repair; ordinary rejected valuations without state IO do not latch a writer
+failure. Legacy non-durable behavior is unchanged and cannot claim this closure.
+Azure cleanup freezes the original risk/E0/source owners, rejects failed state
+before local/SDK disposal, and joins the state writer after existing terminal
+SDK projections. Its inventory explicitly leaves the risk file, final projection
+and broader source coverage unverified. This is not recovered-root authority,
+all risk/FX readers, SDK-after-backup ordering or consistent-snapshot proof.
 After actual owning-IB terminal projections and real publisher closure, Azure
 cleanup preflights every retained store set before disposing any. Original
 store/registry/path/binding and publisher/outbox owners are rechecked. A foreign
