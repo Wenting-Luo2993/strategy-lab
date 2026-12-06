@@ -1180,8 +1180,11 @@ self-joining callbacks, or unfinished bounded work block success; interrupted
 callers retain the joining task. The native eight-file
 runtime/execution/resting-stop scope passes 345/no skips (121 warnings plus the
 existing fixture-scope deprecation), and focused Windows execution checks pass
-37. Exact-revision CI for this primitive is
-pending. Recovery entry also revokes existing authority before rejecting a
+37. Exact implementation `bf019050ea2dba549907092372b5fd4615ffb23c`
+passed [run 47628445321](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47628445321):
+261 deployment/345 runtime, no skips (one/18 warnings), plus successful shell
+syntax, ShellCheck and real dummy-secret Compose validation.
+Recovery entry also revokes existing authority before rejecting a
 conflicting broker, so a failed owner check cannot preserve old admission.
 This is manager-local producer/callback joining only, not a complete
 Azure shutdown integration: external SDK/orchestrator writers, broker
