@@ -1192,6 +1192,21 @@ reconciliation, publication acknowledgements, consistent snapshot/private
 Gateway classification and ordered host/receipt work remain unfinished. The
 legacy cancel-all `OrderManager.shutdown()` is deliberately not substituted.
 
+Terminal bootstrap linkage now distinguishes an owner-reader join from actual
+closure: `AzureOwnerReader.close()` seals future identity/Blob requests and
+discards any result that arrives after sealing. `AzureSessionRuntime.close()`
+seals that reader synchronously, blocks API admission and future off-loop
+bootstrap work, and retains a shielded close task. Fence, reader and bootstrap
+joining run independently so a failed fence cannot skip the other retained
+workers. Interrupted callers do not cancel the retained closure; failed work
+still blocks success. This closes only these producers, not the owning IB SDK,
+ordinary exposure transmission, application writers or publisher. Exact
+follow-up CI is pending. The expanded native nine-file scope passes 361/no skips
+(123 warnings plus the existing fixture-scope deprecation); Windows
+owner/runtime checks pass 43 with 11 native-only skips.
+Complete shutdown/snapshot/receipt integration and all
+existing resource, broker/source, commissioning/replay and arming gates remain.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

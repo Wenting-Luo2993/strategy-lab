@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -29,6 +30,9 @@ from vibe.trading_bot.storage.sync import AzureRecoveryStorage
 
 if TYPE_CHECKING:
     from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+
+logger = logging.getLogger(__name__)
+TERMINAL_CLOSE_TIMEOUT_SECONDS = 120
 
 ROOTS = {
     "data/trading-bot": Path("/app/data"),
@@ -162,13 +166,19 @@ class AzureSessionRuntime:
         self._admitted_generation: int | None = None
         self._admission_revoked_reason: str | None = None
         self._binding: dict | None = None
+        self._close_task: asyncio.Task | None = None
 
     async def _off_loop(self, operation, *args):
+        if self._stopping:
+            raise LifecycleBlocked("Azure bootstrap producer is terminally closed")
         task = asyncio.create_task(asyncio.to_thread(operation, *args))
         self._work.add(task)
         task.add_done_callback(lambda completed: None if completed.cancelled() else completed.exception())
         try:
-            return await asyncio.wait_for(asyncio.shield(task), timeout=120)
+            result = await asyncio.wait_for(asyncio.shield(task), timeout=120)
+            if self._stopping:
+                raise LifecycleBlocked("Azure bootstrap closed before result publication")
+            return result
         except asyncio.TimeoutError:
             raise LifecycleBlocked("Azure bootstrap work exceeded its bounded wait") from None
         finally:
@@ -468,9 +478,7 @@ class AzureSessionRuntime:
             if current != self._files[path]:
                 raise LifecycleBlocked("An inherited store changed after recovery verification")
 
-    async def drain(self) -> None:
-        if hasattr(self, "reader"):
-            await self.reader.drain()
+    async def _drain_bootstrap_work(self) -> None:
         pending = tuple(self._work)
         if pending:
             try:
@@ -479,12 +487,51 @@ class AzureSessionRuntime:
                 raise LifecycleBlocked("Azure bootstrap workers did not drain") from None
             self._work.difference_update(pending)
 
+    @staticmethod
+    async def _join_operations(operations) -> None:
+        results = await asyncio.gather(*operations, return_exceptions=True)
+        if any(isinstance(result, BaseException) for result in results):
+            raise LifecycleBlocked("Azure retained work failed; terminal reconciliation is required")
+
+    async def drain(self) -> None:
+        operations = [self._drain_bootstrap_work()]
+        if hasattr(self, "reader"):
+            operations.append(self.reader.drain())
+        await self._join_operations(operations)
+
+    async def _close_workers(self) -> None:
+        async def close_fence():
+            if hasattr(self, "entry_guard"):
+                try:
+                    await self.entry_guard.close_entries("runtime_stopping")
+                finally:
+                    await self.entry_guard.drain_fence_work()
+
+        operations = [close_fence(), self._drain_bootstrap_work()]
+        if hasattr(self, "reader"):
+            operations.append(self.reader.close())
+        await self._join_operations(operations)
+
+    @staticmethod
+    def _close_done(task: asyncio.Task) -> None:
+        if task.cancelled():
+            logger.error("Azure terminal worker close was unexpectedly cancelled")
+        elif task.exception() is not None:
+            logger.error("Azure terminal worker close failed (%s)", type(task.exception()).__name__)
+
     async def close(self) -> None:
         self._stopping = True
-        self._admitted_identity = None
-        if hasattr(self, "entry_guard"):
-            await self.entry_guard.close_entries("runtime_stopping")
-            await self.entry_guard.drain_fence_work()
-        await self.drain()
+        self.invalidate_admission("Azure runtime is terminally stopping")
+        if hasattr(self, "reader"):
+            self.reader.begin_close()
+        if self._close_task is None:
+            self._close_task = asyncio.create_task(self._close_workers())
+            self._close_task.add_done_callback(self._close_done)
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(self._close_task), timeout=TERMINAL_CLOSE_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            raise LifecycleBlocked("Azure terminal workers did not drain; retained close must be joined") from None
         # Retain process/directory descriptors until process exit. Joining only
         # these workers does not certify that all application writers stopped.

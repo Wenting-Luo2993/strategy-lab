@@ -16,6 +16,7 @@ on:
       - "vibe/trading_bot/execution/order_manager.py"
       - "vibe/trading_bot/main.py"
       - "vibe/tests/trading_bot/test_azure_session.py"
+      - "vibe/tests/trading_bot/test_azure_coordination.py"
       - "vibe/tests/trading_bot/test_daily_lifecycle.py"
       - "vibe/tests/trading_bot/test_warmup_phase.py"
       - "vibe/tests/trading_bot/test_execution.py"
@@ -33,6 +34,7 @@ on:
       - "vibe/trading_bot/execution/order_manager.py"
       - "vibe/trading_bot/main.py"
       - "vibe/tests/trading_bot/test_azure_session.py"
+      - "vibe/tests/trading_bot/test_azure_coordination.py"
       - "vibe/tests/trading_bot/test_daily_lifecycle.py"
       - "vibe/tests/trading_bot/test_warmup_phase.py"
       - "vibe/tests/trading_bot/test_execution.py"
@@ -93,6 +95,7 @@ jobs:
         run: |
           python -B -m pytest -q -p no:cacheprovider \
             vibe/tests/trading_bot/test_azure_session.py \
+            vibe/tests/trading_bot/test_azure_coordination.py \
             vibe/tests/trading_bot/test_daily_lifecycle.py \
             vibe/tests/trading_bot/test_interactive_brokers_api.py \
             vibe/tests/trading_bot/test_ib_exchange.py \

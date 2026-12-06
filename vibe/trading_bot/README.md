@@ -240,6 +240,15 @@ orders. Canceled workers are retained and joined; inherited reservation contexts
 cannot authorize after release. Daily-fence connections preserve their first
 inode and cannot silently recreate/rebind a lost adopted database.
 
+`AzureSessionRuntime.close()` also seals the authenticated owner reader before
+awaiting work and rejects future bootstrap operations. Retained owner/bootstrap
+results cannot publish after closure. Its shielded close joins the fence,
+owner reader and bootstrap workers independently; a failed fence does not skip
+the other joins. Interrupted callers retain the close task, and failed retained
+work still requires reconciliation. `reader.drain()` remains a non-terminal
+join; only `reader.close()` prohibits future identity/Blob reads. These are
+bootstrap/entry-producer guarantees, not closure of broker or application writers.
+
 `await order_manager.stop_local_producers()` terminally rejects new manager
 submissions, tracking/restoration and cancellations, wakes/joins monitoring
 without cancelling venue orders, and joins accepted in-flight operations and

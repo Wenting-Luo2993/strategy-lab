@@ -62,6 +62,7 @@ class AzureOwnerReader:
         self.storage_name, self.request, self.clock = storage_name, request, clock
         self._read_task: asyncio.Task | None = None
         self._draining = False
+        self._closed = False
 
     def _read(self) -> dict:
         token = self.request(
@@ -84,21 +85,26 @@ class AzureOwnerReader:
         return owner
 
     async def __call__(self) -> dict:
+        if self._closed:
+            raise LifecycleBlocked("Coordination reader is terminally closed")
         if self._draining or (self._read_task is not None and not self._read_task.done()):
             raise LifecycleBlocked("A pending coordination read must drain before another read")
         task = asyncio.create_task(asyncio.to_thread(self._read))
         self._read_task = task
         task.add_done_callback(lambda completed: None if completed.cancelled() else completed.exception())
         try:
-            return await asyncio.wait_for(asyncio.shield(task), timeout=OWNER_READ_TIMEOUT_SECONDS)
+            owner = await asyncio.wait_for(asyncio.shield(task), timeout=OWNER_READ_TIMEOUT_SECONDS)
+            if self._closed:
+                raise LifecycleBlocked("Coordination reader closed before owner publication")
+            return owner
         except asyncio.TimeoutError:
             raise LifecycleBlocked("Coordination read exceeded its bounded wait") from None
 
-    async def drain(self) -> None:
-        """Join retained work; its result is discarded, never late admission evidence."""
-        if self._draining:
-            raise LifecycleBlocked("Coordination drain is already pending")
-        self._draining = True
+    def begin_close(self) -> None:
+        """Seal synchronously, before another task can start an identity request."""
+        self._closed = True
+
+    async def _join_read(self) -> None:
         try:
             if self._read_task is not None:
                 await asyncio.wait_for(
@@ -106,6 +112,19 @@ class AzureOwnerReader:
                 )
         except asyncio.TimeoutError:
             raise LifecycleBlocked("Pending coordination read did not drain") from None
+
+    async def close(self) -> None:
+        """Terminally reject new reads and join retained work without publishing it."""
+        self.begin_close()
+        await self._join_read()
+
+    async def drain(self) -> None:
+        """Join retained work; its result is discarded, never late admission evidence."""
+        if self._draining:
+            raise LifecycleBlocked("Coordination drain is already pending")
+        self._draining = True
+        try:
+            await self._join_read()
         finally:
             self._draining = False
 

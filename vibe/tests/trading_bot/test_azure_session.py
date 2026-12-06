@@ -242,7 +242,7 @@ def runtime_for(fixture, monkeypatch):
     runtime = module.AzureSessionRuntime()
     runtime.identity, runtime.session, runtime.manifest = fixture.identity, fixture.session, fixture.calendar
     runtime.fence = fixture.fence
-    runtime.reader = AsyncMock(return_value=fixture.owner)
+    runtime.reader = AsyncMock(spec=AzureOwnerReader, return_value=fixture.owner)
     runtime._binding = {
         "grant_id": fixture.owner["admission"]["grant_id"],
         "recovery": {"manifest": "synthetic", "sha256": "e" * 64}, "gateway_sha": "f" * 64,
@@ -582,6 +582,89 @@ async def test_cancelled_admission_worker_never_publishes_late_readiness(fixture
     with pytest.raises(LifecycleBlocked, match="not completed"):
         runtime.require_admission()
     await runtime.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_close", [False, True])
+async def test_terminal_runtime_close_retains_interrupted_join_and_rejects_new_work(fixture, monkeypatch, cancel_close):
+    from vibe.trading_bot.api import health
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+    if not cancel_close:
+        monkeypatch.setattr(module, "TERMINAL_CLOSE_TIMEOUT_SECONDS", .05)
+    await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
+    entered, release = threading.Event(), threading.Event()
+
+    def work():
+        entered.set()
+        assert release.wait(2)
+        return "must-not-publish"
+
+    caller = asyncio.create_task(runtime._off_loop(work))
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        closing = asyncio.create_task(runtime.close())
+        await asyncio.sleep(0)
+        assert not closing.done()
+        if cancel_close:
+            closing.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await closing
+        else:
+            with pytest.raises(LifecycleBlocked, match="terminal workers did not drain"):
+                await closing
+        assert runtime._close_task is not None and not runtime._close_task.done()
+        with pytest.raises(LifecycleBlocked):
+            runtime.require_admission()
+        assert "azure_admission" in health.get_health_state().readiness_blockers
+        forbidden = Mock()
+        with pytest.raises(LifecycleBlocked, match="terminally closed"):
+            await runtime._off_loop(forbidden)
+        forbidden.assert_not_called()
+    finally:
+        release.set()
+    with pytest.raises(LifecycleBlocked, match="before result publication"):
+        await caller
+    await runtime.close()
+    assert not runtime._work
+    runtime.reader.begin_close.assert_called()
+    runtime.reader.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_failed_fence_close_still_joins_other_retained_workers(fixture, monkeypatch):
+    runtime, _ = runtime_for(fixture, monkeypatch)
+    monkeypatch.setattr(
+        runtime.entry_guard, "close_entries",
+        AsyncMock(side_effect=LifecycleBlocked("synthetic fence write failure")),
+    )
+    drain_fence = AsyncMock()
+    monkeypatch.setattr(runtime.entry_guard, "drain_fence_work", drain_fence)
+    entered, release = threading.Event(), threading.Event()
+
+    def work():
+        entered.set()
+        assert release.wait(2)
+
+    caller = asyncio.create_task(runtime._off_loop(work))
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        closing = asyncio.create_task(runtime.close())
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not closing.done()
+    finally:
+        release.set()
+    with pytest.raises(LifecycleBlocked, match="before result publication"):
+        await caller
+    with pytest.raises(LifecycleBlocked, match="retained work failed"):
+        await closing
+    drain_fence.assert_awaited_once()
+    runtime.reader.begin_close.assert_called()
+    runtime.reader.close.assert_awaited_once()
+    assert not runtime._work
+    with pytest.raises(LifecycleBlocked, match="retained work failed"):
+        await runtime.close()
 
 
 @pytest.mark.asyncio
