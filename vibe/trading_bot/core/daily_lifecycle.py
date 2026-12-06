@@ -9,10 +9,13 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Callable, TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from vibe.trading_bot.brokers.base import BrokerOrder, BrokerShutdownObservation
+
+if TYPE_CHECKING:
+    from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
 
 MARKET_ZONE = ZoneInfo("America/New_York")
 
@@ -219,21 +222,45 @@ class DailyFence:
             )
 
     def admit(
-        self, identity: Identity, session: Session, now: datetime, owner: dict,
-        observation: BrokerShutdownObservation, *, warmup_ok: bool, equity_ok: bool,
+        self, identity: Identity, session: Session, owner: dict,
+        observation: BrokerShutdownObservation, *, warmup_ok: bool,
+        risk_manager: PortfolioRiskManager,
         journal_recovered: bool, expected_account_id: str,
+        clock: Callable = lambda: datetime.now(timezone.utc),
     ) -> None:
-        verify_owner(owner, identity, now)
-        if (
-            not session.eligible or not session.opens - timedelta(minutes=5) <= aware(now) < session.opens
-            or identity.session != session.day or identity.calendar_sha != owner["calendar_sha"]
-            or warmup_ok is not True or equity_ok is not True or journal_recovered is not True
-            or not observation.flat_and_settled
-            or not expected_account_id or observation.account_id != expected_account_id
-            or not 0 <= (aware(now) - aware(observation.observed_at)).total_seconds() <= 5
-        ):
-            raise LifecycleBlocked("Fresh warm-up/equity/broker/journal admission evidence required")
+        from vibe.trading_bot.core.durable_files import DurableFileError
+        from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
+
+        if not isinstance(risk_manager, PortfolioRiskManager):
+            raise LifecycleBlocked("Actual durable session-risk admission evidence required")
         with self.transaction() as connection:
+            now = aware(clock())
+            verify_owner(owner, identity, now)
+            if (
+                not session.eligible or not session.opens - timedelta(minutes=5) <= now < session.opens
+                or identity.session != session.day or identity.calendar_sha != owner["calendar_sha"]
+                or warmup_ok is not True or journal_recovered is not True
+                or not observation.flat_and_settled
+                or not expected_account_id or observation.account_id != expected_account_id
+                or not 0 <= (now - aware(observation.observed_at)).total_seconds() <= 5
+            ):
+                raise LifecycleBlocked("Fresh warm-up/equity/broker/journal admission evidence required")
+            try:
+                risk_manager.require_persisted_snapshot(
+                    date.fromisoformat(session.day), expected_account_id, session.opens, now,
+                )
+            except (DurableFileError, ValueError, TypeError):
+                raise LifecycleBlocked("Verified durable pre-open risk admission evidence required") from None
+            blocked = risk_manager.entries_blocked_reason()
+            if blocked is not None:
+                raise LifecycleBlocked(f"Session risk admission evidence blocked: {blocked}")
+            now = aware(clock())
+            verify_owner(owner, identity, now)
+            if (
+                not session.opens - timedelta(minutes=5) <= now < session.opens
+                or not 0 <= (now - aware(observation.observed_at)).total_seconds() <= 5
+            ):
+                raise LifecycleBlocked("Fresh post-readback broker/time admission evidence required")
             cursor = connection.execute(
                 """UPDATE daily_lifecycle SET phase='admitted', changed_at=?, reason='warmup_verified'
                    WHERE session=? AND identity_sha=? AND phase='resumed'""",

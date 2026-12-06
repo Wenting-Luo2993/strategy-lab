@@ -1,6 +1,8 @@
 """Offline calendar/admission contracts; no broker or cloud login."""
 
 import asyncio
+import hashlib
+import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -11,6 +13,9 @@ from vibe.trading_bot.brokers.base import BrokerOrder, BrokerShutdownObservation
 from vibe.trading_bot.core.daily_lifecycle import (
     DailyFence, EntryGuard, Identity, LifecycleBlocked, SessionManifest, digest,
 )
+from vibe.common.risk import PositionSizer
+from vibe.common.ruleset.models import PortfolioConfig
+from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager, SessionEquitySnapshot
 
 
 @pytest.fixture
@@ -30,7 +35,7 @@ def calendar():
 
 
 @pytest.fixture
-def fixture(calendar, tmp_path):
+def fixture(calendar, tmp_path, monkeypatch):
     session = calendar.sessions["2026-12-04"]
     identity = Identity(
         session=session.day, vm_id="/subscriptions/synthetic/resourceGroups/paper/providers/Microsoft.Compute/virtualMachines/paper",
@@ -51,9 +56,25 @@ def fixture(calendar, tmp_path):
     observation = BrokerShutdownObservation(
         "DU-SYNTHETIC", now, 1, 1, (), 0, 0,
     )
+    import vibe.trading_bot.execution.portfolio_risk as risk_module
+
+    def semantic_write(path, raw):
+        path.write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    monkeypatch.setattr(risk_module, "atomic_write_durable", semantic_write)
+    risk = PortfolioRiskManager(
+        PortfolioConfig(sizing_equity_basis="session_start"), PositionSizer(risk_pct=.01),
+        state_path=tmp_path / "risk.json", require_durable_state=True,
+        account_base_currency="USD", expected_account_id="DU-SYNTHETIC",
+    )
+    risk.record_snapshot(SessionEquitySnapshot(
+        session.opens.date(), 10000, session.opens - timedelta(minutes=5),
+        "DU-SYNTHETIC", equity_currency="USD",
+    ))
     return SimpleNamespace(
         calendar=calendar, session=session, identity=identity, fence=fence,
-        owner=owner, observation=observation, now=now,
+        owner=owner, observation=observation, now=now, risk=risk,
     )
 
 
@@ -61,12 +82,12 @@ def admit(fixture, **overrides):
     now = fixture.session.opens - timedelta(minutes=2)
     fixture.owner["observed_at"] = now.isoformat()
     args = {
-        "warmup_ok": True, "equity_ok": True, "journal_recovered": True,
-        "expected_account_id": "DU-SYNTHETIC",
+        "warmup_ok": True, "risk_manager": fixture.risk, "journal_recovered": True,
+        "expected_account_id": "DU-SYNTHETIC", "clock": lambda: now,
     }
     args.update(overrides)
     fixture.fence.admit(
-        fixture.identity, fixture.session, now, fixture.owner,
+        fixture.identity, fixture.session, fixture.owner,
         replace(fixture.observation, observed_at=now), **args,
     )
 
@@ -126,7 +147,7 @@ def test_duplicate_resume_idempotent_but_reboot_cannot_reset_day(fixture):
         fixture.fence.resume(fixture.identity, fixture.session, fixture.now)
 
 
-@pytest.mark.parametrize("field", ["warmup_ok", "equity_ok", "journal_recovered"])
+@pytest.mark.parametrize("field", ["warmup_ok", "risk_manager", "journal_recovered"])
 def test_failed_readiness_never_admits(fixture, field):
     with pytest.raises(LifecycleBlocked, match="admission evidence"):
         admit(fixture, **{field: False})
@@ -135,6 +156,18 @@ def test_failed_readiness_never_admits(fixture, field):
 def test_wrong_account_never_admits(fixture):
     with pytest.raises(LifecycleBlocked, match="admission evidence"):
         admit(fixture, expected_account_id="DU-OTHER")
+
+
+def test_inherited_broker_held_entry_prevents_new_session_admission(fixture):
+    now = fixture.session.opens - timedelta(minutes=2)
+    fixture.owner["observed_at"] = now.isoformat()
+    with pytest.raises(LifecycleBlocked, match="admission evidence"):
+        fixture.fence.admit(
+            fixture.identity, fixture.session, fixture.owner,
+            replace(fixture.observation, observed_at=now, working_orders=1),
+            warmup_ok=True, risk_manager=fixture.risk, journal_recovered=True,
+            expected_account_id="DU-SYNTHETIC", clock=lambda: now,
+        )
 
 
 def test_entry_closure_survives_reopen_and_does_not_reset_risk(fixture):
@@ -172,11 +205,75 @@ def test_boolean_cannot_impersonate_schema_or_owner_generation(fixture, field, v
         admit(fixture)
 
 
-@pytest.mark.parametrize("field", ["warmup_ok", "equity_ok", "journal_recovered"])
+@pytest.mark.parametrize("field", ["warmup_ok", "risk_manager", "journal_recovered"])
 def test_truthy_failure_status_is_not_successful_admission_evidence(fixture, field):
     with pytest.raises(LifecycleBlocked, match="admission evidence"):
         admit(fixture, **{field: "failed"})
 
+
+@pytest.mark.parametrize("failure", ["boolean", "readback", "missing", "non_durable", "cad_observed"])
+def test_verified_storage_and_commissioned_risk_are_not_boolean_admission_proxies(fixture, failure):
+    risk = fixture.risk
+    if failure == "boolean":
+        risk = True
+    elif failure == "readback":
+        data = json.loads(risk.state_path.read_text())
+        risk.state_path.write_text(json.dumps({**data, "equity": 11000}))
+    elif failure == "missing":
+        risk.snapshot = None
+    elif failure == "non_durable":
+        risk.require_durable_state = False
+    else:
+        from vibe.common.risk.valuation import FxQuote, SoftwareUSDValuation
+        taken_at = risk.snapshot.taken_at
+        proof = SoftwareUSDValuation(
+            "CAD", taken_at, FxQuote("USD", "CAD", 1.5, 1.5, taken_at, taken_at, 123),
+        )
+        risk.account_base_currency = "CAD"
+        risk.record_snapshot(replace(
+            risk.snapshot, native_equity=15000, native_equity_currency="CAD",
+            risk_valuation=proof.to_dict(), account_available_at=taken_at,
+        ))
+    with pytest.raises(LifecycleBlocked, match="admission evidence"):
+        admit(fixture, risk_manager=risk)
+    now = fixture.session.opens + timedelta(seconds=1)
+    fixture.owner["observed_at"] = now.isoformat()
+    with pytest.raises(LifecycleBlocked, match="durably fenced"):
+        fixture.fence.assert_entry(fixture.identity, fixture.session, now, fixture.owner)
+
+
+@pytest.mark.parametrize("failure", ["broker_expired", "market_open", "risk_halt", "risk_read_delay"])
+def test_admission_rechecks_time_and_durable_risk_after_lock_wait(fixture, monkeypatch, failure):
+    from contextlib import contextmanager
+
+    clock = [fixture.session.opens - timedelta(minutes=2)]
+    original = fixture.fence.transaction
+
+    @contextmanager
+    def delayed_transaction():
+        if failure == "risk_halt":
+            fixture.risk.halt("synthetic_concurrent_halt")
+        elif failure != "risk_read_delay":
+            clock[0] += timedelta(seconds=6 if failure == "broker_expired" else 121)
+        with original() as connection:
+            yield connection
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(fixture.fence, "transaction", delayed_transaction)
+        if failure == "risk_read_delay":
+            original_verify = fixture.risk.verify_durable_state
+
+            def delayed_readback():
+                original_verify()
+                clock[0] += timedelta(seconds=6)
+
+            scoped.setattr(fixture.risk, "verify_durable_state", delayed_readback)
+        with pytest.raises(LifecycleBlocked):
+            admit(fixture, clock=lambda: clock[0])
+    now = fixture.session.opens + timedelta(seconds=1)
+    fixture.owner["observed_at"] = now.isoformat()
+    with pytest.raises(LifecycleBlocked, match="durably fenced"):
+        fixture.fence.assert_entry(fixture.identity, fixture.session, now, fixture.owner)
 
 @pytest.mark.asyncio
 async def test_lock_wait_crossing_cutoff_is_not_authorized_by_pre_wait_clock(fixture, monkeypatch):

@@ -146,6 +146,20 @@ health and equity outcomes independently of its legacy exit-management return.
 These opt-in contracts are not yet selected by a complete Azure runtime/harness;
 mount/adoption, transmission admission, publication and safe-stop wiring remain
 unfinished. A persisted E0 or a warmup result alone never authorizes shutdown.
+`DailyFence.admit` now requires the actual strict `PortfolioRiskManager` and
+verified account/session-scoped pre-open E0 rather than an `equity_ok` boolean.
+It rechecks risk state, cloud ownership, broker freshness and the clock under
+the fence lock and again after readback; CAD observed-total commissioning blocks
+the phase transition too. Warmup/journal outcome and host/controller integration
+remain unfinished.
+Warmup outcomes and MARKET_START embeds distinguish preparation/E0/exit management
+from entry readiness: healthy CAD preparation with verified E0 is still degraded
+for entry admission and reports its actual uncommissioned reason. The legacy
+scalar return remains available for protection/ordinary exits. Already broker-held
+ENTRY orders are not canceled by these guards and can still fill; fresh all-client
+reconciliation and separately approved cutover must resolve them before any new
+owner/session admission. No blind protection cancellation or FX-loss flattening is
+authorized by these diagnostic gates.
 The superseding approved `SOFTWARE_USD` policy keeps IBKR's reviewed CAD base
 but converts authoritative whole-account native NLV/AvailableFunds to USD for
 software E0, sizing, headroom and daily-loss checks. Stock prices, stops,

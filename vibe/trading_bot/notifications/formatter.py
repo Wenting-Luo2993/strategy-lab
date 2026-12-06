@@ -267,6 +267,20 @@ class DiscordNotificationFormatter:
                 "inline": True
             })
 
+        for name, ready in (
+            ("Entry Readiness", payload.entry_ready),
+            ("Session Equity Evidence", payload.equity_ready),
+            ("Exit Management", payload.exit_management_ready),
+        ):
+            if ready is not None:
+                fields.append({
+                    "name": name, "value": "Ready" if ready else "Blocked", "inline": True,
+                })
+        if payload.entry_blocked_reason:
+            fields.append({
+                "name": "Entry Blocked Reason", "value": payload.entry_blocked_reason, "inline": False,
+            })
+
         # Primary provider
         if payload.primary_provider_name:
             provider_status = payload.primary_provider_status or "unknown"
@@ -321,9 +335,13 @@ class DiscordNotificationFormatter:
         if payload.version:
             footer_text = f"Trading Bot {payload.version}"
 
+        entry_ready = payload.overall_status == "healthy" and payload.entry_ready is not False
         return {
-            "title": "🔔 Market Open - Trading Bot Ready",
-            "description": "Bot has completed warm-up and is ready for trading",
+            "title": "🔔 Market Open - Trading Bot Ready" if entry_ready else "🔔 Market Open - Entry Readiness Degraded",
+            "description": (
+                "Bot has completed warm-up and is ready for trading" if entry_ready
+                else payload.entry_blocked_reason or "Warm-up has not established entry readiness"
+            ),
             "color": color,
             "fields": fields,
             "timestamp": payload.timestamp.isoformat(),

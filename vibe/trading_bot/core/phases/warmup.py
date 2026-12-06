@@ -13,7 +13,6 @@ from typing import Dict, Any
 from vibe.trading_bot.core.phases.base import BasePhase
 from vibe.trading_bot.data.providers.types import WebSocketDataProvider
 from vibe.trading_bot.api.health import set_health_state
-from vibe.trading_bot.notifications.discord import DiscordNotifier
 from vibe.trading_bot.notifications.helper import discord_notification_context
 from vibe.trading_bot.notifications.payloads import (
     RiskAlertPayload,
@@ -31,6 +30,9 @@ class WarmupOutcome:
     healthy: bool
     equity_ready: bool
     observed_at: datetime
+    entry_ready: bool
+    entry_blocked_reason: str | None
+    exit_management_ready: bool
 
 
 class WarmupPhaseManager(BasePhase):
@@ -118,26 +120,38 @@ class WarmupPhaseManager(BasePhase):
 
         # Step 5: Run health checks
         health_status, all_healthy = await self._run_health_checks()
-        self.last_outcome = WarmupOutcome(
-            warmup_success, all_healthy, equity_ready, get_market_now(self.market_scheduler),
-        )
         requires_equity = risk_manager is not None and risk_manager.require_durable_state
         preparation_ready = warmup_success and (not requires_equity or equity_ready)
+        entry_blocked_reason = risk_manager.entries_blocked_reason() if risk_manager is not None else None
+        if entry_blocked_reason is None and not preparation_ready:
+            entry_blocked_reason = "Warm-up preparation/equity is not ready"
+        if entry_blocked_reason is None and not all_healthy:
+            entry_blocked_reason = "Warm-up health checks failed"
+        entry_ready = preparation_ready and all_healthy and entry_blocked_reason is None
+        self.last_outcome = WarmupOutcome(
+            prepared=warmup_success, healthy=all_healthy, equity_ready=equity_ready,
+            observed_at=get_market_now(self.market_scheduler), entry_ready=entry_ready,
+            entry_blocked_reason=entry_blocked_reason, exit_management_ready=warmup_success,
+        )
 
         # Summary
         self.logger.info("=" * 60)
-        if preparation_ready and all_healthy:
+        if entry_ready:
             if send_notification:
                 self.logger.info("WARM-UP COMPLETE - Ready for market open!")
             else:
                 self.logger.info("WARM-UP COMPLETE - Ready for trading!")
         else:
-            self.logger.warning("WARM-UP COMPLETE - Some checks failed")
+            self.logger.warning(
+                "WARM-UP COMPLETE - New entries blocked: %s "
+                "(prepared=%s, equity_ready=%s, healthy=%s, exit_management_ready=%s)",
+                entry_blocked_reason, preparation_ready, equity_ready, all_healthy, warmup_success,
+            )
         self.logger.info("=" * 60)
 
         # Step 5: Send Discord notification (only for pre-market)
         if send_notification:
-            await self._send_discord_notification(preparation_ready, all_healthy, health_status)
+            await self._send_discord_notification(self.last_outcome, health_status)
 
         return warmup_success
 
@@ -421,19 +435,15 @@ class WarmupPhaseManager(BasePhase):
 
             account = await broker.get_account_info()
             if broker_config.ib_account_id and account.account_id != broker_config.ib_account_id:
-                raise RuntimeError(
-                    f"IB account mismatch: expected={broker_config.ib_account_id} "
-                    f"actual={account.account_id}"
-                )
+                raise RuntimeError("IB account does not match the configured expectation")
 
             quote_symbol = broker_config.health_check_symbol or self.orchestrator.active_symbols[0]
             quote = await broker.get_market_data(quote_symbol)
             positions = await broker.get_positions()
 
             self.logger.info(
-                "   [OK] IB execution client healthy: account=%s net_liq=%s positions=%s quote=%s market_price=%s",
-                account.account_id,
-                account.net_liquidation,
+                "   [OK] IB execution client healthy: expected_account_verified=%s positions=%s quote=%s market_price=%s",
+                bool(broker_config.ib_account_id and account.account_id == broker_config.ib_account_id),
                 len(positions),
                 quote.symbol,
                 quote.market_price,
@@ -835,15 +845,13 @@ class WarmupPhaseManager(BasePhase):
 
     async def _send_discord_notification(
         self,
-        warmup_success: bool,
-        all_healthy: bool,
+        outcome: WarmupOutcome,
         health_status: Dict[str, Any]
     ) -> None:
         """Send warm-up status to Discord.
 
         Args:
-            warmup_success: Whether warmup completed successfully
-            all_healthy: Whether all health checks passed
+            outcome: Separate preparation/equity/entry/exit readiness evidence
             health_status: Health status details from health monitor
         """
         if (
@@ -854,12 +862,8 @@ class WarmupPhaseManager(BasePhase):
             return
 
         try:
-            # Create Discord notifier for system status
-            notifier = DiscordNotifier(webhook_url=self.config.notifications.discord_webhook_url)
-            await notifier.start()
-
             # Determine overall status
-            overall_status = "healthy" if warmup_success and all_healthy else "degraded"
+            overall_status = "healthy" if outcome.entry_ready else "degraded"
 
             # Get provider status and verify ping/pong
             primary_provider_status = None
@@ -876,9 +880,16 @@ class WarmupPhaseManager(BasePhase):
 
             payload = SystemStatusPayload(
                 event_type="MARKET_START",
-                timestamp=datetime.now(),
+                timestamp=get_market_now(self.market_scheduler),
                 overall_status=overall_status,
-                warmup_completed=warmup_success,
+                warmup_completed=outcome.prepared,
+                entry_ready=outcome.entry_ready,
+                entry_blocked_reason=outcome.entry_blocked_reason,
+                exit_management_ready=outcome.exit_management_ready,
+                equity_ready=(
+                    outcome.equity_ready
+                    if getattr(self.orchestrator, "portfolio_risk_manager", None) is not None else None
+                ),
                 primary_provider_status=primary_provider_status,
                 primary_provider_name=primary_provider_name,
                 websocket_ping_received=websocket_ping_received,
@@ -886,14 +897,14 @@ class WarmupPhaseManager(BasePhase):
                 version=BUILD_VERSION,
                 details={
                     "components": health_status,
-                    "all_healthy": all_healthy,
-                    "message": "Ready for market open!" if warmup_success and all_healthy
-                               else "Some issues detected (continuing anyway)"
+                    "all_healthy": outcome.healthy,
+                    "message": "Ready for market open!" if outcome.entry_ready
+                               else f"New entries blocked: {outcome.entry_blocked_reason}"
                 }
             )
-            await notifier.send_system_status(payload)
-            await notifier.stop()
+            async with discord_notification_context(self.config.notifications.discord_webhook_url) as notifier:
+                await notifier.send_system_status(payload)
             self.logger.debug("Warm-up status notification sent to Discord")
 
         except Exception as e:
-            self.logger.warning(f"Failed to send warm-up notification to Discord: {e}")
+            self.logger.warning("Failed to send warm-up notification to Discord (%s)", type(e).__name__)

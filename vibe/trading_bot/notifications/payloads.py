@@ -231,6 +231,10 @@ class SystemStatusPayload:
 
     # Additional details
     details: Optional[Dict[str, Any]] = field(default_factory=dict)
+    entry_ready: Optional[bool] = None
+    entry_blocked_reason: Optional[str] = None
+    equity_ready: Optional[bool] = None
+    exit_management_ready: Optional[bool] = None
 
     def __post_init__(self) -> None:
         """Validate payload."""
