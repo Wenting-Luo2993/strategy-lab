@@ -38,8 +38,15 @@ from vibe.common.risk.portfolio_sizing import (
     CAPPED_BY_SYMBOL_EXPOSURE,
     size_portfolio_entry,
 )
+from vibe.common.risk.valuation import AccountBaseValuation, SoftwareUSDValuation
 from vibe.common.ruleset.models import StrategyRuleSet
 from vibe.trading_bot.storage.ib_execution_store import dedupe_corrections
+
+
+def _recorded_valuation(data):
+    if isinstance(data, dict) and data.get("policy") == "SOFTWARE_USD":
+        return SoftwareUSDValuation.from_dict(data)
+    return AccountBaseValuation.from_dict(data)
 
 MARKET_TZ = ZoneInfo("America/New_York")
 TICK = 0.01
@@ -132,6 +139,8 @@ class LiveTrade:
     oca_overfill_qty: float = 0.0
     submitted_at: Optional[datetime] = None
     """When the entry order was sent to the broker (journalled)."""
+    risk_valuation: Optional[dict] = None
+    instrument_currency: Optional[str] = None
     """Shares filled on the opposite OCA leg (both legs filled)."""
 
     @property
@@ -203,6 +212,11 @@ def live_trades_from_executions(
         overfill = [item for item in all_entries if str(item["side"]) != side]
         entry_qty, entry_price = _vwap(entries)
         metadata = entries[0].get("order_metadata") or {}
+        valuation = metadata.get("risk_valuation")
+        if valuation is not None:
+            _recorded_valuation(valuation)
+            if any(item.get("trade_currency") != "USD" for item in entries):
+                raise ValueError("Explicit USD execution prices required for ACCOUNT_BASE replay")
         first_entry_at = _as_datetime(entries[0]["filled_at"])
         exits = [
             item for item in items
@@ -236,6 +250,8 @@ def live_trades_from_executions(
                 capped_by=metadata.get("capped_by"),
                 oca_overfill_qty=_vwap(overfill)[0] if overfill else 0.0,
                 submitted_at=_as_datetime(metadata.get("submitted_at")),
+                risk_valuation=valuation,
+                instrument_currency=entries[0].get("trade_currency"),
             )
         )
     return trades
@@ -343,6 +359,8 @@ def backtest_session(
     session_equity: float,
     session_date: Optional[date] = None,
     slippage_ticks: int = MODELLED_ENTRY_SLIPPAGE_TICKS,
+    session_equity_currency: Optional[str] = "USD",
+    account_base_currency: Optional[str] = "USD",
 ) -> BacktestReplay:
     """Replay one symbol-session through the backtester's resting-stop path.
 
@@ -351,6 +369,8 @@ def backtest_session(
     ``session_equity`` so its session-start equity, and therefore its
     sizing caps, are the live E0.
     """
+    if session_equity_currency != "USD" or account_base_currency != "USD":
+        raise ValueError("USD-only backtest cannot replay CAD cash/FX whole-account risk or unknown equity")
     from vibe.backtester.core.engine import BacktestEngine
     from vibe.backtester.core.execution_realism import ExecutionRealismConfig
 
@@ -558,11 +578,20 @@ def _sized(
     session_equity: Optional[float],
     entry: Optional[float],
     stop: Optional[float],
+    valuation: Optional[Union[AccountBaseValuation, SoftwareUSDValuation]] = None,
+    session_equity_currency: Optional[str] = "USD",
 ) -> Optional[int]:
     """The shared sizing rule on a flat book at E0, or None if not computable."""
     portfolio = getattr(ruleset, "portfolio", None)
     if portfolio is None or not session_equity or not entry or not stop or entry == stop:
         return None
+    if valuation is not None:
+        if valuation.risk_currency != session_equity_currency:
+            raise ValueError("Replay equity/decision risk currencies conflict")
+        entry = valuation.price(float(entry), valuation.decision_at)
+        stop = valuation.price(float(stop), valuation.decision_at)
+    elif session_equity_currency != "USD":
+        raise ValueError("Recorded decision FX required for native CAD sizing replay")
     return size_portfolio_entry(
         entry_price=float(entry),
         stop_price=float(stop),
@@ -583,6 +612,7 @@ def compare_symbol(
     replay: Optional[BacktestReplay] = None,
     ruleset: Optional[StrategyRuleSet] = None,
     session_equity: Optional[float] = None,
+    session_equity_currency: Optional[str] = "USD",
 ) -> SymbolParity:
     """Diff one symbol's live trade against its backtest replay.
 
@@ -630,6 +660,8 @@ def compare_symbol(
         "fill_slippage_ticks": class_ticks,
         "fill_reference": reference,
         "oca_overfill_qty": live.oca_overfill_qty,
+        "instrument_currency": live.instrument_currency,
+        "risk_valuation": live.risk_valuation,
     }
     level_mismatch = False
     if replay is not None and replay.or_high is not None:
@@ -659,7 +691,11 @@ def compare_symbol(
     backtest_r = _r(backtest.side, backtest.entry_price, backtest.exit_price, _backtest_stop(backtest))
     live_r = live.r_multiple
     entry_diff_ticks = round((live.entry_price - backtest.entry_price) / TICK, 6)
-    expected_live_qty = _sized(ruleset, session_equity, live.trigger_price, live.stop_price)
+    expected_live_qty = _sized(
+        ruleset, session_equity, live.trigger_price, live.stop_price,
+        _recorded_valuation(live.risk_valuation) if live.risk_valuation else None,
+        session_equity_currency,
+    )
     exposure_capped = (
         CAPPED_BY_SYMBOL_EXPOSURE in caps or live.capped_by == CAPPED_BY_SYMBOL_EXPOSURE
     )
@@ -717,6 +753,7 @@ def build_report(
     *,
     ruleset: Optional[StrategyRuleSet] = None,
     session_equity: Optional[float] = None,
+    session_equity_currency: Optional[str] = "USD",
 ) -> ParityReport:
     """Compare every symbol (traded live or not) and summarise the session.
 
@@ -736,6 +773,10 @@ def build_report(
                 fills.append({
                     "symbol": symbol, "fill_class": "unclassified",
                     "slippage_ticks": live.entry_slippage_ticks, "reference": "trigger",
+                    "entry_price": live.entry_price, "exit_price": live.exit_price,
+                    "price_r": live.r_multiple, "quantity": live.quantity,
+                    "instrument_currency": live.instrument_currency,
+                    "risk_valuation": live.risk_valuation,
                 })
             continue
         replay = _as_replay(backtest_trades.get(symbol))
@@ -747,6 +788,7 @@ def build_report(
             replay=replay,
             ruleset=ruleset,
             session_equity=session_equity,
+            session_equity_currency=session_equity_currency,
         )
         results.append(result)
         if live is not None:

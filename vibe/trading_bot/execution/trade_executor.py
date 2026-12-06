@@ -8,8 +8,8 @@ import logging
 import math
 import time
 import uuid
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, Literal, Optional
 
 from vibe.common.execution.base import PartialPlacementError, RestingEntryLeg
@@ -17,6 +17,7 @@ from vibe.common.models import Order, OrderStatus, Position
 from vibe.common.risk import PositionSizer
 from vibe.common.risk.position_sizer import PositionSizeResult
 from vibe.common.risk.portfolio_sizing import PendingExposure, net_liquidation
+from vibe.common.risk.valuation import SoftwareUSDValuation
 from vibe.trading_bot.execution.order_manager import (
     OrderManager,
     OrderRetryPolicy,
@@ -311,10 +312,17 @@ class TradeExecutor:
             )
 
         account = await self.exchange.get_account()
+        valuation = None
         if self.risk_manager.account_level:
             positions = await self.account_positions()
             pending = self.pending_exposures(positions)
-            account_value = net_liquidation(account)
+            try:
+                valuation = await self._portfolio_valuation(account)
+                account_value = self.risk_manager.current_equity(account, valuation)
+                funds = self.risk_manager.available_funds(account, valuation)
+            except Exception as exc:
+                logger.error("SOFTWARE_USD entry evidence unavailable: %s", exc)
+                return ExecutionResult(success=False, reason=f"Currency evidence unavailable: {exc}")
         else:
             existing = await self.exchange.get_position(symbol)
             positions = {symbol: existing} if existing is not None else {}
@@ -323,6 +331,7 @@ class TradeExecutor:
 
         legs: list[RestingEntryLeg] = []
         capped: Dict[str, Optional[str]] = {}
+        sizing_evidence: Dict[str, dict] = {}
         reasons: list[str] = []
         for side, level, protective in legs_spec:
             if self.risk_manager.account_level:
@@ -330,6 +339,7 @@ class TradeExecutor:
                     symbol=symbol, side=side, quantity=1, entry_price=level,
                     current_account_value=account_value,
                     existing_positions=positions, pending_entries=pending,
+                    valuation=valuation,
                 )
             else:
                 check = self.risk_manager.pre_trade_check(
@@ -346,11 +356,15 @@ class TradeExecutor:
                         entry_price=level, stop_price=protective,
                         current_equity=account_value, positions=positions,
                         pending_entries=pending,
-                        broker_available_funds=account.available_funds,
+                        broker_available_funds=funds, valuation=valuation,
                     )
                     quantity, capped_by, detail = (
                         decision.quantity, decision.capped_by, decision.describe()
                     )
+                    if valuation:
+                        sizing_evidence[side] = self._sizing_evidence(
+                            account, decision, valuation, level, protective
+                        )
                 else:
                     sized = self.position_sizer.calculate(
                         entry_price=level, stop_price=protective,
@@ -388,6 +402,8 @@ class TradeExecutor:
                     "entry_signal_bar_timestamp": signal_timestamp,
                     "placement_latency_s": placement_latency_s,
                     **(placement_metadata or {}),
+                    "risk_valuation": valuation.to_dict() if valuation else None,
+                    "sizing_evidence": sizing_evidence,
                 },
             )
         except PartialPlacementError as exc:
@@ -431,6 +447,7 @@ class TradeExecutor:
                 "trigger_price": float(entry.stop_price),
                 "group": group,
                 "capped_by": capped.get(entry.side),
+                "risk_valuation": valuation.to_dict() if valuation else None,
                 "protective_order_id": stop.order_id,
                 "gap_fill": entry.gap_fill,
                 "placement_latency_s": entry.placement_latency_s,
@@ -857,6 +874,7 @@ class TradeExecutor:
 
         # Get account state
         account = await self.exchange.get_account()
+        valuation = None
 
         if self.risk_manager.account_level:
             # Account-level rules need every position and resting entry, not
@@ -864,7 +882,13 @@ class TradeExecutor:
             # headroom are properties of the account.
             existing_positions = await self.account_positions()
             pending_entries = self.pending_exposures(existing_positions)
-            account_value = net_liquidation(account)
+            try:
+                valuation = await self._portfolio_valuation(account)
+                account_value = self.risk_manager.current_equity(account, valuation)
+                funds = self.risk_manager.available_funds(account, valuation)
+            except Exception as exc:
+                logger.error("SOFTWARE_USD entry evidence unavailable: %s", exc)
+                return ExecutionResult(success=False, reason=f"Currency evidence unavailable: {exc}")
             risk_check = self.risk_manager.pre_trade_check(
                 symbol=symbol,
                 side=side,
@@ -873,6 +897,7 @@ class TradeExecutor:
                 current_account_value=account_value,
                 existing_positions=existing_positions,
                 pending_entries=pending_entries,
+                valuation=valuation,
             )
         else:
             # Check if we already have a position in this symbol
@@ -910,7 +935,8 @@ class TradeExecutor:
                     current_equity=account_value,
                     positions=existing_positions,
                     pending_entries=pending_entries,
-                    broker_available_funds=account.available_funds,
+                    broker_available_funds=funds,
+                    valuation=valuation,
                 )
                 size_result = PositionSizeResult(
                     size=decision.quantity,
@@ -994,6 +1020,14 @@ class TradeExecutor:
                     "entry_expiry_bars": order_intent.expiry_bars,
                     "entry_signal_bar_timestamp": order_intent.signal_bar_timestamp,
                     "entry_bar_interval_seconds": order_intent.bar_interval_seconds,
+                    "order_role": "entry",
+                    "risk_valuation": valuation.to_dict() if valuation else None,
+                    "sizing_evidence": (
+                        self._sizing_evidence(
+                            account, decision, valuation, sizing_entry_price, stop_price
+                        )
+                        if valuation else None
+                    ),
                 },
             )
 
@@ -1011,6 +1045,7 @@ class TradeExecutor:
                 "trigger_price": order_intent.trigger_price,
                 "group": response.order_id,
                 "capped_by": size_result.capped_by,
+                "risk_valuation": valuation.to_dict() if valuation else None,
             }
 
             if actual_filled == 0:
@@ -1513,9 +1548,47 @@ class TradeExecutor:
                 "group": order.oca_group or order.order_id,
                 "protective_order_id": self._protective_by_entry.get(order.order_id),
                 "gap_fill": order.gap_fill,
+                "risk_valuation": order.risk_valuation,
             }
             restored += 1
         return restored
+
+    def _sizing_evidence(self, account, decision, valuation, entry, stop) -> dict:
+        return {
+            **asdict(decision), "risk_currency": valuation.risk_currency,
+            "instrument_currency": "USD",
+            "initial_risk": abs(entry - stop) * decision.quantity,
+            "initial_risk_currency": "USD",
+            "native_equity": {
+                "value": self.risk_manager.native_equity(account),
+                "currency": account.equity_currency,
+            },
+            "native_available_funds": {
+                "value": self.risk_manager.native_available_funds(account),
+                "currency": account.available_funds_currency,
+            },
+            "available_funds": {
+                "value": self.risk_manager.available_funds(account, valuation),
+                "currency": "USD",
+            },
+            "cash_balances": dict(account.cash_balances) if account.cash_balances is not None else None,
+            "entry_price": {"value": entry, "currency": "USD"},
+            "stop_price": {"value": stop, "currency": "USD"},
+        }
+
+    async def _portfolio_valuation(self, account) -> Optional[SoftwareUSDValuation]:
+        blocked = self.risk_manager.entries_blocked_reason()
+        if blocked:
+            raise ValueError(blocked)
+        currency = self.risk_manager.account_currency(account)
+        if currency is None:
+            return None
+        valuation = await self.risk_manager.prepare_valuation(account, self.exchange)
+        for context in self._pending_entries.values():
+            prior = SoftwareUSDValuation.from_dict(context.get("risk_valuation"))
+            if prior.account_base_currency != currency:
+                raise ValueError("Pending entry currency evidence conflicts with account base")
+        return valuation
 
     async def advance_pending_entry_bar(
         self,

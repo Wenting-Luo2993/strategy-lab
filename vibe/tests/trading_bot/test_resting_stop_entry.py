@@ -62,7 +62,10 @@ def _risk_manager() -> PortfolioRiskManager:
         PositionSizer(risk_pct=0.01),
     )
     manager.record_snapshot(
-        SessionEquitySnapshot(SESSION, 100_000.0, datetime(2026, 7, 20, 9, 25, tzinfo=ET))
+        SessionEquitySnapshot(
+            SESSION, 100_000.0, datetime(2026, 7, 20, 9, 25, tzinfo=ET),
+            equity_currency="USD",
+        )
     )
     return manager
 
@@ -82,6 +85,57 @@ async def _place(executor, cancel_after=3600.0, **levels):
     return await executor.place_resting_stop_entries(
         "AAA", cancel_after_seconds=cancel_after, strategy_name="ORB", **params
     )
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("currency", ["CAD", "USD"])
+async def test_oca_sizing_preserves_native_funds_and_usd_initial_risk(currency):
+    from unittest.mock import AsyncMock
+    from vibe.common.models import AccountState
+    from vibe.common.risk.valuation import FxQuote, SoftwareUSDValuation
+    exchange = _mock()
+    await exchange.set_price("AAA", 100)
+    risk = _risk_manager()
+    risk.account_base_currency = currency
+    now = datetime.now(timezone.utc)
+    fx = FxQuote("USD", "CAD", 1.5, 1.5, now, now, 123)
+    proof = SoftwareUSDValuation(currency, now, fx if currency == "CAD" else None)
+    risk.record_snapshot(SessionEquitySnapshot(
+        now.date(), proof.money(10000, currency, now), now, "DU1", equity_currency="USD",
+        native_equity=10000, native_equity_currency=currency,
+        risk_valuation=proof.to_dict(), account_available_at=now,
+    ))
+    exchange.get_account = AsyncMock(return_value=AccountState(
+        cash=9000, equity=10000, buying_power=9000, portfolio_value=10000,
+        account_id="DU1", broker_equity=10000, base_currency=currency, equity_currency=currency,
+        available_funds=450, available_funds_currency=currency,
+        cash_balances={"CAD": 1000, "USD": 6000} if currency == "CAD" else {"USD": 9000},
+    ))
+    exchange.get_fx_quote = AsyncMock(return_value=fx)
+    submit = exchange.submit_resting_entry_pair
+    evidence = []
+    async def capture(*args, **kwargs):
+        evidence.append(kwargs["lifecycle_metadata"])
+        return await submit(*args, **kwargs)
+    exchange.submit_resting_entry_pair = capture
+    result = await _place(_executor(exchange, risk))
+    if currency == "CAD":
+        assert not result.success and not result.pending
+        assert "uncommissioned" in result.reason
+        assert evidence == [] and exchange.get_all_orders() == {}
+        exchange.get_fx_quote.assert_not_awaited()
+        return
+    assert result.pending
+    for side, price in (("buy", 101), ("sell", 99)):
+        item = evidence[0]["sizing_evidence"][side]
+        assert item["quantity"] == 4
+        assert item["native_equity"] == {"value": 10000, "currency": currency}
+        assert item["native_available_funds"] == {"value": 450, "currency": currency}
+        assert item["available_funds"] == {"value": 450, "currency": "USD"}
+        assert item["entry_price"] == {"value": price, "currency": "USD"}
+        assert item["initial_risk"] == 2 * item["quantity"]
+        assert item["initial_risk_currency"] == "USD"
+        assert item["risk_currency"] == "USD"
+    exchange.get_fx_quote.assert_not_awaited()
 
 
 def _orders(exchange, role=None):
@@ -394,6 +448,12 @@ class _FakeIB:
     def cancelOrder(self, order):
         self.cancelled = getattr(self, "cancelled", []) + [order.orderId]
 
+    def managedAccounts(self):
+        return ["DU1"]
+
+    def isConnected(self):
+        return True
+
 
 def _ib_api(tmp_path):
     from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
@@ -405,6 +465,9 @@ def _ib_api(tmp_path):
     api.client_id = 201
     api.readonly = False
     api.account_id = "DU1"
+    api.account_base_currency = "USD"
+    api.currency = "USD"
+    api.entry_guard = None
     api._trades = {}
     api._submitted_orders = {}
     api.execution_store = IBExecutionStore(str(tmp_path / "ib.db"))

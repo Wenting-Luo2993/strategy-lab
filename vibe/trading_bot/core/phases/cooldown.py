@@ -218,7 +218,6 @@ class CooldownPhaseManager(BasePhase):
             self.logger.info("Parity report skipped: execution engine has no broker history")
             return None
 
-        from vibe.common.risk.portfolio_sizing import net_liquidation
         from vibe.trading_bot.parity.report import (
             backtest_session,
             build_report,
@@ -230,12 +229,16 @@ class CooldownPhaseManager(BasePhase):
         errors: dict[str, str] = {}
         risk_manager = getattr(self.orchestrator, "portfolio_risk_manager", None)
         session_equity = risk_manager.session_equity if risk_manager is not None else None
+        snapshot = getattr(risk_manager, "snapshot", None)
+        session_equity_currency = getattr(snapshot, "equity_currency", None)
         if session_equity is None:
-            session_equity = net_liquidation(await exchange.get_account())
-            errors["session_equity"] = "no session-start snapshot; replayed with current NLV"
-        if session_equity is None:
-            self.logger.error("Parity report skipped: no equity to replay with")
-            return None
+            errors["session_equity"] = "no session-start snapshot; current NLV is not E0"
+        elif (
+            session_equity_currency != "USD"
+            or getattr(snapshot, "native_equity_currency", None) == "CAD"
+            or getattr(risk_manager, "account_base_currency", None) == "CAD"
+        ):
+            errors["session_equity"] = "USD-only replay cannot model CAD cash/FX whole-account path or unknown E0"
 
         live = live_trades_from_executions(
             list_executions(), session_date, self.market_scheduler.timezone
@@ -245,8 +248,11 @@ class CooldownPhaseManager(BasePhase):
             try:
                 bars = await fetch_bars(symbol, session_date)
                 self._save_session_bars(symbol, session_date, bars)
+                if "session_equity" in errors:
+                    raise ValueError(errors["session_equity"])
                 backtests[symbol] = await asyncio.to_thread(
-                    backtest_session, ruleset, symbol, bars, session_equity, session_date
+                    backtest_session, ruleset, symbol, bars, session_equity, session_date,
+                    session_equity_currency=session_equity_currency,
                 )
             except Exception as exc:
                 self.logger.error("Parity replay failed for %s: %s", symbol, exc, exc_info=True)
@@ -260,6 +266,7 @@ class CooldownPhaseManager(BasePhase):
             errors={k: v for k, v in errors.items() if k != "session_equity"},
             ruleset=ruleset,
             session_equity=session_equity,
+            session_equity_currency=session_equity_currency,
         )
         report.errors.update(errors)
         self.logger.info("[PARITY] %s", report.to_dict())

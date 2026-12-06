@@ -720,6 +720,8 @@ class MockExchange(ExecutionEngine):
             quantity=pos_data["quantity"],
             entry_price=pos_data["entry_price"],
             current_price=current_price,
+            instrument_currency="USD",
+            unrealized_pnl_currency="USD",
         )
 
     async def list_positions(self) -> list[Position]:
@@ -764,6 +766,7 @@ class MockExchange(ExecutionEngine):
             equity=equity,
             buying_power=self.cash,
             available_funds=self.cash,
+            available_funds_currency="USD",
             # The simulated broker's NetLiquidation.
             broker_equity=equity,
             portfolio_value=portfolio_value,

@@ -657,6 +657,174 @@ emits no-op heartbeats, so pausing trading does not disable failure detection.
 The 09:15 checkpoint checks host/mount/Gateway startup, not the existing
 trading-readiness endpoint that can normally be 503 before warm-up.
 Market-data freshness and E0 remain mandatory admission checks at warm-up.
+
+The opt-in durable E0 contract now verifies file/directory fsync and exact
+readback, re-flushes recovered same-session bytes before credit, and checks
+finite positive equity, explicit broker scope and actual pre-open availability.
+An account request completing after the open is marked late, not backdated to
+its request start. Corrupt/unknown or conflicting state is preserved without
+mtime-based recovery; persistence failures block entries without interrupting
+halt/exit handling. Structured warmup outcomes distinguish preparation, health
+and equity from the legacy scalar return used for exposure management. Cloud
+owner checks now include the approved image hash. These remain opt-in code
+contracts: the full pre-store mount/adoption runtime, daily admission/harness,
+publication, consistent snapshots and stop/receipt integration are unfinished.
+Windows focused deployment/risk/warmup/owner checks passed before the currency
+clarification (283 checks; 16 Linux-only skips). Native IO proof remains
+subject to the exact-revision Linux guardrails; none is cloud/session evidence.
+
+Earlier currency finding, before the ACCOUNT_BASE approval below: the user
+clarified CAD paper funding/reset and observed USD cash after US-stock
+trades; neither observation authorizes a base change or automatic FX. The
+unsupported USD-base hydration constraint is removed in favor of an explicit
+independently reviewed ISO base. The reviewed configuration remains CAD base
+with USD instruments. Code inspection found no guaranteed full-account USD
+valuation: the broker prefers the account-total BASE row, labels it from the
+configured base, and passes raw NetLiquidation through. Legacy E0/risk arithmetic
+then consumes bare numbers against USD prices/notionals, and AvailableFunds
+currency is discarded. Native E0 now preserves actual units and rejects
+unknown/CAD equity rather than treating it as USD; same-session historical
+snapshots without currency evidence are preserved and blocked. Correct total
+equity, current NLV, funds, exposure and daily-loss unit alignment requires an
+approved valuation contract before CAD-base admission. No FX policy, cash
+transaction, reset, account-label change or new broker session occurred.
+E0/current-NLV percentage loss can be consistent in CAD if both are CAD; the
+code does not thereby obtain USD total equity or validate USD price/funds sizing.
+The final focused Windows run passed 293 checks with 16 Linux-only skips.
+Monitor revision `fa9f2d149c5dbd4510c5f7ca41568cd5d3005965` separately passed
+[169 Linux guardrails](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47599618910).
+The new E0/native IO revision still requires its own Linux result; these checks
+do not establish live currency evidence, resource readiness or a complete session.
+
+**Historical 2026-12-06 ACCOUNT_BASE approval (superseded before deployment).** The user
+explicitly approved keeping the reviewed CAD base and native CAD E0/current
+NLV/daily-loss comparison. USD stock per-share stop risk, symbol/open/pending/OCA
+notionals and money comparisons are normalized into CAD with validated current
+broker FX before sizing/admission. Orders, prices and trade price-P&L/R remain
+USD, with initial USD risk kept separate from CAD risk budgets. Existing risk
+percentages/caps and five symbols are unchanged. Native NLV/AvailableFunds labels
+are required; neither cash balances nor margin buying power replace those totals.
+Actual account-scoped `CashBalance` rows preserve CAD/USD values when available;
+cross-account `All` rows are not attributed to the expected paper account.
+Per-currency settled cash is unavailable in this summary API and stays unknown.
+Do not sum raw CAD and USD or add either again to account-total CAD NLV.
+
+The implementation reuses the existing IB client and one owned USDCAD BidAsk
+stream, not a new login or cached account-ledger ExchangeRate. Frozen evidence
+uses explicit pair orientation and midpoint, real-time data type 1, a broker
+market timestamp no older than 5 seconds, maximum 10-bps bid/ask spread and
+receipt no later than decision time. These are implementation limits, not
+evidence of live permissions or quote availability. Five shared tick slots leave
+four stock slots during FX streaming. Same-currency USD uses rate 1 without FX.
+Invalid/stale/delayed/wrong-pair quotes fail closed. Journaled immutable decision
+FX and native NLV/funds/sizing inputs precede transmission; transmission rechecks
+freshness. Restored historical evidence is validated at its original decision
+time and never used as a current quote; unknown historic units remain unknown.
+The opt-in durable E0 accepts native CAD evidence, with the same pre-open,
+account-scope, flush/readback and failed/halted-state rules as USD.
+
+The existing BacktestEngine is USD-only. Cooldown/offline replay now refuse
+CAD/unknown E0 instead of feeding it into USD price/daily-loss arithmetic;
+cooldown retains broker bars and explicitly unclassified price-R/FX diagnostics.
+Recorded-decision isolated sizing can use native CAD E0 with its original FX,
+but is **not** full native-CAD session parity. That acceptance/data-contract
+conflict was reported to the coordinator and remains unresolved before unattended
+arming; no full FX history or new simulation is invented. Focused Windows
+currency/shared-client/E0/OCA/parity/notification checks passed (269 checks);
+broader integration and exact-revision native Linux IO are still pending.
+No cash FX trade, reset, account-label change, source probe, broker login,
+resource creation or deployment occurred.
+The coordinator subsequently reported that the user is reconsidering USD cash,
+broker base and software valuation choices. This is a question, not replacement
+authorization. Keep the reusable CAD/USD safety foundation unpromoted; do not
+finalize an irreversible risk-basis choice, relabel historical BASE aggregates
+as currency-specific cash, or arm schedules while that decision/replay gate is
+open. Current implementation is offline and no runtime opt-in is armed.
+
+**Superseding 2026-12-06 user decision: SOFTWARE_USD (not a cash conversion).**
+The user selected USD-equivalent whole-account risk in software while keeping
+the reviewed CAD broker base and real CAD/USD cash labels. This replaces the
+native-CAD risk/E0/daily-loss policy above. Authoritative expected-account full
+native NLV and AvailableFunds are normalized to USD; software E0, current
+equity, daily-loss comparisons, percentage budgets and symbol/gross headroom
+are consistently USD. Prices, per-share stop risk, notionals and trade
+price-P&L/R stay USD. Numerical percentages/caps and five symbols are unchanged.
+No cash sleeve replaces whole-account totals, no cash is added again to NLV,
+and BASE aggregates never overwrite actual per-currency CashBalance rows.
+
+The current bid/ask midpoint policy uses USDCAD (CAD per USD): divide native CAD
+totals by midpoint. A correctly oriented reverse quote multiplies CAD by USD
+per CAD. Do not pre-round money before sizing or loss comparison; retain
+finite full-precision values and the existing final whole-share floors.
+Native amount/currency, account identity and original FX evidence remain in
+durable E0, order/sizing and loss-halt provenance. New evaluations/transmissions
+require current real-time broker FX within the same 5-second/10-bps limits;
+historical E0 conversion is validated at original decision time, never reused
+as a new quote. Missing/ambiguous scopes, units and unsupported FX fail closed.
+Native USD totals retain rate 1 without requesting FX.
+
+Snapshot time means **input availability/decision time**, not a synchronized
+market mark: record account-response availability, actual FX market/receipt
+timestamps and the later valuation-ready time separately. IB account-summary
+totals update about every three minutes; AccountSummaryEnd proves request
+completeness, not an FX or whole-account market timestamp. Whole-account mark
+as-of remains explicitly unknown. Admission still requires actual pre-open
+availability; flat/no fills cannot recover late USD E0 for CAD cash because
+FX can move even without trades. CAD cash movements now affect software USD
+daily loss. For example, CAD 4,000 + USD 6,000 is broker CAD NLV 13,000 at
+USDCAD 1.5 (USD 8,666.67); CAD NLV 16,000 at rate 2 is USD 8,000. This is a
+USD 666.67 valuation decline, not a cash FX order or a simulated strategy result.
+
+IBKR's verified [paper-base FAQ](https://www.interactivebrokers.com/support/faq/content/change-base-currency-paper-trading-40342142)
+states that paper inherits the linked live base and cannot differ; live base
+changes generally propagate the following trading day. No live/paper base
+setting, reset, FX cash trade, broker login or source operation is authorized.
+USD-normalized E0 still does **not** solve full-session parity: the existing USD
+backtester lacks the CAD cash/FX account path. Report that replay unsupported,
+retain recorded-input/FX and price-R diagnostics, and do not present them as an
+independent full-account simulation. No parity waiver or historical FX/research
+download is approved. The final affected offline scope passes 625 checks with
+17 Windows skips for native Linux IO; native Linux validation is pending.
+The lifecycle, controller, resource and arming gates remain unfinished.
+
+**Uncommissioned observed-total gate.** Normalization above means
+USD-normalized **observed broker totals**, not synchronized/current USD market
+equity. A fresh quote and complete request do not date the native total's
+embedded FX/asset marks. The focused mixed-currency fault case holds CAD 4,000
+cash and USD 6,000 assets: E0 is USD 8,666.67 at 1.5. At fresh USDCAD 1.6,
+a CAD total still containing 1.5 remains 13,000 and normalizes to USD 8,125,
+an observed USD 541.67 loss. Synchronized reference totals would be CAD 13,600 /
+USD 8,500, a USD 166.67 loss. Only the distorted observation crosses the
+unchanged USD 260 (3%) limit. These are synthetic fault calculations, not
+broker observations or a backtest.
+
+The risk manager rejects CAD-base pre-trade admission and the broker rejects
+CAD-base entry transmission, including regular/bracket/OCA paths. There is no
+local bypass/commissioned flag or inferred numerical latency tolerance.
+The orchestrator also refuses to trigger flattening from uncommissioned
+observed USD loss, preserving inherited protection and ordinary exits. Passing
+durable pre-open E0/readback proves storage/availability only; it cannot remove
+this gate. Full mixed-currency replay remains independently blocked.
+
+**Proposed commissioning comparison (not authorized/executed).** After separate
+operator approval and exclusive-host verification, use the existing single
+broker client for one bounded read-only observation window (at most 15 minutes /
+six account-total responses), with the already owned FX stream and no cash/order
+change, new login or historical download. Compare labeled whole-account native
+totals/funds, actual CAD/USD cash, the complete position/liability coverage and
+any broker-supported whole-account USD report with its documented rate/as-of
+semantics. A USD cash sleeve is not such a report; reapplying the same FX formula
+is not independent corroboration. Preserve private observations locally; report
+only approved aggregate/timing evidence. Capture response availability and
+actual FX tick times without turning either into native-market timestamps.
+Concrete acceptance requires documented meaning/completeness of each total,
+evidence of its embedded FX/mark timing or explicit user acceptance of a measured
+observed-total policy, and reviewed effects on the unchanged loss/sizing caps.
+If the broker cannot expose the necessary semantics/comparison, leave admission
+blocked and return that evidence for a decision. A future reviewed change must
+implement the accepted contract; this proposal grants no bypass, deployment,
+source action, collection-stability claim or mixed-currency replay waiver.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -705,11 +873,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Offline account/credential/calendar/fence/owner/broker foundations and synthetic Linux fsync/descriptor failures passed. Reporting identity separation, nested recovery write failures and immutable checksum/readback recovery-set retention now have focused offline coverage; newest backups cannot expire during a prolonged pause. Complete consistent snapshot/Gateway non-secret-state classification, orchestrator/daily-harness admission, remote publication proof, ordered stop and final receipts remain unfinished. No resources, backup upload or deployment; cooldown/logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Fresh branch based on completed dfaca74 main squash. Account/credential/calendar/fence/owner/broker, reporting/recovery-set and opt-in durable-E0 contracts have offline coverage (625 passes, 17 native Linux IO skips). Superseding SOFTWARE_USD normalizes observed whole CAD NLV/funds with native/FX provenance; cash never replaces totals. CAD admission/transmission and observed-loss flattening remain hard-blocked pending commissioning/acceptance without a bypass flag. Native Linux validation is pending. USD E0 does not solve CAD cash/FX replay; no waiver is approved. Complete mount/adoption, consistent snapshots/Gateway classification, daily-harness admission, publication proof, ordered stop and receipts remain unfinished. No resources, upload or deployment; cooldown/logs/health never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Await approved design and tested lifecycle contract. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Design approved; await the tested native lifecycle. Superseding SOFTWARE_USD implementation is under validation; full CAD cash/FX account-path parity remains an acceptance gate without a waiver. Heartbeat alert creation also requires live table/query commissioning. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

@@ -18,8 +18,9 @@ saved (``{SYMBOL}_{YYYY-MM-DD}.csv``), so results are comparable with the
 daily report. Without it, 1-minute parquet data (``--data-dir``) is used and
 the output is labelled "parquet bars — not comparable to in-bot report".
 
-Session equity comes from the dashboard's ``session_start_equity`` snapshot for
-each date (``--dashboard-db``) or, failing that, ``--session-equity``.
+This USD-only replay requires a USD-labeled dashboard ``session_start_equity``
+snapshot or an explicit USD ``--session-equity``. CAD/unknown historical money
+is not relabeled; this engine cannot model native CAD session daily loss.
 """
 
 from __future__ import annotations
@@ -60,12 +61,17 @@ PARQUET_LABEL = "parquet bars — not comparable to in-bot report"
 def session_equity_from_dashboard(db_path: Path, session: date) -> Optional[float]:
     """The ``session_start_equity`` snapshot recorded at warm-up, if any."""
     with sqlite3.connect(db_path) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(equity_snapshots)")}
+        if "net_liquidation_currency" not in columns or "base_currency" not in columns:
+            raise ValueError("Historical dashboard equity currency is unknown; USD-only replay refused")
         row = conn.execute(
-            "SELECT net_liquidation FROM equity_snapshots "
+            "SELECT net_liquidation, net_liquidation_currency, base_currency FROM equity_snapshots "
             "WHERE event_type = 'session_start_equity' AND substr(timestamp, 1, 10) = ? "
             "ORDER BY timestamp LIMIT 1",
             (session.isoformat(),),
         ).fetchone()
+    if row and row[0] is not None and (row[1] != "USD" or row[2] != "USD"):
+        raise ValueError("USD-only backtest cannot model CAD cash/FX or unknown dashboard E0")
     return float(row[0]) if row and row[0] is not None else None
 
 
@@ -137,12 +143,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--executions-db", required=True, type=Path)
     parser.add_argument("--account", default=None)
     parser.add_argument("--dashboard-db", type=Path)
-    parser.add_argument("--session-equity", type=float)
+    parser.add_argument("--session-equity", type=float, help="Explicit USD session-start equity")
+    parser.add_argument("--session-equity-currency", choices=("USD", "CAD"), default="USD")
+    parser.add_argument("--account-base-currency", choices=("USD", "CAD"), default="USD")
     parser.add_argument("--ib-bars-dir", type=Path, default=None)
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
 
+    if args.session_equity_currency != "USD" or args.account_base_currency != "USD":
+        parser.error("USD-only backtest cannot replay CAD cash/FX whole-account risk")
     if not args.executions_db.is_file():
         parser.error(f"executions db not found: {args.executions_db}")
     if args.ib_bars_dir is not None and not args.ib_bars_dir.is_dir():
@@ -168,11 +178,16 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     reports = []
     for session in sessions:
-        equity = (
-            session_equity_from_dashboard(args.dashboard_db, session)
-            if args.dashboard_db is not None and args.dashboard_db.is_file()
-            else None
-        ) or args.session_equity
+        try:
+            equity = (
+                session_equity_from_dashboard(args.dashboard_db, session)
+                if args.dashboard_db is not None and args.dashboard_db.is_file()
+                else None
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+        if equity is None:
+            equity = args.session_equity
         live = live_trades_from_executions(executions, session, ET)
         if equity is None:
             print(f"{session}: skipped (no session equity)")

@@ -44,6 +44,7 @@ def fixture(calendar, tmp_path):
         "schema": 1, "armed": False, "paused": False, "owner_vm": identity.vm_id,
         "generation": 1, "release_sha": identity.release_sha,
         "config_sha": identity.config_sha, "calendar_sha": identity.calendar_sha,
+        "image_sha": identity.image_sha,
         "admission": {"session": session.day, "mode": "operator_session", "grant_id": "d" * 32},
         "observed_at": now.isoformat(),
     }
@@ -162,7 +163,9 @@ def test_previous_session_admission_cannot_authorize_another_full_day(fixture):
         fixture.fence.assert_entry(fixture.identity, next_session, now, fixture.owner)
 
 
-@pytest.mark.parametrize("field,value", [("schema", True), ("generation", True)])
+@pytest.mark.parametrize("field,value", [
+    ("schema", True), ("generation", True), ("image_sha", None), ("image_sha", "e" * 64),
+])
 def test_boolean_cannot_impersonate_schema_or_owner_generation(fixture, field, value):
     fixture.owner[field] = value
     with pytest.raises(LifecycleBlocked, match="identity"):

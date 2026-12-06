@@ -240,7 +240,12 @@ def test_parity_embed_follows_notification_standard():
 
 
 @pytest.mark.asyncio
-async def test_cooldown_runs_records_and_sends_the_report(backtest_trade, monkeypatch, tmp_path):
+@pytest.mark.parametrize("equity_currency,native_currency", [
+    ("USD", "USD"), ("USD", "CAD"), ("CAD", "CAD"), (None, None),
+])
+async def test_cooldown_runs_records_and_sends_the_report(
+    backtest_trade, monkeypatch, tmp_path, equity_currency, native_currency,
+):
     import vibe.trading_bot.core.phases.cooldown as cooldown_module
 
     sent = []
@@ -296,20 +301,41 @@ async def test_cooldown_runs_records_and_sends_the_report(backtest_trade, monkey
         ),
         ruleset=_ruleset(("AAA", "BBB")),
         exchange=Exchange(),
-        portfolio_risk_manager=SimpleNamespace(session_equity=E0),
+        portfolio_risk_manager=SimpleNamespace(
+            session_equity=E0, snapshot=SimpleNamespace(
+                equity_currency=equity_currency, native_equity_currency=native_currency,
+            )
+        ),
         active_symbols=["AAA", "BBB"],
         record_parity_report=recorded.append,
     )
 
     report = await CooldownPhaseManager(orchestrator)._run_parity_report()
 
-    assert report.matched == 1 and report.mismatched == []
-    assert report.errors == {"BBB": "historical data timed out"}
+    supported = equity_currency == "USD" and native_currency == "USD"
+    assert report.matched == (1 if supported else 0)
+    assert report.mismatched == []
+    assert report.errors["BBB"] == "historical data timed out"
+    if not supported:
+        assert "USD-only" in report.errors["AAA"]
+        assert "USD-only" in report.errors["session_equity"]
+        assert report.to_dict()["fills"][0]["instrument_currency"] is None
+        assert report.to_dict()["fills"][0]["price_r"] == pytest.approx(live.r_multiple)
+    else:
+        assert report.errors == {"BBB": "historical data timed out"}
     assert recorded == [report]
-    assert len(sent) == 1 and sent[0].matched == 1 and sent[0].entry_fills == 1
-    assert sent[0].normal_fills == 1 and sent[0].late_placements == 0
+    assert len(sent) == 1 and sent[0].matched == report.matched and sent[0].entry_fills == 1
+    assert sent[0].normal_fills == (1 if supported else 0)
+    assert sent[0].late_placements == 0
     saved = tmp_path / "parity_reports" / "bars" / "AAA_2026-07-20.csv"
     assert saved.is_file() and len(pd.read_csv(saved)) == len(session_minutes())
+
+def test_usd_normalized_e0_does_not_make_cad_cash_backtest_supported():
+    with pytest.raises(ValueError, match="CAD cash/FX"):
+        backtest_session(
+            _ruleset(), "AAA", session_minutes(), E0, DAY,
+            session_equity_currency="USD", account_base_currency="CAD",
+        )
 
 
 @pytest.mark.asyncio
@@ -415,6 +441,49 @@ def _args(db, *extra):
         "--ruleset", "orb_resting_stop_paper",
         "--executions-db", str(db), "--session-equity", str(E0), *extra,
     ]
+
+@pytest.mark.parametrize("currency", ["CAD", None])
+def test_usd_backtest_refuses_native_or_unknown_equity(currency):
+    with pytest.raises(ValueError, match="USD-only"):
+        backtest_session(
+            _ruleset(), "AAA", session_minutes(), E0, DAY,
+            session_equity_currency=currency,
+        )
+
+
+@pytest.mark.parametrize("currency", ["USD", "CAD", None, "legacy"])
+def test_offline_dashboard_equity_requires_its_original_usd_label(tmp_path, currency):
+    import sqlite3
+    path = tmp_path / "dashboard.db"
+    with sqlite3.connect(path) as conn:
+        if currency == "legacy":
+            conn.execute("CREATE TABLE equity_snapshots (net_liquidation REAL, event_type TEXT, timestamp TEXT)")
+            conn.execute("INSERT INTO equity_snapshots VALUES (?, ?, ?)", (E0, "session_start_equity", "2026-07-20"))
+        else:
+            conn.execute(
+                "CREATE TABLE equity_snapshots (net_liquidation REAL, event_type TEXT, timestamp TEXT, "
+                "net_liquidation_currency TEXT, base_currency TEXT)"
+            )
+            conn.execute("INSERT INTO equity_snapshots VALUES (?, ?, ?, ?, ?)", (
+                E0, "session_start_equity", "2026-07-20", currency, currency,
+            ))
+    if currency == "USD":
+        assert _script().session_equity_from_dashboard(path, DAY) == E0
+    else:
+        with pytest.raises(ValueError, match="unknown|USD-only"):
+            _script().session_equity_from_dashboard(path, DAY)
+
+
+def test_recorded_fx_sizing_diagnostic_uses_cad_e0_not_a_usd_denominator():
+    from vibe.common.risk.valuation import AccountBaseValuation, FxQuote
+    from vibe.trading_bot.parity.report import _sized
+    now = datetime.now(timezone.utc)
+    proof = AccountBaseValuation("CAD", now, FxQuote("USD", "CAD", 1.5, 1.5, now, now, 123))
+    assert _sized(_ruleset(), 10000, 100, 98, proof, "CAD") == 13
+    with pytest.raises(ValueError, match="Recorded decision FX"):
+        _sized(_ruleset(), 10000, 100, 98, session_equity_currency="CAD")
+    with pytest.raises(ValueError, match="conflict"):
+        _sized(_ruleset(), 10000, 100, 98, proof, "USD")
 
 
 def test_offline_script_recomputes_reports_from_parquet(tmp_path, backtest_trade, capsys):

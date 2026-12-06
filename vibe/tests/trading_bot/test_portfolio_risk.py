@@ -9,10 +9,14 @@ blocking entries when the warm-up equity snapshot fails.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import date, datetime
+import hashlib
+import json
+import os
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -35,11 +39,13 @@ from vibe.trading_bot.execution.portfolio_risk import (
     DAILY_LOSS_LIMIT,
     NET_LIQUIDATION_UNAVAILABLE,
     RISK_EVALUATION_FAILED,
+    RISK_STATE_UNAVAILABLE,
     SNAPSHOT_FAILED,
     SNAPSHOT_MISSING,
     PortfolioRiskManager,
     SessionEquitySnapshot,
 )
+from vibe.trading_bot.core.durable_files import DurableFileError
 from vibe.trading_bot.execution.trade_executor import (
     EntryOrderIntent,
     SimpleRiskManager,
@@ -79,6 +85,7 @@ def _snapshot(equity: float = 10_000.0, session: date = SESSION) -> SessionEquit
         equity=equity,
         taken_at=datetime(session.year, session.month, session.day, 9, 25, tzinfo=ET),
         account_id="DU1",
+        equity_currency="USD",
     )
 
 
@@ -243,6 +250,243 @@ def test_current_basis_does_not_need_a_snapshot():
     manager.begin_session(SESSION)
     assert manager.entries_blocked_reason() is None
     assert manager.sizing_equity(8_000.0) == 8_000.0
+
+
+@pytest.fixture
+def durable_manager(tmp_path, monkeypatch):
+    import vibe.trading_bot.execution.portfolio_risk as risk_module
+
+    # Windows exercises semantic evidence with an injected writer. The deployment
+    # tests run the actual file/directory flushes on Linux instead.
+    if os.name != "posix":
+        def write(path, raw):
+            path.write_bytes(raw)
+            return hashlib.sha256(raw).hexdigest()
+        monkeypatch.setattr(risk_module, "atomic_write_durable", write)
+    return PortfolioRiskManager(
+        _config(), PositionSizer(risk_pct=0.01),
+        state_path=tmp_path / "session_risk_state.json", require_durable_state=True,
+        account_base_currency="USD",
+    )
+
+
+def _require_e0(manager, account="DU1", session=SESSION):
+    return manager.require_persisted_snapshot(
+        session, account,
+        datetime(2026, 7, 20, 9, 30, tzinfo=ET),
+        datetime(2026, 7, 20, 9, 26, tzinfo=ET),
+    )
+
+
+def test_durable_equity_requires_exact_state_readback_and_scope(durable_manager):
+    durable_manager.record_snapshot(_snapshot())
+    assert _require_e0(durable_manager) == _snapshot()
+    restored = PortfolioRiskManager(
+        _config(), PositionSizer(risk_pct=0.01),
+        state_path=durable_manager.state_path, require_durable_state=True,
+        account_base_currency="USD",
+    )
+    assert restored.begin_session(SESSION) == _snapshot()
+    assert _require_e0(restored) == _snapshot()
+    with pytest.raises(DurableFileError):
+        _require_e0(restored, session=date(2026, 7, 21))
+    with pytest.raises(DurableFileError):
+        _require_e0(restored, account="DU-FOREIGN")
+
+
+@pytest.mark.parametrize("change", [
+    {"late": True}, {"taken_at": datetime(2026, 7, 20, 9, 24, tzinfo=ET)},
+    {"taken_at": datetime(2026, 7, 20, 9, 30, tzinfo=ET)},
+    {"taken_at": datetime(2026, 7, 20, 9, 27, tzinfo=ET)}, {"account_id": None},
+    {"equity": float("nan")}, {"equity": float("inf")}, {"equity": True},
+    {"taken_at": datetime(2026, 7, 20, 9, 25)},
+    {"equity_currency": None}, {"equity_currency": "CAD"}, {"risk_valuation": {}},
+])
+def test_invalid_or_unavailable_preopen_equity_never_proves_admission(durable_manager, change):
+    durable_manager.record_snapshot(replace(_snapshot(), **change))
+    with pytest.raises(DurableFileError):
+        _require_e0(durable_manager)
+
+
+def test_failed_persistence_blocks_entries_without_preventing_halt_management(durable_manager, monkeypatch):
+    import vibe.trading_bot.execution.portfolio_risk as risk_module
+
+    def fail(*args):
+        raise DurableFileError("synthetic")
+
+    monkeypatch.setattr(risk_module, "atomic_write_durable", fail)
+    durable_manager.record_snapshot(_snapshot())
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+    with pytest.raises(DurableFileError):
+        _require_e0(durable_manager)
+    durable_manager.halt(DAILY_LOSS_LIMIT)
+    assert durable_manager.halted_reason == DAILY_LOSS_LIMIT
+
+
+def test_corrupt_old_mtime_state_is_preserved_not_rebased(durable_manager):
+    raw = b"unclassified-private-synthetic"
+    durable_manager.state_path.write_bytes(raw)
+    old = datetime(2000, 1, 1, tzinfo=ET).timestamp()
+    os.utime(durable_manager.state_path, (old, old))
+    assert durable_manager.begin_session(SESSION) is None
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+    durable_manager.record_snapshot(_snapshot())
+    durable_manager.halt(DAILY_LOSS_LIMIT)
+    assert durable_manager.state_path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("mutation", [
+    {"failure_alerted": "false"}, {"equity": True}, {"late_snapshot": "false"},
+    {"taken_at": "2026-07-20T09:25:00"}, {"extra": "unclassified-private-synthetic"},
+    {"session_date": "2026-07-21", "taken_at": "2026-07-21T09:25:00-04:00"},
+])
+def test_strict_recovery_rejects_ambiguous_or_future_state(durable_manager, mutation, caplog):
+    durable_manager.record_snapshot(_snapshot())
+    data = json.loads(durable_manager.state_path.read_text())
+    data.update(mutation)
+    raw = json.dumps(data).encode()
+    durable_manager.state_path.write_bytes(raw)
+    durable_manager.session_date = None
+    assert durable_manager.begin_session(SESSION) is None
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+    assert durable_manager.state_path.read_bytes() == raw
+    assert "unclassified-private-synthetic" not in caplog.text
+
+
+def test_conflicting_readback_is_preserved_even_when_a_halt_is_recorded(durable_manager):
+    durable_manager.record_snapshot(_snapshot())
+    data = json.loads(durable_manager.state_path.read_text())
+    data["equity"] = 12345
+    raw = json.dumps(data).encode()
+    durable_manager.state_path.write_bytes(raw)
+    with pytest.raises(DurableFileError):
+        _require_e0(durable_manager)
+    durable_manager.halt(DAILY_LOSS_LIMIT)
+    assert durable_manager.state_path.read_bytes() == raw
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+
+
+def test_conflicting_equity_scope_is_not_overwritten_by_a_failure(durable_manager):
+    durable_manager.record_snapshot(replace(_snapshot(), account_id="DU-FOREIGN"))
+    raw = durable_manager.state_path.read_bytes()
+    with pytest.raises(DurableFileError, match="account scope"):
+        _require_e0(durable_manager)
+    durable_manager.record_snapshot_failure(SESSION, "wrong scope")
+    assert durable_manager.state_path.read_bytes() == raw
+
+
+def test_cad_equity_is_preserved_not_relabelled_or_used_as_usd(durable_manager):
+    durable_manager.record_snapshot(replace(_snapshot(), equity_currency="CAD"))
+    raw = durable_manager.state_path.read_bytes()
+    with pytest.raises(DurableFileError, match="USD whole-account"):
+        _require_e0(durable_manager)
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+    durable_manager.record_snapshot_failure(SESSION, "unresolved valuation units")
+    durable_manager.verify_durable_state()
+    data = json.loads(durable_manager.state_path.read_bytes())
+    assert data["equity_currency"] == "CAD"
+    assert data["equity"] == 10000
+    assert data["halted_reason"] == SNAPSHOT_FAILED
+    before = json.loads(raw)
+    assert all(data[key] == before[key] for key in (
+        "equity", "equity_currency", "account_id", "taken_at", "session_date",
+    ))
+
+
+def test_same_session_legacy_equity_units_are_not_guessed(durable_manager):
+    legacy = _manager(state_path=durable_manager.state_path)
+    legacy.record_snapshot(replace(_snapshot(), equity_currency=None))
+    raw = durable_manager.state_path.read_bytes()
+    assert durable_manager.begin_session(SESSION) is None
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+    assert durable_manager.state_path.read_bytes() == raw
+
+
+def test_duplicate_state_keys_are_not_recovered(durable_manager):
+    durable_manager.record_snapshot(_snapshot())
+    raw = durable_manager.state_path.read_bytes().replace(
+        b'"failure_alerted": false', b'"failure_alerted": false, "failure_alerted": true',
+    )
+    durable_manager.state_path.write_bytes(raw)
+    durable_manager.session_date = None
+    assert durable_manager.begin_session(SESSION) is None
+    assert durable_manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+    assert durable_manager.state_path.read_bytes() == raw
+
+
+def test_loaded_snapshot_requires_a_fresh_successful_flush(durable_manager, monkeypatch):
+    import vibe.trading_bot.execution.portfolio_risk as risk_module
+
+    durable_manager.record_snapshot(_snapshot())
+    raw = durable_manager.state_path.read_bytes()
+
+    def fail(*args):
+        raise DurableFileError("synthetic")
+
+    monkeypatch.setattr(risk_module, "atomic_write_durable", fail)
+    durable_manager.session_date = None
+    assert durable_manager.begin_session(SESSION) is None
+    assert durable_manager.state_path.read_bytes() == raw
+    with pytest.raises(DurableFileError):
+        _require_e0(durable_manager)
+
+
+@pytest.mark.asyncio
+async def test_warmup_records_actual_health_and_discards_stale_outcome():
+    phase = WarmupPhaseManager(_warmup_orchestrator(_flat_mock(), _manager(), (9, 25)))
+    phase._cleanup_stale_data = Mock()
+    for name in (
+        "_prefetch_historical_data", "_verify_broker_health", "_connect_realtime_provider",
+        "_verify_bar_aggregators", "_precalculate_indicators", "_apply_carryover_position_policy",
+        "_take_session_equity_snapshot",
+    ):
+        setattr(phase, name, AsyncMock(return_value=True))
+    phase._run_health_checks = AsyncMock(return_value=({}, False))
+    assert await phase.execute(send_notification=False) is True
+    assert phase.last_outcome.prepared is True
+    assert phase.last_outcome.healthy is False
+    assert phase.last_outcome.equity_ready is False
+    phase._prefetch_historical_data.side_effect = RuntimeError("synthetic")
+    with pytest.raises(RuntimeError):
+        await phase.execute(send_notification=False)
+    assert phase.last_outcome is None
+
+
+@pytest.mark.asyncio
+async def test_equity_available_only_after_open_is_not_a_preopen_snapshot(durable_manager, monkeypatch):
+    import vibe.trading_bot.core.phases.warmup as warmup_module
+
+    sent = _capture_alerts(monkeypatch, warmup_module)
+    orchestrator = _warmup_orchestrator(_flat_mock(), durable_manager, (9, 29))
+    account = await orchestrator.exchange.get_account()
+    account = account.model_copy(update={"account_id": "DU1"})
+    orchestrator.exchange.get_account = AsyncMock(return_value=account)
+    orchestrator.config.broker = SimpleNamespace(ib_account_id=account.account_id)
+    times = iter([
+        datetime(2026, 7, 20, 9, 29, 58, tzinfo=ET),
+        datetime(2026, 7, 20, 9, 30, 3, tzinfo=ET),
+    ])
+    monkeypatch.setattr(warmup_module, "get_market_now", lambda scheduler: next(times))
+    assert await WarmupPhaseManager(orchestrator)._take_session_equity_snapshot() is False
+    assert durable_manager.snapshot.late is True
+    assert durable_manager.snapshot.taken_at == datetime(2026, 7, 20, 9, 30, 3, tzinfo=ET)
+    assert durable_manager.halted_reason == SNAPSHOT_FAILED
+    assert [item.event_type for item in sent] == ["EQUITY_SNAPSHOT_FAILED"]
+
+
+@pytest.mark.asyncio
+async def test_flat_cad_cash_cannot_justify_late_software_usd_e0(monkeypatch):
+    import vibe.trading_bot.core.phases.warmup as warmup_module
+    _capture_alerts(monkeypatch, warmup_module)
+    risk = _manager()
+    risk.account_base_currency = "CAD"
+    exchange = _flat_mock()
+    exchange.get_fx_quote = AsyncMock()
+    orchestrator = _warmup_orchestrator(exchange, risk, (10, 0))
+    assert await WarmupPhaseManager(orchestrator)._take_session_equity_snapshot() is False
+    assert risk.snapshot is None
+    assert "Late USD E0" in risk.snapshot_error
+    exchange.get_fx_quote.assert_not_awaited()
 
 
 @pytest.mark.asyncio

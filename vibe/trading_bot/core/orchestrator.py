@@ -2003,6 +2003,8 @@ class TradingOrchestrator:
                             / "session_risk_state.json"
                         ),
                         market_timezone=str(self.market_scheduler.timezone),
+                        account_base_currency=self.config.broker.ib_account_base_currency,
+                        expected_account_id=self.config.broker.ib_account_id,
                     )
                     self.logger.info(
                         "Account-level risk enabled: %s",
@@ -4060,6 +4062,14 @@ class TradingOrchestrator:
         # entries rather than sizing today off a stale snapshot.
         risk_manager.begin_session(now.date())
 
+        from vibe.common.risk.valuation import OBSERVED_USD_ADMISSION_UNCOMMISSIONED
+        if risk_manager.account_base_currency == "CAD" or (
+            risk_manager.snapshot is not None
+            and risk_manager.snapshot.native_equity_currency == "CAD"
+        ):
+            self.logger.error("[RISK] %s", OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
+            return OBSERVED_USD_ADMISSION_UNCOMMISSIONED
+
         if risk_manager.halted_reason == DAILY_LOSS_LIMIT:
             if await self.trade_executor.account_positions():
                 await self.trade_executor.cancel_all_pending_entries()
@@ -4079,15 +4089,22 @@ class TradingOrchestrator:
                 account.broker_equity,
             )
             return NET_LIQUIDATION_UNAVAILABLE
+        valuation = await risk_manager.prepare_valuation(account, self.exchange)
+        if valuation is not None and valuation.account_base_currency == "CAD":
+            self.logger.error("[RISK] %s", OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
+            return OBSERVED_USD_ADMISSION_UNCOMMISSIONED
+        current_equity = risk_manager.current_equity(account, valuation)
         if self._ib_upstream_error is None:
             await self._report_dependency_failure("ib_upstream", None)
-        status = risk_manager.check_daily_loss(current_equity)
+        risk_currency = "USD" if valuation else account.equity_currency
+        status = risk_manager.check_daily_loss(current_equity, risk_currency)
         if not status.triggered:
             return
 
         detail = (
-            f"session P&L ${status.pnl:+,.2f} <= limit ${status.limit:+,.2f} "
-            f"(E0 ${status.session_equity:,.2f}, NLV ${status.current_equity:,.2f})"
+            f"session P&L {status.pnl:+,.2f} <= limit {status.limit:+,.2f} "
+            f"(E0 {status.session_equity:,.2f}, NLV {status.current_equity:,.2f}; "
+            f"currency={risk_currency or 'unknown'})"
         )
         self.logger.error("[RISK] Daily loss limit reached: %s", detail)
         risk_manager.halt(DAILY_LOSS_LIMIT, detail)
@@ -4110,6 +4127,7 @@ class TradingOrchestrator:
                             "were cancelled and all positions flattened."
                         ),
                         session_equity=status.session_equity,
+                        currency=risk_currency,
                         current_equity=status.current_equity,
                         pnl=status.pnl,
                         limit=status.limit,

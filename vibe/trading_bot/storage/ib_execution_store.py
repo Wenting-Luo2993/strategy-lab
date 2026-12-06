@@ -299,6 +299,9 @@ class IBExecutionStore:
         with self._lock:
             existing = self.get_submitted_order(order_identity=identity)
             if existing:
+                for field in ("risk_valuation", "sizing_evidence"):
+                    if payload.get(field) is not None and existing.get(field) != payload[field]:
+                        raise ValueError(f"Immutable order decision evidence conflict: {field}")
                 for field in ("account_id", "permanent_order_id", "symbol", "side"):
                     if existing.get(field) and payload.get(field) and existing[field] != payload[field]:
                         raise ValueError(f"Order lifetime identity conflict: {field}")

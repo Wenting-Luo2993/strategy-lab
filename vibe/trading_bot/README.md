@@ -135,6 +135,65 @@ prove consistency, Gateway-settings completeness or safe shutdown. These
 caller/receipt/harness integrations are still unfinished, and no backup has
 been uploaded to Azure.
 
+The opt-in `PortfolioRiskManager(require_durable_state=True)` requires restricted
+file and parent-directory flushes plus exact readback. Recovered same-session
+state is re-flushed before it is credited. Admission equity must be finite,
+account-scoped, available during the five-minute pre-open warmup and not late,
+halted or failed. Unknown, conflicting or corrupt state is preserved without
+mtime-based rebasing; write failures block entries but do not prevent exposure
+halt/exit handling. `WarmupPhaseManager.last_outcome` records actual preparation,
+health and equity outcomes independently of its legacy exit-management return.
+These opt-in contracts are not yet selected by a complete Azure runtime/harness;
+mount/adoption, transmission admission, publication and safe-stop wiring remain
+unfinished. A persisted E0 or a warmup result alone never authorizes shutdown.
+The superseding approved `SOFTWARE_USD` policy keeps IBKR's reviewed CAD base
+but converts authoritative whole-account native NLV/AvailableFunds to USD for
+software E0, sizing, headroom and daily-loss checks. Stock prices, stops,
+notionals, trade price-P&L/R and software risk budgets are USD; percentages/caps
+are unchanged. Native amounts/currencies, account scope, observation availability
+and original decision FX remain in the snapshot/journal. CAD cash FX movements
+therefore affect USD-equivalent daily loss; the earlier native-CAD loss policy
+is superseded. Missing/mismatched native NLV/funds labels fail closed; cash is
+never substituted for funds or added again to total NLV. Actual expected-account
+`CashBalance` ledger rows retain CAD/USD labels when available; cross-account
+`All` rows are ignored. Aggregate `SettledCash` is not a per-currency breakdown,
+so that unavailable breakdown stays `None`.
+
+`common/risk/valuation.py` freezes decision FX from the existing broker client's
+owned USDCAD tick-by-tick BidAsk stream: midpoint, explicit pair orientation,
+maximum 5-second broker-market age, maximum 10-bps spread, real-time type 1 and
+receipt no later than decision time. USDCAD is CAD per USD: divide CAD totals by
+midpoint; a reverse CADUSD quote is USD per CAD and multiplies. Money is not
+rounded before sizing/loss comparisons; existing whole-share floors remain.
+Account-summary totals are observed broker values (updates about every three
+minutes); response completeness/availability is not their market-mark timestamp.
+That unknown as-of stays unknown, separate from actual FX market/receipt time.
+USD-normalized observed CAD totals are not commissioned for reliable admission.
+The risk manager and broker reject new CAD-base entries without a bypass flag;
+the orchestrator cannot use this uncommissioned observed loss to flatten inherited
+positions. Diagnostic sizing/loss calculations and verified E0 storage remain
+available, but do not authorize trading. Existing protective/EOD/manual-flatten
+paths remain available. A separately approved bounded broker-report comparison
+and explicit acceptance of the mark/as-of contract are still required.
+Five shared tick slots leave four stock slots while
+FX streams; live entitlements/capacity are still unverified. USD-base/USD stock
+valuation uses rate 1 without requesting FX. The execution journal retains
+immutable decision FX, native NLV/funds and normalized USD/initial-risk evidence before
+transmission; new transmissions recheck FX freshness. Historical missing units
+are not relabeled, and historical FX is not reused for new sizing.
+
+The existing parity/backtest engine lacks the CAD cash/FX account path: even a
+USD-normalized E0 does not establish full-account replay parity. Cooldown and
+offline replay explicitly refuse the CAD-base/unknown path.
+Cooldown still saves broker bars and reports unclassified price-R/FX evidence,
+not a matched session. Recorded-decision isolated sizing diagnostics can use
+USD E0 with original conversion evidence; this is not full multi-currency simulation. Full account
+parity remains an acceptance/design gate before unattended arming. No FX cash
+trade, account reset, currency-label change, source probe or new login is added.
+The linked live account supplies the paper base; paper cannot independently
+choose another base. No live/paper base change is performed. CAD-to-USD E0 must
+be available before open: flat/no fills cannot prove late USD E0 because FX moves.
+
 Settings are organized into logical groups:
 
 ```python

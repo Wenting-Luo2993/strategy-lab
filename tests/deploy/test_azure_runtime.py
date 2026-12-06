@@ -56,7 +56,7 @@ def test_unapproved_configuration_blocks(manifest, mutation):
 @pytest.mark.parametrize("key,value", [
     ("DASHBOARD__SYMBOLS", '["AAPL"]'),
     ("DASHBOARD__PRICE_TIMEFRAMES", '["1m"]'),
-    ("BROKER__IB_ACCOUNT_BASE_CURRENCY", "CAD"),
+    ("BROKER__IB_ACCOUNT_BASE_CURRENCY", "BASE"),
     ("BROKER__IB_MODEL_CODE", "unreviewed-model"),
     ("OPERATIONAL_METRICS__REMOTE_ENABLED", "false"),
     ("OPERATIONAL_METRICS__SUPABASE_TABLE", "replacement_table"),
@@ -66,6 +66,22 @@ def test_unapproved_configuration_blocks(manifest, mutation):
 ])
 def test_hydrated_configuration_cannot_drift_collection_account_or_timeout_scope(manifest, key, value):
     manifest["config"][key] = value
+    with pytest.raises(runtime.RuntimeBlocked):
+        runtime.validate_manifest(manifest)
+
+
+def test_reviewed_cad_base_is_not_replaced_by_usd(manifest):
+    manifest["config"]["BROKER__IB_ACCOUNT_BASE_CURRENCY"] = "CAD"
+    runtime.validate_manifest(manifest)
+    assert manifest["config"]["BROKER__IB_ACCOUNT_BASE_CURRENCY"] == "CAD"
+
+
+@pytest.mark.parametrize("value", [None, "", "cad", "US", "BASE"])
+def test_missing_or_ambiguous_base_currency_is_not_inferred(manifest, value):
+    if value is None:
+        manifest["config"].pop("BROKER__IB_ACCOUNT_BASE_CURRENCY")
+    else:
+        manifest["config"]["BROKER__IB_ACCOUNT_BASE_CURRENCY"] = value
     with pytest.raises(runtime.RuntimeBlocked):
         runtime.validate_manifest(manifest)
 
@@ -93,6 +109,7 @@ def test_actual_compose_parser_preserves_runtime_values_and_account_precedence(t
     (secrets / "ib-gateway.env").write_text(runtime.env_line("TWS_USERID", value), encoding="utf-8")
     (secrets / "trading-bot.env").write_text(
         runtime.env_line("BROKER__IB_ACCOUNT_ID", value)
+        + runtime.env_line("BROKER__IB_ACCOUNT_BASE_CURRENCY", "CAD")
         + runtime.env_line("DASHBOARD__ACCOUNT_ID", "synthetic-report-identity"),
         encoding="utf-8",
     )
@@ -112,6 +129,7 @@ def test_actual_compose_parser_preserves_runtime_values_and_account_precedence(t
     assert services["ib-gateway"]["environment"]["TWS_USERID"] in {value, value.replace("$", "$$")}
     assert services["trading-bot"]["environment"]["BROKER__IB_ACCOUNT_ID"] in {value, value.replace("$", "$$")}
     assert services["trading-bot"]["environment"]["DASHBOARD__ACCOUNT_ID"] == "synthetic-report-identity"
+    assert services["trading-bot"]["environment"]["BROKER__IB_ACCOUNT_BASE_CURRENCY"] == "CAD"
     assert all(services[name]["restart"] == "no" for name in ("ib-gateway", "trading-bot"))
 
 

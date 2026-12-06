@@ -7,6 +7,21 @@ from vibe.trading_bot.notifications.payloads import OrderNotificationPayload
 from vibe.trading_bot.notifications.formatter import DiscordNotificationFormatter
 
 
+def test_native_cad_risk_money_is_not_displayed_as_unqualified_usd():
+    from vibe.trading_bot.notifications.payloads import RiskAlertPayload
+    payload = RiskAlertPayload(
+        event_type="DAILY_LOSS_LIMIT", timestamp=datetime.now(),
+        session_date="2026-07-20", message="Native account-base loss limit",
+        session_equity=10000, current_equity=9700, pnl=-300, limit=-300,
+        currency="CAD", version="test",
+    )
+    embed = DiscordNotificationFormatter().format_risk_alert(payload)["embeds"][0]
+    fields = {item["name"]: item["value"] for item in embed["fields"]}
+    assert fields["Money Currency"] == "CAD"
+    assert fields["Session P&L"] == fields["Limit"] == "$-300.00"
+    assert embed["footer"]["text"] == "Trading Bot test"
+
+
 class TestDiscordNotificationFormatter:
     """Test Discord message formatter."""
 

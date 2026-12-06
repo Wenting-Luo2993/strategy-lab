@@ -6,6 +6,7 @@ and running health checks.
 """
 
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Dict, Any
 
@@ -22,6 +23,14 @@ from vibe.trading_bot.notifications.payloads import (
 from vibe.trading_bot.utils.datetime_utils import get_market_now
 from vibe.trading_bot.version import BUILD_VERSION
 from vibe.common.models import OrderStatus, Position
+
+
+@dataclass(frozen=True)
+class WarmupOutcome:
+    prepared: bool
+    healthy: bool
+    equity_ready: bool
+    observed_at: datetime
 
 
 class WarmupPhaseManager(BasePhase):
@@ -46,6 +55,7 @@ class WarmupPhaseManager(BasePhase):
     def __init__(self, orchestrator) -> None:
         super().__init__(orchestrator)
         self._critical_broker_alert_sent = False
+        self.last_outcome: WarmupOutcome | None = None
 
     async def execute(self, send_notification: bool = True) -> bool:
         """Execute warm-up phase: prefetch data, connect provider, verify health.
@@ -57,6 +67,7 @@ class WarmupPhaseManager(BasePhase):
         Returns:
             True if warm-up successful, False if errors occurred
         """
+        self.last_outcome = None
         self.logger.info("=" * 60)
         if send_notification:
             self.logger.info("PRE-MARKET WARM-UP PHASE")
@@ -89,12 +100,15 @@ class WarmupPhaseManager(BasePhase):
         # Step 3: Pre-calculate indicators (optional)
         await self._precalculate_indicators()
 
+        risk_manager = getattr(self.orchestrator, "portfolio_risk_manager", None)
+        equity_ready = False
         if broker_healthy:
             warmup_success &= await self._apply_carryover_position_policy(
                 send_notification=send_notification
             )
             # A snapshot failure blocks entries, but not exit management.
-            await self._take_session_equity_snapshot()
+            snapshot_ok = await self._take_session_equity_snapshot()
+            equity_ready = snapshot_ok and risk_manager is not None and risk_manager.snapshot is not None
         else:
             # A transient disconnect must not persist a session-long E0 failure.
             self.logger.error(
@@ -104,10 +118,15 @@ class WarmupPhaseManager(BasePhase):
 
         # Step 5: Run health checks
         health_status, all_healthy = await self._run_health_checks()
+        self.last_outcome = WarmupOutcome(
+            warmup_success, all_healthy, equity_ready, get_market_now(self.market_scheduler),
+        )
+        requires_equity = risk_manager is not None and risk_manager.require_durable_state
+        preparation_ready = warmup_success and (not requires_equity or equity_ready)
 
         # Summary
         self.logger.info("=" * 60)
-        if warmup_success and all_healthy:
+        if preparation_ready and all_healthy:
             if send_notification:
                 self.logger.info("WARM-UP COMPLETE - Ready for market open!")
             else:
@@ -118,7 +137,7 @@ class WarmupPhaseManager(BasePhase):
 
         # Step 5: Send Discord notification (only for pre-market)
         if send_notification:
-            await self._send_discord_notification(warmup_success, all_healthy, health_status)
+            await self._send_discord_notification(preparation_ready, all_healthy, health_status)
 
         return warmup_success
 
@@ -445,7 +464,6 @@ class WarmupPhaseManager(BasePhase):
         if risk_manager is None:
             return True
 
-        from vibe.common.risk.portfolio_sizing import net_liquidation
         from vibe.trading_bot.execution.portfolio_risk import (
             SNAPSHOT_FAILED,
             SessionEquitySnapshot,
@@ -456,6 +474,11 @@ class WarmupPhaseManager(BasePhase):
         try:
             existing = risk_manager.begin_session(session_date)
             if existing is not None:
+                if risk_manager.require_durable_state:
+                    risk_manager.require_persisted_snapshot(
+                        session_date, self.config.broker.ib_account_id,
+                        self.market_scheduler.get_open_time(now), now,
+                    )
                 self.logger.info(
                     "Step 4.6/6: Reusing session equity snapshot E0=$%.2f taken at %s",
                     existing.equity,
@@ -476,6 +499,8 @@ class WarmupPhaseManager(BasePhase):
             market_open = self.market_scheduler.get_open_time(now)
             late = market_open is not None and now >= market_open
             if late:
+                if risk_manager.account_base_currency == "CAD":
+                    raise RuntimeError("Late USD E0 cannot be inferred from untouched CAD cash; FX can move")
                 # After the open, NLV equals session-start equity only if the
                 # account has not been touched today.
                 untouched, detail = await self._session_untouched(session_date)
@@ -491,23 +516,48 @@ class WarmupPhaseManager(BasePhase):
                 " (late: account flat with no fills today)" if late else "",
             )
             account = await self.orchestrator.exchange.get_account()
-            equity = net_liquidation(account)
+            account_available_at = get_market_now(self.market_scheduler)
+            valuation = await risk_manager.prepare_valuation(
+                account, self.orchestrator.exchange,
+                decision_at=(
+                    (lambda: get_market_now(self.market_scheduler))
+                    if risk_manager.account_currency(account) == "CAD"
+                    else (lambda: account_available_at)
+                ),
+            )
+            equity = risk_manager.current_equity(account, valuation)
             if equity is None:
                 raise ValueError(
                     f"NetLiquidation unavailable or non-positive: {account.broker_equity!r}"
                 )
+            captured_at = valuation.decision_at if valuation else account_available_at
+            if valuation is not None and valuation.account_base_currency == "CAD" and (
+                market_open is None or captured_at >= market_open
+            ):
+                raise RuntimeError("CAD-to-USD E0 became available after the pre-open deadline")
             snapshot = SessionEquitySnapshot(
                 session_date=session_date,
                 equity=equity,
-                taken_at=now,
+                taken_at=captured_at,
                 account_id=account.account_id,
-                late=late,
+                late=late or (risk_manager.require_durable_state and (
+                    market_open is None or captured_at >= market_open
+                )),
+                equity_currency="USD" if valuation else getattr(account, "equity_currency", None),
+                native_equity=risk_manager.native_equity(account) if valuation else None,
+                native_equity_currency=getattr(account, "equity_currency", None) if valuation else None,
+                risk_valuation=valuation.to_dict() if valuation else None,
+                account_available_at=account_available_at if valuation else None,
             )
             risk_manager.record_snapshot(snapshot)
+            if risk_manager.require_durable_state:
+                risk_manager.require_persisted_snapshot(
+                    session_date, self.config.broker.ib_account_id, market_open, captured_at,
+                )
             self.logger.info(
-                "   [OK] Session equity E0=$%.2f (account=%s, late=%s)",
+                "   [OK] Session equity E0=%.2f (currency=%s, late=%s)",
                 snapshot.equity,
-                snapshot.account_id,
+                snapshot.equity_currency or "unknown",
                 snapshot.late,
             )
         except Exception as e:

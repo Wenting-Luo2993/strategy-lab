@@ -14,7 +14,7 @@ class AccountState(BaseModel):
     """
 
     account_id: Optional[str] = Field(default=None, description="Broker account identifier")
-    cash: float = Field(..., description="Available cash balance")
+    cash: float = Field(..., description="Labeled aggregate cash value; actual currency holdings are cash_balances")
     equity: float = Field(..., description="Total account equity")
     buying_power: float = Field(..., description="Buying power (available for trades)")
     portfolio_value: float = Field(..., description="Total portfolio value")
@@ -42,6 +42,13 @@ class AccountState(BaseModel):
     available_funds: Optional[float] = Field(
         default=None,
         description="Broker AvailableFunds (funds for new positions without leverage); None when unknown",
+    )
+    available_funds_currency: Optional[str] = None
+    cash_balances: Optional[dict[str, float]] = Field(
+        default=None, description="Actual currency-specific cash rows; excludes BASE aggregate",
+    )
+    settled_cash_balances: Optional[dict[str, float]] = Field(
+        default=None, description="Actual currency-specific settled-cash rows; None when unavailable",
     )
     timestamp: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),

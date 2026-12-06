@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from vibe.common.execution.base import PartialPlacementError
+from vibe.common.risk.valuation import SoftwareUSDValuation, FxQuote
 from vibe.trading_bot.brokers.base import (
     BrokerAccount,
     BrokerEntryGuard,
@@ -24,9 +25,10 @@ from vibe.trading_bot.brokers.base import (
 from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore, permanent_order_identity
 
 try:
-    from ib_insync import IB, LimitOrder, MarketOrder, Stock, StopOrder, Trade
+    from ib_insync import IB, Forex, LimitOrder, MarketOrder, Stock, StopOrder, Trade
 except ImportError:  # pragma: no cover - exercised by environments without ib_insync
     IB = None
+    Forex = None
     LimitOrder = None
     MarketOrder = None
     Stock = None
@@ -85,6 +87,9 @@ class IBOperatorActionRequired(RuntimeError):
 class IBConnectionFailed(RuntimeError):
     """Raised when IB Gateway connection fails after bounded retries."""
 
+class _FxConnectionChanged(ConnectionError):
+    """Owned streaming subscription invalidated by an observed disconnect."""
+
 
 class InteractiveBrokersAPI:
     """Interactive Brokers adapter for TWS or IB Gateway."""
@@ -130,6 +135,13 @@ class InteractiveBrokersAPI:
         self.entry_guard = entry_guard
         self.execution_store = IBExecutionStore(execution_db_path)
         self.ib = IB()
+        self._fx_lock = asyncio.Lock()
+        self._fx_update = asyncio.Event()
+        self._fx_task: Optional[asyncio.Task] = None
+        self._fx_quote: Optional[FxQuote] = None
+        self._fx_error: Optional[ValueError] = None
+        self._fx_generation: Optional[int] = None
+        self._tick_slots = asyncio.Semaphore(5)
         self._broker_event_sequence = 0
         self._last_error_code: Optional[int] = None
         self._last_error_message: Optional[str] = None
@@ -259,7 +271,24 @@ class InteractiveBrokersAPI:
     async def disconnect(self) -> bool:
         """Disconnect from IB."""
         async with self._connection_lock:
-            return self._disconnect()
+            result = self._disconnect()
+            await self._stop_fx_stream()
+            return result
+
+    async def _stop_fx_stream(self) -> None:
+        if self._fx_task is None:
+            return
+        self._fx_task.cancel()
+        try:
+            await self._fx_task
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+        except _FxConnectionChanged:
+            logger.info("Disconnected FX subscription drained; cached quote discarded")
+        finally:
+            self._fx_task = None
+            self._fx_quote = None
 
     def _disconnect(self) -> bool:
         if self.ib.isConnected():
@@ -270,6 +299,84 @@ class InteractiveBrokersAPI:
     async def qualify_contract(self, symbol: str):
         """Qualify a stock contract before any execution benchmark is captured."""
         return await self._stock_contract(symbol)
+
+    async def get_fx_quote(self, timeout_seconds: float = 5.0) -> FxQuote:
+        """One owned USDCAD stream, using the existing timestamped BidAsk reader."""
+        if self.market_data_type != 1 or not self.ib.isConnected():
+            raise RuntimeError("Connected real-time broker FX required")
+        deadline = asyncio.get_running_loop().time() + timeout_seconds
+        async with self._fx_lock:
+            if self._fx_task is not None and self._fx_generation != self._connection_generation:
+                await self._stop_fx_stream()
+            if self._fx_task is None:
+                contracts = await asyncio.wait_for(
+                    self.ib.qualifyContractsAsync(Forex("USDCAD")),
+                    timeout=max(0.0, deadline - asyncio.get_running_loop().time()),
+                )
+                if len(contracts) != 1:
+                    raise RuntimeError("Qualified USDCAD FX contract required")
+                contract = contracts[0]
+                if (
+                    contract.secType != "CASH" or contract.symbol != "USD"
+                    or contract.currency != "CAD"
+                    or type(contract.conId) is not int or contract.conId <= 0
+                ):
+                    raise RuntimeError("Broker qualified the wrong FX contract")
+                self._fx_quote = None
+                self._fx_error = None
+                self._fx_update.clear()
+                self._fx_generation = self._connection_generation
+
+                def capture(quote: Optional[BrokerQuote]) -> None:
+                    self._fx_error = None
+                    self._fx_quote = None
+                    if quote is None:
+                        self._fx_error = ValueError("Invalid live broker FX tick")
+                    else:
+                        self._fx_quote = FxQuote(
+                            "USD", "CAD", quote.bid, quote.ask, quote.timestamp,
+                            datetime.now(timezone.utc), contract.conId,
+                        )
+                    self._fx_update.set()
+
+                self._fx_task = asyncio.create_task(self._request_market_data(
+                    "USDCAD", contract, ("conId", contract.conId),
+                    self._connection_generation, _QuoteDiagnostics(), on_quote=capture,
+                ))
+            stream = self._fx_task
+            generation = self._fx_generation
+        while True:
+            self._fx_update.clear()
+            if (
+                stream is not self._fx_task or generation != self._connection_generation
+                or not self.ib.isConnected()
+            ):
+                raise ConnectionError("Broker FX stream ownership changed")
+            if stream.done():
+                # A failed/disconnected subscription is not replaced by cached data.
+                await stream
+                raise RuntimeError("Broker FX subscription ended")
+            if self._fx_error is not None:
+                raise self._fx_error
+            if self._fx_quote is not None:
+                try:
+                    self._fx_quote.validate(datetime.now(timezone.utc))
+                except ValueError:
+                    pass  # Wait for a new market tick; never return the stale one.
+                else:
+                    return self._fx_quote
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise TimeoutError("Current timestamped broker FX unavailable")
+            waiter = asyncio.create_task(self._fx_update.wait())
+            try:
+                await asyncio.wait(
+                    {waiter, stream}, timeout=remaining,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                waiter.cancel()
+                await asyncio.gather(waiter, return_exceptions=True)
 
     async def get_market_data(
         self,
@@ -363,6 +470,17 @@ class InteractiveBrokersAPI:
     async def _request_market_data(
         self, symbol: str, contract: Any, key: tuple, generation: int,
         diagnostics: _QuoteDiagnostics,
+        on_quote: Optional[Callable[[Optional[BrokerQuote]], None]] = None,
+    ) -> BrokerQuote:
+        async with self._tick_slots:
+            return await self._read_timestamped_market_data(
+                symbol, contract, key, generation, diagnostics, on_quote,
+            )
+
+    async def _read_timestamped_market_data(
+        self, symbol: str, contract: Any, key: tuple, generation: int,
+        diagnostics: _QuoteDiagnostics,
+        on_quote: Optional[Callable[[Optional[BrokerQuote]], None]] = None,
     ) -> BrokerQuote:
         loop = asyncio.get_running_loop()
         delay = self._quote_request_after.get(key, 0.0) - loop.time()
@@ -375,6 +493,7 @@ class InteractiveBrokersAPI:
         ticker = None
         timestamped_ticker = None
         quote_future: asyncio.Future[BrokerQuote] = loop.create_future()
+        close_future = None
         disconnect_event = getattr(self.ib, "disconnectedEvent", None)
 
         def request_id(ticker: Any, tick_type: str) -> Optional[int]:
@@ -397,15 +516,20 @@ class InteractiveBrokersAPI:
                 quote_future.set_exception(
                     ConnectionError("IB connection changed while requesting market data")
                 )
+            if close_future is not None and not close_future.done():
+                close_future.set_exception(_FxConnectionChanged("Broker FX connection changed"))
 
         def on_update(updated_ticker: Any) -> None:
-            if quote_future.done():
+            if quote_future.done() and on_quote is None:
                 return
             if generation != self._connection_generation:
                 on_disconnect()
                 return
             diagnostics.update_events += 1
             diagnostics.timestamped_ticks += len(updated_ticker.tickByTicks)
+            if on_quote is not None and ticker.marketDataType != 1:
+                on_quote(None)
+                return
             # ib_insync clears tickByTicks on the next network packet, so
             # capture the tick inside its update callback, never by polling.
             for tick in reversed(updated_ticker.tickByTicks):
@@ -413,15 +537,21 @@ class InteractiveBrokersAPI:
                 bid = self._clean_number(getattr(tick, "bidPrice", None))
                 ask = self._clean_number(getattr(tick, "askPrice", None))
                 if timestamp is not None and bid is not None and ask is not None:
-                    quote_future.set_result(BrokerQuote(
+                    result = BrokerQuote(
                         symbol=symbol,
                         bid=bid,
                         ask=ask,
                         last=self._clean_number(ticker.last),
                         market_price=(bid + ask) / 2.0,
                         timestamp=timestamp,
-                    ))
+                    )
+                    if on_quote is not None:
+                        on_quote(result)
+                    if not quote_future.done():
+                        quote_future.set_result(result)
                     return
+                if on_quote is not None:
+                    on_quote(None)
 
         try:
             if disconnect_event is not None:
@@ -443,6 +573,9 @@ class InteractiveBrokersAPI:
             quote = await quote_future
             if generation != self._connection_generation:
                 raise ConnectionError("IB connection changed while requesting market data")
+            if on_quote is not None:
+                close_future = loop.create_future()
+                await close_future
             return quote
         finally:
             self.ib.errorEvent -= on_error
@@ -451,6 +584,8 @@ class InteractiveBrokersAPI:
             if disconnect_event is not None:
                 disconnect_event -= on_disconnect
             quote_future.cancel()
+            if close_future is not None:
+                close_future.cancel()
             try:
                 if ticker is not None:
                     self.ib.cancelMktData(contract)
@@ -471,6 +606,7 @@ class InteractiveBrokersAPI:
             await self.entry_guard(order)
         contract = qualified_contract or await self.qualify_contract(order.symbol)
         self.validate_expected_account()
+        self.validate_risk_valuation(order)
         ib_order = self._to_ib_order(order)
         # This timestamp deliberately brackets the synchronous API call. Contract
         # qualification and benchmark acquisition have already completed.
@@ -480,6 +616,7 @@ class InteractiveBrokersAPI:
             order = self._prepare_order_identity(order, ib_order, submitted_at)
             if recheck is not None:
                 recheck()
+            self.validate_risk_valuation(order)
             trade = self.ib.placeOrder(contract, ib_order)
         broker_order_id = str(trade.order.orderId)
 
@@ -512,6 +649,7 @@ class InteractiveBrokersAPI:
     def _prepare_order_identity(
         self, order: BrokerOrder, ib_order: Any, submitted_at: datetime,
     ) -> BrokerOrder:
+        self.validate_risk_valuation(order)
         identity = "sl:" + uuid.uuid4().hex
         ib_order.orderRef = identity
         prepared = replace(
@@ -521,7 +659,23 @@ class InteractiveBrokersAPI:
         )
         # Persist before transmission, including for partially placed brackets.
         self.execution_store.upsert_submitted_order(self._submitted_order_payload(prepared))
+        self.validate_risk_valuation(prepared)
         return prepared
+
+    def validate_risk_valuation(self, order: BrokerOrder) -> None:
+        if order.order_role in {"protective_stop", "eod", "flatten"}:
+            return
+        if order.risk_valuation is None:
+            if self.account_base_currency == "CAD":
+                raise ValueError("CAD-base entry requires durable SOFTWARE_USD decision evidence")
+            return
+        valuation = SoftwareUSDValuation.from_dict(order.risk_valuation)
+        if valuation.account_base_currency != self.account_base_currency or self.currency != "USD":
+            raise ValueError("Entry valuation conflicts with broker currency configuration")
+        valuation.validate(datetime.now(timezone.utc))
+        if valuation.account_base_currency == "CAD":
+            from vibe.common.risk.valuation import OBSERVED_USD_ADMISSION_UNCOMMISSIONED
+            raise ValueError(OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
 
     def _handle_order_status(self, trade: Any) -> None:
         self._broker_event_sequence += 1
@@ -726,6 +880,8 @@ class InteractiveBrokersAPI:
                 account_id=account,
                 client_id=client_id,
                 parent_order_identity=stored.get("parent_order_identity"),
+                risk_valuation=stored.get("risk_valuation"),
+                sizing_evidence=stored.get("sizing_evidence"),
             )
             self.execution_store.upsert_submitted_order(self._submitted_order_payload(restored))
             self._trades[broker_order_id] = trade
@@ -947,7 +1103,9 @@ class InteractiveBrokersAPI:
         )
         cash, cash_currency = self._find_account_summary_value(values, "TotalCashValue", account_id)
         buying_power, buying_power_currency = self._find_account_summary_value(values, "BuyingPower", account_id)
-        available_funds, _ = self._find_account_summary_value(values, "AvailableFunds", account_id)
+        available_funds, available_funds_currency = self._find_account_summary_value(
+            values, "AvailableFunds", account_id,
+        )
         # NetLiquidation may be reported in a ledger currency that is not the
         # account base. reqPnL has no currency field, so only an independently
         # configured/discovered base currency may label it.
@@ -971,7 +1129,23 @@ class InteractiveBrokersAPI:
             unrealized_pnl=unrealized_pnl,
             unrealized_pnl_currency=account_currency if unrealized_pnl is not None else None,
             available_funds=self._parse_float(available_funds),
+            available_funds_currency=available_funds_currency,
+            cash_balances=self._cash_ledger(values, "CashBalance", account_id),
         )
+
+    def _cash_ledger(self, values: List[Any], tag: str, account_id: Optional[str]) -> Optional[Dict[str, float]]:
+        balances: Dict[str, float] = {}
+        for value in values:
+            if value.account != account_id or value.tag != tag or value.currency == "BASE":
+                continue
+            currency = value.currency
+            number = self._clean_number(self._parse_float(value.value))
+            if not isinstance(currency, str) or len(currency) != 3 or number is None:
+                raise RuntimeError("Invalid currency-specific broker cash row")
+            if currency in balances and balances[currency] != number:
+                raise RuntimeError("Conflicting currency-specific broker cash rows")
+            balances[currency] = number
+        return balances or None
 
     async def _request_account_summary(self) -> List[Any]:
         """Read a bounded account summary and cancel the owned IB request.
@@ -1350,6 +1524,7 @@ class InteractiveBrokersAPI:
                     with scope as recheck:
                         if recheck is not None:
                             recheck()
+                        self.validate_risk_valuation(order)
                         trade = self.ib.placeOrder(contract, ib_order)
                     broker_order_id = str(trade.order.orderId)
                     submitted = replace(
@@ -1761,4 +1936,6 @@ class InteractiveBrokersAPI:
             "or_source": order.or_source,
             "or_high": order.or_high,
             "or_low": order.or_low,
+            "risk_valuation": order.risk_valuation,
+            "sizing_evidence": order.sizing_evidence,
         }

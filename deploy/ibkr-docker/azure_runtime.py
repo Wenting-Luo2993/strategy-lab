@@ -88,13 +88,15 @@ def validate_manifest(manifest: dict) -> None:
         validate_value(value)
     if config.get("DASHBOARD__ENABLED") != "true" or config.get("DASHBOARD__REMOTE_PROVIDER") != "supabase":
         raise RuntimeBlocked("Existing Supabase publication must remain enabled")
+    base_currency = config.get("BROKER__IB_ACCOUNT_BASE_CURRENCY")
+    if not isinstance(base_currency, str) or not re.fullmatch(r"[A-Z]{3}", base_currency):
+        raise RuntimeBlocked("Explicit independently reviewed account base currency required")
     if (
         config.get("OPERATIONAL_METRICS__REMOTE_ENABLED") != "true"
-        or config.get("BROKER__IB_ACCOUNT_BASE_CURRENCY") != "USD"
         or config.get("BROKER__IB_MODEL_CODE", "") != ""
         or config.get("OPERATIONAL_METRICS__SUPABASE_TABLE", "operational_metrics") != "operational_metrics"
     ):
-        raise RuntimeBlocked("Existing account-wide USD/metrics persistence scope must be preserved")
+        raise RuntimeBlocked("Existing account-wide metrics persistence scope must be preserved")
     for key in ("NOTIFICATIONS__NOTIFY_ROUTINE", "NOTIFICATIONS__NOTIFY_ON_ERROR"):
         if key in config and config[key] not in {"true", "false"}:
             raise RuntimeBlocked("Notification settings must be explicit booleans")

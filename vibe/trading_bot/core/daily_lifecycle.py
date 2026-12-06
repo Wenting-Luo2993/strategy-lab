@@ -151,6 +151,7 @@ def verify_owner(owner: dict, identity: Identity, now: datetime) -> None:
         or owner.get("release_sha") != identity.release_sha
         or owner.get("config_sha") != identity.config_sha
         or owner.get("calendar_sha") != identity.calendar_sha
+        or owner.get("image_sha") != identity.image_sha
     ):
         raise LifecycleBlocked("Current cloud owner/admission identity is not authorized")
     observed = aware(datetime.fromisoformat(owner["observed_at"]))

@@ -100,6 +100,8 @@ class BrokerOrder:
     permanent_order_id: Optional[str] = None
     account_id: Optional[str] = None
     client_id: Optional[int] = None
+    risk_valuation: Optional[Dict[str, Any]] = None
+    sizing_evidence: Optional[Dict[str, Any]] = None
 
     def __post_init__(self) -> None:
         if self.quantity <= 0:
@@ -214,6 +216,10 @@ class BrokerAccount:
     unrealized_pnl_currency: Optional[str] = None
     available_funds: Optional[float] = None
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+    available_funds_currency: Optional[str] = None
+    cash_balances: Optional[Dict[str, float]] = None
+    settled_cash_balances: Optional[Dict[str, float]] = None
 
 
 class BrokerAPI(Protocol):

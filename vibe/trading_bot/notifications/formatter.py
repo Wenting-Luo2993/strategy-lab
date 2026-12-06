@@ -433,6 +433,8 @@ class DiscordNotificationFormatter:
         fields: List[Dict[str, Any]] = [
             {"name": "Session", "value": payload.session_date, "inline": True},
         ]
+        if payload.currency is not None:
+            fields.append({"name": "Money Currency", "value": payload.currency, "inline": True})
         if payload.session_equity is not None:
             fields.append(
                 {"name": "Session Equity", "value": f"${payload.session_equity:,.2f}", "inline": True}
