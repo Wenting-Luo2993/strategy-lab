@@ -147,8 +147,9 @@ def test_descriptor_closes_when_metadata_verification_fails(tmp_path, monkeypatc
         closed.append(descriptor)
         native(descriptor)
 
-    monkeypatch.setattr(files.os, "fstat", fail)
-    monkeypatch.setattr(files.os, "close", close)
-    with pytest.raises(files.DurableFileError):
-        files.read_regular_file(target)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(files.os, "fstat", fail)
+        scoped.setattr(files.os, "close", close)
+        with pytest.raises(files.DurableFileError):
+            files.read_regular_file(target)
     assert len(closed) == 1
