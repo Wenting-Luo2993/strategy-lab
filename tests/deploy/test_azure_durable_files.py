@@ -2,13 +2,169 @@
 
 import hashlib
 import os
+import shutil
 import stat
+from contextlib import ExitStack
 
 import pytest
 
 from vibe.trading_bot.core import durable_files as files
 
 LINUX = pytest.mark.skipif(os.name != "posix", reason="Linux directory/alias semantics")
+
+
+@pytest.fixture
+def native_file_binding(tmp_path):
+    root = tmp_path / "data"
+    parent = root / "local"
+    parent.mkdir(parents=True)
+    target = parent / "state.json"
+    target.write_bytes(b"original")
+    with ExitStack() as handles:
+        root_descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        handles.callback(os.close, root_descriptor)
+        parent_descriptor = os.open("local", os.O_RDONLY | os.O_DIRECTORY, dir_fd=root_descriptor)
+        handles.callback(os.close, parent_descriptor)
+        root_row, parent_row = os.fstat(root_descriptor), os.fstat(parent_descriptor)
+        binding = files.DurableFileBinding(
+            target, root, root_descriptor, (root_row.st_dev, root_row.st_ino),
+            parent_descriptor, (parent_row.st_dev, parent_row.st_ino),
+            files._signature(target.stat()), os.getuid(),
+        )
+        yield binding
+
+
+@LINUX
+def test_bound_file_replacement_keeps_original_borrowed_directory_owners(native_file_binding):
+    binding = native_file_binding
+    assert files.read_regular_file(binding.path, file_binding=binding, initial=True) == b"original"
+    assert files.atomic_write_durable(binding.path, b"current", file_binding=binding) == hashlib.sha256(b"current").hexdigest()
+    assert files.read_regular_file(binding.path, file_binding=binding) == b"current"
+    with pytest.raises(files.DurableFileError):
+        files.read_regular_file(binding.path, file_binding=binding, initial=True)
+    assert os.fstat(binding.root_descriptor).st_ino == binding.root_identity[1]
+    assert os.fstat(binding.parent_descriptor).st_ino == binding.parent_identity[1]
+    assert sorted(path.name for path in binding.path.parent.iterdir()) == [binding.path.name]
+
+
+@LINUX
+@pytest.mark.parametrize("foreign_bytes", [b"unknown replacement", b"current"])
+def test_bound_flush_cannot_rename_replacement_staging_into_original_file(
+    native_file_binding, tmp_path, monkeypatch, foreign_bytes,
+):
+    binding = native_file_binding
+    retained = tmp_path / "retained-staging"
+    flushed = os.fsync
+    replacement = []
+
+    def flush(descriptor):
+        flushed(descriptor)
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            pytest.fail("Replaced staging must not reach the directory flush")
+        staged = next(binding.path.parent.glob(f".{binding.path.name}.*.tmp"))
+        staged.rename(retained)
+        staged.write_bytes(foreign_bytes)
+        staged.chmod(0o600)
+        replacement.append(staged)
+
+    monkeypatch.setattr(files.os, "fsync", flush)
+    with pytest.raises(files.DurableFileError, match="reconciliation"):
+        files.atomic_write_durable(binding.path, b"current", file_binding=binding)
+    assert binding.path.read_bytes() == b"original"
+    assert retained.read_bytes() == b"current"
+    assert replacement[0].read_bytes() == foreign_bytes
+    binding.require_current(binding.path)
+
+
+@LINUX
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_bound_file_refuses_cross_call_foreign_root_even_with_identical_bytes(
+    native_file_binding, tmp_path, operation,
+):
+    binding = native_file_binding
+    clone, displaced = tmp_path / "foreign-data", tmp_path / "displaced-data"
+    shutil.copytree(binding.root, clone)
+    binding.root.rename(displaced)
+    clone.rename(binding.root)
+    try:
+        with pytest.raises(files.DurableFileError):
+            if operation == "read":
+                files.read_regular_file(binding.path, file_binding=binding)
+            else:
+                files.atomic_write_durable(binding.path, b"must-not-write", file_binding=binding)
+    finally:
+        binding.root.rename(clone)
+        displaced.rename(binding.root)
+    assert binding.path.read_bytes() == (clone / "local" / binding.path.name).read_bytes() == b"original"
+    binding.require_current(binding.path)
+
+
+@LINUX
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_bound_native_access_stays_in_original_parent_during_restored_root_swap(
+    native_file_binding, tmp_path, monkeypatch, operation,
+):
+    binding = native_file_binding
+    clone, displaced = tmp_path / "foreign-data", tmp_path / "displaced-data"
+    shutil.copytree(binding.root, clone)
+    foreign_file = clone / "local" / binding.path.name
+    foreign_file.write_bytes(b"foreign-retained-history")
+    opening, descriptors = os.open, []
+
+    def opened(name, flags, *args, **kwargs):
+        if kwargs.get("dir_fd") != binding.parent_descriptor:
+            return opening(name, flags, *args, **kwargs)
+        binding.root.rename(displaced)
+        clone.rename(binding.root)
+        try:
+            descriptor = opening(name, flags, *args, **kwargs)
+            descriptors.append(os.fstat(descriptor))
+            return descriptor
+        finally:
+            binding.root.rename(clone)
+            displaced.rename(binding.root)
+
+    monkeypatch.setattr(files.os, "open", opened)
+    if operation == "read":
+        assert files.read_regular_file(binding.path, file_binding=binding) == b"original"
+    else:
+        assert files.atomic_write_durable(binding.path, b"current", file_binding=binding) == hashlib.sha256(b"current").hexdigest()
+        assert binding.path.read_bytes() == b"current"
+    assert descriptors and foreign_file.read_bytes() == b"foreign-retained-history"
+    binding.require_current(binding.path)
+
+
+@LINUX
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_bound_file_rejects_actual_foreign_descriptor_before_read_or_write(
+    native_file_binding, tmp_path, monkeypatch, operation,
+):
+    binding = native_file_binding
+    foreign = tmp_path / "foreign-state.json"
+    foreign.write_bytes(b"original")
+    foreign.chmod(0o600)
+    opening, candidates = os.open, []
+
+    def opened(name, flags, *args, **kwargs):
+        if kwargs.get("dir_fd") != binding.parent_descriptor:
+            return opening(name, flags, *args, **kwargs)
+        if flags & os.O_CREAT:
+            os.close(opening(name, flags, *args, **kwargs))
+        descriptor = opening(foreign, os.O_RDWR)
+        candidates.append(descriptor)
+        return descriptor
+
+    monkeypatch.setattr(files.os, "open", opened)
+    with pytest.raises(files.DurableFileError):
+        if operation == "read":
+            files.read_regular_file(binding.path, file_binding=binding)
+        else:
+            files.atomic_write_durable(binding.path, b"must-not-write", file_binding=binding)
+    assert candidates and binding.path.read_bytes() == foreign.read_bytes() == b"original"
+    for descriptor in candidates:
+        with pytest.raises(OSError):
+            os.fstat(descriptor)
+    binding.require_current(binding.path)
 
 
 @LINUX

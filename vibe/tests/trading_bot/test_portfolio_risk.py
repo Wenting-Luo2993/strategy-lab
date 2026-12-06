@@ -278,6 +278,128 @@ def _require_e0(manager, account="DU1", session=SESSION):
     )
 
 
+@pytest.fixture
+def native_bound_risk(tmp_path):
+    from contextlib import ExitStack
+    from vibe.trading_bot.core import durable_files
+
+    root = tmp_path / "data"
+    parent = root / "local"
+    parent.mkdir(parents=True)
+    path = parent / "session_risk_state.json"
+    seed = PortfolioRiskManager(
+        _config(), PositionSizer(risk_pct=.01), state_path=path,
+        require_durable_state=True, account_base_currency="USD",
+    )
+    seed.record_snapshot(_snapshot())
+    seed.begin_state_source_close()
+    with ExitStack() as handles:
+        root_descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        handles.callback(os.close, root_descriptor)
+        parent_descriptor = os.open("local", os.O_RDONLY | os.O_DIRECTORY, dir_fd=root_descriptor)
+        handles.callback(os.close, parent_descriptor)
+        root_row, parent_row = os.fstat(root_descriptor), os.fstat(parent_descriptor)
+        binding = durable_files.DurableFileBinding(
+            path, root, root_descriptor, (root_row.st_dev, root_row.st_ino),
+            parent_descriptor, (parent_row.st_dev, parent_row.st_ino),
+            durable_files._signature(path.stat()), os.getuid(),
+        )
+        manager = PortfolioRiskManager(
+            _config(), PositionSizer(risk_pct=.01), state_path=path,
+            require_durable_state=True, account_base_currency="USD", file_binding=binding,
+        )
+        manager.begin_session(SESSION)
+        yield SimpleNamespace(manager=manager, binding=binding)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native original root/parent risk authority")
+@pytest.mark.parametrize("operation", ["readback", "halt", "reload"])
+async def test_native_bound_risk_refuses_cross_call_root_substitution_and_retains_history(
+    native_bound_risk, tmp_path, operation,
+):
+    import shutil
+    from vibe.trading_bot.core.durable_files import DurableFileError
+
+    manager, binding = native_bound_risk.manager, native_bound_risk.binding
+    raw = manager.state_path.read_bytes()
+    clone, displaced = tmp_path / "foreign-data", tmp_path / "displaced-data"
+    shutil.copytree(binding.root, clone)
+    binding.root.rename(displaced)
+    clone.rename(binding.root)
+    try:
+        if operation == "readback":
+            with pytest.raises(DurableFileError):
+                manager.verify_durable_state()
+        elif operation == "halt":
+            manager.halt(DAILY_LOSS_LIMIT)
+        else:
+            manager.begin_session(date(2026, 7, 21))
+        assert manager.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+    finally:
+        binding.root.rename(clone)
+        displaced.rename(binding.root)
+    assert manager.state_path.read_bytes() == (clone / "local" / manager.state_path.name).read_bytes() == raw
+    with pytest.raises(RuntimeError, match="failed"):
+        await manager.close_state_source(1)
+    assert os.fstat(binding.root_descriptor).st_ino == binding.root_identity[1]
+    assert os.fstat(binding.parent_descriptor).st_ino == binding.parent_identity[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native actual retained risk-file binding")
+async def test_native_risk_cannot_replace_and_restore_an_identical_file_binding(native_bound_risk):
+    from dataclasses import replace
+
+    manager, binding = native_bound_risk.manager, native_bound_risk.binding
+    raw = manager.state_path.read_bytes()
+    manager.file_binding = replace(binding)
+    with pytest.raises(RuntimeError, match="ownership"):
+        manager.halt(DAILY_LOSS_LIMIT)
+    manager.file_binding = binding
+    with pytest.raises(RuntimeError, match="failed"):
+        await manager.close_state_source(1)
+    assert manager.state_path.read_bytes() == raw
+    assert manager.halted_reason is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native rooted risk state and retained closed inventory")
+async def test_native_bound_risk_updates_and_inventories_original_file_after_known_writer_join(native_bound_risk):
+    manager, binding = native_bound_risk.manager, native_bound_risk.binding
+    manager.halt(DAILY_LOSS_LIMIT)
+    manager.verify_durable_state()
+    raw = manager.state_path.read_bytes()
+    await manager.close_state_source(1)
+    inventory = manager.retained_state_file_inventory()
+    assert inventory == {
+        "provenance": "native_bound", "size_bytes": len(raw),
+        "content_sha256": hashlib.sha256(raw).hexdigest(),
+        "publication_role": "local_only", "projection": "unverified",
+    }
+    assert manager.state_path.read_bytes() == raw
+    assert os.fstat(binding.root_descriptor).st_ino == binding.root_identity[1]
+    assert os.fstat(binding.parent_descriptor).st_ino == binding.parent_identity[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native actual initial recovery signature")
+async def test_native_risk_initial_load_refuses_valid_state_changed_after_recovery_binding(native_bound_risk):
+    manager, binding = native_bound_risk.manager, native_bound_risk.binding
+    manager.record_snapshot(_snapshot(12345))
+    raw = manager.state_path.read_bytes()
+    stale_adoption = PortfolioRiskManager(
+        _config(), PositionSizer(risk_pct=.01), state_path=manager.state_path,
+        require_durable_state=True, account_base_currency="USD", file_binding=binding,
+    )
+    assert stale_adoption.begin_session(SESSION) is None
+    assert stale_adoption.entries_blocked_reason() == RISK_STATE_UNAVAILABLE
+    assert manager.state_path.read_bytes() == raw
+    with pytest.raises(RuntimeError, match="failed"):
+        await stale_adoption.close_state_source(1)
+    await manager.close_state_source(1)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", [
     "session", "snapshot", "failure", "alert", "halt",
@@ -319,7 +441,7 @@ async def test_closed_durable_risk_source_refuses_actual_state_mutation(durable_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("attribute", ["_source_work", "require_durable_state", "_state_calls"])
+@pytest.mark.parametrize("attribute", ["_source_work", "require_durable_state", "_state_calls", "file_binding"])
 async def test_risk_source_substitution_cannot_be_repaired_into_closure(durable_manager, attribute):
     import threading
     from vibe.trading_bot.data.owned_work import OwnedSourceWork
@@ -328,7 +450,7 @@ async def test_risk_source_substitution_cannot_be_repaired_into_closure(durable_
     original, raw = getattr(durable_manager, attribute), durable_manager.state_path.read_bytes()
     replacement = {
         "_source_work": OwnedSourceWork(), "require_durable_state": False,
-        "_state_calls": threading.local(),
+        "_state_calls": threading.local(), "file_binding": object(),
     }
     setattr(durable_manager, attribute, replacement[attribute])
     with pytest.raises(RuntimeError, match="ownership"):

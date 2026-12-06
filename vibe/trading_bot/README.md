@@ -549,9 +549,21 @@ repair; ordinary rejected valuations without state IO do not latch a writer
 failure. Legacy non-durable behavior is unchanged and cannot claim this closure.
 Azure cleanup freezes the original risk/E0/source owners, rejects failed state
 before local/SDK disposal, and joins the state writer after existing terminal
-SDK projections. Its inventory explicitly leaves the risk file, final projection
-and broader source coverage unverified. This is not recovered-root authority,
-all risk/FX readers, SDK-after-backup ordering or consistent-snapshot proof.
+SDK projections. Final projection and broader source coverage remain unverified.
+The experimental Azure initializer now requires the explicitly recovered
+`data/trading-bot/local/session_risk_state.json`. `DurableFileBinding` borrows
+the retained original root and parent descriptors, validates the first recovered
+file signature and anchors subsequent reads/staging/rename to that parent.
+Missing inherited risk state is refused rather than recreated. The production
+binding requires UID1000, non-writable root/parent permissions and restricted
+risk-file access; transferred legacy permissions require operator commissioning.
+The original binding remains part of risk/application ownership across joins.
+After the known state writer joins, bounded native readback records actual byte
+size/hash as local-only file inventory, never latest-projection or publication
+credit. Unknown/replaced staging is preserved, not renamed over original state.
+Unbound legacy state retains explicitly unverified provenance. This covers one
+known risk file, not all risk/FX readers, the complete recovered tree, arbitrary
+tamper, SDK-after-backup ordering or consistent-snapshot proof.
 After actual owning-IB terminal projections and real publisher closure, Azure
 cleanup preflights every retained store set before disposing any. Original
 store/registry/path/binding and publisher/outbox owners are rechecked. A foreign

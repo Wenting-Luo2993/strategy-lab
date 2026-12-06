@@ -49,6 +49,7 @@ from vibe.common.risk.portfolio_sizing import (
 from vibe.common.ruleset.models import PortfolioConfig
 from vibe.trading_bot.core.durable_files import (
     DurableFileError,
+    DurableFileBinding,
     atomic_write_durable,
     read_regular_file,
 )
@@ -142,11 +143,17 @@ class PortfolioRiskManager(SimpleRiskManager):
         require_durable_state: bool = False,
         account_base_currency: Optional[str] = None,
         expected_account_id: Optional[str] = None,
+        file_binding: DurableFileBinding | None = None,
     ) -> None:
         if type(require_durable_state) is not bool:
             raise ValueError("Durable-state selection must be an explicit boolean")
         if require_durable_state and state_path is None:
             raise ValueError("Durable session-risk state requires an explicit path")
+        if file_binding is not None and (
+            not require_durable_state or type(file_binding) is not DurableFileBinding
+            or state_path is None or Path(state_path).absolute() != file_binding.path
+        ):
+            raise ValueError("Native file binding requires its actual durable risk consumer")
         if account_base_currency is not None and account_base_currency not in SUPPORTED_RISK_CURRENCIES:
             raise ValueError("Unsupported broker account-base currency")
         super().__init__(
@@ -180,6 +187,9 @@ class PortfolioRiskManager(SimpleRiskManager):
         self._state_calls = threading.local()
         self._state_context_owner = self._state_calls
         self._state_count_lock = threading.Lock()
+        self.file_binding = file_binding
+        self._file_binding_owner = file_binding
+        self._initial_file_read_pending = file_binding is not None
 
     def _require_state_source_owner(self, *, readback: bool = False) -> None:
         if (
@@ -187,6 +197,7 @@ class PortfolioRiskManager(SimpleRiskManager):
             or self._source_work is not self._state_source_owner
             or type(self._source_work) is not OwnedSourceWork
             or self._state_calls is not self._state_context_owner
+            or self.file_binding is not self._file_binding_owner
             or (self._state_source_mode and type(self) is not PortfolioRiskManager)
         ):
             self._state_source_owner.mark_failed()
@@ -247,6 +258,27 @@ class PortfolioRiskManager(SimpleRiskManager):
         if not self._state_source_mode or self._state_active_calls:
             raise RuntimeError("Durable risk state source closure is unverified")
         self._state_source_owner.assert_closed()
+
+    def retained_state_file_inventory(self) -> dict:
+        self.assert_state_source_closed()
+        if self._file_binding_owner is None:
+            return {"provenance": "unverified", "inventory": "unverified"}
+        raw = self._read_state_file()
+        return {
+            "provenance": "native_bound", "size_bytes": len(raw),
+            "content_sha256": hashlib.sha256(raw).hexdigest(),
+            "publication_role": "local_only", "projection": "unverified",
+        }
+
+    def _read_state_file(self, *, initial: bool = False) -> bytes:
+        if self.state_path is None:
+            raise DurableFileError("Durable risk file requires its original path")
+        if self._file_binding_owner is None:
+            return read_regular_file(self.state_path)
+        return read_regular_file(
+            self.state_path, file_binding=self._file_binding_owner, initial=initial,
+            forbidden_write_bits=0o077,
+        )
 
     # ------------------------------------------------------------------
     # Session lifecycle
@@ -686,7 +718,7 @@ class PortfolioRiskManager(SimpleRiskManager):
             raise DurableFileError("Successful durable session-risk persistence required")
         succeeded = False
         try:
-            raw = read_regular_file(self.state_path)
+            raw = self._read_state_file()
             actual = self._decode_durable_state(raw)
             expected = self._decode_durable_state(
                 json.dumps(self._state_payload(), allow_nan=False).encode("utf-8")
@@ -805,16 +837,17 @@ class PortfolioRiskManager(SimpleRiskManager):
             if self.state_path is None:
                 self.persistence_error = RISK_STATE_UNAVAILABLE
                 return
-            if not self.state_path.exists() and not self.state_path.is_symlink():
+            if self._file_binding_owner is None and not self.state_path.exists() and not self.state_path.is_symlink():
                 return
             succeeded = False
             try:
-                raw = read_regular_file(self.state_path)
+                raw = self._read_state_file(initial=self._initial_file_read_pending)
                 data = self._decode_durable_state(raw)
                 if data["session_date"] != session_date.isoformat():
                     if date.fromisoformat(data["session_date"]) > session_date:
                         raise ValueError("Future session state")
                     succeeded = True
+                    self._initial_file_read_pending = False
                     return
                 if data["equity"] is not None and "equity_currency" not in data:
                     raise ValueError("Unproven historical equity units")
@@ -836,6 +869,7 @@ class PortfolioRiskManager(SimpleRiskManager):
                 self.last_equity_evidence = data.get("last_equity_evidence")
                 self._durable_state_sha = verified_sha
                 succeeded = True
+                self._initial_file_read_pending = False
             except (DurableFileError, ValueError, TypeError, UnicodeError):
                 self._state_load_failed = True
                 self.persistence_error = RISK_STATE_UNAVAILABLE
@@ -935,11 +969,17 @@ class PortfolioRiskManager(SimpleRiskManager):
         if self.require_durable_state:
             succeeded = False
             try:
-                if self.state_path is None or self.session_date is None or self._state_load_failed:
+                if (
+                    self.state_path is None or self.session_date is None or self._state_load_failed
+                    or self._initial_file_read_pending
+                ):
                     raise DurableFileError("Existing coherent session-risk state required")
                 raw = json.dumps(self._state_payload(), indent=2, allow_nan=False).encode("utf-8")
                 self._decode_durable_state(raw)
-                self._durable_state_sha = atomic_write_durable(self.state_path, raw)
+                self._durable_state_sha = (
+                    atomic_write_durable(self.state_path, raw) if self._file_binding_owner is None
+                    else atomic_write_durable(self.state_path, raw, file_binding=self._file_binding_owner)
+                )
                 self.persistence_error = None
                 succeeded = True
             except (DurableFileError, ValueError, TypeError):

@@ -21,7 +21,7 @@ from vibe.trading_bot.core.azure_coordination import AzureOwnerReader, read_json
 from vibe.trading_bot.core.daily_lifecycle import (
     DailyFence, EntryGuard, Identity, LifecycleBlocked, SessionManifest, digest, verify_owner,
 )
-from vibe.trading_bot.core.durable_files import read_regular_file
+from vibe.trading_bot.core.durable_files import DurableFileBinding, read_regular_file
 from vibe.trading_bot.core.recovery_sets import (
     MAX_COMPONENTS, MAX_MANIFEST_BYTES, VerifiedRecoverySets, parse_manifest,
 )
@@ -161,6 +161,7 @@ class AzureSessionRuntime:
         self._roots = {}
         self._files = {}
         self._store_bindings: dict[Path, SQLiteFileBinding] = {}
+        self._state_bindings: dict[Path, DurableFileBinding] = {}
         self._work: set[asyncio.Task] = set()
         self._stopping = False
         self._entry_close_requested = False
@@ -580,6 +581,37 @@ class AzureSessionRuntime:
             raise
         self._handles.callback(os.close, descriptor)
         self._store_bindings[selected] = binding
+        return binding
+
+    def bind_risk_state(self, path: Path) -> DurableFileBinding:
+        selected, root = path.absolute(), ROOTS["data/trading-bot"]
+        if (
+            self._binding is None or self._stopping or selected not in self._files
+            or selected != root / "local" / "session_risk_state.json"
+            or root not in self._roots
+        ):
+            raise LifecycleBlocked("Risk state requires its explicitly recovered persistent file")
+        if selected in self._state_bindings:
+            binding = self._state_bindings[selected]
+            binding.require_current(selected)
+            return binding
+        root_descriptor, device, inode = self._roots[root]
+        parent_descriptor = os.open(
+            selected.parent.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+            dir_fd=root_descriptor,
+        )
+        try:
+            parent = os.fstat(parent_descriptor)
+            binding = DurableFileBinding(
+                selected, root, root_descriptor, (device, inode),
+                parent_descriptor, (parent.st_dev, parent.st_ino), self._files[selected], 1000,
+            )
+            read_regular_file(selected, file_binding=binding, initial=True)
+        except BaseException:
+            os.close(parent_descriptor)
+            raise
+        self._handles.callback(os.close, parent_descriptor)
+        self._state_bindings[selected] = binding
         return binding
 
     async def _drain_bootstrap_work(self) -> None:

@@ -991,6 +991,159 @@ def retained_fence_phase(fixture):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native actual risk parent/root descriptors")
+@pytest.mark.parametrize("namespace", ["original", "foreign_root"])
+async def test_actual_sdk_cleanup_retains_native_risk_file_inventory_without_projection_credit(
+    fixture, monkeypatch, tmp_path, namespace,
+):
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.trading_bot.core import durable_files
+    from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
+
+    driver, runtime, broker, transport, now = actual_stop_driver(fixture, monkeypatch, tmp_path)
+    old_risk = fixture.risk
+    await old_risk.close_state_source(1)
+    path = tmp_path / "risk-data" / "local" / "session_risk_state.json"
+    path.parent.mkdir(parents=True)
+    durable_files.atomic_write_durable(path, old_risk.state_path.read_bytes())
+    with ExitStack() as handles:
+        root_descriptor = os.open(path.parent.parent, os.O_RDONLY | os.O_DIRECTORY)
+        handles.callback(os.close, root_descriptor)
+        parent_descriptor = os.open(path.parent.name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=root_descriptor)
+        handles.callback(os.close, parent_descriptor)
+        root_row, parent_row = os.fstat(root_descriptor), os.fstat(parent_descriptor)
+        binding = durable_files.DurableFileBinding(
+            path, path.parent.parent, root_descriptor, (root_row.st_dev, root_row.st_ino),
+            parent_descriptor, (parent_row.st_dev, parent_row.st_ino),
+            durable_files._signature(path.stat()), os.getuid(),
+        )
+        risk = PortfolioRiskManager(
+            old_risk.config, old_risk.position_sizer, state_path=path,
+            require_durable_state=True, account_base_currency="USD", file_binding=binding,
+        )
+        risk.begin_session(old_risk.session_date)
+        driver.portfolio_risk_manager = risk
+        raw = path.read_bytes()
+        clone, displaced = tmp_path / "foreign-risk-data", tmp_path / "displaced-risk-data"
+        if namespace == "foreign_root":
+            shutil.copytree(binding.root, clone)
+            binding.root.rename(displaced)
+            clone.rename(binding.root)
+        stopping = asyncio.create_task(driver.shutdown())
+        try:
+            if namespace == "foreign_root":
+                with pytest.raises(durable_files.DurableFileError):
+                    await asyncio.wait_for(stopping, 2)
+                assert not transport.close_started.is_set() and broker.ib.isConnected()
+                assert driver._risk_source_inventory is None and driver._retained_source_inventory is None
+                assert not runtime._stopping and not risk._state_source_owner._closing
+                retained = driver._shutdown_task
+                binding.root.rename(clone)
+                displaced.rename(binding.root)
+                with pytest.raises(durable_files.DurableFileError):
+                    await driver.shutdown()
+                assert driver._shutdown_task is retained and retained.done()
+                assert path.read_bytes() == (clone / "local" / path.name).read_bytes() == raw
+                driver.remote_data_publisher.destination.publish.assert_not_awaited()
+                return
+            await asyncio.wait_for(transport.close_started.wait(), 2)
+            transport.finish()
+            await asyncio.wait_for(stopping, 2)
+            inventory = driver._retained_source_inventory["risk_state"]["file_inventory"]
+            assert inventory == {
+                "provenance": "native_bound", "size_bytes": len(raw),
+                "content_sha256": hashlib.sha256(raw).hexdigest(),
+                "publication_role": "local_only", "projection": "unverified",
+            }
+            assert driver._shutdown_owner.risk_file_binding is binding
+            assert driver._retained_source_inventory["publication_coverage"] == "unverified"
+            assert risk.retained_state_file_inventory() == inventory
+            assert os.fstat(root_descriptor).st_ino == binding.root_identity[1]
+            assert os.fstat(parent_descriptor).st_ino == binding.parent_identity[1]
+            assert path.read_bytes() == raw
+            driver.remote_data_publisher.destination.publish.assert_not_awaited()
+        finally:
+            if displaced.exists():
+                binding.root.rename(clone)
+                displaced.rename(binding.root)
+            transport.finish()
+            await asyncio.gather(stopping, return_exceptions=True)
+            await runtime.close()
+            broker.ib.disconnect()
+            transport.finish()
+            broker.execution_store.close()
+            _close_driver_stores(driver)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Native actual runtime file candidate/parent authority")
+@pytest.mark.parametrize("candidate", ["original", "foreign_parent", "foreign_file"])
+def test_runtime_risk_binding_uses_actual_original_parent_and_recovery_signature(
+    tmp_path, monkeypatch, candidate,
+):
+    from vibe.tests.trading_bot.test_portfolio_risk import _config, _snapshot
+    from vibe.common.risk import PositionSizer
+    from vibe.trading_bot.core import durable_files
+    from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
+
+    root, clone = tmp_path / "data", tmp_path / "foreign-data"
+    (root / "local").mkdir(parents=True)
+    path = root / "local" / "session_risk_state.json"
+    seed = PortfolioRiskManager(
+        _config(), PositionSizer(risk_pct=.01), state_path=path,
+        require_durable_state=True, account_base_currency="USD",
+    )
+    seed.record_snapshot(_snapshot())
+    shutil.copytree(root, clone)
+    raw = path.read_bytes()
+    runtime = module.AzureSessionRuntime()
+    descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    runtime._handles.callback(os.close, descriptor)
+    metadata = os.fstat(descriptor)
+    runtime._roots[root] = (descriptor, metadata.st_dev, metadata.st_ino)
+    runtime._files[path] = durable_files._signature(path.stat())
+    runtime._binding = {"synthetic": True}
+    monkeypatch.setitem(module.ROOTS, "data/trading-bot", root)
+    native_binding = module.DurableFileBinding
+
+    def bound(*args):
+        # Commissioning UID1000 is separate; all file/descriptor operations are native.
+        assert args[-1] == 1000
+        return native_binding(*args[:-1], os.getuid())
+
+    monkeypatch.setattr(module, "DurableFileBinding", bound)
+    opening, candidates = os.open, []
+
+    def opened(name, flags, *args, **kwargs):
+        if candidate == "foreign_parent" and name == "local" and kwargs.get("dir_fd") == descriptor:
+            selected = opening(clone / "local", flags)
+        elif candidate == "foreign_file" and name == path.name and "dir_fd" in kwargs:
+            selected = opening(clone / "local" / path.name, flags)
+        else:
+            return opening(name, flags, *args, **kwargs)
+        candidates.append(selected)
+        return selected
+
+    monkeypatch.setattr(module.os, "open", opened)
+    try:
+        if candidate == "original":
+            binding = runtime.bind_risk_state(path)
+            assert runtime.bind_risk_state(path) is binding
+            assert durable_files.read_regular_file(path, file_binding=binding, initial=True) == raw
+            assert binding.root_descriptor == descriptor
+        else:
+            with pytest.raises(durable_files.DurableFileError):
+                runtime.bind_risk_state(path)
+            assert runtime._state_bindings == {}
+            assert candidates
+            for selected in candidates:
+                with pytest.raises(OSError):
+                    os.fstat(selected)
+        assert path.read_bytes() == (clone / "local" / path.name).read_bytes() == raw
+    finally:
+        runtime._handles.close()
+
+
+@pytest.mark.asyncio
 async def test_actual_sdk_cleanup_joins_original_risk_writer_without_file_snapshot_credit(
     fixture, monkeypatch, tmp_path,
 ):
@@ -1031,7 +1184,7 @@ async def test_actual_sdk_cleanup_joins_original_risk_writer_without_file_snapsh
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("attribute", [
-    "_source_work", "require_durable_state", "_state_calls", "_state_count_lock",
+    "_source_work", "require_durable_state", "_state_calls", "_state_count_lock", "file_binding",
 ])
 async def test_first_stop_retains_risk_source_owner_before_actual_sdk_cleanup(
     fixture, monkeypatch, tmp_path, attribute,
@@ -1046,7 +1199,7 @@ async def test_first_stop_retains_risk_source_owner_before_actual_sdk_cleanup(
     driver.request_shutdown()
     replacement = {
         "_source_work": OwnedSourceWork(), "require_durable_state": False,
-        "_state_calls": threading.local(), "_state_count_lock": threading.Lock(),
+        "_state_calls": threading.local(), "_state_count_lock": threading.Lock(), "file_binding": object(),
     }
     setattr(risk, attribute, replacement[attribute])
     try:
@@ -2518,13 +2671,40 @@ async def test_actual_initialization_rejects_inherited_exposure_before_restore_p
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("recovery", ["bound", "missing"])
 async def test_flat_azure_initialization_never_starts_legacy_restore_or_expiry_cancellation(
-    fixture, monkeypatch, tmp_path,
+    fixture, monkeypatch, tmp_path, recovery,
 ):
     from vibe.trading_bot.core import orchestrator as orchestration
+    from vibe.trading_bot.core import durable_files
 
     runtime, _ = runtime_for(fixture, monkeypatch)
     settings = settings_for(tmp_path)
+    parent = tmp_path / "local"
+    parent.mkdir(exist_ok=True)
+    settings.database_path = str(parent / "trades.db")
+    risk_path = parent / "session_risk_state.json"
+    if recovery == "bound":
+        if os.name == "posix":
+            durable_files.atomic_write_durable(risk_path, fixture.risk.state_path.read_bytes())
+            descriptor = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+            runtime._handles.callback(os.close, descriptor)
+            root = os.fstat(descriptor)
+            runtime._roots[tmp_path] = (descriptor, root.st_dev, root.st_ino)
+            runtime._files[risk_path] = durable_files._signature(risk_path.stat())
+            runtime._binding = {"synthetic": True}
+            monkeypatch.setitem(module.ROOTS, "data/trading-bot", tmp_path)
+            native_binding = module.DurableFileBinding
+
+            def bound(*args):
+                # Native IO with the test UID; production UID commissioning is separate.
+                assert args[-1] == 1000
+                return native_binding(*args[:-1], os.getuid())
+
+            monkeypatch.setattr(module, "DurableFileBinding", bound)
+        else:
+            # Preserve the existing semantic initialization control on Windows.
+            monkeypatch.setattr(runtime, "bind_risk_state", Mock(return_value=None))
     settings.broker.broker_type = "mock"
     settings.dashboard.enabled = False
     settings.operational_metrics.enabled = False
@@ -2546,14 +2726,25 @@ async def test_flat_azure_initialization_never_starts_legacy_restore_or_expiry_c
     monkeypatch.setattr(orchestrator, "_start_dashboard_publisher", AsyncMock())
     monkeypatch.setattr(orchestrator, "_persist_dashboard_account_and_positions", AsyncMock())
     try:
-        assert await orchestrator.initialize()
+        if recovery == "missing":
+            with pytest.raises(LifecycleBlocked, match="explicitly recovered"):
+                await orchestrator.initialize()
+            assert orchestrator.trade_executor is None
+        else:
+            assert await orchestrator.initialize()
+            assert not orchestrator.trade_executor.order_manager._monitoring_workers
+            if os.name == "posix":
+                assert orchestrator.portfolio_risk_manager.file_binding is runtime._state_bindings[risk_path]
+            else:
+                runtime.bind_risk_state.assert_called_once_with(risk_path)
         listing.assert_not_called()
-        assert not orchestrator.trade_executor.order_manager._monitoring_workers
         assert runtime._startup_broker is None
         fixture.broker.ib.placeOrder.assert_not_called()
         fixture.broker.ib.cancelOrder.assert_not_called()
     finally:
         orchestrator.trade_store.close()
+        if orchestrator.portfolio_risk_manager is not None:
+            await orchestrator.portfolio_risk_manager.close_state_source(1)
         await runtime.close()
 
 

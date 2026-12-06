@@ -2523,6 +2523,58 @@ file/root/final-projection/source coverage, SDK-after-backup/private consistent
 backup/receipt/controller and currency/operational gates remain unfinished.
 Nothing was deployed, started or armed.
 
+The coordinator subsequently independently accepted `839f528`, executing
+27 exact state/application cases and inspecting the three native IO/thread
+cases plus original off-loop admission coupling through exact CI. The exact
+47691646106 run and canonical-only
+`d2f3a91253efa5fa15db7553c922159e97b3a2af` were personally verified.
+Acceptance remains known risk-state/readback joining and original application
+ownership, not file/root/projection/source completeness or any operational gate.
+
+The next bounded native diagnostic at `d2f3a91` confirmed the already-excluded
+recovered-root gap: actual risk verification accepted an identical-byte foreign
+directory for the entire call, although the runtime retained the original root
+descriptor. Restoring the root allowed known writer closure; neither history
+changed. This does not revoke the accepted within-call file or known-writer
+scopes.
+
+The new `DurableFileBinding` borrows original runtime root/parent handles for the
+single reviewed inherited risk file. Initial readback checks the recovered
+native signature; later reads and restricted exclusive staging use the actual
+original parent descriptor. Root/parent/candidate checks surround IO, rename and
+readback. A post-flush staging replacement, including identical bytes, refuses
+before native rename and preserves original state plus unknown staging. Runtime
+initialization refuses a missing inherited file; risk/application ownership
+retains the exact original binding. After known writer joining, file inventory
+records the rooted bytes' size/hash and local-only role; projection and complete
+source/publication coverage remain explicitly unverified.
+
+The first full integration check was 2 failed/1138 passed: the new SDK fixture
+used its existing semantic writer's unrestricted file, and the old initialization
+fixture supplied no recovered risk binding. Corrected controls use actual
+restricted native IO and a recovered binding on POSIX while preserving a
+separate Windows semantic control. The native constructor receives production
+UID1000; tests substitute only their actual process UID, which is not production
+UID/transfer commissioning. A foreign-root SDK preflight refuses disposal and
+restoration cannot credit the retained failed cleanup task. Identical binding
+replacement also latches original-source refusal.
+
+Final focused helper/risk/actual runtime and installed-SDK controls passed
+142/no skips (63 local warnings); corresponding Windows controls passed
+97/45 native-only skips (58 warnings). An earlier combined helper/runtime
+revision passed 1173/no skips before the last four added ownership/SDK cases.
+Final complete native runtime selectors plus the 32 durable-file helper cases
+passed 1177/no skips (802 local warnings, exit 0), preserving the three exact
+health nodes. Exact committed CI/build and independent review remain pending.
+The previous local full-deployment 252/18 tooling/SDK failures
+are not replaced by targeted results. This is one rooted known risk-file
+boundary, not all risk/FX/cache/log/Gateway/external writers or readers,
+complete sidecars/tree/snapshot, latest projection, signing or arbitrary-tamper
+evidence. Existing SDK-before-backup, private bot/Gateway backup/receipt/controller,
+CAD commissioning/replay, main promotion and specific operational approvals
+remain unfinished. No live service/source/broker/host/resource/private/session
+or arming action occurred.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -2571,7 +2623,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded publisher/management/reporting/fence/inventory acceptances and exact evidence are preserved in canonical history. Native durable-file7743bf8 independently accepted after exact47686842481:270/1036/no skips and full build-only image; local native deployment252/18 tooling/SDK failures remain separate. Retained known risk-state writer/readback joining and original application source ownership at839f528 pass final native1131/no skips and focused Windows92/5 native-only skips; personally inspected exact47691646106 success270/1131/no skips, shell/ShellCheck/dummy Compose/full build-only image with declared dependencies. Independent bounded review pending. File/root/final-projection and complete source coverage remain unverified. Complete external-writer/source/snapshot, SDK-after-backup ordering, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded acceptances remain preserved. Native durable-file7743bf8 and retained known risk-state/readback/application839f528 independently accepted with exact CI and build-only image evidence; local native deployment252/18 tooling/SDK failures remain separate. New recovered-root/risk-file binding passes final native runtime+helper1177/no skips, focused142/no skips and Windows97/45 native-only skips; exact committed CI/build and independent review pending. Explicitly inherited file, original root/parent/candidate authority, unknown staging preservation and local-only byte inventory do not establish latest projection, complete sources/sidecars/tree or snapshots. Complete external-writer/source/snapshot, SDK-after-backup, consistent bot/Gateway private backup, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

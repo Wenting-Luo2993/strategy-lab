@@ -137,6 +137,7 @@ class _ApplicationStopOwner:
     risk_context: Optional[object]
     risk_lock: Optional[object]
     risk_mode: Optional[bool]
+    risk_file_binding: Optional[object]
     executor: Optional[TradeExecutor]
     order_manager: Optional[OrderManager]
     strategy: Optional[ORBStrategy]
@@ -2171,17 +2172,21 @@ class TradingOrchestrator:
 
                 # Create trade executor
                 if self.ruleset is not None and self.ruleset.portfolio is not None:
+                    risk_state_path = Path(self.config.database_path).parent / "session_risk_state.json"
+                    risk_file_binding = None
+                    if self.azure_runtime is not None:
+                        risk_file_binding = await self.azure_runtime._off_loop(
+                            self.azure_runtime.bind_risk_state, risk_state_path,
+                        )
                     self.portfolio_risk_manager = PortfolioRiskManager(
                         config=self.ruleset.portfolio,
                         position_sizer=position_sizer,
-                        state_path=(
-                            Path(self.config.database_path).parent
-                            / "session_risk_state.json"
-                        ),
+                        state_path=risk_state_path,
                         market_timezone=str(self.market_scheduler.timezone),
                         account_base_currency=self.config.broker.ib_account_base_currency,
                         expected_account_id=self.config.broker.ib_account_id,
                         require_durable_state=self.azure_runtime is not None,
+                        file_binding=risk_file_binding,
                     )
                     self.logger.info(
                         "Account-level risk enabled: %s",
@@ -4990,6 +4995,7 @@ class TradingOrchestrator:
             getattr(risk, "_state_source_owner", None), getattr(risk, "_state_source_thread", None),
             getattr(risk, "_state_context_owner", None), getattr(risk, "_state_count_lock", None),
             getattr(risk, "_state_source_mode", None),
+            getattr(risk, "_file_binding_owner", None),
             self.trade_executor, getattr(self.trade_executor, "order_manager", None), self.strategy,
             self.cooldown_manager, getattr(self.cooldown_manager, "_source_work", None),
             _StoreStopOwner(
@@ -5095,6 +5101,7 @@ class TradingOrchestrator:
             or getattr(owner.risk, "_state_calls", None) is not owner.risk_context
             or getattr(owner.risk, "_state_count_lock", None) is not owner.risk_lock
             or getattr(owner.risk, "require_durable_state", None) is not owner.risk_mode
+            or getattr(owner.risk, "file_binding", None) is not owner.risk_file_binding
         )
         if risk_source_changed and isinstance(owner.risk, PortfolioRiskManager):
             owner.risk._state_source_owner.mark_failed()
@@ -5311,6 +5318,8 @@ class TradingOrchestrator:
         if type(owner.risk) is not PortfolioRiskManager or owner.risk_mode is not True:
             raise RuntimeError("Azure risk closure requires the actual original durable state owner")
         owner.risk._require_state_source_owner()
+        if owner.risk_file_binding is not None:
+            owner.risk_file_binding.require_current(owner.risk_state_path)
         if owner.risk._state_source_owner._failed:
             raise RuntimeError("Risk state source failed; reconciliation is required before SDK closure")
 
@@ -5325,7 +5334,10 @@ class TradingOrchestrator:
         owner.risk.assert_state_source_closed()
         self._risk_source_inventory = {
             "status": "joined_state_writer",
-            "file_inventory": "unverified",
+            "file_inventory": (
+                "unverified" if owner.risk_file_binding is None
+                else owner.risk.retained_state_file_inventory()
+            ),
             "final_projection": "unverified",
             "source_coverage": "unverified",
         }
