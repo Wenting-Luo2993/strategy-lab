@@ -174,6 +174,14 @@ Cancelled/timed-out verification never publishes late evidence, and a still-runn
 readback blocks overlapping requests. The eventual shutdown harness must explicitly
 drain these readbacks and run blocking fence/journal rechecks off-loop too.
 Host/controller integration and ordered safe-stop wiring remain unfinished.
+`core.release_identity.require_image_release(expected_sha)` reads the baked
+root-owned/read-only image source artifact, not an environment value or
+import-time timestamp. Docker builds through the reviewed main harness provide
+the full source SHA; unspecified legacy builds remain explicitly unverified.
+Missing, mutable, unverified or mismatched artifacts fail the strict API.
+This is a bootstrap prerequisite only: actual image digest/clean-main/read-only
+runtime verification and pre-store selection are not yet wired, and no image
+artifact is cloud ownership, broker readiness or shutdown proof.
 Warmup outcomes and MARKET_START embeds distinguish preparation/E0/exit management
 from entry readiness: healthy CAD preparation with verified E0 is still degraded
 for entry admission and reports its actual uncommissioned reason. The legacy

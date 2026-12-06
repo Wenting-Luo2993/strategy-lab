@@ -13,7 +13,10 @@ class DurableFileError(RuntimeError):
     """A file cannot be claimed as durable; errors never include its contents."""
 
 
-def read_regular_file(path: Path, maximum_bytes: int = 1048576) -> bytes:
+def read_regular_file(
+    path: Path, maximum_bytes: int = 1048576, *,
+    expected_uid: int | None = None, forbidden_write_bits: int = 0,
+) -> bytes:
     descriptor = None
     try:
         if path.resolve() != path.absolute() or maximum_bytes <= 0:
@@ -25,11 +28,26 @@ def read_regular_file(path: Path, maximum_bytes: int = 1048576) -> bytes:
         if (
             not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
             or metadata.st_size > maximum_bytes
+            or (expected_uid is not None and metadata.st_uid != expected_uid)
+            or stat.S_IMODE(metadata.st_mode) & forbidden_write_bits
         ):
             raise DurableFileError("State file is not a bounded regular file")
         with os.fdopen(descriptor, "rb") as handle:
             descriptor = None
             data = handle.read(maximum_bytes + 1)
+            if expected_uid is not None or forbidden_write_bits:
+                finished = os.fstat(handle.fileno())
+                current = path.lstat()
+                if (
+                    (current.st_dev, current.st_ino) != (metadata.st_dev, metadata.st_ino)
+                    or current.st_nlink != 1
+                    or (expected_uid is not None and finished.st_uid != expected_uid)
+                    or stat.S_IMODE(finished.st_mode) & forbidden_write_bits
+                    or path.resolve() != path.absolute()
+                    or (finished.st_size, finished.st_mtime_ns, finished.st_ctime_ns)
+                    != (metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns)
+                ):
+                    raise DurableFileError("Restricted state file changed during readback")
         if len(data) > maximum_bytes:
             raise DurableFileError("State file exceeds its bounded schema")
         return data

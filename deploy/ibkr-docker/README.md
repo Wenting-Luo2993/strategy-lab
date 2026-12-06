@@ -89,6 +89,17 @@ spaces are credential data. Actual Compose-parser regression tests cover them;
 a Python dotenv roundtrip alone was not sufficient. Standard `compose config`
 rendering may escape dollars for re-import, which is not a changed runtime value.
 
+Image construction now bakes `/app/image-release.json` as root-owned `0444`
+metadata and sets the OCI source-revision label. Reviewed `deploy.sh` builds
+pass the full checked-out main SHA through `SOURCE_REVISION`; manual legacy
+builds without it are explicitly `unverified`. The strict
+`require_image_release(expected_sha)` API rejects missing/unverified/writable/
+wrong-owner/changed artifacts and ignores environment revision claims.
+The import-time `BUILD_INFO` timestamp is not build provenance. This source
+artifact does not prove an image digest, clean reviewed main, immutable running
+code or admission: actual cached-image inspection and pre-store runtime wiring
+remain required. No daily pull/build or new start operation is enabled.
+
 ## Layout
 
 ```text

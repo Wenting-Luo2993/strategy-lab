@@ -324,7 +324,7 @@ do_bot() {
     docker tag "$BOT_IMAGE:local" "$BOT_IMAGE:previous"
     ok "saved current image as $BOT_IMAGE:previous"
   fi
-  "${COMPOSE[@]}" build trading-bot || { record bot build-failed; die "build failed; production untouched"; }
+  "${COMPOSE[@]}" build --build-arg "SOURCE_REVISION=$(git rev-parse HEAD)" trading-bot || { record bot build-failed; die "build failed; production untouched"; }
 
   step "Recreating trading-bot (gateway session untouched)"
   "${COMPOSE[@]}" up -d --no-deps --no-build --force-recreate trading-bot
@@ -348,7 +348,7 @@ do_gateway() {
   "${COMPOSE[@]}" pull ib-gateway
   step "Building trading-bot image"
   docker image inspect "$BOT_IMAGE:local" >/dev/null 2>&1 && docker tag "$BOT_IMAGE:local" "$BOT_IMAGE:previous"
-  "${COMPOSE[@]}" build trading-bot || { record gateway build-failed; die "build failed; production untouched"; }
+  "${COMPOSE[@]}" build --build-arg "SOURCE_REVISION=$(git rev-parse HEAD)" trading-bot || { record gateway build-failed; die "build failed; production untouched"; }
 
   step "Recreating ib-gateway"
   "${COMPOSE[@]}" up -d --no-deps --force-recreate ib-gateway
