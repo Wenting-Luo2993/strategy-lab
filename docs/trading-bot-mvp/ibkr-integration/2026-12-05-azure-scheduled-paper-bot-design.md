@@ -1388,6 +1388,36 @@ ShellCheck and actual dummy-secret Compose validation. The provenance/backlog, a
 backup/receipt, controller and all separately approved operational gates remain
 unfinished; this correction is not admission, deployment or arming readiness.
 
+The following offline stage now retains per-call immutable acknowledgement
+provenance in the existing outbox/ledger rather than shared mutable destination
+state. Supabase returns a typed envelope bound to the exact immutable event and
+local payload, submitted and returned versions, submitted conflict identity,
+endpoint/request-intent digests, publisher-declared code revision and aware
+validation time. Upsert application and newer-version rejection, confirmed
+deletion absence and an explicit empty no-op are distinct outcomes. Request
+digests describe client intent, not independently verified remote payload
+checksums; validation time is not market freshness or writer ownership.
+
+Local completion and metadata commit atomically under a SQLite write transaction.
+Ledger failure rolls back both. Retained exact-event lookup checks event, payload,
+original publication version and outcome binding, including after pruning.
+Corrupt/malformed/transplanted/version-conflicting evidence fails explicitly.
+Existing unknown ledger versions/acknowledgements stay nullable; migration does
+not reconstruct old values from the latest watermark, or promote legacy
+`None`/enum-only destination success into validated provenance. Existing
+generic publication/status APIs retain their legacy meanings. The new code
+rejects contradictory immutable ledger history rather than rewriting it.
+
+Windows publisher/storage/retention checks pass 121 (28 warnings); combined
+native eleven-file scope plus the existing retention selector passes 518/no skips
+(130 warnings plus the existing fixture-scope deprecation). The guardrail scope
+now includes the existing storage tests and corresponding source trigger.
+Exact follow-up CI remains pending. No live Supabase/schema/source/broker/host
+operation occurred. Complete explained-backlog/source coverage, application
+writer closure, anchored consistent backups/private Gateway classification,
+ordered receipt, trusted launcher/controller and all separately approved
+valuation/replay/promotion/resource/cutover/arming gates remain unfinished.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.

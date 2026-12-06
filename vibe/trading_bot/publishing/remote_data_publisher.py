@@ -13,7 +13,11 @@ from enum import Enum
 from typing import Any, Dict, Iterable, Optional, Protocol
 
 from vibe.trading_bot.release_metadata import release_metadata
-from vibe.trading_bot.storage.dashboard_store import PublishOutboxEvent, PublishOutboxStore
+from vibe.trading_bot.storage.dashboard_store import (
+    PublicationAcknowledgement,
+    PublishOutboxEvent,
+    PublishOutboxStore,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +32,8 @@ class PublishOutcome(str, Enum):
 class RemotePublishDestination(Protocol):
     """Remote write destination used by RemoteDataPublisher."""
 
-    async def publish(self, event: Dict[str, Any]) -> Optional[PublishOutcome]:
-        """Publish one claimed event; None is the legacy custom success contract."""
+    async def publish(self, event: Dict[str, Any]) -> Optional[PublishOutcome | PublicationAcknowledgement]:
+        """Publish a claimed event; legacy None/enum results contain no provenance."""
         ...
 
 
@@ -119,7 +123,7 @@ class SupabaseRestDestination:
         self.request_timeout_seconds = request_timeout_seconds
         self.release = dict(release or release_metadata())
 
-    async def publish(self, event: Dict[str, Any]) -> PublishOutcome:
+    async def publish(self, event: Dict[str, Any]) -> PublicationAcknowledgement:
         try:
             import aiohttp
         except ImportError as exc:
@@ -145,9 +149,18 @@ class SupabaseRestDestination:
                     for item in snapshot_ids
                 ):
                     raise RuntimeError("Supabase retention deletion requires explicit valid snapshot identities")
-                if not snapshot_ids:
-                    return PublishOutcome.APPLIED
                 endpoint = f"{self.url}/rest/v1/equity_snapshots"
+                event_sha = PublicationAcknowledgement.event_digest(event)
+                identity = {"snapshot_ids": snapshot_ids}
+                if not snapshot_ids:
+                    return self._acknowledgement(
+                        event, event_sha, PublishOutcome.APPLIED, "noop", None,
+                        identity, endpoint, {"method": "NOOP", **identity},
+                    )
+                request_document = {
+                    "method": "DELETE", "snapshot_id": f"in.({','.join(snapshot_ids)})",
+                    "readback": {"select": "snapshot_id", "limit": "1", "cache_control": "no-cache"},
+                }
                 request = session.delete(
                     endpoint,
                     params={"snapshot_id": f"in.({','.join(snapshot_ids)})"},
@@ -170,16 +183,42 @@ class SupabaseRestDestination:
                 expected_identity = {column: payload[column] for column in identity_columns}
                 if "bar_start" in expected_identity:
                     self._bar_start_instant(expected_identity["bar_start"])
+                event_sha = PublicationAcknowledgement.event_digest(event)
                 endpoint = f"{self.url}/rest/v1/{table}?on_conflict={on_conflict}"
+                request_document = {"method": "POST", "payload": payload}
                 request = session.post(endpoint, json=payload, headers=headers)
             async with request as response:
                 if 200 <= response.status < 300:
                     if aggregate_type == "equity_snapshot_delete":
                         await self._require_deleted(session, endpoint, headers, snapshot_ids)
-                        return PublishOutcome.APPLIED
+                        return self._acknowledgement(
+                            event, event_sha, PublishOutcome.APPLIED, "delete", None,
+                            identity, endpoint, request_document,
+                        )
                     rows = await self._acknowledgement_rows(response)
-                    return self._upsert_outcome(rows, version, expected_identity)
+                    outcome = self._upsert_outcome(rows, version, expected_identity)
+                    return self._acknowledgement(
+                        event, event_sha, outcome, "upsert", rows[0]["publication_version"],
+                        expected_identity, endpoint, request_document,
+                    )
                 raise RuntimeError(f"Supabase publish failed: status={response.status}")
+
+    def _acknowledgement(
+        self, event: Dict[str, Any], event_sha: str, outcome: PublishOutcome, operation: str,
+        returned_version: Optional[int], identity: Dict[str, Any], endpoint: str,
+        request_document: Dict[str, Any],
+    ) -> PublicationAcknowledgement:
+        return PublicationAcknowledgement(
+            outcome=outcome.value, operation=operation,
+            publication_version=event["publication_version"], returned_version=returned_version,
+            event_id_sha=PublicationAcknowledgement.digest(event["event_id"]),
+            event_sha=event_sha, payload_sha=PublicationAcknowledgement.digest(event["payload"]),
+            identity_sha=PublicationAcknowledgement.digest(identity),
+            endpoint_sha=PublicationAcknowledgement.digest(endpoint),
+            request_sha=PublicationAcknowledgement.digest(request_document),
+            code_revision=self.release.get("git_commit"),
+            validated_at=datetime.now(timezone.utc),
+        )
 
     @staticmethod
     async def _acknowledgement_rows(response: Any) -> Any:
@@ -443,7 +482,9 @@ class RemoteDataPublisher:
             result.claimed += len(batch)
             for event in batch:
                 try:
-                    outcome = await self.destination.publish(event)
+                    response = await self.destination.publish(event)
+                    acknowledgement = response if isinstance(response, PublicationAcknowledgement) else None
+                    outcome = PublishOutcome(acknowledgement.outcome) if acknowledgement else response
                     # Backward-compatible custom destinations historically
                     # returned None on success. Supabase always returns an
                     # explicit fenced outcome.
@@ -453,6 +494,7 @@ class RemoteDataPublisher:
                         marked = self.outbox_store.mark_stale_rejected(
                             event["event_id"],
                             expected_payload_version=int(event["payload_version"]),
+                            acknowledgement=acknowledgement,
                         )
                         self._consecutive_failures = 0
                         if marked:
@@ -461,6 +503,7 @@ class RemoteDataPublisher:
                     marked = self.outbox_store.mark_published(
                         event["event_id"],
                         expected_payload_version=int(event["payload_version"]),
+                        acknowledgement=acknowledgement,
                     )
                     self._consecutive_failures = 0
                     if marked:

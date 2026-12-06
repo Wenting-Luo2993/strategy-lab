@@ -4,7 +4,8 @@ import asyncio
 import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
@@ -14,7 +15,9 @@ from vibe.trading_bot.publishing.remote_data_publisher import (
     RemoteDataPublisher,
     SupabaseRestDestination,
 )
-from vibe.trading_bot.storage.dashboard_store import PublishOutboxEvent, PublishOutboxStore
+from vibe.trading_bot.storage.dashboard_store import (
+    PublicationAcknowledgement, PublishOutboxEvent, PublishOutboxStore,
+)
 from vibe.trading_bot.publishing.recover_metrics import apply_recovery, main as recovery_main, recovery_plan
 
 
@@ -77,6 +80,23 @@ def supabase_http(monkeypatch):
     session.get.return_value = response
     monkeypatch.setattr(aiohttp, "ClientSession", Mock(return_value=session))
     return session, response
+
+
+@pytest.fixture
+def claimed_deletion(tmp_path):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+
+    def claim(snapshot_ids):
+        outbox.enqueue_event(PublishOutboxEvent(
+            event_id="delete:synthetic", event_type="delete",
+            aggregate_type="equity_snapshot_delete", aggregate_id="synthetic",
+            destination="supabase", payload={"snapshot_ids": snapshot_ids},
+            original_event_timestamp=datetime(2026, 7, 20, 13, 30),
+        ))
+        return outbox.claim_pending(1, "synthetic-destination")[0]
+
+    yield claim
+    outbox.close()
 
 
 def test_supabase_destination_filters_non_schema_metadata_for_snapshots():
@@ -285,6 +305,10 @@ async def test_supabase_ack_checks_claim_identity_and_remote_version(
     assert result.published == int(version == 1)
     assert result.stale_rejected == int(version == 2)
     assert session.post.call_args.kwargs["json"]["publication_version"] == 1
+    acknowledgement = outbox.get_publication_acknowledgement("trade:1")
+    assert acknowledgement.publication_version == 1 and acknowledgement.returned_version == version
+    assert acknowledgement.outcome == ("applied" if version == 1 else "stale_rejected")
+    assert acknowledgement.payload_sha == PublicationAcknowledgement.digest(_event().payload)
     outbox.close()
 
 
@@ -381,16 +405,13 @@ async def test_supabase_failure_does_not_persist_private_response_body(tmp_path,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("readback", [[], [{"snapshot_id": "synthetic-snapshot"}], None])
-async def test_supabase_retention_delete_requires_absence_readback(supabase_http, readback):
+async def test_supabase_retention_delete_requires_absence_readback(supabase_http, claimed_deletion, readback):
     session, _ = supabase_http
     session.get.return_value = _http_response(readback)
     destination = SupabaseRestDestination("https://example.supabase.co", "synthetic-key")
-    event = {
-        "aggregate_type": "equity_snapshot_delete",
-        "payload": {"snapshot_ids": ["synthetic-snapshot"]},
-    }
+    event = claimed_deletion(["synthetic-snapshot"])
     if readback == []:
-        assert await destination.publish(event) == PublishOutcome.APPLIED
+        assert (await destination.publish(event)).outcome == PublishOutcome.APPLIED
     else:
         with pytest.raises(RuntimeError, match="did not confirm absence"):
             await destination.publish(event)
@@ -434,6 +455,8 @@ async def test_cancelled_delete_flush_keeps_readback_and_local_ack_owned(tmp_pat
     release.set()
     await publisher.close(1)
     assert outbox.get_event("delete:synthetic")["status"] == "published"
+    acknowledgement = outbox.get_publication_acknowledgement("delete:synthetic")
+    assert acknowledgement.operation == "delete" and acknowledgement.returned_version is None
     outbox.close()
 
 
@@ -474,14 +497,168 @@ async def test_supabase_retention_delete_rejects_ambiguous_input_before_request(
 
 
 @pytest.mark.asyncio
-async def test_explicit_empty_supabase_retention_delete_remains_idempotent(supabase_http):
+async def test_explicit_empty_supabase_retention_delete_remains_idempotent(supabase_http, claimed_deletion):
     session, _ = supabase_http
     destination = SupabaseRestDestination("https://example.supabase.co", "synthetic-key")
-    assert await destination.publish({
-        "aggregate_type": "equity_snapshot_delete", "payload": {"snapshot_ids": []},
-    }) == PublishOutcome.APPLIED
+    acknowledgement = await destination.publish(claimed_deletion([]))
+    assert acknowledgement.outcome == PublishOutcome.APPLIED and acknowledgement.operation == "noop"
     session.delete.assert_not_called()
     session.get.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_verified_acknowledgement_survives_pruning_and_reopening(tmp_path, supabase_http):
+    session, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    path = str(tmp_path / "outbox.db")
+    outbox = PublishOutboxStore(path)
+    outbox.enqueue_event(_event())
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic-key"),
+    )
+    assert (await publisher.flush_pending(5, 1)).published == 1
+    acknowledgement = outbox.get_publication_acknowledgement("trade:1")
+    assert acknowledgement.request_sha == PublicationAcknowledgement.digest({
+        "method": "POST", "payload": session.post.call_args.kwargs["json"],
+    })
+    await publisher.close(1)
+    assert outbox.prune_published_before(datetime.now(timezone.utc) + timedelta(seconds=1)) == 1
+    outbox.close()
+    reopened = PublishOutboxStore(path)
+    assert reopened.get_event("trade:1") is None
+    assert reopened.get_publication_acknowledgement("trade:1") == acknowledgement
+    reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_foreign_acknowledgement_cannot_publish_another_immutable_event(tmp_path, supabase_http):
+    _, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    event = outbox.claim_pending(1, "synthetic")[0]
+    acknowledgement = await SupabaseRestDestination(
+        "https://example.supabase.co", "synthetic-key",
+    ).publish(event)
+    with pytest.raises(ValueError, match="immutable event"):
+        outbox.mark_published(
+            event["event_id"], expected_payload_version=event["payload_version"],
+            acknowledgement=replace(acknowledgement, event_sha="0" * 64),
+        )
+    assert outbox.get_event(event["event_id"])["status"] == "publishing"
+    assert outbox.get_publication_acknowledgement(event["event_id"]) is None
+    assert not outbox.is_published(event["event_id"])
+    outbox.close()
+
+
+@pytest.mark.asyncio
+async def test_acknowledgement_and_published_status_roll_back_with_ledger_failure(tmp_path, supabase_http):
+    _, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    event = outbox.claim_pending(1, "synthetic")[0]
+    acknowledgement = await SupabaseRestDestination(
+        "https://example.supabase.co", "synthetic-key",
+    ).publish(event)
+    outbox._get_connection().execute("""
+        CREATE TRIGGER synthetic_ledger_failure BEFORE INSERT ON publication_ledger
+        BEGIN SELECT RAISE(ABORT, 'synthetic ledger failure'); END
+    """)
+    with pytest.raises(sqlite3.IntegrityError, match="synthetic ledger"):
+        outbox.mark_published(
+            event["event_id"], expected_payload_version=event["payload_version"],
+            acknowledgement=acknowledgement,
+        )
+    assert outbox.get_event(event["event_id"])["status"] == "publishing"
+    assert outbox.get_publication_acknowledgement(event["event_id"]) is None
+    assert not outbox.is_published(event["event_id"])
+    outbox.close()
+
+
+def test_legacy_published_history_migration_does_not_manufacture_provenance(tmp_path):
+    path = str(tmp_path / "outbox.db")
+    outbox = PublishOutboxStore(path)
+    outbox.enqueue_event(_event())
+    outbox.mark_published("trade:1", datetime(2026, 7, 20, 13, 30))
+    original = dict(outbox._get_connection().execute("SELECT * FROM publication_ledger").fetchone())
+    outbox.close()
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE publication_ledger DROP COLUMN acknowledgement_json")
+        conn.execute("ALTER TABLE publication_ledger DROP COLUMN publication_version")
+        conn.execute("ALTER TABLE publish_outbox DROP COLUMN acknowledgement_json")
+    original["publication_version"] = None
+    reopened = PublishOutboxStore(path)
+    assert dict(reopened._get_connection().execute("SELECT * FROM publication_ledger").fetchone()) == original
+    assert reopened.is_published("trade:1")
+    assert reopened.get_publication_acknowledgement("trade:1") is None
+    reopened.close()
+
+
+@pytest.mark.parametrize("conflict", ["payload", "version", "lineage"])
+def test_retained_ledger_conflict_is_not_rewritten(tmp_path, conflict):
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    outbox.mark_published("trade:1", datetime(2026, 7, 20, 13, 30))
+    conn = outbox._get_connection()
+    original = dict(conn.execute("SELECT * FROM publication_ledger").fetchone())
+    column, value = {
+        "payload": ("payload_json", json.dumps({"trade_id": "changed"})),
+        "version": ("publication_version", 2),
+        "lineage": ("logical_event_id", "different-event"),
+    }[conflict]
+    with conn:
+        conn.execute(f"UPDATE publish_outbox SET {column} = ? WHERE event_id = ?", (value, "trade:1"))
+    with pytest.raises(ValueError, match="immutable retained ledger"):
+        outbox.mark_published("trade:1")
+    assert dict(conn.execute("SELECT * FROM publication_ledger").fetchone()) == original
+    assert outbox.get_publication_acknowledgement("trade:1") is None
+    outbox.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("conflict", [
+    "payload", "event", "version", "outcome", "schema", "version_type", "time", "digest", "operation",
+])
+async def test_corrupted_retained_acknowledgement_does_not_become_verified_history(
+    tmp_path, supabase_http, conflict,
+):
+    _, response = supabase_http
+    response.json.return_value = [{"trade_id": "1", "publication_version": 1}]
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    outbox.enqueue_event(_event())
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic-key"),
+    )
+    assert (await publisher.flush_pending(5, 1)).published == 1
+    acknowledgement = outbox.get_publication_acknowledgement("trade:1")
+    if conflict == "payload":
+        document = replace(acknowledgement, payload_sha="0" * 64).as_document()
+    elif conflict == "event":
+        document = replace(acknowledgement, event_id_sha="0" * 64).as_document()
+    elif conflict == "version":
+        document = replace(acknowledgement, publication_version=2, returned_version=2).as_document()
+    elif conflict == "outcome":
+        document = replace(acknowledgement, outcome="stale_rejected", returned_version=2).as_document()
+    elif conflict == "schema":
+        document = {**acknowledgement.as_document(), "schema": True}
+    else:
+        field, value = {
+            "version_type": ("publication_version", True),
+            "time": ("validated_at", "2026-07-20T13:30:00"),
+            "digest": ("event_sha", "invalid"),
+            "operation": ("operation", "delete"),
+        }[conflict]
+        document = {**acknowledgement.as_document(), field: value}
+    with outbox._get_connection() as conn:
+        conn.execute(
+            "UPDATE publication_ledger SET acknowledgement_json = ? WHERE event_id = ?",
+            (json.dumps(document), "trade:1"),
+        )
+    with pytest.raises(ValueError, match="Publication acknowledgement|Deletion/no-op evidence"):
+        outbox.get_publication_acknowledgement("trade:1")
+    await publisher.close(1)
+    outbox.close()
 
 
 @pytest.mark.asyncio

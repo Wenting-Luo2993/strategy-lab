@@ -320,6 +320,20 @@ bounded absence readback before local acknowledgement. Caller cancellation
 cannot interrupt this readback/ack sequence. Private response bodies are not
 included in failure history. Legacy custom destinations returning `None` remain
 supported; historical ledger/stale rows are not retroactively verified.
+Supabase returns immutable `PublicationAcknowledgement` metadata for each
+complete outbox event. It records submitted/returned versions, exact-event and
+local-payload digests, submitted conflict identity, endpoint/request-intent
+digests, publisher-declared code revision and aware validation time. Deletion
+absence and explicit empty no-ops are separate operations; neither claims an
+upsert version. This is client-validated key/version evidence, not an independent
+remote payload checksum, synchronized market mark or writer-ownership proof.
+The acknowledgement and local completion state commit atomically; the ledger
+retains the original version/provenance after published-row pruning.
+`get_publication_acknowledgement(event_id)` reads an exact immutable event,
+rejects conflicting/malformed evidence, and returns `None` for unavailable
+legacy evidence. Migration does not infer old acknowledged versions from
+watermarks or upgrade `None`/enum-only destinations. Generic `is_published()` and
+status counts retain their legacy meanings, not strict Azure delivery proof.
 Joining is not remote-delivery, explained-backlog,
 source-writer, recovery-backup or shutdown-receipt evidence.
 
