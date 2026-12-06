@@ -1,7 +1,76 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-05"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-06"}
 -->
 # Scheduled Azure paper-trading design
+
+## Frozen launch blockers (2026-12-06)
+
+**User-directed scope freeze, version 1:** finish the implementer's current
+task, give it one proportionate integrated review, then work only on the six
+blockers below. The current task is recovered logging root/parent/first-active-
+file binding and its selected CLI/factory/application-owner integration.
+At the freeze it was uncommitted and not accepted or deployed. Its existing
+documentation, validation and exact-revision committed handoff are now recorded
+below at `57bc810c9404f7ba5dfb8dc909319f28a0813faf`. Implementation stops
+for the integrated review without starting a logging-inventory stage or another
+audit. This incorporates the coordinator's documentation-only freeze
+`80bf5a90eb0948f12dbd75a05a8237d432e19913` without replacing newer evidence.
+
+The target is the existing five-symbol **personal paper bot**:
+**start safely -> trade the unchanged ruleset -> preserve state -> stop safely**.
+The backtest squash into `main` is already complete. Azure implementation
+evidence belongs to its separate branch; no Azure deployment or new operational
+permission follows from this freeze. Earlier draft statements that adapters
+are unimplemented describe the design-stage snapshot, not current branch
+acceptance.
+
+| ID | Launch blocker | Finite exit evidence and existing work record |
+| --- | --- | --- |
+| B1 | Safe cold start and paper-account ownership | Reviewed pinned release, complete approved Key Vault configuration, correct data mount/permissions, calendar/session fence, explicit expected-account/order binding and one active paper host. Missing or inconsistent inputs block entries; no inherited-exposure reset or reboot bypass. Existing record: `reliability-azure-lifecycle`. |
+| B2 | Correct software-USD risk on the CAD account | Unchanged five-symbol risk caps use authoritative whole-account totals and valid decision-time FX, preserving native CAD/USD labels and history. Missing/stale/ambiguous inputs block entries. Complete the existing freshness commissioning and mixed-currency replay acceptance at their recorded gates; neither is waived by USD-only tests or this freeze. No FX trade, base change, new historical download or research run. Existing record: `reliability-azure-lifecycle`; session tracking: `azure-currency-risk-contract`. |
+| B3 | Recoverable state and truthful ordered shutdown | Finish a practical inventory of the configured bot/Gateway stores and actual write sources needed for restore. Preserve journals, risk/indicator state, logs and Supabase identities/outbox history; pending delivery must remain replayable and observable. Exercise actual writer joining, a consistent verified bot/Gateway-inclusive backup before final SDK/host teardown, fresh flat/settled broker checks and bot-before-Gateway stop. Uncertain exposure, missing required data or failed flush/backup/stop must not issue a successful shutdown receipt. Existing record: `reliability-azure-lifecycle`. |
+| B4 | Safe external scheduling and deallocation | The existing controller handles calendar/DST, duplicate or late jobs, ownership loss, exact-session/boot/revision receipt expiry/replay, and ambiguous ARM results. Deallocate only from verified safe-stop evidence; otherwise alert and leave allocated. Independent failure/heartbeat alerts and pause work. A budget is not authority for unsafe shutdown. Existing record: `cicd-azure-controller`. |
+| B5 | Bounded, secure and cost-reviewed Azure preparation | Finish the selected non-zonal D2as_v5/two-SSD IaC, resolve or explicitly review the existing scanner findings under the existing security gate, verify remaining quote/quota/network/image inputs, additive what-if and real alert commissioning. Retain existing Supabase and least-privilege Key Vault/Blob access. Show an honest estimate against the selected $50 envelope, not a spending-cap claim. Provision only after specific approval and keep the destination unarmed. Existing records: `cicd-azure-infrastructure`, `execution-azure-prepare`. |
+| B6 | Approved exclusive cutover and observed operation | Obtain the existing separate private-import, fresh source/broker inspection, Oracle stop/consistent transfer and destination-start approvals. Preserve protective orders and newest history; never run both hosts or automatically fail back. Retain three complete eligible cold-start sessions with reconciliation, persistence, EOD/backup/stop/deallocation evidence, then obtain explicit unattended-arming approval. Existing records: `execution-azure-cutover`, `execution-azure-shakedown`, `reliability-azure-arming`. |
+
+These are six acceptance buckets, **not six new duplicated task records**.
+Existing task IDs, historical failures, accepted fixes and retained regression
+tests remain intact. Code preparation, unarmed provisioning, paper entry and
+unattended arming are different milestones: a later operational observation is
+not a prerequisite for writing code, and an offline pass is not permission to
+trade. Live commissioning and private actions retain their existing approvals.
+
+### Review and stopping rule
+
+Wait for the current task's committed handoff; do not pre-review its live
+worktree or send further speculative probes. Review the net current-task change
+and its integration with the approved lifecycle, reuse its existing targeted
+tests and inspect exact-revision CI. Accept the simplest correct supported
+implementation. Generous review means proportionate review, **not** ignoring a
+reproducible defect, inventing evidence or waiving broker/data/currency safety.
+
+After that review, consolidate remaining work into integrated B1-B6 batches.
+Exercise a supported successful lifecycle and representative failures such as
+invalid bootstrap/FX, disconnect or unresolved orders, Supabase outage,
+backup failure and stale receipts. Do not require a new stand-alone proof stage
+for each helper. Run relevant checks during development and the existing final
+net-release gate before promotion; do not restart full review for cosmetic or
+evidence-only edits.
+
+Every blocking finding must name B1-B6, a concrete failure or unmet existing
+requirement, its launch impact and the smallest correction. Mark each bucket
+as passed, implementation-blocked, commissioning/permission-blocked or deferred
+to its already-defined later milestone, with evidence. A materially new
+requirement outside this list requires the user's explicit scope amendment;
+do not quietly add it or silently waive a newly discovered serious risk.
+
+Deferred work includes new adversarial private-field/descriptor-substitution
+campaigns without a concrete launch defect, universal external-reader/writer
+or hostile-tamper guarantees, formal complete-provenance/latest-projection
+projects, unrelated refactors, research/dashboard expansion, ten symbols and
+high-availability/failover redesign. This does **not** defer the configured
+state, logs, source joining or backup integrity required by B3. Unknown required
+sources stay explicitly unsupported and cannot be relabeled verified.
 
 ## Decision and authorization boundary
 
@@ -3246,8 +3315,16 @@ controls and one CLI pre-factory refusal. Native focused logging/CLI passes
 72/no skips (46 warnings). Final full native source/bootstrap/logging/shared-
 indicator plus 33 existing durable helpers passes 391/no skips (341 warnings);
 Windows source scope passes 192/166 native-only skips (243 warnings).
-These are 20 added cases, not 391 new tests. Exact committed build-only CI and
-the requested integrated batch review remain pending.
+These are 20 added cases, not 391 new tests. Exact
+[CI47718445978](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47718445978)
+completed successfully at full revision
+`57bc810c9404f7ba5dfb8dc909319f28a0813faf`: 280 deployment checks/
+1 warning and 1301 runtime checks/34 warnings, no skips. Shell syntax,
+ShellCheck, dummy-secret Compose and the full build-only image passed:
+`sha256:299e8ce6ce2752cc2b4c8aac815781f820dabaaf38a188c6be88f9854ff5e221`.
+No image was started. A client watch socket failed; direct REST run/job state
+and the actual full log confirmed this success without rerunning the workflow.
+The requested single integrated batch review remains pending.
 
 This is initial recovered log binding, not subsequent external-file record
 continuity, complete logging inventory/latest projection, fsync log durability,
@@ -3307,15 +3384,15 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances preserved; indicator067c25e accepted with67 independent native cases/exact47714468892. Constructor logging-parent73aacb0 accepted with20 independent native cases/exact47716621738 success280/1281/no skips. Canonical historical failure/diagnostic scopes retained separately. Current batch is original recovered logging root/parent/first-file binding and selected CLI/factory/application-owner integration only:391 native/no skips including33 durable helpers, Windows192/166 native-only skips,20 added cases; exact committed CI/integrated review pending. After existing validation/committed handoff stop implementation/audits for one integrated review and a frozen finite launch-blocker list, not another fine-grained stage. Logging known-IO continuity/inventory/durability/latest projection, cache/deployment/Gateway/external source and complete snapshot coverage remain unverified. Backup-before-SDK, consistent private bot/Gateway backup, receipts/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"waiting","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances preserved; indicator067c25e accepted with67 independent native cases/exact47714468892. Constructor logging-parent73aacb0 accepted with20 independent native cases/exact47716621738 success280/1281/no skips. Canonical historical failure/diagnostic scopes retained separately. Current batch is original recovered logging root/parent/first-file binding and selected CLI/factory/application-owner integration only at57bc810c9404f7ba5dfb8dc909319f28a0813faf:391 native/no skips including33 durable helpers, Windows192/166 native-only skips,20 added cases; exact47718445978 success280/1301/no skips/full build-only image. Stop after committed handoff for one integrated review under frozen B1-B6, not another fine-grained stage. Required configured logs/source joining/backup integrity remain B3 blockers, not deferred; universal provenance/latest-projection/adversarial campaigns are not selected. Backup-before-SDK, consistent private bot/Gateway backup, receipts/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Design approved; await the tested native lifecycle. Superseding SOFTWARE_USD implementation is under validation; full CAD cash/FX account-path parity remains an acceptance gate without a waiver. Heartbeat alert creation also requires live table/query commissioning. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Approved design; finish only B4 against the tested native lifecycle after current committed handoff and integrated review, preserving receipt/safe-deallocation/independent-monitoring requirements without an open-ended audit. Superseding SOFTWARE_USD implementation is under validation; full CAD cash/FX account-path parity remains an acceptance gate without a waiver. Heartbeat alert creation also requires live table/query commissioning. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"Draft regional Bicep compiles. Checkov source has 48 passes/0 failures/6 resource-scoped documented findings; raw ARM has 44 passes/6 failures, not a security-gate pass. Exact IDs/resources/rationales await final review. VM control read and host-encryption feature registration were separately approved; SKU support is verified. Coordinator quota/price observations preserve prior declined history; quota is not capacity. Final ancillary quote, monitoring commissioning and additive what-if remain. No resources or runnable/armed controller were created.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-05","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"Finish only B5 after current handoff/integrated review. Draft regional Bicep compiles. Checkov source has 48 passes/0 failures/6 resource-scoped documented findings; raw ARM has 44 passes/6 failures, not a security-gate pass. Exact IDs/resources/rationales await final review. VM control read and host-encryption feature registration were separately approved; SKU support is verified. Coordinator quota/price observations preserve prior declined history; quota is not capacity. Final ancillary quote, monitoring commissioning and additive what-if remain. Existing Supabase is retained; specific resource creation approval remains required. No resources or runnable/armed controller were created.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

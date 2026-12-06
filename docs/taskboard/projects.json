@@ -10,22 +10,22 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Azure implementation approved",
-    "next_action": "Backtest/design squash completed on main at dfaca74. Fresh-branch SOFTWARE_USD/durable-E0 foundations are offline validated; CAD observed-total admission and loss-triggered flattening remain blocked pending mark/as-of commissioning/acceptance, with full CAD cash/FX replay unresolved separately and no waiver. Continue independent daily lifecycle, publication-aware backup/shutdown and controller integration. Final security/cost/what-if and creation/import/cutover/arming approvals remain. No resources or complete sessions; preserve five-symbol risk/history."
+    "stage": "Frozen Azure launch blockers",
+    "next_action": "Backtest squash is complete. Let the current recovered-logging task finish and hand off its committed revision, then perform one proportionate integrated review and finish only frozen B1-B6 in the Azure design. Preserve five-symbol rules/risk/history and CAD software-USD commissioning/replay requirements. Creation, private import, exclusive Oracle cutover and arming retain approvals; require three complete cold-start sessions before unattended arming or ten-symbol review."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Operational assurance",
-    "next_action": "Continue independent Azure mount/adoption, publication/outbox, safe-stop and controller integration after offline validated SOFTWARE_USD/durable-E0 foundations. CAD observed-total admission and loss-triggered flattening remain hard-blocked pending mark/as-of commissioning/acceptance; full mixed-currency replay has no waiver. Cooldown markers are not shutdown proof. Keep Oracle unchanged until specific cutover approval; require three complete cold-start sessions and explicit arming approval. Retain unresolved upstream/parity findings."
+    "stage": "Bounded Azure lifecycle completion",
+    "next_action": "Finish current recovered-log initial-binding integration, then one integrated review. Close frozen safe-start, CAD software-USD risk, recoverable-state/backup-before-SDK, controller, infrastructure and approved-observation blockers without further speculative ownership audits. Do not waive concrete order/data/currency safety or existing replay gates. Keep Oracle unchanged until approved cutover; retained upstream/parity incidents remain separate."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Azure preparation approved",
-    "next_action": "Backtest/design squash completed at dfaca74. Finish fresh-branch Azure lifecycle/controller integration and Linux fault checks; Bicep builds and separately approved host-encryption preflight passed. Final scoped scanner review, ancillary quote and additive what-if remain pre-provisioning gates, followed by specific creation/cutover/arming approvals. Existing HTTPX test-harness and required-regression-gate backlog remains separate and unresolved."
+    "stage": "Frozen Azure release gates",
+    "next_action": "After the current task's exact-revision handoff and single integrated review, finish B4 controller and B5 secure/cost-reviewed unarmed preparation alongside the finite runtime blockers. Reuse existing targeted tests and final net-release CI; no per-helper audit expansion. Promote only reviewed code through main and retain creation/cutover/arming approvals. Unrelated CI/refactor backlog remains separate."
   },
   {
     "id": "taskboard",
