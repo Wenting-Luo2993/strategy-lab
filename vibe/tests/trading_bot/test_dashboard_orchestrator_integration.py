@@ -161,8 +161,9 @@ def _shutdown_driver(tmp_path, *, actual_ib_owner=False):
         close=AsyncMock(), invalidate_admission=Mock(),
         session_finished=Mock(return_value=False),
     )
-    driver.azure_runtime.begin_close = Mock(
-        side_effect=lambda: driver.azure_runtime.invalidate_admission("stopping"),
+    runtime = driver.azure_runtime
+    runtime.begin_close = Mock(
+        side_effect=lambda: runtime.invalidate_admission("stopping"),
     )
     driver.initialize = AsyncMock(return_value=True)
     driver._warmup_ready = True
@@ -175,6 +176,7 @@ def _shutdown_driver(tmp_path, *, actual_ib_owner=False):
     driver.remote_data_publisher = SimpleNamespace(close=AsyncMock(), stop=AsyncMock())
     if not actual_ib_owner:
         driver._close_exchange_owner = AsyncMock(side_effect=driver.exchange.close)
+        driver._require_azure_stop_owner = Mock()
     return driver
 
 
@@ -238,7 +240,7 @@ async def test_application_shutdown_requires_actual_owning_ib_terminal_boundary(
                 driver.azure_runtime = SimpleNamespace(**vars(driver.azure_runtime))
             transport.finish()
             if failure in {"projection", "runtime_replaced"}:
-                with pytest.raises(RuntimeError, match="final projection failure|owning IB"):
+                with pytest.raises(RuntimeError, match="final projection failure|owning IB|stop ownership"):
                     await closing
             else:
                 await closing
@@ -367,6 +369,185 @@ async def test_failed_exchange_close_is_retained_and_does_not_close_the_final_si
         driver.remote_data_publisher.close.assert_not_awaited()
         driver.remote_data_publisher.stop.assert_not_awaited()
     finally:
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", ["removed", "same_guard_clone"])
+async def test_shutdown_retains_first_runtime_owner_across_pre_broker_join(tmp_path, replacement):
+    driver = _shutdown_driver(tmp_path)
+    original = driver.azure_runtime
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def close_runtime():
+        entered.set()
+        await release.wait()
+
+    original.close.side_effect = close_runtime
+    closing = asyncio.create_task(driver.shutdown())
+    try:
+        await entered.wait()
+        driver.azure_runtime = None if replacement == "removed" else SimpleNamespace(**vars(original))
+        release.set()
+        with pytest.raises(RuntimeError, match="stop ownership"):
+            await closing
+        assert driver._shutdown_owner.runtime is original
+        assert driver._shutdown_task.done() and not driver._shutdown_task.cancelled()
+        with pytest.raises(RuntimeError, match="stop ownership"):
+            await driver.shutdown()
+        original.close.assert_awaited_once()
+        driver.exchange.close.assert_not_awaited()
+        driver.remote_data_publisher.close.assert_not_awaited()
+    finally:
+        release.set()
+        await asyncio.gather(closing, return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [
+    "broker_exchange", "exchange_broker", "guard", "account", "client",
+    "provider", "primary_provider", "provider_lifecycle", "provider_broker",
+    "adoption_removed", "runtime_removed", "runtime_clone", "legacy_replaced",
+])
+async def test_first_stop_preserves_broker_and_provider_owner_before_main_body_barrier(
+    tmp_path, monkeypatch, terminal_broker, changed,
+):
+    from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+    from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
+    from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
+
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    driver.config.broker.ib_account_id, driver.config.broker.ib_client_id = api.account_id, api.client_id
+    driver._shared_ib_broker = driver.azure_runtime._startup_broker = api
+    driver.exchange = InteractiveBrokersExecutionEngine(api)
+    driver.azure_runtime.entry_guard = api.entry_guard = object()
+    provider = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=False)
+    assert await provider.connect()
+    driver.primary_provider = driver.active_provider = provider
+    provider.disconnect = AsyncMock(wraps=provider.disconnect)
+    original_runtime = driver.azure_runtime
+    if changed == "legacy_replaced":
+        driver.azure_runtime = None
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def cycle():
+        entered.set()
+        await release.wait()
+        return True
+
+    driver._trading_cycle = cycle
+    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", AsyncMock(return_value=None))
+    running = asyncio.create_task(driver.run())
+    stopping, foreign = None, None
+    replacement = None
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        stopping = asyncio.create_task(driver.shutdown())
+        await asyncio.sleep(0)
+        assert not driver._run_body_finished.is_set() and not stopping.done()
+        if changed in {"broker_exchange", "exchange_broker", "provider_broker"}:
+            foreign = InteractiveBrokersAPI(
+                account_id=api.account_id, client_id=api.client_id,
+                execution_db_path=str(tmp_path / "foreign.sqlite3"),
+            )
+            foreign.entry_guard = driver.azure_runtime.entry_guard
+            if changed == "broker_exchange":
+                driver._shared_ib_broker = driver.azure_runtime._startup_broker = foreign
+                driver.exchange = InteractiveBrokersExecutionEngine(foreign)
+            elif changed == "exchange_broker":
+                driver.exchange.broker = foreign
+            else:
+                provider.broker = foreign
+        elif changed == "guard":
+            driver.azure_runtime.entry_guard = api.entry_guard = object()
+        elif changed == "account":
+            driver.config.broker.ib_account_id = api.account_id = "DU-OTHER-SYNTHETIC"
+        elif changed == "client":
+            driver.config.broker.ib_client_id = api.client_id = api.client_id + 1
+        elif changed in {"provider", "primary_provider"}:
+            replacement = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=True)
+            replacement.disconnect = AsyncMock(wraps=replacement.disconnect)
+            if changed == "provider":
+                driver.active_provider = replacement
+            else:
+                driver.primary_provider = replacement
+        elif changed == "provider_lifecycle":
+            provider._owns_broker_lifecycle = True
+        elif changed == "adoption_removed":
+            driver.azure_runtime._startup_broker = None
+        elif changed == "legacy_replaced":
+            driver.azure_runtime = original_runtime
+        else:
+            driver.azure_runtime = None if changed == "runtime_removed" else SimpleNamespace(**vars(driver.azure_runtime))
+        release.set()
+        for task in (running, stopping):
+            with pytest.raises(RuntimeError, match="stop ownership"):
+                await asyncio.wait_for(task, 2)
+        provider.disconnect.assert_not_awaited()
+        if replacement is not None:
+            replacement.disconnect.assert_not_awaited()
+        assert not transport.close_started.is_set()
+        driver.remote_data_publisher.close.assert_not_awaited()
+        api.ib.cancelOrder.assert_not_called()
+        api.ib.placeOrder.assert_not_called()
+    finally:
+        release.set()
+        driver._shutdown_event.set()
+        transport.finish()
+        await asyncio.gather(running, *([stopping] if stopping is not None else []), return_exceptions=True)
+        if foreign is not None:
+            foreign.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unsupported", ["owning", "foreign", "non_ib"])
+async def test_azure_shutdown_preflights_all_provider_owners_before_any_disconnect(
+    tmp_path, terminal_broker, unsupported,
+):
+    from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+    from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
+    from vibe.trading_bot.data.providers.types import RESTDataProvider
+    from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
+
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    driver.config.broker.ib_account_id, driver.config.broker.ib_client_id = api.account_id, api.client_id
+    driver._shared_ib_broker = driver.azure_runtime._startup_broker = api
+    driver.exchange = InteractiveBrokersExecutionEngine(api)
+    driver.azure_runtime.entry_guard = api.entry_guard = object()
+    active = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=False)
+    active.disconnect = AsyncMock(wraps=active.disconnect)
+    driver.primary_provider = driver.active_provider = active
+    foreign = None
+    if unsupported == "foreign":
+        foreign = InteractiveBrokersAPI(
+            account_id=api.account_id, client_id=api.client_id,
+            execution_db_path=str(tmp_path / "foreign-provider.sqlite3"),
+        )
+        secondary = InteractiveBrokersDataProvider(foreign, owns_broker_lifecycle=False)
+    elif unsupported == "owning":
+        secondary = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=True)
+    else:
+        secondary = Mock(spec=RESTDataProvider)
+    secondary.disconnect = AsyncMock(wraps=secondary.disconnect)
+    driver.secondary_provider = secondary
+    try:
+        with pytest.raises(RuntimeError, match="borrowed IB provider ownership"):
+            await driver.shutdown()
+        active.disconnect.assert_not_awaited()
+        secondary.disconnect.assert_not_awaited()
+        assert not transport.close_started.is_set()
+        assert driver._azure_broker_closure is None
+        driver.remote_data_publisher.close.assert_not_awaited()
+        api.ib.cancelOrder.assert_not_called()
+        api.ib.placeOrder.assert_not_called()
+    finally:
+        transport.finish()
+        if foreign is not None:
+            foreign.execution_store.close()
         _close_driver_stores(driver)
 
 
@@ -557,7 +738,8 @@ async def test_application_shutdown_runs_actual_publisher_close_after_final_proj
     async def exchange_close():
         driver._ingest_durable_ib_execution(_synthetic_ib_execution())
         if interruption == "timeout":
-            await asyncio.sleep(0.05)
+            # Outlive the first caller's already-captured one-second wait.
+            driver.config.shutdown_timeout_seconds = 5
         await publisher.start()
         await started.wait()
 

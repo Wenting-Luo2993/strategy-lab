@@ -386,6 +386,14 @@ process exit. Controller, complete snapshot/Gateway classification, final publis
 and safe-stop receipts are still unfinished.
 Application `run()` owns its main body and one shielded cleanup worker.
 `request_shutdown()` synchronously fences Azure admission/reader registration;
+the first request freezes Azure-versus-legacy classification and the original
+runtime, broker, exchange, guard, adopted broker, account/client and
+primary/active/secondary provider identities. Azure cleanup rechecks this
+binding across the main-body barrier and subsequent joins. Removed/replaced
+owners or changed provider lifecycle authority require reconciliation, not
+legacy cleanup or a new stop owner. Before any provider disconnect, all retained
+Azure providers must borrow the original execution broker; an owning, foreign
+or unsupported provider is rejected before it can generically disconnect IB.
 `shutdown()` joins the body, retained runtime work, the current REST poll,
 local order-manager producers and the gracefully stopped API server before
 provider/exchange closure. The publisher remains open for final projections

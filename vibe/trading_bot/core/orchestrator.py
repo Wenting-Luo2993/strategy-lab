@@ -5,10 +5,11 @@ import logging
 import math
 import time
 import uuid
+from dataclasses import dataclass
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional, List, Dict, Any
+from typing import TYPE_CHECKING, Optional, List, Dict, Any
 
 from vibe.trading_bot.config.settings import AppSettings, get_settings
 from vibe.trading_bot.core.market_schedulers import create_scheduler, BaseMarketScheduler
@@ -21,6 +22,7 @@ from vibe.trading_bot.data.aggregator import BarAggregator
 from vibe.trading_bot.data.providers.yahoo import YahooDataProvider
 from vibe.trading_bot.data.providers.finnhub import FinnhubWebSocketClient
 from vibe.trading_bot.data.providers.factory import DataProviderFactory
+from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
 from vibe.trading_bot.data.providers.types import RealtimeDataProvider, WebSocketDataProvider, RESTDataProvider
 from vibe.trading_bot.storage.trade_store import TradeStore
 from vibe.trading_bot.storage.ib_execution_store import execution_order_identity
@@ -66,6 +68,28 @@ from vibe.trading_bot.notifications.payloads import (
     TradeClosedPayload,
     SystemStatusPayload,
 )
+
+if TYPE_CHECKING:
+    from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
+
+@dataclass(frozen=True, repr=False)
+class _ProviderStopOwner:
+    provider: Optional[RealtimeDataProvider]
+    broker: Optional[InteractiveBrokersAPI]
+    owns_broker_lifecycle: Optional[bool]
+
+
+@dataclass(frozen=True, repr=False)
+class _ApplicationStopOwner:
+    runtime: Optional["AzureSessionRuntime"]
+    broker: Optional[InteractiveBrokersAPI]
+    exchange: object
+    guard: Optional[object]
+    adopted_broker: Optional[object]
+    account_id: Optional[str]
+    client_id: int
+    providers: tuple[_ProviderStopOwner, ...]
 
 
 def _iso_datetime(value: datetime | str) -> str:
@@ -247,6 +271,7 @@ class TradingOrchestrator:
         self._run_body_finished = asyncio.Event()
         self._run_body_finished.set()
         self._shutdown_task: Optional[asyncio.Task] = None
+        self._shutdown_owner: Optional[_ApplicationStopOwner] = None
         self._azure_broker_closure: Optional[BrokerClosureEvidence] = None
 
         # Health API server task
@@ -4791,9 +4816,79 @@ class TradingOrchestrator:
         """Fence admission synchronously; joining must happen outside the run body."""
         self._shutdown_event.set()
         self._running = False
-        if self.azure_runtime is not None:
+        if self._shutdown_owner is None:
+            self._shutdown_owner = _ApplicationStopOwner(
+                self.azure_runtime, self._shared_ib_broker, self.exchange,
+                getattr(self.azure_runtime, "entry_guard", None),
+                getattr(self.azure_runtime, "_startup_broker", None),
+                self.config.broker.ib_account_id, self.config.broker.ib_client_id,
+                tuple(
+                    _ProviderStopOwner(
+                        provider,
+                        provider.broker if isinstance(provider, InteractiveBrokersDataProvider) else None,
+                        provider.owns_broker_lifecycle if isinstance(provider, InteractiveBrokersDataProvider) else None,
+                    )
+                    for provider in (self.primary_provider, self.active_provider, self.secondary_provider)
+                ),
+            )
+        if self._shutdown_owner.runtime is not None:
             set_readiness_blocker("azure_admission", "Azure runtime is terminally stopping")
-            self.azure_runtime.begin_close()
+            self._shutdown_owner.runtime.begin_close()
+        if self.azure_runtime is not self._shutdown_owner.runtime:
+            set_readiness_blocker("azure_admission", "Application stop runtime ownership changed")
+            if self.azure_runtime is not None:
+                self.azure_runtime.begin_close()
+        self._require_shutdown_owner()
+
+    def _require_shutdown_owner(self) -> None:
+        owner = self._shutdown_owner
+        if owner is None or self.azure_runtime is not owner.runtime:
+            raise RuntimeError("Application stop ownership changed; reconciliation is required")
+        if owner.runtime is None:
+            return
+        if (
+            self._shared_ib_broker is not owner.broker or self.exchange is not owner.exchange
+            or getattr(self.azure_runtime, "entry_guard", None) is not owner.guard
+            or getattr(self.azure_runtime, "_startup_broker", None) is not owner.adopted_broker
+            or self.config.broker.ib_account_id != owner.account_id
+            or self.config.broker.ib_client_id != owner.client_id
+            or (owner.broker is not None and (
+                owner.broker.account_id != owner.account_id or owner.broker.client_id != owner.client_id
+                or owner.broker.entry_guard is not owner.guard
+                or (isinstance(owner.exchange, InteractiveBrokersExecutionEngine)
+                    and owner.exchange.broker is not owner.broker)
+            ))
+        ):
+            raise RuntimeError("Application stop ownership changed; reconciliation is required")
+        for binding, provider in zip(
+            owner.providers, (self.primary_provider, self.active_provider, self.secondary_provider), strict=True,
+        ):
+            if provider is not binding.provider or (
+                isinstance(provider, InteractiveBrokersDataProvider) and (
+                    provider.broker is not binding.broker
+                    or provider.owns_broker_lifecycle is not binding.owns_broker_lifecycle
+                )
+            ):
+                raise RuntimeError("Application stop ownership changed; reconciliation is required")
+
+    def _require_azure_stop_owner(self) -> None:
+        self._require_shutdown_owner()
+        owner = self._shutdown_owner
+        if owner is None or owner.runtime is None:
+            raise RuntimeError("Azure terminal closure requires its original stop owner")
+        if (
+            not isinstance(owner.broker, InteractiveBrokersAPI)
+            or not isinstance(owner.exchange, InteractiveBrokersExecutionEngine)
+            or owner.exchange.broker is not owner.broker or owner.guard is None
+            or (owner.adopted_broker is not None and owner.adopted_broker is not owner.broker)
+        ):
+            raise RuntimeError("Azure terminal closure requires the actual owning IB exchange")
+        for binding in owner.providers:
+            if binding.provider is not None and (
+                not isinstance(binding.provider, InteractiveBrokersDataProvider)
+                or binding.broker is not owner.broker or binding.owns_broker_lifecycle is not False
+            ):
+                raise RuntimeError("Azure stop requires reviewed borrowed IB provider ownership")
 
     @staticmethod
     def _shutdown_done(task: asyncio.Task) -> None:
@@ -4822,13 +4917,20 @@ class TradingOrchestrator:
 
     async def _shutdown_application(self) -> None:
         await self._run_body_finished.wait()
+        self._require_shutdown_owner()
+        owner = self._shutdown_owner
+        assert owner is not None
+        runtime = owner.runtime
         self.logger.info("Joining application cleanup...")
-        if self.azure_runtime is not None:
-            await self.azure_runtime.close()
+        if runtime is not None:
+            await runtime.close()
+        self._require_shutdown_owner()
         if self._polling_task is not None:
             await asyncio.shield(self._polling_task)
+        self._require_shutdown_owner()
         if self.trade_executor is not None:
             await self.trade_executor.order_manager.stop_local_producers()
+        self._require_shutdown_owner()
         set_health_state(is_alive=False, websocket_connected=False)
         if self._health_server_task is not None:
             try:
@@ -4837,58 +4939,52 @@ class TradingOrchestrator:
                 if asyncio.current_task().cancelling() or not self._health_server_task.cancelled():
                     raise
                 raise RuntimeError("Health server was cancelled; request producers did not join") from None
-        if self.active_provider is not None:
-            await self.active_provider.disconnect()
-        if self.secondary_provider is not None and self.secondary_provider is not self.active_provider:
-            await self.secondary_provider.disconnect()
+        self._require_shutdown_owner()
+        if runtime is not None:
+            self._require_azure_stop_owner()
+            _, active, secondary = (binding.provider for binding in owner.providers)
+        else:
+            active, secondary = self.active_provider, self.secondary_provider
+        for provider in (active, secondary if secondary is not active else None):
+            if provider is not None:
+                self._require_shutdown_owner()
+                await provider.disconnect()
+                self._require_shutdown_owner()
         await self._close_exchange_owner()
+        self._require_shutdown_owner()
         if self.remote_data_publisher is not None:
             await self.remote_data_publisher.close(
                 timeout_seconds=self.config.shutdown_timeout_seconds,
             )
+        self._require_shutdown_owner()
         if self.trade_store is not None:
             self.trade_store.close()
         self.logger.info(
             "Application cleanup joined; safe-stop evidence remains incomplete"
-            if self.azure_runtime is not None else "Graceful shutdown complete"
+            if runtime is not None else "Graceful shutdown complete"
         )
 
     async def _close_exchange_owner(self) -> None:
-        runtime = self.azure_runtime
-        if runtime is None:
+        self._require_shutdown_owner()
+        owner = self._shutdown_owner
+        assert owner is not None
+        if owner.runtime is None:
             await self.exchange.close()
             return
-        broker, exchange = self._shared_ib_broker, self.exchange
-        if not isinstance(broker, InteractiveBrokersAPI) or not isinstance(
-            exchange, InteractiveBrokersExecutionEngine,
-        ):
+        self._require_azure_stop_owner()
+        broker = owner.broker
+        if not isinstance(broker, InteractiveBrokersAPI):
             raise RuntimeError("Azure terminal closure requires the actual owning IB exchange")
-        guard = runtime.entry_guard
-
-        def require_owner() -> None:
-            adopted = getattr(runtime, "_startup_broker", None)
-            if (
-                self.azure_runtime is not runtime
-                or self._shared_ib_broker is not broker or self.exchange is not exchange
-                or (adopted is not None and adopted is not broker)
-                or exchange.broker is not broker or guard is None
-                or broker.entry_guard is not guard or self.azure_runtime.entry_guard is not guard
-                or broker.account_id != self.config.broker.ib_account_id
-                or broker.client_id != self.config.broker.ib_client_id
-            ):
-                raise RuntimeError("Azure terminal closure lost its owning IB identity")
-
-        require_owner()
         observation = await broker.get_fresh_shutdown_observation()
-        require_owner()
+        self._require_azure_stop_owner()
         broker.assert_observation_generation_current(observation)
         evidence = await broker.close_owner(observation)
-        require_owner()
+        self._require_azure_stop_owner()
         broker.assert_closure_current(evidence)
         self._recover_durable_execution_projections(strict=True)
         if self._execution_projection_failures:
             raise RuntimeError("Final durable execution projections require reconciliation")
-        require_owner()
+        self._require_azure_stop_owner()
         broker.assert_closure_current(evidence)
         self._azure_broker_closure = evidence
 

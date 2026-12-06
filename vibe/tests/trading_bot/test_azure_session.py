@@ -652,9 +652,15 @@ async def test_application_shutdown_request_immediately_blocks_actual_runtime_re
 ):
     from vibe.trading_bot.brokers.base import BrokerOrder
     from vibe.trading_bot.core.orchestrator import TradingOrchestrator
+    from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
 
     runtime, now = runtime_for(fixture, monkeypatch)
     driver = TradingOrchestrator(config=settings_for(tmp_path), testing_mode=True)
+    unused_broker = driver._shared_ib_broker
+    driver._shared_ib_broker = fixture.broker
+    driver.exchange = InteractiveBrokersExecutionEngine(fixture.broker)
+    driver.config.broker.ib_account_id = fixture.broker.account_id
+    driver.config.broker.ib_client_id = fixture.broker.client_id
     driver.azure_runtime = runtime
     try:
         await runtime.admit(fixture.broker, fixture.risk, ready_warmup(now))
@@ -681,8 +687,8 @@ async def test_application_shutdown_request_immediately_blocks_actual_runtime_re
         ):
             if store is not None:
                 store.close()
-        if driver._shared_ib_broker is not None:
-            driver._shared_ib_broker.execution_store.close()
+        if unused_broker is not None:
+            unused_broker.execution_store.close()
 
 
 @pytest.mark.asyncio

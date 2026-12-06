@@ -13,6 +13,7 @@ on:
       - ".github/workflows/deploy-guardrails.yml"
       - "vibe/trading_bot/core/**"
       - "vibe/trading_bot/brokers/interactive_brokers.py"
+      - "vibe/trading_bot/data/providers/interactive_brokers.py"
       - "vibe/trading_bot/execution/order_manager.py"
       - "vibe/trading_bot/publishing/**"
       - "vibe/trading_bot/storage/dashboard_store.py"
@@ -36,6 +37,8 @@ on:
       - "vibe/tests/trading_bot/test_storage.py"
       - "vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py"
       - "vibe/tests/trading_bot/test_interactive_brokers_api.py"
+      - "vibe/tests/trading_bot/test_ib_exchange.py"
+      - "vibe/tests/trading_bot/test_ib_shared_client.py"
   pull_request:
     paths:
       - "deploy/ibkr-docker/**"
@@ -46,6 +49,7 @@ on:
       - ".github/workflows/deploy-guardrails.yml"
       - "vibe/trading_bot/core/**"
       - "vibe/trading_bot/brokers/interactive_brokers.py"
+      - "vibe/trading_bot/data/providers/interactive_brokers.py"
       - "vibe/trading_bot/execution/order_manager.py"
       - "vibe/trading_bot/publishing/**"
       - "vibe/trading_bot/storage/dashboard_store.py"
@@ -69,6 +73,8 @@ on:
       - "vibe/tests/trading_bot/test_storage.py"
       - "vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py"
       - "vibe/tests/trading_bot/test_interactive_brokers_api.py"
+      - "vibe/tests/trading_bot/test_ib_exchange.py"
+      - "vibe/tests/trading_bot/test_ib_shared_client.py"
   workflow_dispatch:
 
 permissions:

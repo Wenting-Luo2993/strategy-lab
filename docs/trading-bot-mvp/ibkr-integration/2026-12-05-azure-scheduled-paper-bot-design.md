@@ -1728,6 +1728,45 @@ or rebind the stop owner. Binding the first stop's runtime across those awaits
 is a separate pending ownership correction, not covered by the helper's
 already-tested in-closure runtime replacement check.
 
+The subsequent first-stop correction retains an immutable named application
+owner before the main-body barrier: Azure-versus-legacy classification,
+runtime, broker, exchange, guard, original adoption, expected account/client,
+and primary/active/secondary provider identities and IB lifecycle authority.
+The retained runtime is synchronously fenced even when current ownership has
+changed. Every relevant join rechecks the original binding; removal, matching
+clone replacement, coordinated broker/config/guard substitution and changed
+provider authority cannot select legacy cleanup or rebind the terminal helper.
+All Azure providers are preflighted before **any** provider disconnect: only
+borrowers of the original execution broker are supported. An owning IB provider
+could otherwise invoke generic broker disconnect before terminal proof; owning,
+foreign and non-IB providers now fail explicitly instead. Ordinary non-Azure
+generic cleanup remains supported under its frozen legacy classification.
+
+Six initial actual application/installed-SDK/provider barrier cases failed
+before this correction. The final coverage adds thirteen main-body substitution
+cases, three all-provider preflight cases and two retained-runtime reader-join
+cases. It exercises the actual application body/cleanup and borrowed/owning IB
+data providers with the installed SDK's in-memory transport, without a broker
+login, socket or venue order action. These component tests still use synthetic
+runtime/adoption fixtures. The separate actual-runtime/IB/EntryGuard stop-fence
+regression now consistently wires the application's exchange to the same
+admitted broker; its previous fixture had a second unrelated broker.
+The actual publisher timeout fixture also removes a fragile 50-ms timing gap:
+its first caller captures a one-second wait before a synthetic phase supplies
+a five-second publisher wait. This changes no production wait policy.
+Affected Windows checks passed 310, with 50 explicit native-only skips and
+296 warnings. Final combined native runtime checks passed 723/no skips
+(554 warnings plus the existing fixture-scope deprecation), with explicit
+native pytest exit 0. An earlier invocation printed the same passing count but
+returned PowerShell wrapper exit 1 while exposing native warning stderr;
+the repeated invocation merged streams inside WSL without suppressing warnings
+and explicitly preserved the native exit code. Exact-revision CI remains
+pending; this correction is not yet reviewed acceptance of the complete lifecycle.
+All-writer/source coverage, final strict publication drain, consistent private
+backup, stop/failure-management policy and Gateway/receipt/controller work
+remain unfinished. No main promotion, resource/private/source/broker/host action,
+valuation/replay waiver or arming approval is implied.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -1776,7 +1815,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; detailed versioned evidence is preserved in canonical history. Cold-start rejection, reconnect revocation and management-only recovery preserve E0/journal/fence and protection without cancellation/rebasing/readmission. Typed-source correction passed exact run47647468104 at801ad2e:261deployment/627runtime. Application main-body/REST/local-manager/API/CLI ownership passed exact run47649611679 ata944044:261deployment/695runtime, no skips, full build-only image/shell/Compose; affected Windows288. Local WSL deployment attempt remains recorded as non-green; exact configured CI passed. Embedded API preserves CLI signals and joins active requests; failures/timeouts retain worker/sink ownership, not safe-stop proof. Legacy publication/metric identities remain unverified and unchanged; successors/failure history are not delivery. Main-file/initial sidecar authority and calling-thread close are not WAL/SHM consistency or all-writer proof. Complete source/journal export/historical-unknown coverage, owning broker terminal/final publisher integration, private snapshots/Gateway classification, ordered stop/receipt and launcher/controller remain unfinished. CAD observed-total admission/loss flattening is uncommissioned; mixed-currency replay is unaccepted/unwaived. No main promotion, resources, private/source/broker/host action or arming; preparation/health/drains never authorize shutdown.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash remains untouched; detailed versioned evidence is preserved in canonical history. Cold-start rejection, reconnect revocation and management-only recovery preserve E0/journal/fence and protection without cancellation/rebasing/readmission. Typed-source correction passed exact run47647468104 at801ad2e:261deployment/627runtime. Partial application/CLI/API ownership and real publisher call passed exact run47650824401 ate074a65:261deployment/699runtime, no skips/full build-only image; independently scoped acceptance excludes all-writer/delivery/receipt proof. Owning IB terminal/final execution projection linkage passed exact run47652120809 at078fcb23:261deployment/705runtime, no skips/full build-only image, but acceptance remains pending first-stop ownership correction. That correction now freezes runtime/broker/exchange/guard/account/client/providers before the main-body barrier and rejects changed or unsupported owning/foreign providers before any generic disconnect; Windows310passed/50native-only skips, final exact-revision CI pending. Legacy publication identities remain unverified; pending final projections and publisher joining are not delivery. Local WSL deployment failures remain recorded, not masked. All-writer/source completeness, strict final publication drain, consistent WAL/SHM/private backup, nonflat/failure-management policy, Gateway/ordered receipt and launcher/controller remain unfinished. CAD admission/loss flattening remains uncommissioned; full mixed-currency replay unaccepted/unwaived. No main promotion, resources, private/source/broker/host action or arming.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
