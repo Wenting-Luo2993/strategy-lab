@@ -1967,7 +1967,15 @@ read-only readback. Actual SDK/application coverage retains these unknown
 tables as unsupported/unverified, not publishable. Initial affected Windows
 checks passed 180 with eight native-only skips; corresponding native checks
 passed 188/no skips, explicit exit 0. Exact committed CI and independent
-correction review remain pending. This does not establish complete external
+correction review remained pending at that local checkpoint. Exact correction
+`5f5c22f7bdcb53205ab619f3ce474e8e1c5b2497` subsequently passed
+[run 47665395158](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47665395158):
+261 deployment/858 runtime, no skips (one/29 warnings), shell syntax,
+ShellCheck, dummy-secret Compose and the full build-only runtime image.
+The offline image ID was
+`sha256:a07fb7ba7f9dbc43d3aa2331a2f337513dff01e10458ce711e389ba62035c92d`,
+not a deployed registry manifest; no trading container was started.
+Independent correction review remains pending. This does not establish complete external
 writer/source closure, publication/replay, consistent backup, stop receipts
 or any operational acceptance.
 
