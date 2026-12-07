@@ -432,7 +432,24 @@ exception class; corrected the test, not the accepted shared helper. The
 actual SDK URL test also corrected its synthetic snapshot to the service's
 seven-digit UTC-Z format already required by the tool, not a local `+00:00`
 datetime string interpreted as a query-space.
-One final exact-source CI remains required before the bounded handoff.
+Source `dbc12f6e0443ca57ecede85a3a73c161e71f1e2f` is committed/pushed.
+Its sole exact-source
+[CI47928132856](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47928132856)
+completed/success on that full SHA; all3jobs/every27steps and relevant actual
+execution logs were personally inspected. Python3.11 guardrails pass438
+(including the45 new publication controls), with the4 existing explicit
+Linux3.12 package-only skips/1warning. The actual Ubuntu24.04/Python3.12 package
+job executes those same4 cases/allpass/no skips/1warning, plus full hash install,
+pipcheck, strict isolated artifact import, actual ZIP content and candidate
+refusal. Existing runtime1304passes/no skips/34warnings; this is the one
+required net-source CI, not an old-CI rerun or new B3/B4 audit.
+Build-only image:
+`sha256:4cc1492ab78ac500c0ff085dcffeeb6e16179c1e35c2de25405a939d1cc5435d`.
+No image, service, timer, root installer, real OAuth/SAS or cloud job was started.
+Full metadata/logs are retained in session
+`b5-publication-release-ci-metadata.json` and `b5-publication-release-ci.log`.
+Taskboard validates/regenerates5projects/51tasks/18documents. The final evidence
+commit changes canonical/project records only; tested source remains exact.
 These synthetic service responses are not real cloud, minimum-scope IAM,
 RP/history/log privacy or activation evidence. Security15raw, FC1 quota/provider,
 genuine key/recipient/additive what-if,23-session50.28 cost, host/MI/independent
@@ -4099,7 +4116,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"One integrated B5 review of originala6537c4/b8970db selected ONLY Functions artifact pin/ambient SDK masking. Corrected source38e100ef8feaede15468d562f57e198cd47591db/finalab2b163 accepted; exact47922852254 success393guardrails/4native-only skips/4pass in actual native package job/strict-I-S artifact imports/ZIP/hash install/pipcheck/candidate refusal/runtime1304/build-only777ed1... remains valid. Coordinator independently inspected exact CI and ran14nativeFunctions/no skips; original47751988465 and B3/B4 acceptance retained. User subsequently selected scoped operator SAS DESIGN/OFFLINE PREPARATION ONLY: one reviewed package/snapshot, HTTPS/read-only/nonrenewing<=15minutes, private/shared-key-disabled storage, ingress disabled, original destination MI and runtime/VM/RG roles unchanged. Workstation-only default offline plan and explicit TTY-gated future publication/read-only exact-ID reconciliation prepared;45changed-scope offline cases pass, one committed handoff/exact-source CI pending. No real token, secret inspection, upload/publication/IAM/job/private/source/start/arming action. ActualCheckov source67/9/6/raw63/15/0/nullseverity/Phase6 unpassed; conditional22-session49.08/23-session50.28USD and growth uncertainty unchanged. FC1quota-provider, genuine key/recipient/what-if, exact operator permission/ARM history-log privacy/activation/MI-host-independent alerts/CAD and all B1-B6 commissioning/operational approvals remain gates, not new audit campaigns.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"review","milestone":"Infrastructure readiness","note":"Corrected B5source38e100e/finalab2b163 accepted; exact47922852254/393guardrail+4native-package+1304runtime, independent14nativeFunctions and original47751988465/B3/B4 acceptance retained, not reopened. User selected scoped operator SAS DESIGN/OFFLINE PREPARATION ONLY: one reviewed package/snapshot, HTTPS/read-only/nonrenewing<=15minutes, private/shared-key-disabled storage, ingress disabled, original destination MI/runtime/VM/RG roles unchanged. Workstation-only preparation source dbc12f6e0443ca57ecede85a3a73c161e71f1e2f committed/pushed; exact47928132856 success/fullSHA/all3jobs/27steps inspected.438guardrails includes45new controls;4existing explicit native-only skips execute/allpass in native package job; actual hashinstall/pipcheck/strictimport/ZIP/candidate controls and1304runtime pass; build-only4cc1492... never started. Local45WindowsPython3.12/Blob12.30.3 cases remain distinct from Linux3.11CI. Nonrenewing source/signing and truthful exact-ID activation/late read-only reconciliation/redaction tested only with synthetic keys/services. Stop at this one integrated handoff, no new audit. No real token/private value/upload/publication/IAM/job/source/start/arming action. Security source67/9/6/raw63/15/0/nullseverity/Phase6 unpassed; conditional22session49.08/23session50.28USD and growth uncertainty unchanged. FC1quota-provider, real key/recipient/what-if, exact operator permission/ARM-history-log privacy/activation/MI-host-independent alerts/CAD and all B1-B6 commissioning/operational gates remain open.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
