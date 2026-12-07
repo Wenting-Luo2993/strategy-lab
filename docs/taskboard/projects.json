@@ -3,15 +3,15 @@
     "id": "orb-research",
     "title": "ORB strategy research",
     "goal": "Determine whether a precisely defined ORB rule can deliver credible positive net returns with less drawdown, limited overnight exposure and returns that complement buy-and-hold; preserve what each experiment teaches us.",
-    "stage": "Exploration evidence review",
-    "next_action": "Resume from the November 15 handoff: review the recommended two-arm matched stack design, supported by payoff diagnostics, while paper-fill evidence accumulates. These are documented backlog proposals, not authorized runs. Close row 13 without retuning/enabling its gates; freeze any new protocol and keep confirmation/final holdout locked."
+    "stage": "Deferred during Azure launch",
+    "next_action": "No research/dashboard implementation, experiment reruns or runner optimization is active in the Azure launch plan. Preserve the November 15 handoff, recommended two-arm matched stack and payoff diagnostics as backlog, not authorization. Resume only on user direction; keep confirmation/final holdout locked and do not retune/enable row 13 gates."
   },
   {
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "B3 source28325a2 and B4 sourceb1f6a80 are accepted offline after their single integrated reviews, not deployed. Finish B5 offline security/packaging/cost/preflight readiness and remaining B1-B6 commissioning. Preserve five-symbol rules/risk/history, exact recovery adoption and CAD software-USD freshness/full replay. Main/creation/private import/cutover/start/arming retain approvals; three complete cold-start sessions precede unattended arming."
+    "next_action": "B3/B4/correctedB5 code accepted offline, not deployed. Finish the one bounded private-publication preparation and remaining security/quota/budget/real-input what-if gates; then separately approve unarmed commissioning and exclusive cutover. Preserve five-symbol rules/risk/history and CAD software-USD freshness/full replay. Azure complete sessions 0/3; explicit arming follows observed acceptance. Research/dashboard work is deferred, not a launch dependency."
   },
   {
     "id": "live-reliability",

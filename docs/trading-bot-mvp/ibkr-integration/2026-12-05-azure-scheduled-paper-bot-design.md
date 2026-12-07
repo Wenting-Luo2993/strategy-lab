@@ -3,6 +3,35 @@
 -->
 # Scheduled Azure paper-trading design
 
+## Current execution plan (2026-12-07)
+
+The user requested an execution-focused plan rather than an accumulated
+research queue. Research/dashboard expansion, experiment reruns and runner
+optimization are **deferred**, not complete and not Azure launch prerequisites.
+The old PC/laptop cutover is historical; Azure is the only selected destination.
+
+| Order | Work | Current state and exit |
+| --- | --- | --- |
+| 1 | Finish the approved private-publication preparation | The existing implementer is active on the bounded operator-only SAS procedure/tool/tests/docs. No real token or publication is authorized. |
+| 2 | Accept that committed change once | Pending its one handoff; review the changed behavior and exact CI if code changes, not accepted B3/B4/B5 again. |
+| 3 | Close the finite offline release gates | Existing 15 raw scanner findings, FC1 quota/provider requirement, real public key/alert recipient for additive what-if, and honest budget decision. |
+| 4 | Obtain approval and commission an unarmed Azure destination | Not begun. Reviewed-main promotion, resource/IAM actions and private operations retain specific approval gates. Verify host, exact MI/package endpoints, restore and independent delivered alerts before relying on them. |
+| 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
+| 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
+
+B3, B4 and corrected B5 code are **accepted offline**, not three passed
+operational launch buckets. The publication policy question is decided; its
+offline preparation and actual activation remain separate. The conditional
+estimate is $49.08 for 22 eight-hour sessions and $50.28 for 23, with archive/
+allocated-hour uncertainty still unresolved against the selected $50 envelope.
+An overall completion percentage would conflate code, approvals and unobserved
+operation; report these concrete milestones instead.
+
+This update adds no implementation scope, research run, audit campaign or live
+authorization. Preserve the existing task IDs, accepted evidence and B1-B6
+exit criteria below. Necessary mixed-currency replay is an existing engineering
+acceptance gate, not permission for new strategy research or data acquisition.
+
 ## Frozen launch blockers (2026-12-06)
 
 **User-directed scope freeze, version 1.1:** work only on the six blockers
