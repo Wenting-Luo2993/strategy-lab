@@ -11,7 +11,7 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "B3/B4/correctedB5 and bounded publication-preparation code accepted offline, not deployed. Close existing security/quota/budget/real-input what-if gates; then separately approve unarmed commissioning and exclusive cutover. Preserve five-symbol rules/risk/history and CAD software-USD freshness/full replay. Azure complete sessions 0/3; explicit arming follows observed acceptance. Research/dashboard work is deferred, not a launch dependency."
+    "next_action": "B3/B4/correctedB5/publication accepted offline; resource access documented. Genuineinputs validated and actual additive whatif succeeded39Create/0Modify/0Delete/0outside dedicatedRG; storage2/vaultnames currentlyavailable. No resources created. Close actualFC1quota/finalscopedsecurity/completeunder50USDforecast gates, then separately approve unarmed commissioning/exclusive cutover. Preserve five-symbol rules/risk/history and CAD freshness/fullreplay. Azure sessions0/3; arming separate; research deferred."
   },
   {
     "id": "live-reliability",
@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "User accepted explained authenticated-public storage and required access documentation for every Azure resource. Canonical register now maps accepted83f9462 resources, exact runtime grants/scopes, network controls and separately gated operator workflows, including Owner delegation/root trust. No IaC/IAM change. Read-only generic Webquota NoLimit does NOT establish FC1memorycapacity. Next genuine publickey/recipient/additivepreview, actualquota, five name/platform dispositions and complete under50USD forecast; conditional required Appregistration only. No new audit, resource approval or main/token/publication/job/private/cutover/start/arming; actual MI/restore/alerts/CAD remain commissioning gates."
+    "next_action": "Accessregister complete; genuineoperatorinputs validated and exact83f Azurewhatifsl-paper-preflight-20261207t234705z succeeded39Create/0Modify/0Delete/0outside dedicatedRG/noothertypes. Storage2/vaultnamesavailablepointintime, groupexistsfalse/AppNotRegistered; no cloud mutation. ActualFC1capacity (not genericNoLimit), finalscopedsecurity and completeunder50USDforecast remain; conditional requiredAppregistration only. No new audit or source/IAM change, resource/main/publication/job/private/cutover/start/arming approval; actual MI/restore/alerts/CAD commissioning staysgated."
   },
   {
     "id": "taskboard",

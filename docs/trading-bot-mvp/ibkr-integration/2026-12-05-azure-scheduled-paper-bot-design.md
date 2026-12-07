@@ -14,7 +14,7 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | --- | --- | --- |
 | 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
-| 3 | Close the finite offline release gates | User accepted the ten scoped design risks and explained storage model, retained the $50 forecast ceiling and conditionally approved required Microsoft.App registration. Resource-by-resource access register now documented. Five name/platform-control dispositions, actual FC1 capacity, genuine inputs/additive what-if and a complete under-ceiling forecast remain. No new audit or blanket creation approval. |
+| 3 | Close the finite offline release gates | User accepted the ten scoped design risks and explained storage model, retained the $50 forecast ceiling and conditionally approved required Microsoft.App registration. Access register, genuine-input checks and actual additive what-if complete: 39 planned creates, no existing modifications/deletions or out-of-group changes. Storage/vault names currently available. Actual FC1 capacity, final scoped security dispositions and a complete under-ceiling forecast remain; live controls stay commissioning-gated. No blanket creation approval. |
 | 4 | Obtain approval and commission an unarmed Azure destination | Not begun. Reviewed-main promotion, resource/IAM actions and private operations retain specific approval gates. Verify host, exact MI/package endpoints, restore and independent delivered alerts before relying on them. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
@@ -599,10 +599,55 @@ proof. That gate remains explicit; no repeated generic check or resource
 creation is a substitute for an actual Flex quota observation.
 Public built-in-role metadata separately confirmed the Owner delegation action
 documented above; no role assignments, secrets or private account state were read.
-Next prepare the existing genuine-input/additive-preview workflow with the
-operator's public key and alert recipient, not the committed synthetic example.
+The next step at that observation was the existing genuine-input/additive-
+preview workflow, completed below rather than with the synthetic example.
 Actual provider registration stays conditional; all creation and live-operation
 approvals, final security dispositions and the complete under-$50 forecast remain.
+
+#### Genuine-input validation and actual additive preview (2026-12-07)
+
+The operator completed local entry of a dedicated Azure public key and the
+alert/budget recipient. Private-key/passphrase contents were never opened by
+the agent; recipient/parameter contents were not displayed or committed.
+The parameter JSON and full cloud response stay in the operator's local input
+directory, outside Git and session Library artifacts. SSH/operator-IP ingress
+remains denied and the heartbeat query alert remains omitted.
+
+The **exact committed `83f9462` validator passed** on these genuine inputs.
+The accepted subscription template compiled without a source diagnostic.
+Its compiled SHA-256 is
+`1bc9d2732d1c2da97f6ca0c7938215c096386914f7d0e94ca6accd4c151fec4e`.
+The actual Azure **read-only** subscription what-if
+`sl-paper-preflight-20261207t234705z` returned exit 0 / `Succeeded`:
+
+| Observed preview result | Count |
+| --- | --- |
+| Planned creates, including resource/role objects | 39 |
+| Existing-resource modifications or deletions | 0 |
+| Changes outside `rg-strategylab-paper-eus` | 0 |
+| Other change types, including ignored/unsupported changes | 0 |
+
+Every returned resource ID and change type was checked, not just the headline
+status. Full private-response SHA-256:
+`19435ba880765105903a98437389dfc822e725676d7ea7452109dfea45d59fcc`.
+Read-only global-name probes returned available for both computed storage
+names and the Key Vault name. This completes those name-availability
+prerequisites at the observation time, **not a name reservation**, scanner
+rerun or security/Phase-6 pass.
+
+A subsequent read confirmed the dedicated resource group **does not exist**;
+Microsoft.App remains **NotRegistered**. The other selected provider
+registrations, including `microsoft.insights`, are registered. No provider,
+resource or role was created, and no package, private import, broker login,
+host start, main promotion or arming operation occurred.
+
+Successful what-if does **not** prove FC1 regional-memory capacity or allocation,
+future managed-identity endpoint authorization, package activation, restored
+history, diagnostic/independent-email delivery or CAD/replay acceptance.
+The existing final scoped security dispositions and honest complete forecast
+under $50 remain release gates. Resource creation and each later operational
+action still require their specific approvals; do not keep treating genuine
+inputs/additive preview as missing or reopen accepted code reviews.
 
 ### Review and stopping rule
 
@@ -1210,7 +1255,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"B3/B4/correctedB5/publicationdbc12f6e accepted OFFLINE, prior exactCI/independent evidence retained; no new code audit. Packet83f9462 delivered. User accepted10scopeddesignrisks, retained50USDforecast and conditionally approved required/stillunregisteredMicrosoft.App registration plusactualFC1capacityconfirmation. Other5name/platformcontrol dispositions, actualcapacity, genuinepublickey/recipient/additivewhatif and complete forecast/growth remain; no scanner/security pass. FreshreadWebRegistered/AppNotRegistered; docs prove VNet and portalCLI requirement, not necessity for selected noVNetARM, so no registration performed. Storagefollowup is clarification, notVM-onlynetwork/IAMredesign. Actual minimumoperatorrights/privacy/activation/hostMI/restore/independentalerts/CAD remain commissioning gates. No realtoken/resource/upload/publication/job/main/private/source/broker/host/start/arming approval.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"B3/B4/correctedB5/publicationdbc12f6e accepted OFFLINE; prior exactCI/independent evidence retained, no new code audit. User accepted10scopeddesignrisks/authenticatedpublicstorage, retained50USD and conditionally approved required/stillunregisteredApp registration. Accessregister7a959b2 covers all38sourcebindings. Genuineinputs validated; actual83f whatifsl-paper-preflight-20261207t234705z succeeded39Create/0Modify/0Delete/0outside dedicatedRG, no othertypes. Storage2/vaultnamescurrentlyavailable; rawresponse staysprivate. Postcheck groupexistsfalse/AppNotRegistered, no resources/IAM/provider mutation. ActualFC1capacity, finalscopedsecuritydispositions and complete forecast/growth remain; no scanner/security pass. Appplatformcontrols and minimumoperatorrights/privacy/activation/hostMI/restore/independentalerts/CAD remain commissioning gates. No resource/publication/job/main/private/source/broker/host/start/arming approval.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
