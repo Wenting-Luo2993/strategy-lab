@@ -17,8 +17,8 @@
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Integrated B3 review",
-    "next_action": "Review source28325a2 once: approved-v1.1 original source/SDK joining, configured stopped-writer final backup and expiring receipt/guest barrier, exact47737004660 success325/1304/no skips/build-only. No next implementation/audit stage starts in this handoff. Gateway classification/cold restore remains operator commissioning, not offline/private proof. B4 controller/independent alerts, CAD commissioning/full replay and B1-B6 operational gates remain open; Oracle unchanged."
+    "stage": "B4 permission gate",
+    "next_action": "Bounded offline B3 source28325a2 accepted after the one integrated review; independent71 native cases and exact47737004660 evidence remain separate. Await the coordinator's ONE user decision on separately adding registered Microsoft.Compute/locations/operations/read at the dedicated RG, retaining execute/start/deallocate rights at the VM only. This is proposed code/IaC, not a live assignment or tested403/scope result; no escalation or duplicate question. Then continue the single B4 controller/daily-host batch with exact bot/Gateway restore and preserved/reconciled post-backup receipt/control history. Gateway/CAD/full replay and all B1-B6 commissioning/permissions remain open; Oracle unchanged."
   },
   {
     "id": "deployment-cicd",
