@@ -9,8 +9,9 @@
 below. The original freeze waited for recovered logging root/parent/first-active-
 file binding and its CLI/factory/application-owner integration. That task is now
 accepted at source `57bc810c9404f7ba5dfb8dc909319f28a0813faf` after one
-proportionate integrated review; it is not deployed. Remaining B3 work is one
-integrated state/backup/shutdown batch, not a logging-inventory audit.
+proportionate integrated review; it is not deployed. The integrated B3 offline
+state/backup/shutdown batch is now accepted below, not a logging-inventory audit
+or completed operational launch gate.
 Version 1.1 changes only B3's backup ordering, explicitly approved below.
 
 The target is the existing five-symbol **personal paper bot**:
@@ -61,6 +62,43 @@ not prove both services stopped. Credential exclusions, concrete source/data/
 order protection, CAD/replay and B1/B2/B4/B5/B6 requirements remain unchanged.
 This approves design/code only, not a live Oracle stop, private import,
 broker login, resource creation, main promotion or unattended arming.
+
+### Integrated B3 review outcome
+
+The coordinator accepted the bounded offline B3 v1.1 implementation at
+`28325a250c1cd6122339bf10534a159460c77f05` after one integrated review of the
+complete 17-file task and its application/host/recovery callers. The child
+canonical handoff is `655f5426e7139b46a7bcb2cc2b8f06ae157cb7b4`; source-to-handoff
+changes are documentation only. Its richer historical evidence remains in
+that branch and is not replaced by this coordinator record.
+
+The coordinator independently inspected the exact
+[CI run 47737004660](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47737004660),
+both jobs and every step, with **325 deployment / 1304 runtime checks, no skips,
+1/34 warnings**, installed Blob 12.30.3 and build-only image
+`sha256:c165b9325913519b7dadf2eb5435f76736a0a9b2adf6412ef020cb6b4535edf5`.
+No image was started. All 45 committed host/snapshot/receipt cases plus 26
+existing recovery cases were independently rerun on native WSL:
+**71 passed, no skips**. Initial path/package/archive collection errors were
+runner setup, corrected without changing source or tests. Actual SDK controls
+were read and supported by exact CI, not independently rerun locally; synthetic
+host/cloud boundaries and process-UID substitution are not private commissioning.
+
+Accepted scope is the provisional checkpoint, retained fresh pre-disconnect
+barrier, joined application stop, verified bot-before-Gateway host stop,
+configured full stopped-writer snapshot/readback and expiring receipt/guest
+barrier. No new B3 code blocker or ownership campaign was selected.
+Gateway non-secret classification/cold restoration, actual caller integration
+and independent delivered alerts remain commissioning/B4 requirements.
+This is **offline code acceptance, not B3 launch completion or Azure deployment**.
+
+The next selected batch is frozen B4: daily host/controller integration,
+calendar/idempotency, ownership, successful stop-command and lost-response/ARM
+reconciliation, pause and independent heartbeat/failure alerts. Preserve and
+reconcile post-backup local receipt/control history during truthful next-start
+adoption; do not erase it or pretend a changed disk matches the final set.
+One integrated handoff/review is required, not per-helper audits. B1/B2/B5/B6,
+CAD commissioning/full replay and all operational approvals remain unchanged.
 
 ### Review and stopping rule
 
@@ -646,11 +684,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Initial recovered-log integration57bc810 accepted after one review; not deployed. User-approved scope v1.1 amends B3 to provisional pre-stop bot checkpoint, fresh flat/settled checks, actual joined/drained bot-before-Gateway stop, verified both stopped, then full stopped-writer backup verified/uploaded before successful receipt/deallocation. Original full-before-SDK condition is superseded, not silently waived. Integrated source/backup/stop implementation, CAD freshness/full replay and operational gates remain unfinished; no new logging-inventory audit or live operation authorized.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh pre-disconnect broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, provisional checkpoint and verified complete stopped-writer recovery backup after actual ordered stop but before successful receipt/deallocation, and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Initial recovered-log57bc810 remains accepted. Approved-v1.1 B3 source28325a250c1cd6122339bf10534a159460c77f05/canonical655f5426e7139b46a7bcb2cc2b8f06ae157cb7b4 accepted after one integrated17-file review; exact47737004660 success325/1304/no skips/build-only and71 independent native host/recovery passes. SDK controls supported by exact CI, not locally rerun. Acceptance covers the provisional checkpoint, fresh pre-disconnect barrier, joined ordered stop, full stopped-writer backup and receipt/guest barrier only. Gateway classification/cold restoration, daily caller/controller/independent alerts, CAD commissioning/full replay and operational gates remain unfinished. Frozen B4 is selected next; no new ownership campaign or main/resource/private/source/broker/host/session/arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh pre-disconnect broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, provisional checkpoint and verified complete stopped-writer recovery backup after actual ordered stop but before successful receipt/deallocation, and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Approved design; finish B4 against the tested native lifecycle after the current task handoff and integrated review. Preserve receipt, safe-deallocation and independent monitoring requirements without another open-ended audit. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"in_progress","milestone":"Idempotent cloud scheduling","note":"B3 offline source28325a2 is accepted after the single integrated review. Frozen B4 controller/daily-host integration is the selected next batch; implementer confirmed busy after kickoff. Existing receipt/lease/guest helpers are not runnable ARM scheduling, successful stop-command/lost-response reconciliation, pause or independent delivered-alert evidence. Preserve exact adoption and post-backup receipt/control history, existing deadlines and all CAD/operational gates. One integrated handoff, no per-helper audit expansion. No cloud job, main promotion, resource/private/host action, login or arming authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

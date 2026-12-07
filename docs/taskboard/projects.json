@@ -11,21 +11,21 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "Initial recovered-log integration is accepted. Finish only frozen B1-B6 under user-approved v1.1: B3 checkpoint, fresh pre-stop reconciliation, actual bot-before-Gateway stop, complete stopped-writer backup verified/uploaded before receipt/deallocation. Preserve five-symbol rules/risk/history and CAD software-USD commissioning/replay requirements. Creation/private import/cutover/arming retain approvals; require three complete cold-start sessions before unattended arming or ten-symbol review."
+    "next_action": "B3 offline source28325a2 is accepted after one integrated review, not deployed. Finish frozen B4 controller/daily-host integration and remaining B1-B6 commissioning/release gates. Preserve five-symbol rules/risk/history, exact recovery adoption and CAD software-USD commissioning/full replay. Creation/private import/cutover/arming retain approvals; three complete cold-start sessions precede unattended arming or ten-symbol review."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Bounded Azure lifecycle completion",
-    "next_action": "Complete one integrated B3 batch under explicitly approved stopped-writer backup order, following accepted initial-log integration. Verify pre-stop checkpoint/reconciliation, actual joined bot-before-Gateway stop and complete final backup before receipt/deallocation; failure preserves disks, alerts/leaves allocated/no automatic resume. Other frozen blockers, order/data/currency/replay safeguards and approvals remain unchanged; no speculative audit expansion."
+    "stage": "Frozen B4 controller integration",
+    "next_action": "B3 offline source28325a2/canonical655f542 accepted: exact CI325/1304/no skips/build-only and71 independent native host/recovery passes. Finish one B4 controller/daily-host batch with truthful restore/adoption, calendar/idempotency, stop-command/ARM reconciliation, pause and independent alerts. Gateway classification/cold restore, CAD commissioning/full replay and all operational gates remain open; no speculative audit expansion or host action."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "Initial logging review is complete. Finish B3/B4 stop-and-final-backup receipt integration under approved v1.1, and B5 secure/cost-reviewed unarmed preparation alongside the finite runtime blockers. Reuse targeted tests and final net-release CI; no per-helper audit expansion. Promote only reviewed code through main and retain creation/cutover/arming approvals; unrelated CI/refactor backlog stays separate."
+    "next_action": "B3 offline stop/backup/receipt source28325a2 is accepted. Finish frozen B4 runnable controller/ARM reconciliation/pause/independent alerts and B5 existing security/cost/preflight/what-if/commissioning gates. Reuse targeted tests and one final net-release handoff/CI; no per-helper audit expansion. Reviewed-main promotion and creation/cutover/arming retain approval; unrelated CI/refactor backlog stays separate."
   },
   {
     "id": "taskboard",
