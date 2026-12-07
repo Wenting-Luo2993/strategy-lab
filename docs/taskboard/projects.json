@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "B3 and B4 accepted offline. Finish one bounded B5 release-readiness batch: resolve the existing six scanner findings, supported controller/dependency/policy and host-install packaging, refreshed honest ancillary costs/read-only preflight/additive what-if. Source49/0/6skips and rawARM45/6/0skips are reported unresolved findings, not a security pass. Actual MI/host/diagnostics/alerts require commissioning. One integrated handoff, no per-helper audits or live roles/resources/main/private/cutover/start/arming without approval."
+    "next_action": "B3 and B4 accepted offline. B5 holds Python controller packaging for ONE user decision: documented Automation Python3.10 is EOL with no retired-runtime security updates; proposed Functions/Python3.12 versus Automation/PowerShell7.6 or wait is not approved. Independent existing six findings, host preparation and authorized read-only costs/preflight continue; actual what-if needs genuine recipient/public-key inputs. Source49/0/6skips and rawARM45/6/0skips are not a security pass. Actual MI/host/diagnostics/alerts and all main/resource/private/cutover/start/arming approvals remain open."
   },
   {
     "id": "taskboard",

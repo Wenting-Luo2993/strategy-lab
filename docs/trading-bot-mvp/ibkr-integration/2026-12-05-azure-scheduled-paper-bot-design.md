@@ -172,6 +172,40 @@ replay, private restoration, reviewed-main promotion and all creation/private/
 source-stop/destination-start/arming approvals remain open. No Azure resource,
 role assignment, cloud job, broker login or host action occurred.
 
+### B5 controller-runtime decision pending
+
+The selected Python controller has a concrete hosting-maintenance conflict,
+not a new trading-code defect or ownership audit. The coordinator independently
+read Microsoft's current
+[Automation runbook types](https://learn.microsoft.com/en-us/azure/automation/automation-runbook-types)
+and [runtime retirement policy](https://learn.microsoft.com/en-us/azure/automation/automation-runtime-retirement-policy).
+Cloud Python is listed as 3.10; Automation support ends at community or base-OS
+end-of-support, and retired runtimes receive no security updates. Python's
+[authoritative lifecycle](https://devguide.python.org/versions/) lists 3.10 as
+end-of-life on **2026-10-01**. Continued ability to run a retired environment is
+not security-maintenance evidence. No cloud runtime was probed or vulnerability
+severity inferred.
+
+One code/design decision is pending. The coordinator recommends moving only the
+external controller to **Azure Functions with supported Python 3.12**, retaining
+most reviewed controller code and all bot/VM/disk/receipt safeguards. Microsoft
+[lists Python 3.12 as GA through October 2028](https://learn.microsoft.com/en-us/azure/azure-functions/supported-languages);
+the [Flex Consumption plan](https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan)
+supports scale-to-zero with optional always-ready instances defaulting to zero.
+This is a proposed hosting change, not validated deployment, subscription
+availability, price or managed-identity evidence. Its packaging, timer, exact
+permission scopes, diagnostics and complete costs would need B5 validation.
+
+The alternative is to retain Automation and port only the controller to
+**PowerShell 7.6**, which Microsoft documents for cloud runbooks: fewer service
+changes but more controller-code changes. Waiting for supported Automation
+Python is also possible. No option, EOL-runtime risk acceptance or new
+permission has been approved. Hold affected Python packaging while independent
+host preparation, the six existing scanner findings and authorized read-only
+cost/preflight work continue. B3/B4 offline acceptance, B1-B6, the selected
+five-symbol bot and all operational/private/creation/arming approvals remain
+unchanged.
+
 ### Review and stopping rule
 
 Wait for the current task's committed handoff; do not pre-review its live
