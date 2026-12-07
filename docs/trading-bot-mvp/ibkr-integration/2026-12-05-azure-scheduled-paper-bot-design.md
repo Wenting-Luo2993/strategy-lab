@@ -5,14 +5,13 @@
 
 ## Frozen launch blockers (2026-12-06)
 
-**User-directed scope freeze, version 1:** finish the implementer's current
-task, give it one proportionate integrated review, then work only on the six
-blockers below. The current task is recovered logging root/parent/first-active-
-file binding and its selected CLI/factory/application-owner integration.
-Its uncommitted work is not accepted or deployed. The implementer confirmed
-it will finish that task's existing documentation, validation, commit and
-exact-revision CI handoff, then stop without starting a logging-inventory
-stage or another audit.
+**User-directed scope freeze, version 1.1:** work only on the six blockers
+below. The original freeze waited for recovered logging root/parent/first-active-
+file binding and its CLI/factory/application-owner integration. That task is now
+accepted at source `57bc810c9404f7ba5dfb8dc909319f28a0813faf` after one
+proportionate integrated review; it is not deployed. Remaining B3 work is one
+integrated state/backup/shutdown batch, not a logging-inventory audit.
+Version 1.1 changes only B3's backup ordering, explicitly approved below.
 
 The target is the existing five-symbol **personal paper bot**:
 **start safely -> trade the unchanged ruleset -> preserve state -> stop safely**.
@@ -26,7 +25,7 @@ acceptance.
 | --- | --- | --- |
 | B1 | Safe cold start and paper-account ownership | Reviewed pinned release, complete approved Key Vault configuration, correct data mount/permissions, calendar/session fence, explicit expected-account/order binding and one active paper host. Missing or inconsistent inputs block entries; no inherited-exposure reset or reboot bypass. Existing record: `reliability-azure-lifecycle`. |
 | B2 | Correct software-USD risk on the CAD account | Unchanged five-symbol risk caps use authoritative whole-account totals and valid decision-time FX, preserving native CAD/USD labels and history. Missing/stale/ambiguous inputs block entries. Complete the existing freshness commissioning and mixed-currency replay acceptance at their recorded gates; neither is waived by USD-only tests or this freeze. No FX trade, base change, new historical download or research run. Existing record: `reliability-azure-lifecycle`; session tracking: `azure-currency-risk-contract`. |
-| B3 | Recoverable state and truthful ordered shutdown | Finish a practical inventory of the configured bot/Gateway stores and actual write sources needed for restore. Preserve journals, risk/indicator state, logs and Supabase identities/outbox history; pending delivery must remain replayable and observable. Exercise actual writer joining, a consistent verified bot/Gateway-inclusive backup before final SDK/host teardown, fresh flat/settled broker checks and bot-before-Gateway stop. Uncertain exposure, missing required data or failed flush/backup/stop must not issue a successful shutdown receipt. Existing record: `reliability-azure-lifecycle`. |
+| B3 | Recoverable state and truthful ordered shutdown | Finish a practical inventory of the configured bot/Gateway stores and actual write sources needed for restore. Preserve journals, risk/indicator state, logs and Supabase identities/outbox history. Create a verified provisional pre-stop bot checkpoint; freshly reconcile flat/settled exposure, actually drain/join and stop bot before Gateway, and verify both stopped. Then capture, verify and upload the complete stopped-writer bot/Gateway recovery set before any successful receipt/deallocation. Any failed or uncertain step preserves history, alerts, leaves allocated and prevents automatic resumption. Existing record: `reliability-azure-lifecycle`. |
 | B4 | Safe external scheduling and deallocation | The existing controller handles calendar/DST, duplicate or late jobs, ownership loss, exact-session/boot/revision receipt expiry/replay, and ambiguous ARM results. Deallocate only from verified safe-stop evidence; otherwise alert and leave allocated. Independent failure/heartbeat alerts and pause work. A budget is not authority for unsafe shutdown. Existing record: `cicd-azure-controller`. |
 | B5 | Bounded, secure and cost-reviewed Azure preparation | Finish the selected non-zonal D2as_v5/two-SSD IaC, resolve or explicitly review the existing scanner findings under the existing security gate, verify remaining quote/quota/network/image inputs, additive what-if and real alert commissioning. Retain existing Supabase and least-privilege Key Vault/Blob access. Show an honest estimate against the selected $50 envelope, not a spending-cap claim. Provision only after specific approval and keep the destination unarmed. Existing records: `cicd-azure-infrastructure`, `execution-azure-prepare`. |
 | B6 | Approved exclusive cutover and observed operation | Obtain the existing separate private-import, fresh source/broker inspection, Oracle stop/consistent transfer and destination-start approvals. Preserve protective orders and newest history; never run both hosts or automatically fail back. Retain three complete eligible cold-start sessions with reconciliation, persistence, EOD/backup/stop/deallocation evidence, then obtain explicit unattended-arming approval. Existing records: `execution-azure-cutover`, `execution-azure-shakedown`, `reliability-azure-arming`. |
@@ -37,6 +36,31 @@ tests remain intact. Code preparation, unarmed provisioning, paper entry and
 unattended arming are different milestones: a later operational observation is
 not a prerequisite for writing code, and an offline pass is not permission to
 trade. Live commissioning and private actions retain their existing approvals.
+
+### Approved B3 ordering amendment
+
+The user explicitly selected `stopped_writer_backup` in the coordinator's
+December 6 decision. This **supersedes** the original version-1 condition that
+the full bot/Gateway recovery set must precede final SDK teardown. No reliable
+completed live Gateway checkpoint has been established; public IBC inspection
+is not pinned-image/private Gateway commissioning or proof that none exists.
+
+The revised order is a verified provisional bot checkpoint, fresh flat/settled
+checks and entry fence, actual joined/drained bot-before-Gateway stop, verified
+both-stopped state, then a complete stopped-writer backup verified/uploaded
+before any expiring success receipt or deallocation. The provisional checkpoint
+does not certify the final set or capture callbacks that finish later.
+The receipt attests the recorded safe-stop chain and final backup, **not**
+a fresh live account observation after disconnect. Preserve pre-disconnect
+freshness/generation checks; do not extend deadlines or relabel old observations.
+
+Any checkpoint, drain, reconciliation, stop, backup, verification, upload or
+deadline failure retains disks/history, alerts and leaves the VM allocated,
+without a success receipt or automatic resumption. A partial/failed stop does
+not prove both services stopped. Credential exclusions, concrete source/data/
+order protection, CAD/replay and B1/B2/B4/B5/B6 requirements remain unchanged.
+This approves design/code only, not a live Oracle stop, private import,
+broker login, resource creation, main promotion or unattended arming.
 
 ### Review and stopping rule
 
@@ -381,7 +405,7 @@ available commands**:
 | Daily resume | Clean reviewed main release; existing image digest/config hash unchanged; data mount and ownership correct; complete approved Key Vault credential set retrieved before container start; exclusive owner; no pull/build; paper/account/client identity reconciled; startup fence default closed |
 | Session admission | Current calendar/session/boot/revision identity, no stale permit, correct paper account, fresh broker/data and journal recovery, warm-up/E0 success |
 | Prepare shutdown | Entries durably fenced; normal strategy EOD left account flat and no working orders; actual cooldown/report work completed |
-| Final stop receipt | Fresh broker reconciliation, writers drained and stopped, durable data/backup verified, bot stopped before Gateway, both verified stopped, single-use receipt |
+| Final stop receipt | Recorded fresh pre-disconnect reconciliation, writers drained/joined, bot stopped before Gateway and both verified stopped, complete stopped-writer backup verified/uploaded, single-use unexpired receipt; no claim of a new live broker observation after disconnect |
 
 Repository review found these specific gaps:
 
@@ -415,25 +439,34 @@ absence of a callback or a VM power-state response.
    block. Dead-letter rows or stale-version rejection are not proof of delivery;
    explain/reconcile them rather than counting them as published.
    A notification failure is recorded/alerted, not disguised as success.
-4. Produce a consistent private backup with manifest/checksums and verify upload
-   completion. Recheck broker state immediately before stopping; reject any
-   intervening event or identity change. Stop bot first, then Gateway through
-   the approved harness; verify both are stopped and no writer remains.
-5. Record a single-use receipt bound to session date, VM resource ID and boot
-   ID, release/config/calendar hash, owner generation, broker observation,
-   journal/backup manifest, stop results, nonce and short expiry (proposed
+   Create and verify a provisional pre-stop bot recovery checkpoint. It is not
+   the final full set, particularly while SDK callbacks or Gateway writers remain.
+4. Recheck broker state immediately before stopping; reject intervening events,
+   unknown visibility or identity changes. Retain that observation and its as-of
+   time. Actually drain/join the bot and stop it before Gateway through the
+   approved harness; verify both stopped and required writers terminated.
+5. Capture the complete consistent stopped-writer bot/Gateway recovery set with
+   manifest/checksums, preserving required history and credential exclusions.
+   Verify its integrity and completed upload. Failure or an exceeded deadline
+   blocks successful receipt/deallocation; retain the actual stop state and disks.
+6. Record a single-use receipt bound to session date, VM resource ID and boot
+   ID, release/config/calendar hash, owner generation, recorded broker observation,
+   final journal/backup manifest, verified stop results, nonce and short expiry (proposed
    five minutes). Controller atomically claims it under the lease, checks
-   expiry/identity/closed fence, then requests ARM deallocation.
-6. Verify **Deallocated**, not just guest shutdown or Stopped/allocated.
+   expiry/identity/closed fence, then requests ARM deallocation. The receipt
+   proves that stop/backup chain, not fresh broker state after disconnect.
+7. Verify **Deallocated**, not just guest shutdown or Stopped/allocated.
    Reconcile delayed ARM completion. An expired receipt requires a fresh
    guarded verification, not extending its old expiry. Persist consumption
    and final power state so duplicate jobs cannot restart the same session.
 
-A failed/unknown check leaves the VM running and alerts the operator; a cost
+A failed/unknown check leaves the VM allocated and alerts the operator; a cost
 limit never authorizes unsafe shutdown. Protect this invariant against the
 stop/deallocate race: durable fence remains closed, containers stay explicitly
 stopped, and manual/automatic resume cannot bypass the owner generation.
 Any manual interference invalidates the receipt.
+Failure permits no automatic resumption. If stop partially failed, report which
+services are actually stopped rather than claiming a complete stop.
 
 ## Persistence, backups and recovery
 
@@ -613,7 +646,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Backtest squash completed; runtime implementation and bounded acceptances exist on the separate Azure branch, not deployed main. User froze B1-B6 on December 6: finish current recovered-logging initial-binding integration and committed handoff, then one proportionate integrated review and only remaining launch blockers. Earlier unimplemented descriptions are design-stage history. Known source-to-backup/SDK ordering, CAD freshness/full replay and operational gates remain unresolved; no new logging-inventory audit is selected.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Initial recovered-log integration57bc810 accepted after one review; not deployed. User-approved scope v1.1 amends B3 to provisional pre-stop bot checkpoint, fresh flat/settled checks, actual joined/drained bot-before-Gateway stop, verified both stopped, then full stopped-writer backup verified/uploaded before successful receipt/deallocation. Original full-before-SDK condition is superseded, not silently waived. Integrated source/backup/stop implementation, CAD freshness/full replay and operational gates remain unfinished; no new logging-inventory audit or live operation authorized.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh pre-disconnect broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, provisional checkpoint and verified complete stopped-writer recovery backup after actual ordered stop but before successful receipt/deallocation, and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

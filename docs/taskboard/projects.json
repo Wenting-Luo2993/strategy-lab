@@ -11,21 +11,21 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "Backtest squash is complete. Let the current recovered-logging task finish and hand off its committed revision, then perform one proportionate integrated review and finish only frozen B1-B6 in the Azure design. Preserve five-symbol rules/risk/history and CAD software-USD commissioning/replay requirements. Creation, private import, exclusive Oracle cutover and arming retain approvals; require three complete cold-start sessions before unattended arming or ten-symbol review."
+    "next_action": "Initial recovered-log integration is accepted. Finish only frozen B1-B6 under user-approved v1.1: B3 checkpoint, fresh pre-stop reconciliation, actual bot-before-Gateway stop, complete stopped-writer backup verified/uploaded before receipt/deallocation. Preserve five-symbol rules/risk/history and CAD software-USD commissioning/replay requirements. Creation/private import/cutover/arming retain approvals; require three complete cold-start sessions before unattended arming or ten-symbol review."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
     "stage": "Bounded Azure lifecycle completion",
-    "next_action": "Finish current recovered-log initial-binding integration, then one integrated review. Close frozen safe-start, CAD software-USD risk, recoverable-state/backup-before-SDK, controller, infrastructure and approved-observation blockers without further speculative ownership audits. Do not waive concrete order/data/currency safety or existing replay gates. Keep Oracle unchanged until approved cutover; retained upstream/parity incidents remain separate."
+    "next_action": "Complete one integrated B3 batch under explicitly approved stopped-writer backup order, following accepted initial-log integration. Verify pre-stop checkpoint/reconciliation, actual joined bot-before-Gateway stop and complete final backup before receipt/deallocation; failure preserves disks, alerts/leaves allocated/no automatic resume. Other frozen blockers, order/data/currency/replay safeguards and approvals remain unchanged; no speculative audit expansion."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "After the current task's exact-revision handoff and single integrated review, finish B4 controller and B5 secure/cost-reviewed unarmed preparation alongside the finite runtime blockers. Reuse existing targeted tests and final net-release CI; no per-helper audit expansion. Promote only reviewed code through main and retain creation/cutover/arming approvals. Unrelated CI/refactor backlog remains separate."
+    "next_action": "Initial logging review is complete. Finish B3/B4 stop-and-final-backup receipt integration under approved v1.1, and B5 secure/cost-reviewed unarmed preparation alongside the finite runtime blockers. Reuse targeted tests and final net-release CI; no per-helper audit expansion. Promote only reviewed code through main and retain creation/cutover/arming approvals; unrelated CI/refactor backlog stays separate."
   },
   {
     "id": "taskboard",
