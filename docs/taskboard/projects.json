@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "Give the one integrated B5 review of sourcea6537c4cd793fcc41cdb0d5e54500ba6d3cd96cf and exact47751988465 success/all3jobs/every27steps/393+1304/no skips/1+34warnings/build-only3f6e2d...; actual native hash-install/import/ZIP and negative candidate gate passed. Stop at this frozen boundary. B3/B4 accepted; Bicep compiles, sourceCheckov67/9/6 and rawARM63/15/0 retain original6+new9 scoped findings, severity unknown, security gate unpassed. Conditional49.08USD assumes22x8h/bounded ancillary;23x8h50.28 and growth remain review items. Actual FC1 quota/private OAuth OneDeploy, real-input additive what-if, minimum-scope MI/host/delivered independent alerts remain gated. No main/resource/IAM/job/private/cutover/start/arming authority or extra audit batch."
+    "next_action": "The one B5 review selected only Functions artifact SDK pin/ambient-import masking. Finish that narrow correction in the same batch, commit/push and inspect one new exact-source CI/native artifact build, then corrected handoff/stop; no old-CI rerun or new audit. Original a6537c4/exact47751988465 actual1.26.0 artifact/393+1304 passes remain valid. Shared host-only wheel contract and B3/B4 unchanged. Security15 raw findings, FC1 quota/private OAuth OneDeploy, genuine key/recipient/additive what-if, conditional23-session50.28 cost and actual MI/host/independent alerts remain gated, not new implementation requests. No main/resource/IAM/job/private/cutover/start/arming authority."
   },
   {
     "id": "taskboard",

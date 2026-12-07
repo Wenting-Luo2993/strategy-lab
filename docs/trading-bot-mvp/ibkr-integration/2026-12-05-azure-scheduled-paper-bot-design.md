@@ -283,6 +283,48 @@ deployment. Follow-up evidence changes only documentation/project records, not
 tested source. No main/resource/IAM/private/source/broker/host/session/arming
 authority changed; stop here for the frozen review boundary.
 
+### Sole B5 review finding: Functions artifact pin/import correction
+
+The coordinator's one integrated review of `a6537c4` / `b8970db` found one
+code blocker in `prepare_azure_functions.build`, not another ownership or
+runtime stage. Its real `wheel_lock` reproduction accepted Functions1.25.0
+although committed requirements pin1.26.0; shared host-only validation requires
+Blob12.30.3, not Functions. The native Functions importer used `-I`, which still
+loads ordinary site-packages; the CI installs an ambient1.26.0 SDK beforehand.
+Thus bad/missing artifact SDK could be masked by ambient packages. The actual
+original CI artifact contained1.26.0: its393/1304/no-skip success remains valid,
+not retroactively failed.
+
+The coordinator independently inspected original exact47751988465/all3jobs/
+27steps/relevant execution logs, native package/negative candidate controls and
+build-only image, and passed68 native cases. Separate50Windows/18skips and
+session-local dependency-restoration failures are not additional native credit.
+No other code-blocking finding was selected. B3/B4 acceptance and original
+security15/raw, FC1/private publication/what-if/cost/commissioning gates remain.
+
+The correction stays in the Functions builder: derive the SDK pin from exact
+committed requirements, require it in the prepared artifact lock before pip,
+then verify the installed metadata version and actual SDK module location.
+Native import uses `-I -S` with explicit artifact paths, excluding ambient site
+packages while retaining stdlib. Shared host `wheel_lock` is unchanged.
+
+Four focused native regressions use original builder/shared wheel validation,
+synthetic committed source/wheel metadata and simulated pip completion; they
+do not claim actual bad-wheel installation. Missing/direct1.25.0 SDK refuses
+before install; metadata-only artifact with declared1.26.0 or wrong1.25.0 cannot
+borrow a real ambient1.26.0 SDK. Actual native import runs in those latter cases.
+All4 failed on unchanged original builder with missing expected refusal and
+pass after correction; all14 Functions cases now pass native/no skips.
+An initial test-venv closure missed MarkupSafe through ambient pip tooling and
+one shell-quoting command failed; only the owned temporary venv was corrected
+with the full existing hash lock, no shared package/service changes.
+
+The4 package cases require actual LinuxPython3.12 and are run explicitly in
+the existing native packaging CI job. The general Python3.11 job reports their
+platform skips rather than pretending that host contract ran there. One new
+exact corrected-source CI/actual artifact build remains required; do not rerun
+the old CI or open another implementation/audit batch.
+
 ### Review and stopping rule
 
 Wait for the current task's committed handoff; do not pre-review its live

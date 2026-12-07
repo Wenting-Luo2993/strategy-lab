@@ -264,7 +264,11 @@ and preserved. This installer has **not** run on a real host; routine operations
 continue only through reviewed `deploy.sh`.
 
 `prepare_azure_functions.py` adds exact committed timer/host source and the
-reviewed non-secret policy to the bundle. The UTC monitored :15/:30 timer has
+reviewed non-secret policy to the bundle. It requires the committed
+`azure-functions` direct pin in the artifact lock before installation, verifies
+installed artifact metadata/module location and imports with `-I -S` plus only
+explicit artifact paths. Global SDK packages cannot satisfy a missing/wrong
+artifact. The host-only wheel contract is unchanged. The UTC monitored :15/:30 timer has
 no startup replay, a600s host timeout and the unchanged bounded controller
 deadline. IaC disables the timer and defaults heartbeat-only; no jobs/host
 commands occur in that mode. Native ZIP validation is not cloud execution.

@@ -158,6 +158,8 @@ jobs:
             -r "$RUNNER_TEMP/host-bundle/requirements.lock"
           "$RUNNER_TEMP/host-import/bin/python" -m pip check
           python -m pip install --quiet pytest azure-functions==1.26.0 azure-storage-blob==12.30.3
+          python -B -m pytest tests/deploy/test_azure_functions.py \
+            -k function_package -q -p no:cacheprovider
           mkdir "$RUNNER_TEMP/function-policy"
           python -B -c "
           import sys,pytest

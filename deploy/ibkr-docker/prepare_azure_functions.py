@@ -32,6 +32,17 @@ def build(repo, wheelhouse, destination, policy_path, *, candidate=False):
         if source.read_bytes() != original:
             raise PreparationBlocked("Function hosting source differs from committed main")
         (destination / name).write_bytes(original)
+    sdk_pins = [
+        line.strip() for line in (destination / "requirements.txt").read_text().splitlines()
+        if line.strip().startswith("azure-functions==")
+    ]
+    locked_pins = [
+        line.partition(" --hash=sha256:")[0]
+        for line in (destination / "requirements.lock").read_text().splitlines()
+    ]
+    if len(sdk_pins) != 1 or sdk_pins[0] not in locked_pins:
+        raise PreparationBlocked("The committed pinned Functions SDK must be in the artifact lock")
+    sdk_version = sdk_pins[0].partition("==")[2]
     manifest["policy_sha"] = hashlib.sha256(raw).hexdigest()
     (destination / "policy.json").write_bytes(raw)
     (destination / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2))
@@ -39,8 +50,12 @@ def build(repo, wheelhouse, destination, policy_path, *, candidate=False):
     subprocess.run([sys.executable, "-m", "pip", "install", "--no-index", "--require-hashes",
                     "--find-links", str(destination / "wheels"), "--target", str(target),
                     "-r", str(destination / "requirements.lock")], check=True)
-    subprocess.run([sys.executable, "-B", "-I", "-c", (
+    subprocess.run([sys.executable, "-B", "-I", "-S", "-c", (
         f"import sys;sys.path[:0]=[{str(target)!r},{str(destination)!r}];"
+        "from pathlib import Path;from importlib.metadata import version;"
+        f"assert version('azure-functions')=={sdk_version!r};"
+        "import azure.functions;"
+        f"assert Path(azure.functions.__file__).resolve().is_relative_to(Path({str(target)!r}).resolve());"
         "import function_app;assert len(function_app.app.get_functions())==1;"
         "assert 'vibe.trading_bot.main' not in sys.modules"
     )], check=True)

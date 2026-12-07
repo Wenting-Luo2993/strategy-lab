@@ -3,6 +3,8 @@
 import hashlib
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "deploy" / "ibkr-docker"))
 try:
     import azure_controller as controller
+    import prepare_azure_functions as builder
+    import prepare_azure_host as host_package
     spec = importlib.util.spec_from_file_location("function_app", ROOT / "deploy" / "azure-functions" / "function_app.py")
     function = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(function)
@@ -118,3 +122,86 @@ def test_functions_identity_uses_only_required_local_endpoint_version(monkeypatc
     with pytest.raises(controller.LifecycleBlocked):
         controller.FunctionsIdentity().get_token("https://management.azure.com/.default")
     assert len(calls) == 1
+
+
+@pytest.fixture
+def function_build_repo(tmp_path):
+    repo = tmp_path / "repo"
+    for name in (*host_package.SOURCES,
+                 "deploy/azure-functions/function_app.py",
+                 "deploy/azure-functions/host.json",
+                 "deploy/azure-functions/requirements.txt"):
+        target = repo.joinpath(*name.split("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT.joinpath(*name.split("/")), target)
+    subprocess.run(["git", "-C", str(repo), "init", "-q", "-b", "main"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "core.autocrlf", "false"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Offline",
+                    "-c", "user.email=offline@example.invalid", "commit", "-qm", "fixture"], check=True)
+    return repo
+
+
+native_package = pytest.mark.skipif(
+    sys.platform != "linux" or sys.version_info[:2] != (3, 12),
+    reason="Actual LinuxPython3.12 package controls run in the native packaging CI job",
+)
+
+
+@native_package
+@pytest.mark.parametrize("sdk", ["missing", "1.25.0"])
+def test_function_package_refuses_missing_or_wrong_direct_sdk_before_install(
+    tmp_path, function_build_repo, package, monkeypatch, sdk,
+):
+    from test_azure_host_package import wheel
+
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    wheel(wheels)
+    if sdk != "missing":
+        wheel(wheels, "azure-functions", sdk)
+    original_run, installs = subprocess.run, []
+
+    def run(command, **options):
+        if command[1:4] == ["-m", "pip", "install"]:
+            installs.append(command)
+            return subprocess.CompletedProcess(command, 0)
+        return original_run(command, **options)
+
+    monkeypatch.setattr(builder.subprocess, "run", run)
+    with pytest.raises(host_package.PreparationBlocked, match="pinned Functions SDK"):
+        builder.build(function_build_repo, wheels, tmp_path / "artifact",
+                      package[0] / "policy.json", candidate=True)
+    assert not installs and not (tmp_path / "released-package.zip").exists()
+
+
+@native_package
+@pytest.mark.parametrize("installed_version", ["1.26.0", "1.25.0"])
+def test_function_package_cannot_mask_missing_artifact_sdk_with_ambient_packages(
+    tmp_path, function_build_repo, package, monkeypatch, installed_version,
+):
+    from test_azure_host_package import wheel
+
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    wheel(wheels)
+    wheel(wheels, "azure-functions", "1.26.0")
+    original_run = subprocess.run
+    subprocess.run([sys.executable, "-B", "-I", "-c", "import azure.functions"], check=True)
+
+    def run(command, **options):
+        if command[1:4] == ["-m", "pip", "install"]:
+            target = Path(command[command.index("--target") + 1])
+            metadata = target / f"azure_functions-{installed_version}.dist-info"
+            metadata.mkdir(parents=True)
+            (metadata / "METADATA").write_text(
+                f"Name: azure-functions\nVersion: {installed_version}\n",
+            )
+            return subprocess.CompletedProcess(command, 0)
+        return original_run(command, **options)
+
+    monkeypatch.setattr(builder.subprocess, "run", run)
+    with pytest.raises(subprocess.CalledProcessError):
+        builder.build(function_build_repo, wheels, tmp_path / "artifact",
+                      package[0] / "policy.json", candidate=True)
+    assert not (tmp_path / "released-package.zip").exists()
