@@ -10,8 +10,8 @@ below. The original freeze waited for recovered logging root/parent/first-active
 file binding and its CLI/factory/application-owner integration. That task is now
 accepted at source `57bc810c9404f7ba5dfb8dc909319f28a0813faf` after one
 proportionate integrated review; it is not deployed. The integrated B3 offline
-state/backup/shutdown batch is now accepted below, not a logging-inventory audit
-or completed operational launch gate.
+state/backup/shutdown and B4 controller/daily-host batches are now accepted
+below, not new ownership audits or completed operational launch gates.
 Version 1.1 changes only B3's backup ordering, explicitly approved below.
 
 The target is the existing five-symbol **personal paper bot**:
@@ -92,7 +92,7 @@ Gateway non-secret classification/cold restoration, actual caller integration
 and independent delivered alerts remain commissioning/B4 requirements.
 This is **offline code acceptance, not B3 launch completion or Azure deployment**.
 
-The next selected batch is frozen B4: daily host/controller integration,
+Following that review, the selected batch was frozen B4: daily host/controller integration,
 calendar/idempotency, ownership, successful stop-command and lost-response/ARM
 reconciliation, pause and independent heartbeat/failure alerts. Preserve and
 reconcile post-backup local receipt/control history during truthful next-start
@@ -121,12 +121,56 @@ redirected to 2026-04-01: this is not pinned-version execution evidence or an
 independently reproduced managed-identity 403.
 
 The proposal recorded as pending in child canonical `96f5894` and coordinator
-session state is now superseded by this explicit approval. B4 resumes as the
-same single frozen batch. Actual identity access to the selected pinned endpoint
+session state is now superseded by this explicit approval. This resumed the
+same single frozen B4 batch. Actual identity access to the selected pinned endpoint
 at the minimum scope must still be commissioned; insufficient access fails
 closed and requires a new decision, not automatic permission escalation.
 No live role assignment, resource creation, main promotion, private/broker/host
 action or arming follows from this amendment.
+
+### Integrated B4 offline review outcome
+
+The coordinator accepted source
+`b1f6a80b1625c4ee8e96b456ba796644855ecb14` after one integrated review of the
+18-file controller/daily-host batch and its bootstrap, mount, credential,
+shutdown and receipt callers. Canonical handoff
+`643f745a45d7f4ecc9d35cd6e266d78838058ba9` changes only the existing design and
+projects registry after that source. No blocking defect or new ownership audit
+was selected; B3's bounded acceptance remains intact.
+
+The coordinator independently inspected the exact
+[CI run 47744353754](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47744353754):
+full source SHA, both jobs and every step, **367 deployment / 1304 runtime
+passes, no skips, 1/34 warnings**, shell syntax, ShellCheck, dummy Compose,
+installed Blob 12.30.3 and build-only image
+`sha256:74c20e7612e06761b03dbc13a173de2a6f35881613250c3ae6f41f6cb23a7c65`.
+No image was started. Independently reran all four committed controller,
+daily-resume, guarded-stop and recovery test files on native WSL:
+**113 passed, no skips**, including 42 new B4 and 71 retained B3 cases.
+The first runner exposed a Windows cryptography-wheel/native-Linux import
+mismatch; selecting the existing native cryptography fixed the runner without
+source/test changes or dependency installation. The final run used Blob
+12.30.3. The child's overlapping Windows100 scope remains separate, not
+independent coordinator evidence.
+
+Acceptance covers bounded calendar/dispatch/intents, no POST replay, completed
+stop-command and exact receipt/guest prerequisites, owner-lease tracking,
+pinned status/Location result reads, pause and uncertain-result handling,
+exact restored state with retained late local history, and ordered daily
+startup without pull/build. Initialization is not entry or broker readiness.
+These tests use controlled cloud/guest/UID boundaries and real temporary
+SQLite/files; they do not commission the actual host, private Gateway, managed
+identity, Automation packaging, alerts, account/FX or full-account replay.
+
+The next selected batch is **B5 offline release readiness**, not another B4
+review: resolve the existing six scanner findings under the retained security
+gate, finish supported controller/dependency/policy and host-install packaging,
+and refresh authorized read-only cost/preflight/additive what-if evidence.
+The reported source49/0/6-skips and rawARM45/6/0-skips are not a passing security
+gate. Actual endpoint/host/diagnostics/alert commissioning, CAD freshness/full
+replay, private restoration, reviewed-main promotion and all creation/private/
+source-stop/destination-start/arming approvals remain open. No Azure resource,
+role assignment, cloud job, broker login or host action occurred.
 
 ### Review and stopping rule
 
@@ -716,11 +760,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Initial recovered-log57bc810 remains accepted. Approved-v1.1 B3 source28325a250c1cd6122339bf10534a159460c77f05/canonical655f5426e7139b46a7bcb2cc2b8f06ae157cb7b4 accepted after one integrated17-file review; exact47737004660 success325/1304/no skips/build-only and71 independent native host/recovery passes. SDK controls supported by exact CI, not locally rerun. Acceptance covers the provisional checkpoint, fresh pre-disconnect barrier, joined ordered stop, full stopped-writer backup and receipt/guest barrier only. Gateway classification/cold restoration, daily caller/controller/independent alerts, CAD commissioning/full replay and operational gates remain unfinished. Frozen B4 is selected next; no new ownership campaign or main/resource/private/source/broker/host/session/arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh pre-disconnect broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, provisional checkpoint and verified complete stopped-writer recovery backup after actual ordered stop but before successful receipt/deallocation, and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"waiting","milestone":"Safe daily lifecycle","note":"Prior initial-log57bc810 and approved-v1.1 B3 source28325a2/canonical655f542 acceptance remain intact: exact47737004660 success325/1304/no skips/build-only and independent71 native cases; SDK read/CI-only scope remains separate. B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14/canonical643f745 accepted after one integrated18-file/caller review, independently inspected exact47744353754 success367/1304/no skips/build-only and independently reran113 native controls including retained71 B3. Runner Windows-wheel/native-crypto mismatch corrected without source/test changes or install. Daily exact-set restore preserves late receipt/control history; initialization is not entry readiness. Await actual UID/mount/root/package/MI/alerts, private Gateway/backup and CAD freshness/full replay commissioning. Next selected batch is B5 offline readiness, not another B4 ownership audit. All main/resource/private/source/broker/host/session/arming approvals remain open.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh pre-disconnect broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, provisional checkpoint and verified complete stopped-writer recovery backup after actual ordered stop but before successful receipt/deallocation, and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"in_progress","milestone":"Idempotent cloud scheduling","note":"B3 offline28325a2 is accepted. User approved ONLY separate Microsoft.Compute/locations/operations/read at dedicated RG in code/IaC; execution/start/deallocate remain single-VM. This resolves the documented permission-design decision, not actual MI/pinned-endpoint/minimum-scope commissioning. No blanket role, subscription scope, extra action, Managed Run Command switch or automatic escalation. Resume the same frozen B4 controller/daily-host batch with exact stop-command/receipt/ARM reconciliation, calendar/idempotency, pause and independent alerts. Preserve post-backup receipt/control history, deadlines and CAD/operational gates. One integrated handoff, no audit expansion or cloud/main/resource/private/host/login/arming action.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"B4 sourceb1f6a80/canonical643f745 is accepted offline after the single integrated review; exact47744353754 fullhead/allsteps success367/1304/no skips/build-only and independent native113 cases. No POST replay, pinned status plus actual Location result, completed stop/receipt/guest evidence, claim tracking, pause and lost-response handling were reviewed. User-approved separate dedicated-RG Microsoft.Compute/locations/operations/read is implemented in code/IaC only; all VM execution stays VM-scoped. Await actual minimum-scope MI endpoint, supported Automation packaging/policy, diagnostics/query/heartbeat-only and delivered-alert commissioning. Reported source49/0/6skips and rawARM45/6/0skips retain six unresolved B5 findings, not security acceptance. Proceed only with B5 offline readiness; preserve B3 and B1-B6 safeguards/permissions. No live roles/resources/jobs, main/private/source/broker/host/start/arming action or new audit.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

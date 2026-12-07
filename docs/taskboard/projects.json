@@ -11,21 +11,21 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "B3 offline source28325a2 is accepted after one integrated review, not deployed. Finish frozen B4 controller/daily-host integration and remaining B1-B6 commissioning/release gates. Preserve five-symbol rules/risk/history, exact recovery adoption and CAD software-USD commissioning/full replay. Creation/private import/cutover/arming retain approvals; three complete cold-start sessions precede unattended arming or ten-symbol review."
+    "next_action": "B3 source28325a2 and B4 sourceb1f6a80 are accepted offline after their single integrated reviews, not deployed. Finish B5 offline security/packaging/cost/preflight readiness and remaining B1-B6 commissioning. Preserve five-symbol rules/risk/history, exact recovery adoption and CAD software-USD freshness/full replay. Main/creation/private import/cutover/start/arming retain approvals; three complete cold-start sessions precede unattended arming."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Frozen B4 controller integration",
-    "next_action": "B3 offline28325a2 accepted; resume one frozen B4 controller/daily-host batch under user-approved code-only dedicated-RG Microsoft.Compute/locations/operations/read exception, with VM control unchanged. Actual MI/endpoint/scope commissioning remains open. Finish truthful adoption, calendar/idempotency, stop-command/ARM reconciliation, pause/independent alerts; retain Gateway/CAD/full-replay and operational gates. No audit expansion or host action."
+    "stage": "Offline B4 accepted; commissioning pending",
+    "next_action": "B4 sourceb1f6a80/canonical643f745 accepted after one integrated review, exact47744353754 success367/1304/no skips/build-only and independent113 native controls. B3 remains accepted. Actual UID/mount/root/Automation package, minimum-scope MI endpoint, independent alerts, private Gateway/backup and CAD freshness/full replay remain uncommissioned. Select B5 offline readiness only; no new B4 audit, main/resource/private/source/host/login/arming action."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "B3 offline28325a2 accepted. Finish B4 under explicitly approved code/IaC-only separate RG operation-status read action; execute/start/deallocate stay single-VM and actual effective scope must be commissioned without automatic escalation. Finish B5 existing security/cost/preflight/what-if/alerts. One integrated handoff/CI, no per-helper audits. Live roles/resources/main/private/cutover/arming retain separate approvals."
+    "next_action": "B3 and B4 accepted offline. Finish one bounded B5 release-readiness batch: resolve the existing six scanner findings, supported controller/dependency/policy and host-install packaging, refreshed honest ancillary costs/read-only preflight/additive what-if. Source49/0/6skips and rawARM45/6/0skips are reported unresolved findings, not a security pass. Actual MI/host/diagnostics/alerts require commissioning. One integrated handoff, no per-helper audits or live roles/resources/main/private/cutover/start/arming without approval."
   },
   {
     "id": "taskboard",
