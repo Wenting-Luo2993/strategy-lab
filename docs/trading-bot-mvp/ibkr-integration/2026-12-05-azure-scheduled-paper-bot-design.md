@@ -14,7 +14,7 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | --- | --- | --- |
 | 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
-| 3 | Close the finite offline release gates | Current focus: existing 15 raw scanner findings, FC1 quota/provider requirement, real public key/alert recipient for additive what-if, and honest budget decision. Consolidate the remaining evidence/decisions rather than starting another audit. |
+| 3 | Close the finite offline release gates | User accepted the ten scoped design risks, retained the $50 forecast ceiling and conditionally approved required Microsoft.App registration. Five name/platform-control dispositions, actual FC1 capacity, genuine inputs/additive what-if and a complete under-ceiling forecast remain. No new audit or blanket creation approval. |
 | 4 | Obtain approval and commission an unarmed Azure destination | Not begun. Reviewed-main promotion, resource/IAM actions and private operations retain specific approval gates. Verify host, exact MI/package endpoints, restore and independent delivered alerts before relying on them. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
@@ -420,6 +420,65 @@ sequence. This acceptance does not pass Phase 6/security, authorize real token
 issuance/upload/publication/IAM/provider/resource/main/private/source/broker/
 host/start/arming, or waive CAD/full replay and delivered-alert evidence.
 Azure remains undeployed, with zero of three eligible sessions observed.
+
+### Consolidated release decisions and storage clarification
+
+The implementer's documentation-only
+[packet at `83f9462`](https://github.com/Wenting-Luo2993/strategy-lab/blob/83f9462fa8303e0f2379b74e6069558eaa5ae52a/docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#consolidated-release-decision-packet-2026-12-07)
+maps all 15 retained raw scanner instances to resources, actual predicates and
+controls. It adds no new code defect, scan, test, CI or cloud operation.
+The user accepted these **ten scoped design-risk dispositions**:
+
+| Selected resource/control | Accepted instances and residual risk |
+| --- | --- |
+| Data disk: platform-managed keys, with host encryption | Disk `CKV_AZURE_93`; not customer-managed-key protection |
+| Single VM: scoped root-capable Run Command | VM `CKV_AZURE_50`; controller compromise can expose VM secrets |
+| Both storage accounts: authenticated public endpoints | `CKV_AZURE_35` and `59` on each account; private data authorization is not private networking |
+| Both storage accounts: Standard LRS | `CKV_AZURE_206` on each; no regional disaster recovery |
+| Functions plan/app: non-HA controller | Plan `CKV_AZURE_225` and app `212`; no redundant workers/always-ready guarantee |
+
+This is not a scanner pass, blanket waiver or security/Phase-6 completion.
+The two computed-name `43` checks and the app's mTLS `17`, legacy FTP `78`
+and health-check `213` checks retain their explicit applicability and actual
+commissioning requirements. Global name availability and delivered independent
+monitoring are not established by static properties.
+
+The user retained the **$50 monthly Azure forecast ceiling**. The conditional
+22-session $49.08 estimate is not a guaranteed allowance; 23 sessions already
+exceed it at $50.28, before unmeasured growth/commissioning. Reduce planned
+sessions/hours or pause future admissions when the complete forecast cannot
+fit. Do not prune required history, remove monitoring or force unsafe shutdown.
+
+The user separately approved **Microsoft.App registration only if confirmed
+required and still unregistered**, plus actual FC1 capacity confirmation.
+No quota increase, resource/IAM creation or hosting change is approved.
+Fresh read-only checks found Web registered and App unregistered.
+[Microsoft's Flex guidance](https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan#considerations)
+requires App for VNet integration and says portal/Functions-CLI creation
+enforces registration. The selected no-VNet ARM route is not proved to require
+it by that statement alone; do not silently broaden the conditional permission.
+No registration has been performed. Default published quota is not evidence
+of this subscription's actual regional capacity.
+
+The user also asked how storage is authenticated and whether only the VM can
+access it. The selected
+[Entra/OAuth managed-identity model](https://learn.microsoft.com/en-us/azure/storage/blobs/authorize-access-azure-active-directory)
+has these **intended** data grants, not commissioned role-assignment evidence:
+
+| Identity | Data scope |
+| --- | --- |
+| VM managed identity | Reader on `control`; Blob Data Contributor (read/write/delete capability) on `receipts` and `backups` |
+| Functions managed identity | Blob Data Contributor on `control`, Reader on `receipts`, no backup-container grant; Blob Data Owner on the separate Functions host/package account |
+| Separately approved publication operator | Dedicated source upload/read/delegation-key and app publication rights only as approved; one reviewed snapshot can use the approved <=15-minute read-only bearer SAS |
+
+Anonymous access and account-key authorization stay disabled; TLS and RBAC
+check each request. The SAS exception is a bearer capability, not a VM-bound
+credential. Actual inherited/admin permissions still need scoped verification.
+VM-only authorization would break the external controller and Functions host.
+Network-only access from a VM subnet is a different firewall/VNet/private-
+endpoint decision that must also accommodate Functions and publication;
+it is not implemented or authorized by this question. No networking, RBAC,
+IaC, token, resource, source/broker/start or arming action follows.
 
 ### Review and stopping rule
 
@@ -1027,7 +1086,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"B3/B4/correctedB5 acceptance retained. Publication preparation dbc12f6e/final205df197 now accepted OFFLINE after one seven-file review, independently inspected exact47928132856/all3jobs27steps/438guardrails4explicitnativeonlyskips executed in packagejob/runtime1304 and independent45WindowsPython3.12/Blob12.30.3 publication cases/no skips. Synthetic keys/services are not real activation. Runtime/builders/wheels/IaC unchanged; no new audit. Next consolidate EXISTING security15raw/nullseverity, FC1quota-provider, genuine publickey/recipient/additivewhatif and22session49.08USD/23session50.28USD/growth decisions. Actual minimum operator rights/ARMhistorylogprivacy/Flexactivation/hostMI/restore/delivered independent alerts/CAD fullreplay remain commissioning gates. No real token/IAM/provider/resource/upload/publication/job/main/private/source/broker/host/start/arming permission.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"B3/B4/correctedB5/publicationdbc12f6e accepted OFFLINE, prior exactCI/independent evidence retained; no new code audit. Packet83f9462 delivered. User accepted10scopeddesignrisks, retained50USDforecast and conditionally approved required/stillunregisteredMicrosoft.App registration plusactualFC1capacityconfirmation. Other5name/platformcontrol dispositions, actualcapacity, genuinepublickey/recipient/additivewhatif and complete forecast/growth remain; no scanner/security pass. FreshreadWebRegistered/AppNotRegistered; docs prove VNet and portalCLI requirement, not necessity for selected noVNetARM, so no registration performed. Storagefollowup is clarification, notVM-onlynetwork/IAMredesign. Actual minimumoperatorrights/privacy/activation/hostMI/restore/independentalerts/CAD remain commissioning gates. No realtoken/resource/upload/publication/job/main/private/source/broker/host/start/arming approval.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
