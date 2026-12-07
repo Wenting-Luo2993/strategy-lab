@@ -210,7 +210,7 @@ findings and authorized read-only cost/preflight work. Actual additive what-if
 still needs genuine alert-recipient/public-SSH-key inputs. Preserve B1-B6 and
 one integrated committed handoff/review; no new ownership campaign.
 
-### Integrated B5 review: one package correction pending
+### Initial B5 review finding (closed by correction below)
 
 The coordinator reviewed the committed 21-file B5 batch at
 `a6537c4cd793fcc41cdb0d5e54500ba6d3cd96cf`; final
@@ -257,6 +257,47 @@ $49.08 for 22 eight-hour sessions but $50.28 for 23 under the same assumptions;
 unknown growth and extra allocation are not bounded by that quote or the
 budget. No resource, role, job, main, private/source/broker/host/start or
 arming action occurred or was approved by this review.
+
+### Corrected B5 offline code acceptance
+
+The coordinator accepts corrected source
+`38e100ef8feaede15468d562f57e198cd47591db` after the one integrated B5 review
+and its sole focused correction. Final
+`ab2b163575ef30a15ab30471e614feb89a8234b6` changes only canonical documentation
+and projects. The builder now derives the direct SDK pin from committed
+requirements, requires it in the artifact lock before pip, verifies installed
+metadata/module containment and imports with `-I -S` and explicit artifact
+paths. Shared host-only wheel validation and IaC remain unchanged.
+
+The coordinator independently passed all **14 Functions controls on native
+Linux/Python 3.12**, without skips, including four regressions exercising a real
+ambient 1.26.0 SDK. These tests use synthetic wheel metadata and simulated pip
+completion, not actual bad-wheel installation. An initial missing-pip-tooling
+path was corrected using the located existing pure pip tooling and an owned
+temporary venv only; no source or shared package was changed.
+
+Exact
+[CI 47922852254](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47922852254)
+was independently inspected at the full corrected SHA: all three jobs,
+27 step states and relevant execution logs. Guardrails report 393 passes/
+four explicit Linux-3.12-only skips/one warning; those same four controls
+pass in the native 3.12 packaging job without skips. That job also performs
+the real exact-1.26.0 hash install, pipcheck, strict artifact import, ZIP
+inspection and candidate-install refusal. Runtime reports 1304 passes without
+skips, with 34 warnings. The build-only image is
+`sha256:777ed1ea8032e7d7bd6d4a7a9068cb2cd4941da76000098e2b18f7dc8ea16a03`;
+it was not started. Original B5 CI and the earlier independent 68-case scope
+remain separate, overlapping evidence; B3/B4 acceptance is unchanged.
+
+**This closes the offline code review, not B5 launch readiness or Phase 6.**
+Security findings, FC1 provider/quota, private OAuth OneDeploy activation,
+genuine operator key/recipient/additive what-if, complete cost and actual
+host/MI/independent-alert commissioning remain open. The next bounded action
+within B5 is source-backed, read-only resolution of the already-recorded
+private publication route, or one finite policy decision if unsupported.
+No workaround, SAS/public ingress, extra network spend, live assignment,
+publication/job, main/resource/private/source/broker/host/start or arming
+operation follows from this acceptance. No new code audit is selected.
 
 ### Review and stopping rule
 
@@ -860,11 +901,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"B4 sourceb1f6a80/canonical643f745 is accepted offline after the single integrated review; exact47744353754 fullhead/allsteps success367/1304/no skips/build-only and independent native113 cases. No POST replay, pinned status plus actual Location result, completed stop/receipt/guest evidence, claim tracking, pause and lost-response handling were reviewed. User-approved separate dedicated-RG Microsoft.Compute/locations/operations/read is implemented in code/IaC only; all VM execution stays VM-scoped. User selected Functions/Python3.12 for external-controller design/code/IaC only; AutomationPython3.10 packaging is superseded, not accepted B3/B4 behavior. Await necessary B5 host/storage/package/timer/IAM/cost adaptation and actual minimum-scope MI endpoint, diagnostics/query/heartbeat-only and delivered-alert commissioning. Reported source49/0/6skips and rawARM45/6/0skips retain six unresolved B5 findings, not security acceptance. One integrated B5 handoff/review; preserve B3 and B1-B6 safeguards/permissions. No live roles/resources/jobs, main/private/source/broker/host/start/arming action or new audit.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"B4 sourceb1f6a80/canonical643f745 remains accepted offline with exact47744353754 and independent113 controls. User-selected Functions/Python3.12 hosting and corrected B5 source38e100ef/finalab2b163 are accepted offline after one integrated review/sole correction; exact47922852254 and independent14 native Functions controls recorded separately. VM-only execution/dedicated-RG status read, no POST replay and exact stop/receipt/guest evidence remain unchanged. Await actual minimum-scope MI/private package activation, diagnostics/query/heartbeat-only and delivered-alert commissioning, not another code audit. Reported sourceCheckov67/9/6 and rawARM63/15/0 remain unpassed security evidence. Preserve B3 and B1-B6/CAD/private/operational gates; no live roles/resources/jobs/main/source/broker/host/start/arming action.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"Bounded Bicep and offline validation exist on the implementation branch; raw ARM scanner findings are not a security-gate pass. Finish only B5: existing findings, remaining ancillary quote/preflight, alert commissioning and additive what-if. Prior declined inventory and provider-registration observations remain historical evidence, not capacity proof. Existing Supabase is retained; specific resource creation approval remains required.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"Corrected B5 source38e100ef/finalab2b163 accepted OFFLINE CODE after one integrated21-file review/sole package correction. Independent14 native Functions controls/exact47922852254 verified; earlier68native/Bicep/originalCI retained separately, not commissioning. Next only source-backed read-only private OneDeploy route resolution or finite policy decision. Security15raw/nullseverity, FC1providerquota, genuine key/recipient/additivewhatif, conditional22-session49.08USD versus23-session50.28USD and hostMI/independent-alert commissioning remain open. Prior inventory/provider observations are historical, not allocation proof; existing Supabase retained. No more code audit or main/resource/liveIAM/jobs/private/source/broker/host/start/arming permission.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

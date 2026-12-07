@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "ONE B5 review of sourcea6537c4/finalb8970db found one package validation blocker: enforce Functions1.26.0 in the artifact and exclude ambient SDK import fallback; focused same-batch correction/final exact CI assigned, not a new audit. Original exact47751988465 success393/1304, native package and independent68 controls/Bicep evidence remain valid. B3/B4 accepted. Reported sourceCheckov67/9/6 and rawARM63/15/0 are not a security pass. FC1quota/provider, private OAuth OneDeploy, genuine key/recipient/what-if, real MI/host/alerts and cost49.08USD22sessions versus50.28USD23sessions remain gated. All live roles/jobs/main/resource/private/cutover/start/arming approvals remain open."
+    "next_action": "Corrected B5 source38e100ef/finalab2b163 accepted OFFLINE CODE after ONE integrated review/sole correction; exact47922852254 and independent14 native Functions controls verified, earlier68native/Bicep/originalCI retained separately. No more code audit. Next only source-backed read-only private OneDeploy route resolution or finite policy decision. B3/B4 accepted; sourceCheckov67/9/6 and rawARM63/15/0 are not a security pass. FC1quota/provider, genuine key/recipient/what-if, real MI/host/independent alerts and cost49.08USD22sessions versus50.28USD23sessions remain gated. All live roles/jobs/main/resource/private/cutover/start/arming approvals remain open."
   },
   {
     "id": "taskboard",
