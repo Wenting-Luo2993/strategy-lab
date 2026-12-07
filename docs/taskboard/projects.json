@@ -17,15 +17,15 @@
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "B4 integrated handoff",
-    "next_action": "Finish one exact CI/committed handoff and integrated review of the bounded B4 controller/daily-host batch. User-approved dedicated-RG Microsoft.Compute/locations/operations/read is code/IaC only; execution stays VM-scoped and actual pinned-endpoint MI access remains uncommissioned. Native113 lifecycle and Windows100 controller/Git/input controls pass; new source does not prove production UID, private Gateway, live SDK, delivered alerts or CAD/full replay. No automatic replay/resume after failure. B1-B6 commissioning/permissions remain open; Oracle unchanged."
+    "stage": "B4 integrated review",
+    "next_action": "Give the one integrated review of committed B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14 and exact47744353754 success367/1304/no skips/allsteps/build-only. Native113 and Windows100 scopes remain separate/overlapping. User-approved dedicated-RG Microsoft.Compute/locations/operations/read is code/IaC only; execution stays VM-scoped and pinned-endpoint MI access remains uncommissioned. No production UID/private Gateway/live SDK/alerts/CAD-full-replay proof or automatic replay/resume after failure. B1-B6 commissioning/permissions remain open; Oracle unchanged."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "B3 accepted offline; finish the one B4 exact source CI/handoff and integrated review. Bicep builds; Checkov3.4.14 source49/0/6skips and rawARM45/6/0skips retain the same six unresolved IDs, so the B5 security/deployment gate is not passed. Actual Automation packaging/MI scope/diagnostics/independent alert delivery, refreshed price/quota/additive what-if and operational commissioning remain gated. Reviewed-main promotion and creation/private/cutover/start/arming require their existing approvals; no unrelated audit/refactor batch."
+    "next_action": "B3 accepted offline; give the one integrated review of B4 sourceb1f6a80 and exact47744353754 success367/1304/no skips/1+34warnings/build-only74c20e. Bicep builds; Checkov3.4.14 source49/0/6skips and rawARM45/6/0skips retain six unresolved IDs, so B5 security/deployment is not passed. Actual Automation packaging/MI scope/diagnostics/independent alert delivery, refreshed price/quota/additive what-if and operational commissioning remain gated. Reviewed-main promotion and creation/private/cutover/start/arming retain approvals; no unrelated audit/refactor batch."
   },
   {
     "id": "taskboard",
