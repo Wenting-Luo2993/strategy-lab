@@ -15,10 +15,19 @@ deletion, and omits the heartbeat query rule **until live commissioning**.
 The VM Agent/Action Run Command is a privileged trust boundary, not a sandbox.
 No cloud-init or other code starts the trading stack.
 
-**Not release-ready:** lifecycle/orchestrator/harness integration, shutdown
-receipts, backups and external controller remain unfinished. The template
-does not publish a runnable controller or link schedules. No resources exist
+**Not release-ready:** lifecycle, stopped-writer backup and external daily
+controller now have offline code; their deployment/commissioning, security and
+cost gates remain open. The template does not publish that controller or link schedules. No resources exist
 from this work. Deployment and session observation are separate gates.
+
+The user approved **only** `Microsoft.Compute/locations/operations/read` as
+a separate read-only grant at this dedicated resource group. The existing
+five VM execution/read/start/deallocation actions remain assigned to the one
+VM. No blanket Reader/Contributor, subscription grant, additional action or
+Managed Run Command switch is authorized. The dispatcher pins
+Compute `2024-11-01`; actual Automation MI access to the selected operation and
+result endpoint at this scope remains a commissioning gate. A 403 stops the
+job without automatic scope escalation.
 
 ## Offline gates
 
@@ -38,7 +47,7 @@ Input validation accepts only the approved scope, explicit image, actual alert
 recipient, public SSH key and optional single public IPv4 /32. A passed input
 check is not resource-creation approval.
 
-Checkov 3.4.14 source scan currently reports **48 passed, 0 failed, 6 skipped**.
+Checkov 3.4.14 source scan currently reports **49 passed, 0 failed, 6 skipped**.
 Each skip is local to the affected resource and reflects a selected design
 choice or a computed-name false positive: platform-key disk encryption instead
 of CMK; VM Agent for reviewed Action Run Command instead of banning extensions;
@@ -49,8 +58,8 @@ network endpoints. Exact findings/resources and compensating controls still
 require final security resolution before the IaC gate can pass.
 Compiled ARM does not retain inline skip comments, so its corresponding raw
 findings must also be retained and reviewed, not silently counted as passes.
-The current raw ARM output is 44 passed / 6 failed / 0 skipped, zero parsing
-errors, 27 resource definitions after removal of unsafe age-based backup deletion.
+The current raw ARM output is 45 passed / 6 failed / 0 skipped, zero parsing
+errors, 29 resource definitions with the separate approved async-status role.
 It is **not** a passing deployment gate.
 
 No storage lifecycle rule expires complete backup sets. Private recovery uses

@@ -133,7 +133,8 @@ It accepts only explicitly selected non-secret `data/`, `logs/`,
 consistent snapshot with all writers drained; a successful upload does not
 prove consistency, Gateway-settings completeness or safe shutdown. These
 caller integrations now have an experimental B3 stopped-writer implementation
-described below; daily host startup/controller/commissioning remain unfinished,
+described below; daily host/controller now have bounded offline implementations,
+while deployment and commissioning remain unfinished,
 and no backup has been uploaded to Azure.
 
 `core/shutdown_snapshot.py` captures the fixed configured trees with complete
@@ -157,7 +158,11 @@ No ARM/controller or independent-monitoring operation is implemented by these
 helpers. The [host runbook](../../deploy/ibkr-docker/README.md) defines the
 root-reviewed non-secret Gateway inventory/cold-restore attestation and required
 deployment-history link; no actual private restore or session is claimed.
-All B1/B2/B4/B5/B6 and operational approvals remain open.
+The external dispatcher/daily launcher are documented in that runbook. They
+restore the exact adopted set, archive late receipt/control history, require
+completed stop output and maintain the claim lease through bounded ARM polling.
+They do not establish entry readiness, delivered alerts or operational acceptance.
+All B1/B2/B5/B6 and B4 commissioning/operational approvals remain open.
 
 The opt-in `PortfolioRiskManager(require_durable_state=True)` requires restricted
 file and parent-directory flushes plus exact readback. Recovered same-session
@@ -198,7 +203,8 @@ orders, executions and journal-verification timestamps; none are market-mark tim
 Cancelled/timed-out verification never publishes late evidence, and a still-running
 readback blocks overlapping requests. The eventual shutdown harness must explicitly
 drain these readbacks and run blocking fence/journal rechecks off-loop too.
-Host/controller integration and ordered safe-stop wiring remain unfinished.
+Host/controller integration and ordered safe-stop wiring now have offline
+implementations; their private/live commissioning remains unfinished.
 `core.release_identity.require_image_release(expected_sha)` reads the baked
 root-owned/read-only image source artifact, not an environment value or
 import-time timestamp. Docker builds through the reviewed main harness provide

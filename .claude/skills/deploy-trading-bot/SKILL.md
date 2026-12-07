@@ -73,7 +73,8 @@ Run from `/opt/strategy-lab` on the VM. `D=deploy/ibkr-docker`.
 | Fresh host | README "Fresh Host Setup", finishing with `deploy.sh check` then `deploy.sh gateway` |
 
 `deploy.sh` actions: `status`, `check`, `bot`, `gateway`, `rollback-bot`,
-`recover-dashboard-metrics`, `stop`, `azure-stop`, `azure-stop-check`.
+`recover-dashboard-metrics`, `stop`, `azure-stop`, `azure-stop-check`,
+`azure-resume`, `azure-session-check`.
 Options: `--yes` (skip the prompt; required without a TTY), `--allow-market-hours`.
 `status --watch-connections` is read-only and repeats a metadata-only socket,
 JVM and resource-counter audit every 60 seconds. It creates no additional service
@@ -105,6 +106,17 @@ local commit/no-failure barrier and complete backup; it is read-only, not
 deallocation authority by itself. The external controller/independent alerts,
 reviewed-main deployment and private commissioning gates remain separate.
 Neither action is deployed or authorized for Oracle by this code documentation.
+
+On the commissioned Azure host only, `deploy.sh azure-resume` invokes the
+root-reviewed daily wrapper: restore the exact adopted bot/Gateway set while
+archiving all later local history, hydrate approved credential versions and
+start Gateway before bot without pull/build. It requires the explicit current
+grant, original deadline, stopped prior containers, pinned local images and
+commissioned root helper/sudoers. Failure is sticky; never rerun to erase it.
+`deploy.sh azure-session-check` checks the actual same-boot initialization fence,
+not broker readiness or entry admission. These commands do not grant first
+login, cutover or unattended arming approval. See the deployment README's
+Azure daily controller section before commissioning either command.
 
 ## Workflow
 

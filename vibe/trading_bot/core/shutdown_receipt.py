@@ -176,6 +176,7 @@ class AzureStopReceipts:
 def claim_receipt(
     control, receipts, name: str, identity: Identity, now: datetime,
     confirm_stopped: Callable[[dict], bool],
+    *, lease_acquired: Callable[[Callable], None] | None = None,
 ):
     """Persist a single-use claim while holding the actual owner lease.
 
@@ -207,17 +208,30 @@ def claim_receipt(
             control.get_blob_client(f"claims/{document['nonce']}.json").upload_blob(
                 json.dumps(claim, sort_keys=True).encode(), overwrite=False, timeout=10,
             )
-            def renew():
+            def keepalive(*, in_flight=False):
+                """Maintain the original lease without recursively contacting the guest."""
                 lease.renew(timeout=10)
                 current = strict_document(owner_blob.download_blob(lease=lease, timeout=10).readall())
                 current["observed_at"] = datetime.now(timezone.utc).isoformat()
-                verify_receipt(document, identity, current, datetime.now(timezone.utc))
-                if confirm_stopped(document) is not True:
-                    raise LifecycleBlocked("Fresh actual guest stop confirmation is required before ARM")
-                verify_receipt(document, identity, current, datetime.now(timezone.utc))
+                if in_flight:
+                    verify_owner(current, identity, datetime.now(timezone.utc))
+                else:
+                    verify_receipt(document, identity, current, datetime.now(timezone.utc))
+
+            if lease_acquired is not None:
+                lease_acquired(keepalive)
+
+            def renew(*, in_flight=False):
+                """After transmission this renews tracking ownership, not new ARM authority."""
+                keepalive(in_flight=in_flight)
+                if not in_flight:
+                    if confirm_stopped(document) is not True:
+                        raise LifecycleBlocked("Fresh actual guest stop confirmation is required before ARM")
+                    keepalive()
 
             renew()
-            # Keep the owner lease held; B4 calls renew before ARM and while waiting.
+            # A deallocating guest cannot answer a new Run Command. Tracking
+            # renewals after the sole transmission cannot authorize another one.
             yield document, renew
     except ResourceExistsError:
         raise LifecycleBlocked("Shutdown receipt was already claimed; reconcile the existing ARM attempt") from None

@@ -15,6 +15,8 @@
 #   bash deploy/ibkr-docker/deploy.sh stop           stop bot then gateway; preserve containers and all data
 #   bash deploy/ibkr-docker/deploy.sh azure-stop     guarded Azure stop, final backup and receipt; never deallocate
 #   bash deploy/ibkr-docker/deploy.sh azure-stop-check <session/nonce.json>  read-only receipt/guest barrier
+#   bash deploy/ibkr-docker/deploy.sh azure-resume   exact-set daily Azure restore/start; no pull/build
+#   bash deploy/ibkr-docker/deploy.sh azure-session-check  read-only initialization, not entry readiness
 #
 # Options:
 #   --yes                  skip the confirmation prompt
@@ -56,7 +58,7 @@ usage() { sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-
 
 for arg in "$@"; do
   case "$arg" in
-    status|check|bot|gateway|rollback-bot|recover-dashboard-metrics|stop|azure-stop|azure-stop-check) [[ -z "$ACTION" ]] || die "only one action allowed"; ACTION="$arg" ;;
+    status|check|bot|gateway|rollback-bot|recover-dashboard-metrics|stop|azure-stop|azure-stop-check|azure-resume|azure-session-check) [[ -z "$ACTION" ]] || die "only one action allowed"; ACTION="$arg" ;;
     ????-??-??/????????????????????????????????.json) [[ "$ACTION" == azure-stop-check && -z "$STOP_RECEIPT" ]] || die "unexpected receipt"; STOP_RECEIPT="$arg" ;;
     --yes|-y) ASSUME_YES=true ;;
     --allow-market-hours) ALLOW_MARKET_HOURS=true ;;
@@ -329,6 +331,19 @@ do_azure_stop_check() {
   [[ -n "$STOP_RECEIPT" ]] || die "exact receipt name required"
   PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_stop.py" --verify-receipt "$STOP_RECEIPT"
 }
+do_azure_resume() {
+  acquire_lock
+  preflight change
+  confirm "Perform the explicitly admitted daily Azure exact-set restore/start (no pull/build)?"
+  record azure-resume requested
+  # The commissioned root helper writes the read-only root bootstrap binding;
+  # its recovery/hydration/container children run as the deployment UID.
+  sudo -n env PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_resume.py" \
+    || die "Azure resume failed; retain original/staged history, alert and do not retry automatically"
+}
+do_azure_session_check() {
+  PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_resume.py" --check
+}
 do_bot() {
   acquire_lock
   preflight change
@@ -441,4 +456,6 @@ case "$ACTION" in
   stop) do_stop ;;
   azure-stop) do_azure_stop ;;
   azure-stop-check) do_azure_stop_check ;;
+  azure-resume) do_azure_resume ;;
+  azure-session-check) do_azure_session_check ;;
 esac

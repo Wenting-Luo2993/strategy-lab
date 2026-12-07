@@ -1,0 +1,315 @@
+"""Exact bot/Gateway restore with real SQLite and retained post-backup history."""
+
+import hashlib
+import importlib.util
+import json
+import os
+import sqlite3
+import sys
+from contextlib import closing
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from test_azure_recovery_sets import MemoryStorage
+from vibe.trading_bot.core.daily_lifecycle import Identity, LifecycleBlocked, digest
+from vibe.trading_bot.core.recovery_sets import VerifiedRecoverySets
+from vibe.trading_bot.core.shutdown_snapshot import snapshot
+
+DIRECTORY = Path(__file__).resolve().parents[2] / "deploy" / "ibkr-docker"
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="Supported host requires native directory fsync/SQLite")
+sys.path.insert(0, str(DIRECTORY))
+try:
+    spec = importlib.util.spec_from_file_location("azure_resume", DIRECTORY / "azure_resume.py")
+    resume = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(resume)
+finally:
+    sys.path.remove(str(DIRECTORY))
+
+
+@pytest.fixture
+def recovery(tmp_path, monkeypatch):
+    data = tmp_path / "disk"
+    roots = resume.roots(data)
+    for root in roots.values():
+        root.mkdir(parents=True)
+    databases = set()
+    for number in range(6):
+        path = roots["data/trading-bot"] / f"db{number}.db"
+        with closing(sqlite3.connect(path)) as connection:
+            connection.execute("CREATE TABLE retained(value TEXT)")
+            connection.execute("INSERT INTO retained VALUES ('original-account-history')")
+            connection.commit()
+        databases.add(path)
+    fence = roots["data/trading-bot"] / "local" / "daily_lifecycle.db"
+    fence.parent.mkdir()
+    with closing(sqlite3.connect(fence)) as connection:
+        connection.execute("CREATE TABLE daily_lifecycle(session TEXT PRIMARY KEY, identity_sha TEXT, phase TEXT)")
+        connection.execute("INSERT INTO daily_lifecycle VALUES ('2026-12-07', 'previous', 'closed')")
+        connection.commit()
+    databases.add(fence)
+    (roots["logs/trading-bot"] / "bot.log").write_text("original-bot-log\n")
+    (roots["deployment"] / "application-stop.json").write_text('{"schema":1,"synthetic":true}')
+    (roots["gateway/tws_settings"] / "jts.ini").write_text("synthetic-commissioned-settings\n")
+    for name in ("trading-bot", "ib-gateway"):
+        (roots["logs/containers"] / f"{name}.jsonl").write_text("original-container-history\n")
+    calendar = {
+        "schema": 1, "calendar": "XNYS", "version": "synthetic", "first_day": "2026-12-07",
+        "last_day": "2026-12-08", "sessions": {
+            day: {"open": day + "T14:30:00+00:00", "close": day + "T21:00:00+00:00", "early_close": False}
+            for day in ("2026-12-07", "2026-12-08")
+        },
+    }
+    policy = {"vm_id": "/subscriptions/synthetic/virtualMachines/vm", "calendar": calendar,
+              "release_sha": "a" * 40, "image_sha": "b" * 64}
+    identity = Identity("2026-12-07", policy["vm_id"], "old-boot", policy["release_sha"],
+                        digest(policy), digest(calendar), 1, policy["image_sha"])
+
+    class Storage(MemoryStorage):
+        def materialize(self, name, target, size, sha256):
+            body = self.objects[name]
+            if len(body) != size or hashlib.sha256(body).hexdigest() != sha256:
+                raise LifecycleBlocked("synthetic corrupt adopted component")
+            with target.open("xb") as stream:
+                stream.write(body)
+                stream.flush()
+                os.fsync(stream.fileno())
+            target.chmod(0o600)
+
+    storage = Storage()
+    staging = tmp_path / "snapshot"
+    staging.mkdir()
+    files = snapshot(roots, databases, staging, lambda: None, gateway_files={"gateway/tws_settings/jts.ini"})
+    name = VerifiedRecoverySets(storage).commit(files, identity, datetime(2026, 12, 7, 22, tzinfo=timezone.utc))
+    adopted = {"manifest": name, "sha256": hashlib.sha256(storage.objects[name]).hexdigest()}
+    # These writes are deliberately AFTER the manifest. They must survive in
+    # the original archived tree, not be silently treated as adopted files.
+    commit = roots["deployment"] / f"receipt-{identity.sha}.json"
+    commit.write_text(json.dumps({"schema": 1, "receipt": {"backup": adopted}}))
+    commit.chmod(0o600)
+    (roots["deployment"] / "deploys.log").write_text("original stop succeeded\nlater receipt/control commit\n")
+    native = resume.read_regular_file
+
+    def local_uid_read(path, *args, **kwargs):
+        assert kwargs["expected_uid"] == 1000
+        kwargs["expected_uid"] = os.getuid() if os.name == "posix" else kwargs["expected_uid"]
+        return native(path, *args, **kwargs)
+
+    if os.name == "posix":
+        monkeypatch.setattr(resume, "read_regular_file", local_uid_read)
+    return SimpleNamespace(data=data, roots=roots, storage=storage, adopted=adopted, policy=policy,
+                           identity=identity, commit=commit, fence=fence, target=datetime(2026, 12, 8, 13, 35, tzinfo=timezone.utc))
+
+
+def restore(fixture, check=lambda: None):
+    return resume.restore_exact(
+        fixture.data, fixture.adopted, fixture.storage, "c" * 32,
+        {"gateway/tws_settings/jts.ini"}, check, operator_session=True,
+        runtime_policy=fixture.policy, clock=lambda: fixture.target,
+    )
+
+
+def test_exact_restore_retains_late_receipt_controls_and_actual_database_history(recovery):
+    r = recovery
+    prior = r.commit.read_bytes()
+    result = restore(r)
+    assert len(result) == 64
+    assert not r.commit.exists()
+    archive = r.data / "history" / ("c" * 32)
+    assert (archive / "deployment" / r.commit.name).read_bytes() == prior
+    assert "later receipt/control commit" in (archive / "deployment" / "deploys.log").read_text()
+    evidence = json.loads((archive / "archive-manifest.json").read_bytes())
+    assert evidence["recovery"] == r.adopted
+    assert "deployment/" + r.commit.name in evidence["files"]
+    with closing(sqlite3.connect(r.roots["data/trading-bot"] / "db0.db")) as connection:
+        assert connection.execute("SELECT value FROM retained").fetchall() == [("original-account-history",)]
+    with closing(sqlite3.connect(r.fence)) as connection:
+        assert connection.execute("SELECT session,phase FROM daily_lifecycle").fetchall() == [("2026-12-07", "closed")]
+    assert (r.roots["gateway/tws_settings"] / "jts.ini").read_text() == "synthetic-commissioned-settings\n"
+    with pytest.raises(LifecycleBlocked, match="already attempted"):
+        restore(r)
+
+
+@pytest.mark.parametrize("fault", ["current_attempt", "corrupt_object", "missing_gateway", "deadline", "prior_failure"])
+def test_restore_failure_preserves_originals_and_never_normalizes_candidates(recovery, fault):
+    r = recovery
+    original = r.commit.read_bytes()
+    if fault == "current_attempt":
+        with closing(sqlite3.connect(r.fence)) as connection:
+            connection.execute("INSERT INTO daily_lifecycle VALUES ('2026-12-08', 'attempted', 'entries_closed')")
+            connection.commit()
+    elif fault in {"corrupt_object", "missing_gateway"}:
+        prefix = r.adopted["manifest"].removesuffix("manifest.json")
+        name = prefix + ("data/trading-bot/db0.db" if fault == "corrupt_object" else "gateway/tws_settings/jts.ini")
+        if fault == "corrupt_object":
+            r.storage.objects[name] = b"foreign history"
+        else:
+            del r.storage.objects[name]
+    elif fault == "prior_failure":
+        (r.data / "runtime").mkdir()
+        (r.data / "runtime" / "resume-failed.json").write_text("{}")
+    calls = 0
+
+    def check():
+        nonlocal calls
+        calls += 1
+        if fault == "deadline" and calls > 5:
+            raise LifecycleBlocked("original deadline expired")
+
+    with pytest.raises((LifecycleBlocked, KeyError)):
+        restore(r, check)
+    assert r.commit.read_bytes() == original
+    with closing(sqlite3.connect(r.roots["data/trading-bot"] / "db0.db")) as connection:
+        assert connection.execute("SELECT value FROM retained").fetchone()[0] == "original-account-history"
+
+
+def test_partial_promotion_keeps_original_roots_and_refuses_reuse(recovery, monkeypatch):
+    r = recovery
+    native = resume.os.rename
+    calls = 0
+
+    def fail(source, target):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise OSError("synthetic disk failure after first root promotion")
+        return native(source, target)
+
+    monkeypatch.setattr(resume.os, "rename", fail)
+    with pytest.raises(OSError):
+        restore(r)
+    assert (r.data / "history" / ("c" * 32) / "data" / "trading-bot" / "db0.db").exists()
+    assert r.commit.exists()
+    with pytest.raises(LifecycleBlocked, match="already attempted"):
+        restore(r)
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_scheduled_restore_requires_reconciled_post_backup_receipt(recovery, changed):
+    r = recovery
+    if changed:
+        r.commit.write_text(json.dumps({"schema": 1, "receipt": {"backup": {"manifest": r.adopted["manifest"], "sha256": "0" * 64}}}))
+        r.commit.chmod(0o600)
+    arguments = (
+        r.data, r.adopted, r.storage, "d" * 32, {"gateway/tws_settings/jts.ini"}, lambda: None,
+    )
+    if changed:
+        with pytest.raises(LifecycleBlocked, match="does not reconcile"):
+            resume.restore_exact(*arguments, runtime_policy=r.policy, clock=lambda: r.target)
+        assert r.commit.exists()
+    else:
+        resume.restore_exact(*arguments, runtime_policy=r.policy, clock=lambda: r.target)
+        assert (r.data / "history" / ("d" * 32) / "deployment" / r.commit.name).exists()
+
+
+@pytest.mark.parametrize("content", [b"one-history", b"foreign!!!!", b"one-history-plus"])
+def test_actual_storage_adapter_materializes_only_complete_verified_chunks(tmp_path, monkeypatch, content):
+    from vibe.trading_bot.storage import sync
+
+    expected = b"one-history"
+    target = tmp_path / "component"
+
+    def chunks():
+        assert target.stat().st_mode & 0o077 == 0
+        yield content[:3]
+        yield content[3:]
+
+    blob = SimpleNamespace(download_blob=lambda **kwargs: SimpleNamespace(chunks=chunks))
+    monkeypatch.setattr(sync, "ContainerClient", lambda **kwargs: SimpleNamespace(
+        get_blob_client=lambda name: blob, close=lambda: None,
+    ))
+    storage = sync.AzureRecoveryStorage("syntheticstorage")
+    try:
+        if content == expected:
+            storage.materialize("sets/synthetic/component", target, len(expected), hashlib.sha256(expected).hexdigest())
+            assert target.read_bytes() == expected
+            with pytest.raises(FileExistsError):
+                storage.materialize("sets/synthetic/component", target, len(expected), hashlib.sha256(expected).hexdigest())
+            assert target.read_bytes() == expected
+        else:
+            with pytest.raises(LifecycleBlocked):
+                storage.materialize("sets/synthetic/component", target, len(expected), hashlib.sha256(expected).hexdigest())
+    finally:
+        storage.close()
+
+
+@pytest.mark.parametrize("fault", [None, "gateway_exit", "deadline", "owner", "late"])
+def test_actual_start_path_orders_gateway_before_bot_and_keeps_failure_fence(recovery, monkeypatch, capsys, fault):
+    from datetime import timedelta
+    from vibe.trading_bot.core.daily_lifecycle import SessionManifest
+
+    r = recovery
+    now = SimpleNamespace(value=r.target)
+
+    class HostDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.value
+
+    monkeypatch.setattr(resume, "datetime", HostDateTime)
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    identity = Identity("2026-12-08", r.policy["vm_id"], boot, r.policy["release_sha"],
+                        digest(r.policy), digest(r.policy["calendar"]), 1, r.policy["image_sha"])
+    owner = {
+        "schema": 1, "owner_vm": identity.vm_id, "generation": 1, "paused": False, "armed": True,
+        "release_sha": identity.release_sha, "config_sha": identity.config_sha,
+        "calendar_sha": identity.calendar_sha, "image_sha": identity.image_sha,
+        "observed_at": now.value.isoformat(), "operation_deadline": (now.value + timedelta(minutes=10)).isoformat(),
+        "admission": {"mode": "scheduled", "session": identity.session, "grant_id": "e" * 32},
+    }
+    binding = {"policy": r.policy, "session": identity.session, "boot_id": boot, "grant_id": "e" * 32}
+    session = SessionManifest(r.policy["calendar"], digest(r.policy["calendar"])).session_at(now.value)
+    def read_owner():
+        now.value += timedelta(seconds=1)
+        return {**owner, "observed_at": now.value.isoformat()}
+
+    reader = SimpleNamespace(_read=read_owner)
+    deploy = Path("/opt/strategy-lab/deploy/ibkr-docker")
+    monkeypatch.setattr(resume, "load_context", lambda: (
+        {"runtime_policy": r.policy}, {}, deploy, r.data, reader, owner, identity, session,
+    ))
+    monkeypatch.setattr(resume, "read_reviewed_manifest", lambda path: binding)
+    (r.data / "runtime").mkdir()
+    commands = []
+
+    class Host:
+        def __init__(self, *args):
+            self.running = set()
+
+        def run(self, command):
+            commands.append(command)
+            if command[-1] == "ib-gateway":
+                self.running.add(resume.GATEWAY)
+            else:
+                self.running.add(resume.BOT)
+                with closing(sqlite3.connect(r.fence)) as connection:
+                    connection.execute("INSERT INTO daily_lifecycle VALUES (?,?,'resumed')", (identity.session, identity.sha))
+                    connection.commit()
+
+        def inspect(self, name):
+            if name == resume.GATEWAY:
+                if fault == "deadline":
+                    owner["operation_deadline"] = now.value.isoformat()
+                elif fault == "owner":
+                    owner["generation"] = 2
+                elif fault == "late":
+                    now.value += timedelta(hours=1)
+            return {"state": {"Running": name in self.running and fault != "gateway_exit",
+                              "Health": {"Status": "healthy"}}}
+
+    monkeypatch.setattr(resume, "DockerHost", Host)
+    if fault is None:
+        resume.start_user()
+        assert "SL_RESUMED " in capsys.readouterr().out
+        assert [command[-1] for command in commands] == ["ib-gateway", "trading-bot"]
+        assert all("--no-build" in command and command[command.index("--pull") + 1] == "never" for command in commands)
+    else:
+        with pytest.raises(LifecycleBlocked):
+            resume.start_user()
+        assert [command[-1] for command in commands] == ["ib-gateway"]
+    assert (r.data / "runtime" / ("start-" + "e" * 32 + ".json")).exists()
+    with pytest.raises(LifecycleBlocked, match="already attempted"):
+        resume.start_user()

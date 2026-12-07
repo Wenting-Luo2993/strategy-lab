@@ -319,7 +319,7 @@ def _stop_and_backup(
 def verify_stopped_receipt(
     document: dict, data_root: Path, host, storage, reader,
     *, clock=lambda: datetime.now(timezone.utc),
-) -> None:
+) -> dict:
     """B4 must call this read-only guest barrier before ARM, not just parse a Blob."""
     failure = data_root / "deployment" / FAILURE_FILE
     if failure.exists() or failure.is_symlink():
@@ -348,6 +348,12 @@ def verify_stopped_receipt(
         verify_container(host.inspect(name), committed["containers"][name], stopped=True)
     if failure.exists() or failure.is_symlink():
         raise LifecycleBlocked("Stop failure appeared during confirmation")
+    return {
+        "identity_sha": identity.sha, "backup": document["backup"],
+        "gateway_sha": digest({
+            name: metadata for name, metadata in final["files"].items() if name.startswith("gateway/")
+        }),
+    }
 
 
 def main() -> int:
@@ -401,8 +407,9 @@ def main() -> int:
             if len(sys.argv) == 3 and sys.argv[1] == "--verify-receipt":
                 document = receipts.read(sys.argv[2])
                 mount_check()
-                verify_stopped_receipt(document, data_root, host, storage, reader._read)
+                evidence = verify_stopped_receipt(document, data_root, host, storage, reader._read)
                 mount_check()
+                print("SL_STOP_CONFIRMED " + json.dumps(evidence, sort_keys=True, separators=(",", ":")))
                 print("Guarded Azure stop confirmation verified. No ARM operation requested.")
             elif len(sys.argv) == 1:
                 credentials = read_reviewed_manifest(Path(policy["credentials_manifest"]))
@@ -415,7 +422,8 @@ def main() -> int:
                         "ib-username", "ib-password", "supabase-service-key", "discord-webhook", "metrics-anon-key",
                     )),
                 )
-                print(f"Guarded stop and final backup verified; receipt={name}. ARM deallocation is separate.")
+                print("SL_STOP_RECEIPT " + json.dumps({"name": name}, separators=(",", ":")))
+                print("Guarded stop and final backup verified; ARM deallocation is separate.")
             else:
                 raise LifecycleBlocked("Only reviewed stop or exact receipt confirmation is supported")
         finally:

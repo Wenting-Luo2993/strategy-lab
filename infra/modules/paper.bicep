@@ -325,6 +325,30 @@ resource controllerVm 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     roleDefinitionId: vmControllerRole.id
   }
 }
+// User-approved B4 exception: status reads only; VM execution stays VM-scoped.
+resource asyncStatusRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
+  name: guid(resourceGroup().id, 'paper-async-status-reader')
+  properties: {
+    roleName: 'strategy-lab-paper-async-status-${suffix}'
+    description: 'Read Compute asynchronous status at this dedicated group; no VM commands or other reads.'
+    type: 'CustomRole'
+    assignableScopes: [resourceGroup().id]
+    permissions: [{
+      actions: ['Microsoft.Compute/locations/operations/read']
+      notActions: []
+      dataActions: []
+      notDataActions: []
+    }]
+  }
+}
+resource controllerAsyncStatus 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(resourceGroup().id, automation.id, 'async-status')
+  properties: {
+    principalId: automation.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: asyncStatusRole.id
+  }
+}
 resource controllerControl 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: containers[0]
   name: guid(containers[0].id, automation.id, contributorRole)
@@ -413,7 +437,9 @@ resource heartbeat 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = if (dep
 AzureDiagnostics
 | where ResourceId =~ '{0}'
 | summarize lastHeartbeat = maxif(TimeGenerated, Category == 'JobStreams' and ResultDescription startswith 'SL_HEARTBEAT '),
-            failures = countif(Category == 'JobLogs' and TimeGenerated > ago(90m) and ResultType in ('Failed', 'Suspended', 'Stopped'))
+            failures = countif(TimeGenerated > ago(90m) and (
+              (Category == 'JobLogs' and ResultType in ('Failed', 'Suspended', 'Stopped')) or
+              (Category == 'JobStreams' and ResultDescription startswith 'SL_FAILURE ')))
 | where isnull(lastHeartbeat) or lastHeartbeat < ago(90m) or failures > 0
 ''', automation.id)
         timeAggregation: 'Count'

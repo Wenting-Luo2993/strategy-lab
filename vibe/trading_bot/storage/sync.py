@@ -246,6 +246,32 @@ class AzureRecoveryStorage:
         with self._operation():
             return self._verify_blob(self.container.get_blob_client(name), size, sha256)
 
+    def materialize(self, name: str, target: Path, size: int, sha256: str) -> None:
+        """Stream one immutable adopted component to an exclusive staged file."""
+        from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+        with self._operation():
+            self._renew()
+            actual_size, checksum = 0, hashlib.sha256()
+            stream = self.container.get_blob_client(name).download_blob(max_concurrency=1, timeout=10)
+            with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as writer:
+                for chunk in stream.chunks():
+                    self._renew()
+                    actual_size += len(chunk)
+                    if actual_size > size:
+                        raise LifecycleBlocked("Adopted recovery component exceeds its recorded size")
+                    checksum.update(chunk)
+                    writer.write(chunk)
+                writer.flush()
+                os.fsync(writer.fileno())
+            if actual_size != size or checksum.hexdigest() != sha256:
+                raise LifecycleBlocked("Adopted recovery component failed staged readback")
+            target.chmod(0o600)
+            from vibe.trading_bot.core.recovery_sets import file_digest
+            if file_digest(target, self._renew) != (size, sha256):
+                raise LifecycleBlocked("Adopted recovery file failed actual disk readback")
+            self._renew()
+
     def list_names(self, prefix: str) -> list[str]:
         from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
 

@@ -11,21 +11,21 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "Initial recovered-log source57bc810/canonical0e1f589 is accepted. User-approved v1.1 replaces B3 ordering with provisional checkpoint, fresh pre-stop checks, actual bot-before-Gateway stop, full stopped-writer backup then receipt. Finish the integrated committed/tested B3 handoff and one review, then only frozen B1-B6. Preserve five symbols/risk/history and CAD commissioning/full replay. Creation/private import/cutover/arming retain approvals; three complete sessions precede unattended arming."
+    "next_action": "Bounded offline B3 source28325a2 accepted; B4 controller/exact-set daily-host implementation is at its single integrated CI/handoff/review boundary, not deployed. The user approved only a separate dedicated-RG async-status read action; VM execution remains VM-only. Preserve the stopped-writer order, five symbols/risk/history, post-backup receipts/control history and CAD commissioning/full replay. Proceed only within frozen B1-B6 after review; creation/private import/cutover/start/arming retain approvals and three complete sessions precede unattended arming."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "B4 permission gate",
-    "next_action": "Bounded offline B3 source28325a2 accepted after the one integrated review; independent71 native cases and exact47737004660 evidence remain separate. Await the coordinator's ONE user decision on separately adding registered Microsoft.Compute/locations/operations/read at the dedicated RG, retaining execute/start/deallocate rights at the VM only. This is proposed code/IaC, not a live assignment or tested403/scope result; no escalation or duplicate question. Then continue the single B4 controller/daily-host batch with exact bot/Gateway restore and preserved/reconciled post-backup receipt/control history. Gateway/CAD/full replay and all B1-B6 commissioning/permissions remain open; Oracle unchanged."
+    "stage": "B4 integrated handoff",
+    "next_action": "Finish one exact CI/committed handoff and integrated review of the bounded B4 controller/daily-host batch. User-approved dedicated-RG Microsoft.Compute/locations/operations/read is code/IaC only; execution stays VM-scoped and actual pinned-endpoint MI access remains uncommissioned. Native113 lifecycle and Windows100 controller/Git/input controls pass; new source does not prove production UID, private Gateway, live SDK, delivered alerts or CAD/full replay. No automatic replay/resume after failure. B1-B6 commissioning/permissions remain open; Oracle unchanged."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "Finish the approved-v1.1 B3 stop/final-backup/receipt integration with exact final CI and one committed handoff/review. B4 owner-lease claim/guest barrier helpers do not implement ARM scheduling/reconciliation, independent alerts or pause; finish those and B5 security/cost-reviewed unarmed preparation only within frozen blockers. Reviewed-main promotion and creation/cutover/arming approvals remain required. Unrelated CI/refactor backlog stays separate."
+    "next_action": "B3 accepted offline; finish the one B4 exact source CI/handoff and integrated review. Bicep builds; Checkov3.4.14 source49/0/6skips and rawARM45/6/0skips retain the same six unresolved IDs, so the B5 security/deployment gate is not passed. Actual Automation packaging/MI scope/diagnostics/independent alert delivery, refreshed price/quota/additive what-if and operational commissioning remain gated. Reviewed-main promotion and creation/private/cutover/start/arming require their existing approvals; no unrelated audit/refactor batch."
   },
   {
     "id": "taskboard",

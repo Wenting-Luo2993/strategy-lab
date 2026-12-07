@@ -23,6 +23,8 @@ Every host and every coding agent deploys the same way: merge to `main`, then ru
 | Pause this host without deleting containers/data | `bash deploy/ibkr-docker/deploy.sh stop` |
 | Guarded Azure stop/backup, separately approved prepared main only | `bash deploy/ibkr-docker/deploy.sh azure-stop` |
 | Read-only original guest/receipt confirmation | `bash deploy/ibkr-docker/deploy.sh azure-stop-check <session/nonce.json>` |
+| Commissioned Azure exact-set daily start (current explicit grant required) | `bash deploy/ibkr-docker/deploy.sh azure-resume` |
+| Read-only same-boot initialization checkpoint, not entry/broker readiness | `bash deploy/ibkr-docker/deploy.sh azure-session-check` |
 | Retry reviewed dashboard metric conflicts (approval required) | `bash deploy/ibkr-docker/deploy.sh recover-dashboard-metrics` |
 
 `deploy.sh` refuses to change anything Mon–Fri 09:25–16:05 ET unless `--allow-market-hours` is given, and prompts before changing production unless `--yes` is given.
@@ -31,8 +33,9 @@ For the proposed daily-start Azure destination, read the
 [scheduled VM design](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md).
 The user approved implementation/preflight in a fresh branch after the backtest
 squash. The experimental runtime now implements checkpoint/stop evidence and
-the guarded stopped-writer backup/receipt actions below; daily host startup,
-external scheduling and operational commissioning remain unfinished.
+the guarded stopped-writer backup/receipt actions below. The bounded daily-host
+launcher/external dispatcher now have offline implementations; reviewed-main
+deployment, Automation packaging and operational commissioning remain unfinished.
 Supabase persistence is retained; secrets/private
 IDs, including the expected IB paper account, come from Key Vault and non-secret
 values from reviewed host configuration. Compose account precedence and explicit
@@ -98,8 +101,8 @@ failure marker into an OS-disk shadow; preserve disks and reconcile the
 failed/unknown command rather than bypassing it. Immutable claims
 live in `control`, held under the owner lease; ambiguous/replayed claims require
 ARM reconciliation rather than another attempt. The helper requests no ARM
-operation. B4's controller, pause policy and **independent failure/heartbeat
-alerts are still pending**; the host's redacted failure output is not delivered
+operation. B4's controller and pause policy are implemented offline;
+**independent failure/heartbeat delivery remains uncommissioned**. The host's redacted failure output is not delivered
 email/Discord evidence. No unattended operation is allowed until those gates
 and the separate arming approval pass. Neither new action has been run on a host.
 
@@ -145,9 +148,9 @@ or fall back to older credentials. These are host-preparation checks, not boot,
 adoption, cloud ownership, shutdown or complete-session evidence.
 
 The Azure-only Compose overlay disables automatic container restarts, including
-unexpected guest/daemon reboot recovery. It is not selected by the current harness
-and must not be manually applied: daily mount/credential/admission checks and
-reviewed `deploy.sh` operations are still prerequisites.
+unexpected guest/daemon reboot recovery. Only the reviewed Azure daily/stop
+actions select it; do not apply it manually. Commissioned daily mount, credential
+and admission checks remain mandatory.
 Its env files use Compose **2.30+ `format: raw`**, replacing the base env-file
 list, and contain literal single-line `KEY=value` bytes. Do not shell-source
 these files or add shell/dotenv quotes. Quotes, backslashes, dollars and leading
@@ -169,9 +172,68 @@ documented in `vibe/trading_bot/README.md`; it does not enable a host start acti
 The launcher must issue its root-owned/read-only, actual-boot/session/grant-bound
 binding only after verified UUID/image/private recovery and immediate credential
 activation checks. Do not create that binding manually or apply the overlay:
-the complete launcher, Gateway-state classification, ordered shutdown receipt
-and external controller remain unfinished. No daily pull/build or new start
-operation is enabled by these offline hooks.
+the launcher's root installation, Gateway-state classification, Automation
+packaging and operational commissioning remain incomplete. Daily actions never
+pull/build, restart intraday, create a competing login or arm schedules.
+
+### Azure daily controller: offline implementation, not deployment
+
+`azure_controller.py --policy <reviewed-local-policy>` is the external dispatcher.
+Its strict policy is `schema=1`, `storage`, `runtime_policy` (the existing exact
+bootstrap policy), and `job_seconds` (60-600). Automation uses only its
+system-assigned identity endpoint, the Storage/ARM scopes and Compute API
+`2024-11-01`; no developer-token or permission fallback exists. Actual packaging
+of the reviewed source/dependencies/policy into Automation is a B5 commissioning
+gate. This command has not been run against Azure.
+
+The dispatcher leases `control/dispatch.json`, records each mutation intent
+before transmission and never retries POST. Calendar/DST, half-day skip and the
+08:30-09:15 ET boot window govern new starts. Existing explicit operator grants
+remain unarmed; scheduled grants require the existing armed owner. Controller
+and cost pauses block future starts, not necessary safe shutdown. It checks the
+actual initialization fence at 09:15, **not broker readiness**, and requests the
+guarded stop at 16:30. It requires the completed successful command output,
+single-use receipt, original guest/full-backup confirmation and maintained owner
+lease before the sole deallocation. After transmission, lease renewals track
+ownership without asking the deallocating guest to execute more commands.
+
+Bounded GET polling accepts only the same subscription's East US operation
+endpoint at the pinned API. When ARM returns both status and Location URLs,
+the actual completed guest result must be retrieved; status-only success is not
+a stop receipt. Uncertain mutations are not replayed. A lost deallocation
+response may record observed power read-only, but cannot automatically adopt
+the backup or resume. Known pending deallocation can finish by authenticated
+status plus actual deallocated state, without a second POST or extended receipt.
+Failures preserve disks/history and require operator reconciliation.
+
+On a **previously commissioned** UID-1000 Azure host, `deploy.sh azure-resume`
+calls the root-reviewed `/etc/strategy-lab/azure-daily.json` wrapper. Its exact
+fields are `schema=1`, `runtime_policy`, `credentials_manifest`, `data_root`;
+it cross-checks the existing stop policy. The commissioned narrow sudoers/root
+installation must execute only this reviewed main helper, never arbitrary paths.
+The root wrapper publishes `/run/strategy-lab/bootstrap.json` as root-owned
+read-only data after verified preparation. No secret is in that binding.
+
+Preparation requires stopped existing containers, pinned local main images,
+the exact mount and current grant/original deadline. It stages and readbacks
+the adopted seven-database bot/Gateway/log set, refuses any current-day fence,
+and archives **all existing configured roots**, including post-backup receipts
+and deployment/control commits, under `<data_root>/history/<grant>`. It promotes
+the exact set without merging late writes into its checksum claims. Scheduled
+restore also reconciles the prior local receipt with that adopted manifest.
+Partial restore/start retains originals/staging plus a sticky failure marker;
+never delete these to force an automatic retry. Archive growth remains a
+cost/preflight item, not permission for automatic history deletion.
+
+Gateway starts before bot, with no pull/build and repeated owner, calendar and
+original deadline checks. Gateway health is API liveness, not account/data
+commissioning. `SL_RESUMED` and `SL_SESSION_INITIALIZED` mean only same-boot
+application initialization; the separate warmup/risk/broker admission contracts
+still govern entries. `SL_FAILURE`/`SL_HEARTBEAT` records are redacted evidence
+for the independent Monitor query, not proof of delivered alerts. Actual
+minimum-scope MI endpoint access, packages, root helper, diagnostics/query,
+alerts, private recovery/CAD replay and three sessions remain uncommissioned;
+no source stop, login, deployment or arming is authorized here.
 
 Hydration now retains the latest version-response availability and earliest
 expiry across the complete credential set. It checks current aware time after
