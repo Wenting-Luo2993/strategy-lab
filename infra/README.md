@@ -138,9 +138,17 @@ LinuxPython3.12 dependencies and exact committed source/policy. Candidates are
 noninstallable and cannot run controller mode. No cloud source upload or job
 was executed. Microsoft Learn requires literal ARM `/onedeploy` with
 `remoteBuild=false`; direct container upload is **not deployment**. Public push
-tools are not assumed reachable with ingress disabled. Actual private OAuth
-package-source access through the selected MI/OneDeploy route remains unverified;
-no SAS, shared-key/public-source or network-permission fallback is authorized.
+tools are not assumed reachable with ingress disabled. The original source
+OAuth contract remains unestablished. The user subsequently selected design
+and offline preparation of operator-only, at-most15-minute HTTPS/read-only
+user-delegation SAS for exactly one reviewed package/snapshot. See the existing
+deployment README's scoped operator procedure. This changes neither IaC nor
+runtime MI/VM/RG permissions: shared keys/anonymous source/app ingress remain
+disabled. No real token, assignment, upload, publication or job is approved
+by offline preparation. Exact Flex activation/ID correlation, minimum operator
+permissions and ARM/history/log exposure remain commissioning gates. No new
+fixed-charge resource is proposed; actual source/snapshot bytes/operations
+still consume the conditional allowance.
 
 Read-only EastUS FC1/Python3.12 availability is listed; ordinary Web quotas are
 not FC1 subscription-memory capacity. Microsoft.App registration is pending.

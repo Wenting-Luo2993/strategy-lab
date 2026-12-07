@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-06"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-07"}
 -->
 # Scheduled Azure paper-trading design
 
@@ -22,7 +22,8 @@ remains commissioning/caller-gated; no deployment occurred. The user approved
 the narrow Action Run Command status-read exception below. The single bounded
 B4 implementation is now accepted offline after its single integrated review.
 The current B5 batch includes the subsequently user-approved external
-Functions/Python3.12 hosting amendment below; no operational gate is waived.
+Functions/Python3.12 hosting and scoped operator-only publication-source
+amendments below; no operational gate is waived.
 This incorporates the coordinator's
 documentation-only freeze
 `80bf5a90eb0948f12dbd75a05a8237d432e19913` without replacing newer evidence.
@@ -240,8 +241,10 @@ requires `released-package.zip`, literal ARM `/onedeploy` and
 Public push tools are not assumed reachable with ingress disabled. Private
 OAuth package-source fetching by the selected MI/OneDeploy route is not
 established by those docs; it remains a finite B5 commissioning/policy blocker.
-No SAS, shared-key/public-source, temporarily public ingress or added private
-network spend/permission is inferred. The offline builder now uses the exact
+At that original B5 boundary no SAS, shared-key/public-source, temporarily
+public ingress or added private-network spend/permission was approved. Only
+the source policy is superseded by the explicit scoped amendment below.
+The offline builder now uses the exact
 required filename and the CI checks actual ZIP roots/dependencies/exclusions.
 
 ### B5 committed source and exact release CI
@@ -347,6 +350,100 @@ resources, host-only wheel contract and IaC were untouched. Taskboard remains
 valid/regenerated5projects/51tasks/18documents. This completes the sole code
 correction and stops at corrected handoff; security15/raw, FC1/private OneDeploy,
 genuine inputs/what-if,23-session50.28 cost and commissioning remain open.
+
+### Accepted B5 code and scoped operator publication amendment (2026-12-07)
+
+The coordinator accepted corrected offline source
+`38e100ef8feaede15468d562f57e198cd47591db` / final canonical
+`ab2b163575ef30a15ab30471e614feb89a8234b6`. Its independent exact47922852254
+inspection and14 native Functions cases/no skips close the sole finding.
+B3/B4/corrected-B5 code is not reopened and prior CI is not rerun.
+
+The subsequent bounded official-source research establishes ARM service-side
+pull without client-to-app ingress, but **not** which identity authenticates
+a separate private OAuth `packageUri`. Destination deployment-storage MI is
+not proof of source-fetch authentication. Direct Blob upload is not activation.
+The user selected **prepare_scoped_user_delegation_sas**, not holding the
+OAuth-only route pending support: **DESIGN AND OFFLINE PREPARATION ONLY** of
+a nonrenewing <=15-minute HTTPS/read-only user-delegation SAS to one exact
+reviewed package. Private/nonanonymous storage, `allowSharedKeyAccess=false`,
+disabled app ingress, original destination system MI, controller and existing
+VM/RG roles remain unchanged. No real token generation, private-value
+inspection, IAM/provider/resource change, upload/publication/job, source
+stop/transfer, broker/host/session start, main promotion or arming is approved.
+This changes only B5's source policy, not the other frozen launch gates.
+
+`publish_azure_functions.py` prepares a non-secret plan by default, entirely
+offline. The tool verifies independently reviewed ZIP/release hashes, clean
+exact main, noncandidate manifest/policy, required `released-package.zip` and
+selected app/dedicated storage. It is an operator-workstation tool, not part of
+the prepared18-source host/runtime-controller package. Existing B3/B4/helpers,
+Functions builder/wheel locks, IaC and all runtime permissions remain untouched.
+
+The future specifically approved operator-only TTY path has no SAS/credential
+argument or output. It captures existing CLI OAuth privately, verifies disabled
+ingress/original destination MI and private HTTPS/shared-key-disabled source,
+uploads without overwrite, snapshots and hashes that exact snapshot, and
+requests a bounded user delegation key/SAS. The SAS grants only read over
+HTTPS to that one immutable package snapshot. Snapshot bytes/operations are
+retained cost, not a second approved package or deletion authority. Upload time
+consumes the original15-minute window; rollback, deadline and monotonic checks
+never extend it. No fallback or automatic mutation/key/SAS renewal is offered.
+The bearer URL exists in memory and the authenticated OneDeploy request body
+only, with `remoteBuild=false`; the journal contains no SAS, key, response
+body, URL, service error text or CLI token. Service errors/cleanup are redacted.
+Private terminal/debug/transcript/core-dump handling is an operator prerequisite;
+Python cannot guarantee memory erasure. ARM/resource-provider history/log
+secrecy is **not** established by secure parameters or this tool.
+
+The attempt journal is created exclusively before any cloud effect. Successful
+upload, ARM HTTP200/`Succeeded` and `BuildSuccessful` are never activation.
+Only the exact deployment ID returned by that submission and terminal HTTP200
+`RuntimeSuccessful` with1successful/0failed/0pending instances/no errors can
+report `activation_reported` within the original window. It does not claim
+commissioned timers/MI/alerts or safe trading. No usable returned ID means
+unknown/private operator correlation, never guessing `latest`.
+Failure/lost response/timeout preserves source/history and refuses reissue.
+The separate reconciliation path only GETs the recorded exact ID; late runtime
+success is labelled `late_activation_observed_not_authorized_success`,
+nonzero, and leaves original expiry unchanged. Actual Flex response-ID mapping,
+terminal activation and secret handling at ARM remain commissioning-gated.
+
+Necessary issuer/upload/snapshot/publisher rights are **operator-only** at
+the dedicated host-storage account/source container/selected app, not runtime
+MI grants. Delegation-key action is account-scoped; blob read/write is
+source-container-scoped; app/OneDeploy and preflight reads remain at selected
+resources. No blanket Contributor/Reader, `listKeys`, role grants, live
+assignments, new VM/RG action or network spend is prepared. Exact registered/
+accepted minimum status permission remains a commissioning question, not an
+invented role action or automatic escalation. No additional fixed-charge
+resource is added; actual upload/read/copy/snapshot/retention/egress usage is
+unmeasured and consumes the existing conditional allowance, not a fresh quote.
+
+Changed-scope validation: **45 offline cases pass on Windows Python3.12 /
+actual Blob12.30.3**. Real signing uses only an explicitly synthetic delegation
+key, never an Azure-issued key/token. Coverage includes exact ZIP/main/target,
+nonoverwrite/snapshot/hash readback, actual SDK `r`/`https`/`bs` signing,
+private policy drift, failures/disconnect/no returned ID, build-versus-runtime
+status, mismatched/partial activation, lost-response/deadline/rollback,
+read-only late reconciliation, non-TTY refusal, redacted errors/cleanup and
+logging restoration. Initial redirect test expected the wrong existing helper
+exception class; corrected the test, not the accepted shared helper. The
+actual SDK URL test also corrected its synthetic snapshot to the service's
+seven-digit UTC-Z format already required by the tool, not a local `+00:00`
+datetime string interpreted as a query-space.
+One final exact-source CI remains required before the bounded handoff.
+These synthetic service responses are not real cloud, minimum-scope IAM,
+RP/history/log privacy or activation evidence. Security15raw, FC1 quota/provider,
+genuine key/recipient/additive what-if,23-session50.28 cost, host/MI/independent
+alerts, CAD/full mixed replay and all B1-B6 commissioning/operational approvals
+stay open. Stop after the one committed handoff/exact CI, not a new audit stage.
+
+Official sources: [ARM pull versus client push](https://learn.microsoft.com/en-us/azure/azure-functions/functions-deployment-technologies#secured-virtual-networks),
+[Flex OneDeploy source/filename](https://learn.microsoft.com/en-us/azure/azure-functions/deployment-zip-push#deploy-by-using-bicep-or-an-azure-resource-manager-template),
+[2024-11-01 exact deployment-ID/runtime status](https://learn.microsoft.com/en-us/rest/api/appservice/web-apps/get-production-site-deployment-status?view=rest-appservice-2024-11-01),
+[delegation-key scope](https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-user-delegation-sas-create-cli)
+and [user-delegation SAS allowed with shared keys disabled](https://learn.microsoft.com/en-us/azure/storage/common/shared-key-authorization-prevent#understand-how-disallowing-shared-key-affects-sas-tokens).
 
 ### Review and stopping rule
 
@@ -4002,7 +4099,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"review","milestone":"Infrastructure readiness","note":"One integrated B5 review of originala6537c4/b8970db selected ONLY Functions artifact pin/ambient SDK masking. Corrected source38e100ef8feaede15468d562f57e198cd47591db committed/pushed; exact47922852254 completed/success/fullSHA/all3jobs/27steps personally inspected:393guardrails/4explicit native-only skips/1warning, native package job executes same4 regressions/allpass/no skips/1warning plus actual strict-I-S artifact import/ZIP/hash install/pipcheck/candidate refusal, runtime1304/no skips/34warnings/full build-only777ed1... No image/service/job/root installer started. Original47751988465/actual1.26.0 artifact/393+1304 success remains valid, not rerun. Local4 expected red then14Functions green, parent68native/original Windows scopes remain separate. Shared host wheel contract/IaC/B3/B4 unchanged; stop at corrected handoff, no new audit. ActualCheckov source67/9/6/raw63/15/0/severity null/Phase6 unpassed; conditional22-session49.08/23-session50.28USD and growth uncertainty unchanged. FC1 quota/private OAuth OneDeploy/genuine public key+recipient/additive what-if/MI-host-delivered alerts and all operational approvals remain gates, not new implementation requests. No main/resource/IAM/job/private/source/start/arming action.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"One integrated B5 review of originala6537c4/b8970db selected ONLY Functions artifact pin/ambient SDK masking. Corrected source38e100ef8feaede15468d562f57e198cd47591db/finalab2b163 accepted; exact47922852254 success393guardrails/4native-only skips/4pass in actual native package job/strict-I-S artifact imports/ZIP/hash install/pipcheck/candidate refusal/runtime1304/build-only777ed1... remains valid. Coordinator independently inspected exact CI and ran14nativeFunctions/no skips; original47751988465 and B3/B4 acceptance retained. User subsequently selected scoped operator SAS DESIGN/OFFLINE PREPARATION ONLY: one reviewed package/snapshot, HTTPS/read-only/nonrenewing<=15minutes, private/shared-key-disabled storage, ingress disabled, original destination MI and runtime/VM/RG roles unchanged. Workstation-only default offline plan and explicit TTY-gated future publication/read-only exact-ID reconciliation prepared;45changed-scope offline cases pass, one committed handoff/exact-source CI pending. No real token, secret inspection, upload/publication/IAM/job/private/source/start/arming action. ActualCheckov source67/9/6/raw63/15/0/nullseverity/Phase6 unpassed; conditional22-session49.08/23-session50.28USD and growth uncertainty unchanged. FC1quota-provider, genuine key/recipient/what-if, exact operator permission/ARM history-log privacy/activation/MI-host-independent alerts/CAD and all B1-B6 commissioning/operational approvals remain gates, not new audit campaigns.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

@@ -274,10 +274,100 @@ deadline. IaC disables the timer and defaults heartbeat-only; no jobs/host
 commands occur in that mode. Native ZIP validation is not cloud execution.
 Direct private-container upload does not activate FC1 code; approved ARM
 `/onedeploy` with `remoteBuild=false` needs reachable source/container.
-The current ingress-disabled private OAuth publication route remains an
-explicit B5 gate, not permission for SAS/public ingress or extra networking.
+The original private-OAuth source contract was not established. The scoped
+operator user-delegation SAS amendment below supersedes that source-only policy;
+it does not authorize public ingress, shared keys or extra networking.
 Actual policy/MI/access/timer/schema/email, private restoration/CAD replay,
 three complete sessions and explicit arming remain required.
+
+#### Scoped operator OneDeploy preparation (approved design only)
+
+The user selected offline preparation of a **single reviewed package** with a
+nonrenewing, at-most15-minute HTTPS/read-only **user-delegation SAS**. This is
+not authorization to obtain a real token, upload, publish, assign IAM, start a
+timer/job or change any resource now. The runtime controller, destination
+system-assigned MI, VM/RG roles, disabled app ingress and private container
+remain unchanged. No account/service SAS, storage key, public source or
+network fallback is supported.
+
+`publish_azure_functions.py` is an **operator-workstation** tool, never a VM
+root helper or runtime-controller dependency. Its default operation is offline:
+verify clean reviewed `main==origin/main`, exact release/independently reviewed
+ZIP SHA256, noncandidate manifest/policy, required `released-package.zip` name,
+selected app and matching dedicated `stslfunc` storage. It writes only a
+non-secret plan outside Git. Existing approved Blob12.30.3 dependencies are
+used; the prepared host/Functions wheel locks and IaC are not changed.
+
+Future operator procedure, **only after separate publication/IAM approvals**:
+
+1. Use a private, unrecorded operator terminal and existing private Azure CLI
+   login, not an agent terminal, CI or recorded shell. Disable debug/HTTP
+   tracing, transcripts, profilers and memory/core dumps. Review the exact main
+   release, independently hash/review its native ZIP, current selected-app
+   identity/destination storage and **disabled timer/heartbeat-only mode**.
+   The helper does not read app-setting secrets or enable/disable timers.
+2. Prepare the public plan, supplying non-secret reviewed values:
+
+   ```powershell
+   python -B deploy\ibkr-docker\publish_azure_functions.py --plan <outside-Git-plan.json> --package <released-package.zip> --package-sha <reviewed-ZIP-SHA256> --release-sha <reviewed-main-SHA> --app-id <selected-app-resource-ID> --storage <dedicated-stslfunc-name>
+   ```
+
+3. After the specific live approval, the operator alone may run
+   `python -B deploy\ibkr-docker\publish_azure_functions.py --publish-after-approval --plan <outside-Git-plan.json> --package <released-package.zip>`
+   and type the displayed non-secret confirmation. No SAS/credential argument,
+   clipboard input or secret output exists. Non-TTY publication is refused.
+   The tool verifies ingress disabled, original destination authentication,
+   private container and HTTPS/TLS/shared-key/anonymous settings. It creates a
+   nonoverwriting source blob, snapshots it and SHA256-reads that exact immutable
+   snapshot before signing. The URL grants only `r`, `https`, `sr=bs` to that
+   one reviewed snapshot; key/SAS expiry stays within the **original**15-minute
+   attempt, including upload time. A snapshot is another retained copy/reference
+   of this package, not approval for another package or automatic cleanup.
+4. The captured CLI OAuth result, delegation key and SAS stay in process memory;
+   the SAS goes only in the authenticated ARM `/extensions/onedeploy` request
+   body with `remoteBuild=false`. No SAS is written to chat, Git, files,
+   command lines, logs, status journals or error output. Redirects/retries of
+   the publication are refused. This does **not** prove ARM/resource-provider
+   history/log secrecy: the bearer URI is disclosed to that service, and
+   its private access/redaction/retention require commissioning. Python memory
+   cannot promise cryptographic erasure; do not inspect the eventual secret.
+5. Upload/HTTP200/`provisioningState=Succeeded`/build completion are not activation.
+   Only the exact returned deployment ID plus HTTP200 `RuntimeSuccessful`,
+   one successful/no failed/no pending instance and no errors can report
+   `activation_reported` within the original window. This is a platform report,
+   **not** commissioned timer/MI/alert behavior, healthy trading or arming.
+   If ARM does not return a usable exact ID, the tool intentionally stops at
+   unknown; actual Flex response-to-status correlation is a live gate.
+6. Preserve the plan, source snapshot and its non-secret `.attempt.jsonl`
+   journal on any failure/timeout/lost response; never rerun publication, create
+   a new plan to bypass the record, renew the SAS or switch routes. Read-only
+   `python -B deploy\ibkr-docker\publish_azure_functions.py --reconcile --plan <outside-Git-plan.json>`
+   uses only the recorded exact ID, never `latest`. Late runtime success is
+   labelled `late_activation_observed_not_authorized_success` and returns
+   nonzero; the original expiry is not changed. Missing ID needs private
+   operator correlation against the recorded request/publication identity,
+   not a fabricated success or automatic resubmission. No cleanup or job/start
+   command is performed.
+
+The **operator**, not controller MI, needs the dedicated Functions-storage
+`Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action`
+(e.g. Blob Delegator at that account), plus source-container
+`.../containers/blobs/read` and `.../containers/blobs/write` for upload/snapshot.
+Read preflight needs the selected account's `Microsoft.Storage/storageAccounts/read`.
+The selected app needs `Microsoft.Web/sites/read`, `sites/extensions/write`
+and the status operation's read permission (its exact minimum registered/
+accepted mapping remains commissioning-gated; do not invent a role action). No blanket
+Contributor/Reader, `listKeys`, role write, runtime publisher or additional
+VM/RG grant is prepared. Existing assignments are not assumed and none are
+created by this tool. No new fixed-charge service is added; source/snapshot
+retention, upload/read/copy and any egress incur actual byte/operation costs
+within the already conditional estimate, not a fresh unconditional quote.
+
+References: [ARM pull versus client push](https://learn.microsoft.com/en-us/azure/azure-functions/functions-deployment-technologies#secured-virtual-networks),
+[Flex package/OneDeploy](https://learn.microsoft.com/en-us/azure/azure-functions/deployment-zip-push#deploy-by-using-bicep-or-an-azure-resource-manager-template),
+[exact runtime status API](https://learn.microsoft.com/en-us/rest/api/appservice/web-apps/get-production-site-deployment-status?view=rest-appservice-2024-11-01),
+[delegation-key scope](https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-user-delegation-sas-create-cli),
+[shared-key-disabled SAS compatibility](https://learn.microsoft.com/en-us/azure/storage/common/shared-key-authorization-prevent#understand-how-disallowing-shared-key-affects-sas-tokens).
 
 Hydration now retains the latest version-response availability and earliest
 expiry across the complete credential set. It checks current aware time after
