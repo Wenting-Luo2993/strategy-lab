@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-06"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-07"}
 -->
 # Scheduled Azure paper-trading design
 
@@ -14,7 +14,7 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | --- | --- | --- |
 | 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
-| 3 | Close the finite offline release gates | User accepted the ten scoped design risks, retained the $50 forecast ceiling and conditionally approved required Microsoft.App registration. Five name/platform-control dispositions, actual FC1 capacity, genuine inputs/additive what-if and a complete under-ceiling forecast remain. No new audit or blanket creation approval. |
+| 3 | Close the finite offline release gates | User accepted the ten scoped design risks and explained storage model, retained the $50 forecast ceiling and conditionally approved required Microsoft.App registration. Resource-by-resource access register now documented. Five name/platform-control dispositions, actual FC1 capacity, genuine inputs/additive what-if and a complete under-ceiling forecast remain. No new audit or blanket creation approval. |
 | 4 | Obtain approval and commission an unarmed Azure destination | Not begun. Reviewed-main promotion, resource/IAM actions and private operations retain specific approval gates. Verify host, exact MI/package endpoints, restore and independent delivered alerts before relying on them. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
@@ -479,6 +479,130 @@ Network-only access from a VM subnet is a different firewall/VNet/private-
 endpoint decision that must also accommodate Functions and publication;
 it is not implemented or authorized by this question. No networking, RBAC,
 IaC, token, resource, source/broker/start or arming action follows.
+
+### Azure resource access-control register (2026-12-07)
+
+The user accepted the explained authenticated-public storage model and asked
+that **every Azure resource's access control be documented** before continuing.
+This register records the selected design, not new grants, a live access audit
+or permission to create resources. Its source is the accepted
+[resource-group template](https://github.com/Wenting-Luo2993/strategy-lab/blob/83f9462fa8303e0f2379b74e6069558eaa5ae52a/infra/main.bicep)
+and [resource module](https://github.com/Wenting-Luo2993/strategy-lab/blob/83f9462fa8303e0f2379b74e6069558eaa5ae52a/infra/modules/paper.bicep).
+Backticked short names below are their Bicep resource/assignment symbols.
+Both system-assigned identities are distinct. Network reachability, Azure
+control-plane roles, data-plane roles and guest/root access are different
+boundaries; inherited roles and actual endpoint behavior remain unverified.
+
+#### Resource and network boundaries
+
+| Resource(s) | Intended access and restrictions |
+| --- | --- |
+| Dedicated resource group `group`, module deployment `paper` | `rg-strategylab-paper-eus`; separately approved deployment operator creates/configures only the reviewed additive resources. No runtime resource-group Contributor/Owner grant. The controller's sole group-scoped exception is the operation-status read below. Actual bootstrap/deployment/role-assignment permissions must be approved separately; this table assigns none. |
+| Virtual network `vnet`, VM subnet `subnet` | `10.42.0.0/24`, VM subnet `/26`; subnet NSG and Key Vault service endpoint. Default outbound access is disabled, with explicit outbound connectivity through the VM public IP. No Functions VNet integration or private endpoint is created. Runtime identities have no network-management role. |
+| Network security group `nsg` | Deny all inbound except optional, explicitly supplied operator public IPv4 `/32` on TCP 22. No application, broker API or VNC port is opened. Existing default outbound rules are not an outbound destination allowlist. |
+| Public IPv4 `ip`, NIC `nic` | Standard static IPv4 attached to this VM; NIC IP forwarding disabled. The IP supplies reachability, not authentication; NSG plus SSH key checks still apply. Neither runtime identity can reconfigure these resources through its assigned roles. |
+| VM `vm` | `vm-strategylab-paper-eus`; operator public-key SSH only, password authentication disabled, optional SSH ingress as above. Controller gets only the five VM-scoped actions below. VM Agent/Run Command is root-capable. Guest deploy-user/root, mount permissions and approved helper behavior must be commissioned separately. |
+| VM-generated OS disk, data disk `disk` | Two 64-GiB platform-key Standard SSDs; VM deletion detaches rather than deletes both. Data disk explicitly denies network export/public access; the OS disk does not have that explicit standalone setting in this template. Mounted data remains accessible to guest root, including root-capable Run Command; neither runtime identity gets a separate disk-management role. Host encryption is not CMK or protection from root. |
+| Key Vault `vault` | Entra RBAC, not access policies; VM Secrets User grant below. Public endpoint with default-deny firewall, no trusted-service bypass, only the VM subnet service endpoint plus optional approved operator `/32`. The operator additionally needs separately approved data rights for private import; network access alone grants no secret access. Soft delete/purge protection do not prevent an authorized secret read. |
+| Recovery/control storage `storage`, Blob service `blobs` | `stslpaper{suffix}`; HTTPS/TLS 1.2, anonymous access and Shared Key disabled, public authenticated network endpoint with default Allow/no bypass. Local users/SFTP and cross-tenant replication explicitly disabled. Versioning and seven-day blob/container soft delete; no age-based recovery pruning. RBAC is split by container below, not account-wide runtime access. |
+| Containers `containers`: `control`, `receipts`, `backups` | Each has `publicAccess=None`; exact identity grants below. Contributor includes delete capability: backups/versions are not immutable/WORM merely because application policy preserves history. The controller has no direct backup-container grant. |
+| Functions storage `functionStorage`, Blob service `functionBlobs`, container `functionPackage` | Separate `stslfunc{suffix}` account and private `packages` container; public authenticated endpoint, HTTPS/TLS 1.2, no anonymous/Shared Key access, seven-day soft delete. No SFTP/local-user resource is provisioned. Native host metadata/locks and packages share this account, not the recovery account. Functions has account-scoped Blob Data Owner; the VM has no grant here. See its broader delegation capability below. |
+| Functions hosting plan `functionPlan` | Linux FC1, no runtime plan-management grant; separately approved deployment operator only. Max-one/512-MB/no-always-ready settings belong to the app and do not provide HA. |
+| Functions app `controllerApp` | Separate system-assigned identity; public ingress disabled, HTTPS/TLS 1.2, no HTTP-trigger endpoint in the reviewed timer package. Timer disabled and default mode heartbeat-only. No runtime ARM app-configuration, code-publication or role-assignment grant; host/package storage write authority is a different boundary. Actual ingress isolation and package activation remain commissioning gates. |
+| Basic-publishing policies `functionScmPublishing`, `functionFtpPublishing` | Both `allow=false`; no SCM/FTP basic credentials are enabled. This does not claim that all Entra-authorized ARM deployment operations are disabled. Future publication is the separately approved operator workflow, not public SCM push. |
+| Log Analytics `workspace` | Local auth disabled, 30-day retention; receives selected platform diagnostics and workspace-based App Insights. No runtime workspace query/admin grant is assigned. Operator query access must be approved/verified separately. No private ingestion/query network endpoint is configured; do not describe the workspace as network-private. Never send credentials, SAS URLs or raw private account exports into logs. |
+| App Insights `functionInsights` | Workspace-based, local auth disabled, Entra-authenticated ingestion; Functions gets component-scoped Monitoring Metrics Publisher below. An ingestion connection string is not a role grant or authorization for querying logs. |
+| Diagnostics `controllerDiagnostics`, `vaultDiagnostics` | Azure platform routes `FunctionAppLogs` and Key Vault `AuditEvent` to the selected workspace. These settings are not new runtime reader/admin roles. Actual delivery/table availability must be verified; configuring a destination is not proof of receipt. |
+| Email action group `alerts` | Azure Monitor delivers to the genuine operator recipient supplied privately as a secure parameter. No runtime role to edit receivers/action groups. Recipient values do not belong in this document, Git or tool output; actual delivered independent notification remains required. |
+| Conditional query alert `heartbeat` | Absent by default. Separately approve creation only after the actual diagnostic table/query is commissioned; Azure Monitor evaluates the workspace query and invokes `alerts`. Neither runtime identity is granted rule-management rights. Empty-table/absence/failure delivery must work without the VM/controller; trading remains unarmed. |
+| Resource-group budget `budget` | $50 monthly Cost budget, operator email notifications at $30/$40/$45/$50; no runtime edit grant. Azure Cost Management notification is not a billing cap, entry admission mechanism or authority to force unsafe shutdown. |
+
+#### Exact runtime role assignments
+
+These are the complete assignments declared by the selected module, not proof
+that inherited subscription/group permissions are absent. Built-in role names
+retain their full Azure capabilities, rather than only the helper's intended use.
+
+| Resource scope | Principal and role | Assignment symbol |
+| --- | --- | --- |
+| This Key Vault | VM: **Key Vault Secrets User**, covering secrets in this vault, not one named secret; no Functions direct vault grant | `vaultReader` |
+| Recovery `control` container | Functions: **Storage Blob Data Contributor**; VM: **Storage Blob Data Reader** | `controllerControl`, `vmControlReader` |
+| Recovery `receipts` container | VM: **Storage Blob Data Contributor**; Functions: **Storage Blob Data Reader** | `vmPersistence` (index 1), `controllerReceipts` |
+| Recovery `backups` container | VM: **Storage Blob Data Contributor**; no Functions direct grant | `vmPersistence` (index 2) |
+| Entire separate Functions storage account | Functions: **Storage Blob Data Owner**, including container/blob administration, data/ACL operations and user-delegation-key generation; no VM grant | `functionHostStorage` |
+| This App Insights component | Functions: **Monitoring Metrics Publisher**; not a workspace query/reader grant | `functionMetrics` |
+| This single VM | Functions: custom `vmControllerRole`, assigned only at VM scope | `controllerVm` |
+| This dedicated resource group | Functions: custom `asyncStatusRole`, exactly `Microsoft.Compute/locations/operations/read`; no other group reads or writes | `controllerAsyncStatus` |
+
+`vmControllerRole` contains exactly these control-plane actions, with no
+data actions, wildcard, create/delete/resize, role assignment or extension-write:
+
+```text
+Microsoft.Compute/virtualMachines/read
+Microsoft.Compute/virtualMachines/instanceView/read
+Microsoft.Compute/virtualMachines/start/action
+Microsoft.Compute/virtualMachines/runCommand/action
+Microsoft.Compute/virtualMachines/deallocate/action
+```
+
+Both custom role **definitions** (`vmControllerRole`, `asyncStatusRole`) have
+the dedicated group as assignable scope; that is not an assignment across
+the group. `controllerVm` is VM-only; `controllerAsyncStatus` is group-scoped.
+Container-scoped Reader/Contributor grants do not authorize an account-level
+delegation-key request. In contrast, the Functions **account-scoped Owner**
+grant does: its public built-in definition explicitly includes
+`Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action`.
+The operator-only publication rule is therefore a workflow/ARM-permission
+boundary, **not an IAM prohibition on the Functions identity minting SAS for
+its own host account**. The helper's 15-minute limit is not an account-wide
+credential-issuance limit. No narrower replacement role is silently claimed.
+Owner also permits modifying its host/package blobs; do not describe package
+storage as an integrity boundary against that same Functions identity.
+
+Likewise, no direct Functions Key Vault/backup role does not isolate those
+secrets/data from a compromised controller: root-capable VM commands can act
+through the VM's guest/files/identity. These are documented existing trust
+boundaries, not new grants or another implementation/audit stage.
+
+#### Operator and commissioning boundaries
+
+Provisioning, role definitions/assignments, private Key Vault import, log
+queries, optional SSH, package publication and recovery remain **separate
+operator permissions and approvals**, not standing runtime roles. Do not
+silently use subscription Contributor/Owner, grant a runtime identity publisher
+rights, or treat a developer's existing inherited access as reviewed.
+
+The proposed publisher needs delegation-key generation at only the dedicated
+Functions storage account, read/upload at only its package source container,
+and publication/exact-status access at only the chosen app. No account keys
+or subscription-wide data rights. Minimum working ARM/status permissions,
+actual assignments and ARM/history/log privacy still require commissioning.
+The eventual snapshot SAS is HTTPS/read-only, exact-reviewed-package scoped,
+at most 15 minutes under the operator helper, and a bearer secret disclosed
+to the deployment service; it is not VM-bound or permission to write/publish.
+No token or package upload/publication has occurred.
+
+Before operational reliance, record actual principals/scopes and relevant
+inherited access without credential values; verify intended access, expected
+denials and independent alert delivery in the existing unarmed commissioning
+batch. Do not claim a live authorization test from this source inventory.
+Existing Supabase/Oracle/broker credentials and access are retained external
+dependencies, not new Azure grants or a second trading database.
+
+#### Bounded preflight continuation
+
+A read-only Azure quota-tool check for this subscription/East US returned
+`Microsoft.Web/serverfarms` and `Microsoft.Web/sites`, each `limit=0`,
+`used=0`, described as **No Limit**. These generic resource-type counts are
+**not** FC1 regional-memory quota, available execution capacity or allocation
+proof. That gate remains explicit; no repeated generic check or resource
+creation is a substitute for an actual Flex quota observation.
+Public built-in-role metadata separately confirmed the Owner delegation action
+documented above; no role assignments, secrets or private account state were read.
+Next prepare the existing genuine-input/additive-preview workflow with the
+operator's public key and alert recipient, not the committed synthetic example.
+Actual provider registration stays conditional; all creation and live-operation
+approvals, final security dispositions and the complete under-$50 forecast remain.
 
 ### Review and stopping rule
 

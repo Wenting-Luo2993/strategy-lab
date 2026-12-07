@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "Offline code/publication accepted; packet83f9462 received. User accepted ten scoped design risks, retained50USD forecast ceiling and approved Microsoft.App registration ONLY if confirmed required/stillunregistered plus actual FC1 capacity checks. Five name/platform dispositions, actual capacity, genuine key/recipient/additivewhatif and complete forecast/growth remain; no scanner/security pass or resource approval. Storage is Entra managedidentity/RBAC plus separately gated exact-package SAS, not VM-only; follow-up question authorizes no network/IAM redesign. No new code audit. Main/token/resource/upload/publication/job/private/cutover/start/arming and actual MI/restore/alerts/CAD commissioning remain gated."
+    "next_action": "User accepted explained authenticated-public storage and required access documentation for every Azure resource. Canonical register now maps accepted83f9462 resources, exact runtime grants/scopes, network controls and separately gated operator workflows, including Owner delegation/root trust. No IaC/IAM change. Read-only generic Webquota NoLimit does NOT establish FC1memorycapacity. Next genuine publickey/recipient/additivepreview, actualquota, five name/platform dispositions and complete under50USD forecast; conditional required Appregistration only. No new audit, resource approval or main/token/publication/job/private/cutover/start/arming; actual MI/restore/alerts/CAD remain commissioning gates."
   },
   {
     "id": "taskboard",
