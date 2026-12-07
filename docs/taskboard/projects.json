@@ -17,8 +17,8 @@
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Integrated B3 validation",
-    "next_action": "Complete the single integrated stopped-writer B3 batch under explicitly approved v1.1, including original source/SDK joining, fixed configured inventory, full final backup and expiring receipt/guest barrier. Unknown Gateway credential/restore evidence stays commissioning-blocked; no blind whitelist. Finish committed handoff/exact CI and one review, not new ownership audits. B4 independent alerts/controller, CAD commissioning/full replay and all operational gates remain open; Oracle unchanged."
+    "stage": "Integrated B3 review",
+    "next_action": "Review source28325a2 once: approved-v1.1 original source/SDK joining, configured stopped-writer final backup and expiring receipt/guest barrier, exact47737004660 success325/1304/no skips/build-only. No next implementation/audit stage starts in this handoff. Gateway classification/cold restore remains operator commissioning, not offline/private proof. B4 controller/independent alerts, CAD commissioning/full replay and B1-B6 operational gates remain open; Oracle unchanged."
   },
   {
     "id": "deployment-cicd",

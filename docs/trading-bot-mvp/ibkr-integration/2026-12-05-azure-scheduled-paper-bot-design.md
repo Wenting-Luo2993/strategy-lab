@@ -17,7 +17,8 @@ below at `57bc810c9404f7ba5dfb8dc909319f28a0813faf`, with canonical handoff
 review accepted that bounded task and selected one integrated B3 completion
 batch, not another logging-inventory audit. The user subsequently approved the
 stopped-writer ordering amendment below; its integrated B3 implementation is
-under final validation, not deployed or accepted. This incorporates the coordinator's
+committed with passing exact CI for one handoff/review, not deployed or accepted.
+This incorporates the coordinator's
 documentation-only freeze
 `80bf5a90eb0948f12dbd75a05a8237d432e19913` without replacing newer evidence.
 
@@ -3441,7 +3442,10 @@ source/broker/host/session/arming action or new image followed.
 
 ### Integrated B3 stopped-writer implementation (2026-12-06)
 
-**Implementation under final validation; no deployment/acceptance yet.**
+**Committed offline handoff for one integrated review; no deployment/acceptance.**
+Runtime/test/runbook source is
+`28325a250c1cd6122339bf10534a159460c77f05` (parent historical blocker
+`6a1063b6f4d1dc857924f455e4a888eec1661b05`).
 The approved amendment is implemented as one configured-inventory/stop/backup
 batch using the existing runtime, original SDK/source owners, publisher and
 private recovery helpers. `shutdown_snapshot.py` captures all configured bot
@@ -3485,20 +3489,37 @@ commissioned restore evidence described in the host README. No credential file
 is archived; unknown/credential-bearing files or unproven restore remain
 unsupported and block the path. No private Gateway evidence was inspected or
 commissioned here. Existing private/bootstrap/restore approvals remain required.
+Before upload, known active approved credential bytes are refused in bot/Gateway/
+database/files/container logs, including chunk boundaries. Complete version-
+pinned Key Vault retrieval supplies the host exclusions without stale files or
+printing values. This is not universal encoded/opaque-secret certification.
 
-Local scopes so far: 197 native runtime cases plus 64 recovery/host cases passed
-in the combined regression command; its additional existing actual Azure SDK
-transport test fails under cached Blob12.31.1 because the unchanged synthetic
-download response lacks the new `.response` attribute. That is not a green
-combined run. The declared Blob12.30.3 Windows transport controls passed;
-Windows CLI signal controls passed4. New host controls use real temporary
-SQLite/files and synthetic Docker/cloud boundaries, not real containers or a
-full prepared/live session. Final declared-version exact CI is still required.
-Earlier fixture/import failures were corrected without weakening required
-database/risk evidence; historical accepted source57bc810 remains distinct.
+Personally inspected exact
+[Deploy Guardrails47737004660](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47737004660)
+completed/success at the full source revision, both jobs and every step:
+**325 deployment checks / 1304 runtime checks / no skips**, with1/34 warnings.
+Bash syntax, ShellCheck and dummy Compose config passed; the complete build-only
+image is `sha256:c165b9325913519b7dadf2eb5435f76736a0a9b2adf6412ef020cb6b4535edf5`.
+No image was started. Guardrails actually installed Blob12.30.3.
 
-The **B3/B4 code boundary**, not deployment, is the next single integrated
-committed handoff/review. B4's runnable controller, ARM reconciliation, pause
+Local scopes remain separate: final focused native **74 passed**, including45
+host/snapshot/claim controls,26 recovery controls and3 integrated original SDK
+checkpoint/closure controls; the earlier wider native run was271 passes/1 failure
+(one unchanged transport fixture fails on cached Blob12.31.1's extra `.response`
+access).
+That cache run is not retroactively green. Before the final added mount case,
+Windows deployment was201 passes/123 native-only skips; CLI signal controls4
+passed. Bash syntax passed locally; local ShellCheck was unavailable and is
+credited only to actual exact CI. New host controls use real temporary SQLite/
+files plus synthetic Docker/cloud boundaries; the new integrated SDK controls
+retain actual original transport/owners but synthetic broker replies and a
+prepared-test binding, not whole private preparation or a live session.
+Earlier import/fixture failures were corrected without weakening database/risk
+requirements; historical accepted57bc810 evidence remains distinct.
+
+The **B3/B4 code boundary**, not deployment, is now ready for the single
+integrated review. No next implementation/audit stage starts here. B4's runnable
+controller, ARM reconciliation, successful stop-command result, pause
 and independent failure/heartbeat alerts are pending; redacted host output
 does not prove delivered alerts. B5 raw scanner/security/cost/preflight/what-if/
 commissioning and B1/B2/B6 including CAD commissioning/full replay remain open.
@@ -3553,11 +3574,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances and historical failures remain in canonical evidence: indicator067c25e, constructor logging73aacb0 and initial recovered-log57bc810/canonical0e1f589 accepted after their recorded reviews, not deployed. User explicitly approved stopped_writer_backup v1.1; parent99a7398 reconciled while preserving historical6a1063b ordering blocker. One integrated B3 runtime/checkpoint/configured snapshot/ordered host stop/receipt guest-barrier batch is under final validation and committed handoff, not yet accepted. Existing actual SDK/source safeguards preserved. Local native supported/failure controls pass except the explicitly recorded cached Blob12.31.1 unchanged transport-fixture incompatibility; declared-version final CI remains required. Gateway non-secret classification/cold restore is trusted operator commissioning, not offline/private proof. B4 controller/independent alerts, CAD commissioning/full replay and all B1-B6 operational gates remain open. No extra audit/main/resources/private/source/broker/host/session/arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh pre-disconnect broker reconciliation, identity-bound Supabase acknowledgements/outbox replay/dead-letter handling, provisional bot checkpoint followed by actual ordered stop and verified complete stopped-writer backup before successful receipt/deallocation, and receipt expiry/replay/fresh guest rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances and historical failures remain in canonical evidence: indicator067c25e, constructor logging73aacb0 and initial recovered-log57bc810/canonical0e1f589 accepted after their recorded reviews, not deployed. User explicitly approved stopped_writer_backup v1.1; parent99a7398 reconciled while preserving historical6a1063b ordering blocker. Integrated B3 runtime/checkpoint/configured snapshot/ordered host stop/receipt guest-barrier source28325a250c1cd6122339bf10534a159460c77f05 is committed/pushed for one integrated review, not accepted or deployed. Exact47737004660 completed success325 deployment/1304 runtime/no skips/build-only; final focused native74 passes. Earlier cached Blob12.31.1 run remains271 passes/1 unchanged transport-fixture failure, separate from declared12.30.3 CI. Actual SDK/source safeguards preserved. Gateway non-secret classification/cold restore remains trusted operator commissioning, not offline/private proof. B4 controller/independent alerts, CAD commissioning/full replay and all B1-B6 operational gates remain open. Stop at this handoff: no next audit/main/resources/private/source/broker/host/session/arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh pre-disconnect broker reconciliation, identity-bound Supabase acknowledgements/outbox replay/dead-letter handling, provisional bot checkpoint followed by actual ordered stop and verified complete stopped-writer backup before successful receipt/deallocation, and receipt expiry/replay/fresh guest rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Initial recovered-log57bc810 accepted after one integrated review; user-approved v1.1 B3 ordering implementation is under final handoff. New receipt/immutable owner-lease claim/fresh guest-barrier helpers are part of that batch, not a runnable external controller or ARM operation. ARM calendar/idempotency/reconciliation, pause/cost orchestration and independent failure/heartbeat alerts remain pending B4; alert creation/delivery requires actual table/query commissioning at B5. Preserve current CAD commissioning/full mixed replay and frozen gates, without new audit expansion. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Initial recovered-log57bc810 accepted after one integrated review; user-approved v1.1 B3 source28325a2 is committed with exact47737004660 success for one handoff/review. Receipt/immutable owner-lease claim/mandatory fresh guest-barrier helpers are implemented, not a runnable external controller or ARM operation. The controller must also require successful stop-command completion; an uploaded Blob or ambiguous response is insufficient. ARM calendar/idempotency/reconciliation, pause/cost orchestration and independent failure/heartbeat alerts remain pending B4; actual table/query/delivery commissioning is B5. Host stderr is not delivered-alert evidence. Preserve CAD commissioning/full mixed replay and frozen gates; stop at this handoff without new audit expansion. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
