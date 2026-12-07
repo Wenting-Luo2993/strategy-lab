@@ -338,7 +338,7 @@ do_azure_resume() {
   record azure-resume requested
   # The commissioned root helper writes the read-only root bootstrap binding;
   # its recovery/hydration/container children run as the deployment UID.
-  sudo -n env PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_resume.py" \
+  sudo -n -- /usr/local/sbin/strategy-lab-azure-resume \
     || die "Azure resume failed; retain original/staged history, alert and do not retry automatically"
 }
 do_azure_session_check() {

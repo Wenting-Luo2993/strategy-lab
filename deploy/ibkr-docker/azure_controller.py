@@ -62,6 +62,8 @@ def validate_policy(document):
 class AutomationIdentity:
     """Only the Automation system-assigned endpoint; never developer/environment credentials."""
 
+    api_version = None
+
     def get_token(self, *scopes, **kwargs):
         from azure.core.credentials import AccessToken
 
@@ -72,13 +74,19 @@ class AutomationIdentity:
             raise LifecycleBlocked("Automation managed identity is unavailable")
         parsed = urllib.parse.urlsplit(endpoint)
         try:
-            local = parsed.hostname == "localhost" or ipaddress.ip_address(parsed.hostname).is_loopback
+            address = ipaddress.ip_address(parsed.hostname) if parsed.hostname != "localhost" else None
+            local = parsed.hostname == "localhost" or address.is_loopback or (
+                self.api_version is not None and address.is_link_local and parsed.path == "/msi/token"
+            )
         except ValueError:
             local = False
         if parsed.scheme != "http" or not local or parsed.query or parsed.fragment or parsed.username:
             raise LifecycleBlocked("Unsupported Automation identity endpoint")
         resource = scopes[0].removesuffix(".default")
-        token = read_json_url(endpoint + "?" + urllib.parse.urlencode({"resource": resource}), {
+        parameters = {"resource": resource}
+        if self.api_version is not None:
+            parameters["api-version"] = self.api_version
+        token = read_json_url(endpoint + "?" + urllib.parse.urlencode(parameters), {
             "X-IDENTITY-HEADER": header, "Metadata": "True",
         })
         value, expires = token.get("access_token"), token.get("expires_on")
@@ -89,6 +97,12 @@ class AutomationIdentity:
         ):
             raise LifecycleBlocked("Automation token activation is unavailable")
         return AccessToken(value, int(expires))
+
+
+class FunctionsIdentity(AutomationIdentity):
+    """Only the App Service/Functions identity endpoint, with its required API version."""
+
+    api_version = "2019-08-01"
 
 
 class ArmClient:
@@ -536,17 +550,12 @@ class Controller:
         return "deallocated"
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Unarmed-by-default external paper lifecycle dispatcher")
-    parser.add_argument("--policy", type=Path, required=True)
-    args = parser.parse_args()
+def run_policy(policy, credential, emit=print):
     clients, outcome, exit_code = [], "failed", 1
     try:
         from azure.storage.blob import ContainerClient
 
-        policy = strict_document(args.policy.read_bytes())
         validate_policy(policy)
-        credential = AutomationIdentity()
         for name in ("control", "receipts"):
             clients.append(ContainerClient(
                 account_url=f"https://{policy['storage']}.blob.core.windows.net", container_name=name,
@@ -557,14 +566,27 @@ def main():
         outcome = controller.dispatch()
         exit_code = 0
     except Exception as error:
-        print("SL_FAILURE " + json.dumps({"schema": 1, "error_type": type(error).__name__,
+        emit("SL_FAILURE " + json.dumps({"schema": 1, "error_type": type(error).__name__,
                                          "action": "preserve_history_no_automatic_resume"}))
     finally:
         for client in clients:
             client.close()
-        print("SL_HEARTBEAT " + json.dumps({"schema": 1, "at": datetime.now(timezone.utc).isoformat(),
+        emit("SL_HEARTBEAT " + json.dumps({"schema": 1, "at": datetime.now(timezone.utc).isoformat(),
                                            "outcome": outcome}, sort_keys=True))
     return exit_code
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Unarmed-by-default external paper lifecycle dispatcher")
+    parser.add_argument("--policy", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        policy = strict_document(args.policy.read_bytes())
+    except (OSError, ValueError) as error:
+        print("SL_FAILURE " + json.dumps({"schema": 1, "error_type": type(error).__name__,
+                                         "action": "preserve_history_no_automatic_resume"}))
+        return 1
+    return run_policy(policy, AutomationIdentity())
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ from vibe.trading_bot.storage.sync import AzureRecoveryStorage
 
 BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
 DAILY_POLICY = Path("/etc/strategy-lab/azure-daily.json")
+DEPLOY = Path("/opt/strategy-lab/deploy/ibkr-docker")
 
 
 class InitializationPending(LifecycleBlocked):
@@ -175,7 +176,7 @@ def load_context():
         or stop_policy["credentials_manifest"] != policy["credentials_manifest"]
     ):
         raise LifecycleBlocked("Daily and shutdown policies disagree")
-    deploy = Path(__file__).resolve().parent
+    deploy = DEPLOY
     data_root = Path(policy["data_root"])
     owner_reader = AzureOwnerReader(runtime["storage"])
     owner = owner_reader._read()
@@ -338,8 +339,12 @@ def start_user():
 
 def deployment_child(script, action, timeout):
     process = subprocess.Popen(
-        ["runuser", "-u", "ubuntu", "--", "python3", script, action],
+        ["runuser", "-u", "ubuntu", "--", sys.executable, script, action],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+        env={
+            "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONPATH": str(Path(script).parents[2]) + os.pathsep + str(Path(script).parent),
+        },
     )
     try:
         output, errors = process.communicate(timeout=timeout)
@@ -364,7 +369,7 @@ def main():
             if os.getuid() != 1000:
                 raise LifecycleBlocked("Deployment UID required")
             policy = read_reviewed_manifest(DAILY_POLICY)
-            deploy, data_root = Path(__file__).resolve().parent, Path(policy["data_root"])
+            deploy, data_root = DEPLOY, Path(policy["data_root"])
             verify_data_mount(data_root, policy["runtime_policy"]["data_uuid"])
             binding = read_reviewed_manifest(BOOTSTRAP)
             identity = session_initialized(deploy, data_root, binding,

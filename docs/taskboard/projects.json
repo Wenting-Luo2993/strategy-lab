@@ -11,21 +11,21 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "Bounded offline B3 source28325a2 accepted; B4 controller/exact-set daily-host implementation is at its single integrated CI/handoff/review boundary, not deployed. The user approved only a separate dedicated-RG async-status read action; VM execution remains VM-only. Preserve the stopped-writer order, five symbols/risk/history, post-backup receipts/control history and CAD commissioning/full replay. Proceed only within frozen B1-B6 after review; creation/private import/cutover/start/arming retain approvals and three complete sessions precede unattended arming."
+    "next_action": "Bounded offline B3 source28325a2 and B4 sourceb1f6a80 accepted after one review each, not deployed. B5 prepares the user-selected Functions/Python3.12 host/package and narrow root helper; no new strategy or audit batch. VM execution stays VM-only; approved status-read is dedicated-RG-only. Preserve five symbols/risk/history, stopped-writer chain, exact adopted set plus late receipts/control history, CAD commissioning/full mixed replay and separate private/source/start/arming approvals. Three complete sessions precede unattended arming."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "B4 integrated review",
-    "next_action": "Give the one integrated review of committed B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14 and exact47744353754 success367/1304/no skips/allsteps/build-only. Native113 and Windows100 scopes remain separate/overlapping. User-approved dedicated-RG Microsoft.Compute/locations/operations/read is code/IaC only; execution stays VM-scoped and pinned-endpoint MI access remains uncommissioned. No production UID/private Gateway/live SDK/alerts/CAD-full-replay proof or automatic replay/resume after failure. B1-B6 commissioning/permissions remain open; Oracle unchanged."
+    "stage": "B5 offline release preparation",
+    "next_action": "B3/B4 are accepted offline; retain exact47744353754 evidence367/1304/no skips/build-only and coordinator independent113 controls as distinct/overlapping scopes. Functions/Python3.12 replaces retired AutomationPython3.10 by user decision, not new operational permission. Verify existing cold boot/root/mount/image/account/MI/restore/diagnostic/alert and CAD freshness/full mixed-replay commissioning at their gates. No automatic replay/resume after failure, private Gateway/live SDK proof, source stop or destination start; Oracle unchanged."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "B3 accepted offline; give the one integrated review of B4 sourceb1f6a80 and exact47744353754 success367/1304/no skips/1+34warnings/build-only74c20e. Bicep builds; Checkov3.4.14 source49/0/6skips and rawARM45/6/0skips retain six unresolved IDs, so B5 security/deployment is not passed. Actual Automation packaging/MI scope/diagnostics/independent alert delivery, refreshed price/quota/additive what-if and operational commissioning remain gated. Reviewed-main promotion and creation/private/cutover/start/arming retain approvals; no unrelated audit/refactor batch."
+    "next_action": "Finish one bounded B5 committed/exact-CI handoff for user-approved FunctionsPython3.12/native ZIP and narrow host-helper preparation, then one integrated review. B3/B4 accepted; Bicep compiles, sourceCheckov67/9/6 and rawARM63/15/0 retain original6 plus new9 scoped findings, severity unknown, security gate unpassed. Conditional49.08USD assumes22x8h/bounded ancillary use;23x8h50.28 and archive/extra-allocation growth remain review items. Actual FC1 quota/private OAuth OneDeploy publication, real-input additive what-if, minimum-scope MI/host/independent delivered alerts remain gated. No main/resource/IAM/job/private/cutover/start/arming authority or extra audit batch."
   },
   {
     "id": "taskboard",

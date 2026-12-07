@@ -29,7 +29,7 @@ param adminUsername string = 'ubuntu'
 @description('First day of the approved budget month in UTC.')
 param budgetStartDate string
 
-@description('Separate heartbeat-only commissioning: set only after AzureDiagnostics and the live table-first query are verified and alert creation is approved. Does not arm trading.')
+@description('Separate heartbeat-only commissioning: set only after FunctionAppLogs and the live table-first query are verified and alert creation is approved. Does not arm trading.')
 param deployHeartbeatAlert bool = false
 
 resource group 'Microsoft.Resources/resourceGroups@2024-03-01' = {
@@ -60,4 +60,5 @@ module paper 'modules/paper.bicep' = {
 output vmResourceId string = paper.outputs.vmResourceId
 output vaultName string = paper.outputs.vaultName
 output storageName string = paper.outputs.storageName
-output automationName string = paper.outputs.automationName
+output controllerName string = paper.outputs.controllerName
+output controllerStorageName string = paper.outputs.controllerStorageName

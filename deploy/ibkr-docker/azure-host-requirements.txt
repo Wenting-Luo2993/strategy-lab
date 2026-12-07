@@ -1,0 +1,2 @@
+# Ubuntu 24.04 host helper only; not an Automation Python runtime approval.
+azure-storage-blob==12.30.3

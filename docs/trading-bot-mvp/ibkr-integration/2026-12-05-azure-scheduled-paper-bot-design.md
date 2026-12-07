@@ -20,7 +20,9 @@ stopped-writer ordering amendment below; its bounded offline B3 implementation
 has now passed the one integrated review recorded below. Operational acceptance
 remains commissioning/caller-gated; no deployment occurred. The user approved
 the narrow Action Run Command status-read exception below. The single bounded
-B4 implementation is now at its integrated CI/handoff/review boundary.
+B4 implementation is now accepted offline after its single integrated review.
+The current B5 batch includes the subsequently user-approved external
+Functions/Python3.12 hosting amendment below; no operational gate is waived.
 This incorporates the coordinator's
 documentation-only freeze
 `80bf5a90eb0948f12dbd75a05a8237d432e19913` without replacing newer evidence.
@@ -75,6 +77,173 @@ Credential exclusions and all order/data/source/CAD/replay safeguards remain.
 B1/B2/B4/B5/B6 and main/resource/private/source/broker/host/session/arming
 approvals are unchanged; this is design/code authority only.
 
+### B4 acceptance and approved Functions hosting amendment
+
+The coordinator accepted B4 source
+`b1f6a80b1625c4ee8e96b456ba796644855ecb14` / canonical
+`643f745a45d7f4ecc9d35cd6e266d78838058ba9` in documentation-only parent
+`ec3723a024b07feaa8afb7b4036c73359afa7138`. Its one 18-file/caller review
+selected no blocking finding. It independently inspected exact
+[47744353754](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47744353754),
+367 deployment / 1304 runtime passes, no skips, 1/34 warnings, every step and
+build-only image `74c20e7612e06761b03dbc13a173de2a6f35881613250c3ae6f41f6cb23a7c65`.
+Its independent native 113 controls include retained 71 B3 cases. Initial
+Windows-wheel/native-cryptography runner mismatch was corrected without
+source/test changes or dependency installation. This is coordinator evidence,
+separate from the child's overlapping scopes, not new host/SDK commissioning.
+
+The user selected **Azure Functions/Python3.12** in the sole runtime decision.
+This approves design/code/IaC for the **external controller only**, not resource
+creation, IAM assignment, jobs, main promotion, private actions, source stop,
+broker/host/session start or arming. Automation Python3.10 packaging is
+**superseded**, not accepted despite EOL. Python3.10 reached community EOL on
+2026-10-01; Microsoft's Automation retirement policy says retired runtimes
+receive no security updates. Earlier Automation-specific schedules, hosting,
+diagnostics and the $45.39 allowance below are historical design evidence,
+superseded by this amendment and current B5 estimate. B1/B2/B3/B4/B6 safeguards,
+five symbols/risk, disks, Supabase and the narrow RG status-read approval remain.
+
+### B5 offline preparation and remaining release gates (2026-12-06)
+
+Functions v4 / Linux FC1 / Python3.12 / 512 MB / one on-demand instance,
+zero always-ready instances reuses the accepted `Controller.dispatch`.
+The actual Python-v2 timer is UTC `0 15,30 * * * *`, monitored and never
+`run_on_startup`: this supplies :30 startup/stop and :15 initialization checks
+across EST/EDT without unsupported `TZ`/`WEBSITE_TIME_ZONE`. A late invocation
+uses current calendar/session/lease state, not a replayed mutation; native
+timer singleton behavior is not a substitute for the existing owner lease.
+The cold IaC disables `PaperLifecycle` and sets heartbeat-only mode. Enabling
+heartbeat-only diagnostics is distinct from controller mode and owner arming.
+
+Prebuilt source/native dependencies and policy are hash-pinned in an offline
+ZIP. Candidate packages cannot enter controller mode; installable bundles
+require clean actual main/origin-main, exact approved runtime release and
+policy hash. Host timeout is 600 seconds; Functions policy retains its original
+60-570-second controller deadline, leaving cleanup margin without extending
+receipt/token/broker authority. No Azure package/job or Functions host was run.
+Official project/language tooling supports Python3.12; its timer-template
+download returned HTTP302, so the actual Microsoft Learn Python-v2 timer
+example supplied decorator shape rather than guessed template contents.
+
+The Functions identity gets only the existing VM execution role at that VM,
+the approved async-status read at the dedicated RG, control contributor and
+receipts reader at their existing containers. Native timer locks/packages use
+a **separate** host storage account with Storage Blob Data Owner only there;
+no Storage Account Contributor, queue/table role or trading-backup read is added.
+Monitoring Metrics Publisher is scoped only to workspace-based Application
+Insights, with local auth disabled and `Authorization=AAD`. Native optional
+Table diagnostic events are not granted; independent absence/failure alerting
+must still be commissioned. Incoming Function-app public networking and basic
+SCM/FTP publishing are disabled; authenticated public host/recovery Blob
+endpoints remain disclosed, not private networking.
+
+The root helper is prepared separately: finite 18-source bundle, full
+transitive wheel hashes, actual reviewed-main comparison, offline venv/import
+checks, fixed root-owned no-argument
+`/usr/local/sbin/strategy-lab-azure-resume`, cleared environment and installed
+interpreter. The only sudo rule names that wrapper with no arguments; it grants
+no arbitrary `env`, Python, path or command. Initial operator installation
+requires Ubuntu24.04/Python3.12, python3.12-venv, visudo, reviewed clean host main,
+root-owned restricted parents and original deployment UID1000. Existing/partial
+installation is refused for review; no root installation or services were run.
+
+Local actual native Python3.12 resolved **12 host / 15 Functions wheels**,
+installed only in an isolated temporary venv using full hashes, passed
+`pip check` and imported actual helper source with Blob12.30.3/cryptography51.0.1.
+Initial local ensurepip absence was handled using `venv --without-pip` plus
+existing pure pip tooling, without changing shared Ubuntu packages. Initial
+bundle tests exposed CRLF lock/fixture and Windows path issues, corrected;
+Windows lacks isolated system tzdata and does not earn native-host import credit.
+Initial focused native hosting/package/B4 caller scope passed66 cases/no skips;
+final native scope passes68/no skips (10 Functions,16 packaging,42 retained B4)
+with the existing pytest-asyncio configuration warning. Two added controls
+cover early non-Linux installer refusal and installed-user-child interpreter/
+root-credential-environment separation. Final exact release CI remains required.
+Windows hosting/package controls pass25 with one explicit native-host import
+skip; this is not Ubuntu credit. Missing Functions SDK in the default Windows
+interpreter caused initial collection failure; zip-path namespace loading was
+insufficient. Cached pure SDK wheels were installed only into a session-local
+target, after that dependency failure, and the same cases passed. No shared
+packages/services changed. An initial missing JSON comma introduced while
+editing the plan was corrected; strict JSON/dependencies/YAML and taskboard
+validation now pass, regenerated5projects/51tasks/18documents.
+
+Read-only CLI confirms Microsoft.Web registered; East US FC1/Python3.12 and
+512-MB/max-instance1 are listed, with runtime EOL2028-10-31. Microsoft.App is
+NotRegistered. No provider registration/increase was performed. CLI Quota and
+Web usage expose ordinary SKU counts and regional-VM limit0, **not FC1 memory
+capacity**; published defaults are not subscription proof. Actual FC1 quota/
+capacity and provider requirements remain gates. Compute regional/DASv5
+20/0, IPv4 quota10/0, nonzonal D2as_v5 (only zones restricted), host encryption
+and Ubuntu24.04.202612030 were refreshed read-only. Allocation is not guaranteed.
+Real operator public SSH key and alert recipient are absent, so no additive
+what-if was attempted with placeholders and no nominal success is claimed.
+
+Actual Bicep compilation succeeds with no source diagnostic; the CLI prints
+only an available-upgrade advisory. Final Checkov3.4.14 source is
+**67 passed / 9 failed / 6 skipped**, raw ARM **63 passed / 15 failed /
+0 skipped**, no parsing errors, 38 raw resource definitions; both scanner
+exits are 1. Original six findings remain. Nine new scoped findings are
+host-storage35/59/43/206 and generic App Service225/17/78/212/213.
+The original platform-key/host encryption, authenticated public endpoints,
+computed name and single-region LRS choices are unchanged; no skip is approval.
+New storage has the same disclosed authenticated-public/LRS tradeoff, isolated
+native-host scope and valid computed 16-character name. Generic failover/zone
+checks demand HA outside the approved personal scope; platform healthCheckPath
+is unsupported for FC1, and no HTTP trigger/public ingress exists for mTLS.
+FTP is unsupported by FC1 and actual basic-publishing policies deny FTP/SCM;
+adding deprecated `ftpsState` merely to satisfy a scanner is not a fix.
+Supported HTTP2 is enabled; its prior18/67 findings cleared. Severity metadata
+is null: no scanner high/critical score is fabricated. Contextual residual risk
+is at-rest/network defense-in-depth and single-region availability, with a
+high-impact trusted root-capable controller compromise boundary, **not secret
+isolation or a proven exploitable bug**. Security exception resolution and the
+Phase-6 self-check remain **not passed**; this handoff does not advance to deploy.
+
+Refreshed public prices and all raw rows are retained as B5 session artifacts.
+The current **conditional $49.08/month** scenario assumes no shared free grants:
+
+| Selected consumption | USD/month |
+| --- | ---: |
+| D2as_v5 176 hours, two E6 disks, static IPv4 normalized730h | 28.386 |
+| Both E6 transaction caps,162400/h/disk at0.002/10000,176h | 11.43296 |
+| FC1 512MB,2500 total function-minutes at0.000026/GB-s,1488 executions at0.40/million | 1.95060 |
+| 15-minute system-log alert plus one resource | 0.55 |
+| Combined Functions/Insights/vault diagnostics,1GB at2.30 | 2.30 |
+| Retained hot-LRS40GB-month at0.0208,20Kwrite/list and100Kread/other | 0.972 |
+| Key Vault10Koperations,1000emails,5GBegress at0.087/GB | 0.485 |
+| Extra allocation/boot/backup/egress/usage contingency | 3.00 |
+| **Total (rounded)** | **49.08** |
+
+The E6 mount meter applies to shared disks; these disks are not shared, so no
+extra mount fee is charged in this scenario. Capacity/IP remain billed while
+deallocated. Forty GB-month includes final/provisional/partial/soft-deleted
+recovery, Function packages and growth; it is a scenario, not measured total
+or permission to prune history. The earlier authorized 182547698-byte bot+
+Gateway metadata footprint is not fresh complete-inventory/growth evidence.
+Local history archives accumulate approximately N times the then-current set
+size plus active/staging files; actual disk headroom and retained growth must
+be checked privately at the existing gate. No private contents were inspected.
+23 eight-hour sessions under the same assumptions reach **$50.28**; a31-day
+IPv4 month adds0.07. Overrun/unknown growth pauses future admissions for review,
+never deletes history or forces unsafe deallocation. No legal eligibility,
+unused free allowance, paid-cap removal or hard spending/safe-uptime guarantee
+is inferred. Supabase remains separately billed.
+
+This is one bounded B5 code/preparation handoff, not Azure deployment. Supported
+actual cloud package/MI/scope/boot/diagnostics/query/email, current FC1 quota,
+real-input additive what-if, security resolution and specific main/resource/
+private/source/destination-start/three-session/arming gates remain open.
+Official [Flex infrastructure deployment](https://learn.microsoft.com/en-us/azure/azure-functions/functions-infrastructure-as-code?pivots=flex-consumption-plan)
+requires `released-package.zip`, literal ARM `/onedeploy` and
+`remoteBuild=false`; direct private-container upload does **not** activate code.
+Public push tools are not assumed reachable with ingress disabled. Private
+OAuth package-source fetching by the selected MI/OneDeploy route is not
+established by those docs; it remains a finite B5 commissioning/policy blocker.
+No SAS, shared-key/public-source, temporarily public ingress or added private
+network spend/permission is inferred. The offline builder now uses the exact
+required filename and the CI checks actual ZIP roots/dependencies/exclusions.
+
 ### Review and stopping rule
 
 Wait for the current task's committed handoff; do not pre-review its live
@@ -110,10 +279,10 @@ sources stay explicitly unsupported and cannot be relabeled verified.
 ## Decision and authorization boundary
 
 **Recommendation: one D2as_v5 Linux VM, persistent Docker deployment, and an
-external Azure Automation controller.** Start approximately one hour before
+external Azure Functions/Python3.12 controller.** Start approximately one hour before
 the exchange opens; deallocate only after verified session completion.
 The approved **draft resource selection** is 2 sustained vCPUs / 8 GiB RAM,
-two 64-GiB Standard SSDs, restricted networking, Automation, Blob storage and
+two 64-GiB Standard SSDs, restricted networking, Functions, Blob storage and
 small external monitoring. The user chose a **strict $50 monthly estimate**
 and declined further subscription inventory.
 
@@ -3721,15 +3890,15 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"review","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances and failures, user-approved stopped_writer_backup v1.1 and historical6a1063b blocker remain in canonical evidence. Bounded offline B3 source28325a250c1cd6122339bf10534a159460c77f05 accepted after one17-file/caller review; independent71 native cases and exact47737004660 success325/1304/no skips/build-only remain separate from local74 and earlier cached Blob12.31.1 run271/1 unchanged fixture failure. The user approved only dedicated-RG Microsoft.Compute/locations/operations/read; VM execution stays VM-scoped. B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14 and exact47744353754 success367/1304/no skips/allsteps/build-only await only the one integrated review. Native113 lifecycle and Windows100 controller/Git/input controls pass separately/overlap; exact restore durably preserves late receipt/control/deploy history and refuses current-day reset, failed/uncertain operations never auto-resume. Production UID/private Gateway/live SDK/MI endpoint/alerts, CAD commissioning/full replay and B1-B6 permissions remain uncommissioned. No new audit or main/resource/private/source/broker/host/session/arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh pre-disconnect broker reconciliation, identity-bound Supabase acknowledgements/outbox replay/dead-letter handling, provisional bot checkpoint followed by actual ordered stop and verified complete stopped-writer backup before successful receipt/deallocation, and receipt expiry/replay/fresh guest rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"waiting","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances and failures, user-approved stopped_writer_backup v1.1 and historical6a1063b blocker remain in canonical evidence. Bounded offline B3 source28325a250c1cd6122339bf10534a159460c77f05 accepted after one17-file/caller review; independent71 native cases and exact47737004660 success325/1304/no skips/build-only remain separate from local74 and earlier cached Blob12.31.1 run271/1 unchanged fixture failure. B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14 accepted after one18-file/caller review; exact47744353754 success367/1304/no skips/build-only and coordinator113 native controls remain distinct/overlapping evidence. User-selected FunctionsPython3.12 replaces retired Automation3.10 in B5 preparation; VM execution and dedicated-RG status-only read are unchanged. Exact restore preserves late receipt/control/deploy history and refuses current-day reset; failures never auto-resume. Waiting for existing production UID/private Gateway/live SDK/MI/alerts, CAD freshness/full mixed replay and B1-B6 commissioning/permissions, not another ownership audit. No main/resource/private/source/broker/host/session/arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh pre-disconnect broker reconciliation, identity-bound Supabase acknowledgements/outbox replay/dead-letter handling, provisional bot checkpoint followed by actual ordered stop and verified complete stopped-writer backup before successful receipt/deallocation, and receipt expiry/replay/fresh guest rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"review","milestone":"Idempotent cloud scheduling","note":"Bounded offline B3 source28325a2 accepted; prior claim/fresh guest contracts retained. Sole user decision approved ONLY Microsoft.Compute/locations/operations/read separately at the dedicated RG in code/IaC, retaining VM execution/start/deallocate at the single VM. No live assignment, pinned-endpoint MI proof or automatic escalation. B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14 is committed/pushed; exact47744353754 success367deployment/1304runtime/no skips/1+34warnings/allsteps/build-only74c20e... personally inspected. Native113 and Windows100 scopes overlap and remain separate. Await the one integrated coordinator review, not another stage. Calendar/DST/early-close/late/duplicate/pause, immutable intents, owner/receipt lease, status+Location result, token-time expiry and lost deallocation observation are implemented/fault-tested; completed stop cannot be replaced by202/power/Blob. Exact restore durably archives late receipt/control history without checksum normalization or same-day reset. Source49/0/6skips and rawARM45/6/0skips retain six unresolved scanner IDs. Actual independent table/schema/delivery/heartbeat-only commissioning and Automation packaging remain pending. No operational job, host/private/broker/source action or arming.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Bounded offline B3 source28325a2 and B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14 accepted after their single integrated reviews. Exact47744353754 success367deployment/1304runtime/no skips/1+34warnings/build-only74c20e and independent113 native controls remain recorded, not new live execution. User approved only dedicated-RG Microsoft.Compute/locations/operations/read separately from single-VM execution and external FunctionsPython3.12 instead of retired Automation3.10. B5 timer/native package/identity adapter reuses accepted calendar/lease/receipt/ARM/no-POST-replay/deadlines; initial timer disabled and heartbeat-only. Completed stop is still required, exact restore preserves late receipt/control history and no failure auto-resumes. Waiting for actual minimum-scope MI/private package activation, independent FunctionAppLogs/query/email commissioning and original lifecycle/CAD gates. No cloud job, host/private/broker/source/main/resource action or arming.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"Finish only B5 after current handoff/integrated review. Draft regional Bicep compiles. Checkov source has 48 passes/0 failures/6 resource-scoped documented findings; raw ARM has 44 passes/6 failures, not a security-gate pass. Exact IDs/resources/rationales await final review. VM control read and host-encryption feature registration were separately approved; SKU support is verified. Coordinator quota/price observations preserve prior declined history; quota is not capacity. Final ancillary quote, monitoring commissioning and additive what-if remain. Existing Supabase is retained; specific resource creation approval remains required. No resources or runnable/armed controller were created.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"review","milestone":"Infrastructure readiness","note":"One bounded B5 offline FunctionsPython3.12/native ZIP/root-helper preparation batch reaches committed/exact-CI handoff next; source is not deployed. B3/B4 accepted; selected D2as_v5/two SSDs/Supabase/Key Vault/five symbols/risk unchanged. Bicep compiles without source diagnostics; actualCheckov3.4.14 source67/9/6 and rawARM63/15/0/no parse errors retain original6 plus new9 scoped findings, severity null and Phase6 unpassed. Native68 hosting/package/retained-caller checks pass/no skips; actual isolated15-wheel install/pipcheck/imports are not cloud commissioning. Conditional49.08USD assumes22x8h and bounded ancillary/retained40GB use;23x8h50.28 and unbounded archive/extra-allocation growth require review, not history deletion. Current regional/DASv5quota20/0 and IPv4quota10/0/image/SKU are read-only evidence, not capacity. FC1 subscription-memory quota, private OAuth OneDeploy package-source activation, real operator public key/recipient/additive what-if and delivered independent alerts remain finite B5 gates. No main/resource/live IAM/job/private/cutover/start/arming authority or extra audit batch.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

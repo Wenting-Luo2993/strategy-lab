@@ -172,19 +172,22 @@ documented in `vibe/trading_bot/README.md`; it does not enable a host start acti
 The launcher must issue its root-owned/read-only, actual-boot/session/grant-bound
 binding only after verified UUID/image/private recovery and immediate credential
 activation checks. Do not create that binding manually or apply the overlay:
-the launcher's root installation, Gateway-state classification, Automation
+the launcher's root installation, private Gateway-state commissioning, Functions
 packaging and operational commissioning remain incomplete. Daily actions never
 pull/build, restart intraday, create a competing login or arm schedules.
 
 ### Azure daily controller: offline implementation, not deployment
 
-`azure_controller.py --policy <reviewed-local-policy>` is the external dispatcher.
+`azure_controller.py --policy <reviewed-local-policy>` retains the historical CLI
+adapter; the user-selected external host is now Functions/Python3.12.
 Its strict policy is `schema=1`, `storage`, `runtime_policy` (the existing exact
-bootstrap policy), and `job_seconds` (60-600). Automation uses only its
-system-assigned identity endpoint, the Storage/ARM scopes and Compute API
-`2024-11-01`; no developer-token or permission fallback exists. Actual packaging
-of the reviewed source/dependencies/policy into Automation is a B5 commissioning
-gate. This command has not been run against Azure.
+bootstrap policy), and `job_seconds` (60-600 CLI;60-570 Functions). Functions uses only its
+system-assigned platform identity endpoint/API2019-08-01, existing Storage/ARM
+scopes and Compute2024-11-01; no developer-token or permission fallback exists.
+`prepare_azure_functions.py` builds a hash-locked native Linux3.12
+`released-package.zip`, not a remote build/publication. Candidates cannot run
+controller mode. Actual MI/private package activation, timer/diagnostics/alerts
+remain commissioning-gated. No command/function was run against Azure.
 
 The dispatcher leases `control/dispatch.json`, records each mutation intent
 before transmission and never retries POST. Calendar/DST, half-day skip and the
@@ -207,7 +210,8 @@ status plus actual deallocated state, without a second POST or extended receipt.
 Failures preserve disks/history and require operator reconciliation.
 
 On a **previously commissioned** UID-1000 Azure host, `deploy.sh azure-resume`
-calls the root-reviewed `/etc/strategy-lab/azure-daily.json` wrapper. Its exact
+calls the fixed root-reviewed `/usr/local/sbin/strategy-lab-azure-resume`
+wrapper, which reads `/etc/strategy-lab/azure-daily.json`. Its exact
 fields are `schema=1`, `runtime_policy`, `credentials_manifest`, `data_root`;
 it cross-checks the existing stop policy. The commissioned narrow sudoers/root
 installation must execute only this reviewed main helper, never arbitrary paths.
@@ -234,6 +238,42 @@ for the independent Monitor query, not proof of delivered alerts. Actual
 minimum-scope MI endpoint access, packages, root helper, diagnostics/query,
 alerts, private recovery/CAD replay and three sessions remain uncommissioned;
 no source stop, login, deployment or arming is authorized here.
+
+### Offline B5 host/Functions preparation
+
+`prepare_azure_host.py --wheelhouse <native-wheels> --output <bundle>`
+requires clean actual main==origin/main and compares its finite18 source bytes
+against Git. `--candidate` is explicitly noninstallable; it is used only in
+release CI, never to bypass reviewed-main promotion. Full transitive wheel
+hashes and native ABI tags are checked; actual Blob12.30.3/Functions1.26.0
+imports are verified in isolated Linux3.12 environments without application or broker startup.
+`azure-host-requirements.txt` and Functions requirements pin direct dependencies;
+the prepared bundle records full native-wheel/dependency hashes.
+
+`install_azure_host.py` is initial **operator-only**, not a daily command.
+After separate approval it requires root/Ubuntu24.04/Python3.12,
+python3.12-venv/visudo/runuser, a clean exact reviewed host main and restricted
+root parents. It installs `/opt/strategy-lab-host/releases/<sha>` offline,
+verifies source against actual Git, runs pipcheck/imports and prepares the
+fixed no-argument root wrapper with cleared environment/isolated interpreter.
+The sole sudoers grant is `ubuntu` invoking that wrapper with no arguments;
+it does not permit arbitrary root Python/env/paths. User-level preparation
+uses the same installed interpreter and restricted source paths, not system
+Python or inherited root credentials. Existing/partial installs are refused
+and preserved. This installer has **not** run on a real host; routine operations
+continue only through reviewed `deploy.sh`.
+
+`prepare_azure_functions.py` adds exact committed timer/host source and the
+reviewed non-secret policy to the bundle. The UTC monitored :15/:30 timer has
+no startup replay, a600s host timeout and the unchanged bounded controller
+deadline. IaC disables the timer and defaults heartbeat-only; no jobs/host
+commands occur in that mode. Native ZIP validation is not cloud execution.
+Direct private-container upload does not activate FC1 code; approved ARM
+`/onedeploy` with `remoteBuild=false` needs reachable source/container.
+The current ingress-disabled private OAuth publication route remains an
+explicit B5 gate, not permission for SAS/public ingress or extra networking.
+Actual policy/MI/access/timer/schema/email, private restoration/CAD replay,
+three complete sessions and explicit arming remain required.
 
 Hydration now retains the latest version-response availability and earliest
 expiry across the complete credential set. It checks current aware time after

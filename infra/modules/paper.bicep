@@ -285,14 +285,122 @@ resource containers 'Microsoft.Storage/storageAccounts/blobServices/containers@2
 }]
 // No age-based deletion: a long pause must not expire the newest recovery set.
 // Pruning requires a verified successor and count-based complete-session policy.
-resource automation 'Microsoft.Automation/automationAccounts@2024-10-23' = {
-  name: 'aa-strategylab-paper-eus'
+resource functionStorage 'Microsoft.Storage/storageAccounts@2025-01-01' = {
+  name: 'stslfunc${suffix}'
   location: location
   tags: tags
+  sku: { name: 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: {
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: false
+    defaultToOAuthAuthentication: true
+    publicNetworkAccess: 'Enabled'
+    networkAcls: { defaultAction: 'Allow', bypass: 'None' }
+  }
+}
+resource functionBlobs 'Microsoft.Storage/storageAccounts/blobServices@2025-01-01' = {
+  parent: functionStorage
+  name: 'default'
+  properties: {
+    deleteRetentionPolicy: { enabled: true, days: 7 }
+    containerDeleteRetentionPolicy: { enabled: true, days: 7 }
+  }
+}
+resource functionPackage 'Microsoft.Storage/storageAccounts/blobServices/containers@2025-01-01' = {
+  parent: functionBlobs
+  name: 'packages'
+  properties: { publicAccess: 'None' }
+}
+resource functionPlan 'Microsoft.Web/serverfarms@2024-11-01' = {
+  name: 'plan-strategylab-controller'
+  location: location
+  tags: tags
+  kind: 'functionapp'
+  sku: { name: 'FC1', tier: 'FlexConsumption' }
+  properties: { reserved: true }
+}
+resource functionInsights 'Microsoft.Insights/components@2020-02-02' = {
+  name: 'appi-strategylab-controller'
+  location: location
+  tags: tags
+  kind: 'web'
+  properties: {
+    Application_Type: 'web'
+    WorkspaceResourceId: workspace.id
+    DisableLocalAuth: true
+    RetentionInDays: 30
+  }
+}
+resource controllerApp 'Microsoft.Web/sites@2024-11-01' = {
+  name: 'func-strategylab-paper-${suffix}'
+  location: location
+  tags: tags
+  kind: 'functionapp,linux'
   identity: { type: 'SystemAssigned' }
   properties: {
-    sku: { name: 'Basic' }
-    disableLocalAuth: true
+    serverFarmId: functionPlan.id
+    httpsOnly: true
+    publicNetworkAccess: 'Disabled'
+    clientAffinityEnabled: false
+    functionAppConfig: {
+      runtime: { name: 'python', version: '3.12' }
+      deployment: {
+        storage: {
+          type: 'blobContainer'
+          value: '${functionStorage.properties.primaryEndpoints.blob}${functionPackage.name}'
+          authentication: { type: 'SystemAssignedIdentity' }
+        }
+      }
+      scaleAndConcurrency: {
+        maximumInstanceCount: 1
+        instanceMemoryMB: 512
+        alwaysReady: []
+      }
+    }
+    siteConfig: {
+      minTlsVersion: '1.2'
+      scmMinTlsVersion: '1.2'
+      http20Enabled: true
+      appSettings: [
+        { name: 'AzureWebJobsStorage__accountName', value: functionStorage.name }
+        { name: 'AzureWebJobsStorage__credential', value: 'managedidentity' }
+        { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: functionInsights.properties.ConnectionString }
+        { name: 'APPLICATIONINSIGHTS_AUTHENTICATION_STRING', value: 'Authorization=AAD' }
+        { name: 'AzureWebJobs.PaperLifecycle.Disabled', value: 'true' }
+        { name: 'SL_CONTROLLER_MODE', value: 'heartbeat-only' }
+      ]
+    }
+  }
+}
+resource functionScmPublishing 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-11-01' = {
+  parent: controllerApp
+  name: 'scm'
+  properties: { allow: false }
+}
+resource functionFtpPublishing 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-11-01' = {
+  parent: controllerApp
+  name: 'ftp'
+  properties: { allow: false }
+}
+resource functionHostStorage 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: functionStorage
+  name: guid(functionStorage.id, controllerApp.id, 'timer-host')
+  properties: {
+    principalId: controllerApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b')
+  }
+}
+resource functionMetrics 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: functionInsights
+  name: guid(functionInsights.id, controllerApp.id, 'metrics')
+  properties: {
+    principalId: controllerApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '3913510d-42f4-4e42-8a64-420c390055eb')
   }
 }
 resource vmControllerRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
@@ -318,9 +426,9 @@ resource vmControllerRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' =
 }
 resource controllerVm 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: vm
-  name: guid(vm.id, automation.id, 'lifecycle')
+  name: guid(vm.id, controllerApp.id, 'lifecycle')
   properties: {
-    principalId: automation.identity.principalId
+    principalId: controllerApp.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: vmControllerRole.id
   }
@@ -342,27 +450,27 @@ resource asyncStatusRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = 
   }
 }
 resource controllerAsyncStatus 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(resourceGroup().id, automation.id, 'async-status')
+  name: guid(resourceGroup().id, controllerApp.id, 'async-status')
   properties: {
-    principalId: automation.identity.principalId
+    principalId: controllerApp.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: asyncStatusRole.id
   }
 }
 resource controllerControl 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: containers[0]
-  name: guid(containers[0].id, automation.id, contributorRole)
+  name: guid(containers[0].id, controllerApp.id, contributorRole)
   properties: {
-    principalId: automation.identity.principalId
+    principalId: controllerApp.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: contributorRole
   }
 }
 resource controllerReceipts 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: containers[1]
-  name: guid(containers[1].id, automation.id, readerRole)
+  name: guid(containers[1].id, controllerApp.id, readerRole)
   properties: {
-    principalId: automation.identity.principalId
+    principalId: controllerApp.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: readerRole
   }
@@ -385,14 +493,14 @@ resource vmPersistence 'Microsoft.Authorization/roleAssignments@2022-04-01' = [f
     roleDefinitionId: contributorRole
   }
 }]
-resource automationDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
-  scope: automation
+resource controllerDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  scope: controllerApp
   name: 'bounded-job-diagnostics'
   properties: {
     workspaceId: workspace.id
+    logAnalyticsDestinationType: 'Dedicated'
     logs: [
-      { category: 'JobLogs', enabled: true }
-      { category: 'JobStreams', enabled: true }
+      { category: 'FunctionAppLogs', enabled: true }
     ]
   }
 }
@@ -434,14 +542,12 @@ resource heartbeat 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = if (dep
     criteria: {
       allOf: [{
         query: format('''
-AzureDiagnostics
-| where ResourceId =~ '{0}'
-| summarize lastHeartbeat = maxif(TimeGenerated, Category == 'JobStreams' and ResultDescription startswith 'SL_HEARTBEAT '),
-            failures = countif(TimeGenerated > ago(90m) and (
-              (Category == 'JobLogs' and ResultType in ('Failed', 'Suspended', 'Stopped')) or
-              (Category == 'JobStreams' and ResultDescription startswith 'SL_FAILURE ')))
+FunctionAppLogs
+| where _ResourceId =~ '{0}'
+| summarize lastHeartbeat = maxif(TimeGenerated, Message startswith 'SL_HEARTBEAT '),
+            failures = countif(TimeGenerated > ago(90m) and Message startswith 'SL_FAILURE ')
 | where isnull(lastHeartbeat) or lastHeartbeat < ago(90m) or failures > 0
-''', automation.id)
+''', controllerApp.id)
         timeAggregation: 'Count'
         operator: 'GreaterThan'
         threshold: 0
@@ -473,4 +579,5 @@ resource budget 'Microsoft.Consumption/budgets@2024-08-01' = {
 output vmResourceId string = vm.id
 output vaultName string = vault.name
 output storageName string = storage.name
-output automationName string = automation.name
+output controllerName string = controllerApp.name
+output controllerStorageName string = functionStorage.name

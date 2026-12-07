@@ -162,6 +162,12 @@ The external dispatcher/daily launcher are documented in that runbook. They
 restore the exact adopted set, archive late receipt/control history, require
 completed stop output and maintain the claim lease through bounded ARM polling.
 They do not establish entry readiness, delivered alerts or operational acceptance.
+Bounded B3/B4 source is accepted offline; B5 now prepares the user-selected
+Functions/Python3.12 external host and finite hash-locked root helper rather
+than retired AutomationPython3.10. Functions timer is disabled/heartbeat-only,
+candidates cannot run controller mode and no root installer/cloud package
+publication has occurred. See the runbook for fixed no-argument sudoers,
+installed Python/cleared environment, native ZIP and actual commissioning gates.
 All B1/B2/B5/B6 and B4 commissioning/operational approvals remain open.
 
 The opt-in `PortfolioRiskManager(require_durable_state=True)` requires restricted
