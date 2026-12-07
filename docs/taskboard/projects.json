@@ -18,14 +18,14 @@
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
     "stage": "Frozen B4 controller integration",
-    "next_action": "B3 offline source28325a2/canonical655f542 accepted: exact CI325/1304/no skips/build-only and71 independent native host/recovery passes. Finish one B4 controller/daily-host batch with truthful restore/adoption, calendar/idempotency, stop-command/ARM reconciliation, pause and independent alerts. Gateway classification/cold restore, CAD commissioning/full replay and all operational gates remain open; no speculative audit expansion or host action."
+    "next_action": "B3 offline28325a2 accepted; resume one frozen B4 controller/daily-host batch under user-approved code-only dedicated-RG Microsoft.Compute/locations/operations/read exception, with VM control unchanged. Actual MI/endpoint/scope commissioning remains open. Finish truthful adoption, calendar/idempotency, stop-command/ARM reconciliation, pause/independent alerts; retain Gateway/CAD/full-replay and operational gates. No audit expansion or host action."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "B3 offline stop/backup/receipt source28325a2 is accepted. Finish frozen B4 runnable controller/ARM reconciliation/pause/independent alerts and B5 existing security/cost/preflight/what-if/commissioning gates. Reuse targeted tests and one final net-release handoff/CI; no per-helper audit expansion. Reviewed-main promotion and creation/cutover/arming retain approval; unrelated CI/refactor backlog stays separate."
+    "next_action": "B3 offline28325a2 accepted. Finish B4 under explicitly approved code/IaC-only separate RG operation-status read action; execute/start/deallocate stay single-VM and actual effective scope must be commissioned without automatic escalation. Finish B5 existing security/cost/preflight/what-if/alerts. One integrated handoff/CI, no per-helper audits. Live roles/resources/main/private/cutover/arming retain separate approvals."
   },
   {
     "id": "taskboard",

@@ -100,6 +100,34 @@ adoption; do not erase it or pretend a changed disk matches the final set.
 One integrated handoff/review is required, not per-helper audits. B1/B2/B5/B6,
 CAD commissioning/full replay and all operational approvals remain unchanged.
 
+### Approved B4 operation-status read amendment
+
+The user explicitly approved the sole `approve_async_status_read` decision:
+**code/IaC only**, add a separate custom read-only grant containing exactly
+`Microsoft.Compute/locations/operations/read` at the dedicated Strategy Lab
+resource group. All existing command-execution/start/deallocation rights remain
+at the single VM. No blanket Contributor/Reader, subscription scope, additional
+action or Managed Run Command switch is approved.
+
+The current VM-only role cannot satisfy Microsoft's documented resource-group
+async tracking contract. A `202 Accepted` is not completed stop-command evidence.
+The coordinator independently verified the action name and `isDataAction=false`
+using public Compute provider-operation metadata. The
+[async permission guidance](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations#permission-for-tracking-async-status)
+requires resource-group-level tracking; the
+[Action Run Command reference](https://learn.microsoft.com/en-us/rest/api/compute/virtual-machines/run-command)
+shows a location-scoped status URL. The requested 2024-11-01 documentation
+redirected to 2026-04-01: this is not pinned-version execution evidence or an
+independently reproduced managed-identity 403.
+
+The proposal recorded as pending in child canonical `96f5894` and coordinator
+session state is now superseded by this explicit approval. B4 resumes as the
+same single frozen batch. Actual identity access to the selected pinned endpoint
+at the minimum scope must still be commissioned; insufficient access fails
+closed and requires a new decision, not automatic permission escalation.
+No live role assignment, resource creation, main promotion, private/broker/host
+action or arming follows from this amendment.
+
 ### Review and stopping rule
 
 Wait for the current task's committed handoff; do not pre-review its live
@@ -282,7 +310,11 @@ It is root-capable: run-command RBAC is powerful, not a security sandbox.
 
 Automation identity gets a custom role scoped to **this VM only**: read VM
 and instance state, start, invoke Action Run Command and deallocate.
-It has no create/delete/resize/role-assignment permission. Give separate
+The approved B4 code/IaC amendment adds only a separate
+`Microsoft.Compute/locations/operations/read` grant at the dedicated resource
+group for async status tracking, with actual effective access still unverified.
+It adds no execution or other write authority outside this VM.
+Automation has no VM create/delete/resize or role-assignment permission. Give separate
 container-scoped Blob permissions for controller state, not backups.
 The VM identity can write lifecycle receipts/backups but cannot deallocate
 or grant roles. Define distinct `control`, `receipts` and `backups` containers;
@@ -688,7 +720,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"in_progress","milestone":"Idempotent cloud scheduling","note":"B3 offline source28325a2 is accepted after the single integrated review. Frozen B4 controller/daily-host integration is the selected next batch; implementer confirmed busy after kickoff. Existing receipt/lease/guest helpers are not runnable ARM scheduling, successful stop-command/lost-response reconciliation, pause or independent delivered-alert evidence. Preserve exact adoption and post-backup receipt/control history, existing deadlines and all CAD/operational gates. One integrated handoff, no per-helper audit expansion. No cloud job, main promotion, resource/private/host action, login or arming authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"in_progress","milestone":"Idempotent cloud scheduling","note":"B3 offline28325a2 is accepted. User approved ONLY separate Microsoft.Compute/locations/operations/read at dedicated RG in code/IaC; execution/start/deallocate remain single-VM. This resolves the documented permission-design decision, not actual MI/pinned-endpoint/minimum-scope commissioning. No blanket role, subscription scope, extra action, Managed Run Command switch or automatic escalation. Resume the same frozen B4 controller/daily-host batch with exact stop-command/receipt/ARM reconciliation, calendar/idempotency, pause and independent alerts. Preserve post-backup receipt/control history, deadlines and CAD/operational gates. One integrated handoff, no audit expansion or cloud/main/resource/private/host/login/arming action.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
