@@ -12,16 +12,16 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 
 | Order | Work | Current state and exit |
 | --- | --- | --- |
-| 1 | Finish the approved private-publication preparation | The existing implementer is active on the bounded operator-only SAS procedure/tool/tests/docs. No real token or publication is authorized. |
-| 2 | Accept that committed change once | Pending its one handoff; review the changed behavior and exact CI if code changes, not accepted B3/B4/B5 again. |
-| 3 | Close the finite offline release gates | Existing 15 raw scanner findings, FC1 quota/provider requirement, real public key/alert recipient for additive what-if, and honest budget decision. |
+| 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
+| 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
+| 3 | Close the finite offline release gates | Current focus: existing 15 raw scanner findings, FC1 quota/provider requirement, real public key/alert recipient for additive what-if, and honest budget decision. Consolidate the remaining evidence/decisions rather than starting another audit. |
 | 4 | Obtain approval and commission an unarmed Azure destination | Not begun. Reviewed-main promotion, resource/IAM actions and private operations retain specific approval gates. Verify host, exact MI/package endpoints, restore and independent delivered alerts before relying on them. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
 
 B3, B4 and corrected B5 code are **accepted offline**, not three passed
-operational launch buckets. The publication policy question is decided; its
-offline preparation and actual activation remain separate. The conditional
+operational launch buckets. The publication policy and offline preparation are
+accepted; actual activation remains uncommissioned. The conditional
 estimate is $49.08 for 22 eight-hour sessions and $50.28 for 23, with archive/
 allocated-hour uncertainty still unresolved against the selected $50 envelope.
 An overall completion percentage would conflate code, approvals and unobserved
@@ -372,6 +372,54 @@ change, upload/publication/job, public ingress/private-network spend,
 main/private/source/broker/host/start or arming action is authorized.
 Preserve accepted B3/B4/corrected-B5 code and remaining security/quota/what-if/
 cost/CAD/host/independent-alert gates; no new audit campaign.
+
+### Bounded publication-preparation acceptance
+
+The coordinator accepted **offline preparation only** at source
+`dbc12f6e0443ca57ecede85a3a73c161e71f1e2f`, final canonical
+`205df197a01bed5863fa5bef5c83055ad986875f`, after one review of the seven-file
+delta. Final source-to-handoff changes are canonical/project evidence only.
+Accepted runtime, host/Functions builders, wheel locks and IaC are unchanged.
+No code-blocking finding or further code audit was selected.
+
+The workstation helper defaults to offline clean-reviewed-main/package-hash
+preparation. Its future operator-only path binds a nonoverwriting uploaded
+snapshot and full readback hash to one read-only HTTPS SAS within the original
+15-minute attempt, including upload time; it does not extend authority, retry
+publication or switch routes. The non-secret attempt journal precedes cloud
+effects. Exact-ID runtime status, unknown/lost responses and late read-only
+reconciliation are distinct from successful upload/build and from commissioned
+operation. Private redacted bearer handling and service-history/log limits are
+explicit; no actual secret or Azure authentication was exercised.
+
+The coordinator independently inspected the full SHA, all three jobs and
+27 step states plus relevant logs for
+[CI 47928132856](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47928132856):
+**438 deployment checks**, four explicit Linux-3.12-only skips in that job,
+the same four cases executed/passed in native packaging, and **1304 runtime
+checks** with no runtime skips. Python warnings are 1/1/34 respectively;
+Node action deprecation annotations are separate. Native dependency hash
+installation/pipcheck, strict artifact import, ZIP/candidate controls and
+build-only image `sha256:4cc1492ab78ac500c0ff085dcffeeb6e16179c1e35c2de25405a939d1cc5435d`
+were observed; no image was started.
+
+The coordinator separately ran all **45 publication cases on Windows
+Python 3.12 with actual Blob 12.30.3: passed, no skips**. These overlap CI,
+not additional launch credit. SDK signing uses synthetic delegation-key bytes;
+service responses/CLI identities are controlled fixtures. Initial collection
+failed because the isolated archive omitted retained helper imports; adding
+the exact committed import closure resolved this without source/test edits or
+dependency installation. Exact-ID status fields match the documented
+[deployment-status API](https://learn.microsoft.com/en-us/rest/api/appservice/web-apps/get-production-site-deployment-status?view=rest-appservice-2024-11-01);
+actual Flex response-to-ID correlation and least-privilege rights remain gates.
+
+Next is one consolidated disposition of the **existing** B5 release gates:
+security findings, FC1 quota/provider, genuine public-key/recipient inputs and
+additive what-if, budget/growth and the exact subsequent approval/commissioning
+sequence. This acceptance does not pass Phase 6/security, authorize real token
+issuance/upload/publication/IAM/provider/resource/main/private/source/broker/
+host/start/arming, or waive CAD/full replay and delivered-alert evidence.
+Azure remains undeployed, with zero of three eligible sessions observed.
 
 ### Review and stopping rule
 
@@ -979,7 +1027,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"Corrected B5 source38e100ef/finalab2b163 accepted OFFLINE CODE after one integrated21-file review/sole package correction. Independent14native/exact47922852254 and earlier68native/Bicep/originalCI retained separately, not commissioning. User selected DESIGN/OFFLINE PREP ONLY of <=15minute exact-package HTTPSREAD-only user-delegation SAS; private container/sharedkeydisabled/appingressdisabled/runtimeVMroles unchanged. Next smallest operator-only procedure/tool/testsdocs; no real token/IAM/provider/resource/upload/publication/job action. Security15raw/nullseverity, FC1providerquota, genuine key/recipient/additivewhatif,22-session49.08USD versus23-session50.28USD and actual activation/hostMI/independent-alert/CAD commissioning remain open. Prior observations are not allocation proof; Supabase retained. No new audit/main/private/source/broker/host/start/arming permission.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"B3/B4/correctedB5 acceptance retained. Publication preparation dbc12f6e/final205df197 now accepted OFFLINE after one seven-file review, independently inspected exact47928132856/all3jobs27steps/438guardrails4explicitnativeonlyskips executed in packagejob/runtime1304 and independent45WindowsPython3.12/Blob12.30.3 publication cases/no skips. Synthetic keys/services are not real activation. Runtime/builders/wheels/IaC unchanged; no new audit. Next consolidate EXISTING security15raw/nullseverity, FC1quota-provider, genuine publickey/recipient/additivewhatif and22session49.08USD/23session50.28USD/growth decisions. Actual minimum operator rights/ARMhistorylogprivacy/Flexactivation/hostMI/restore/delivered independent alerts/CAD fullreplay remain commissioning gates. No real token/IAM/provider/resource/upload/publication/job/main/private/source/broker/host/start/arming permission.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

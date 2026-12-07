@@ -11,7 +11,7 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "B3/B4/correctedB5 code accepted offline, not deployed. Finish the one bounded private-publication preparation and remaining security/quota/budget/real-input what-if gates; then separately approve unarmed commissioning and exclusive cutover. Preserve five-symbol rules/risk/history and CAD software-USD freshness/full replay. Azure complete sessions 0/3; explicit arming follows observed acceptance. Research/dashboard work is deferred, not a launch dependency."
+    "next_action": "B3/B4/correctedB5 and bounded publication-preparation code accepted offline, not deployed. Close existing security/quota/budget/real-input what-if gates; then separately approve unarmed commissioning and exclusive cutover. Preserve five-symbol rules/risk/history and CAD software-USD freshness/full replay. Azure complete sessions 0/3; explicit arming follows observed acceptance. Research/dashboard work is deferred, not a launch dependency."
   },
   {
     "id": "live-reliability",
@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "B3/B4/correctedB5 offline code accepted; no new audit. User now approves only design/offline preparation of <=15minute exact-package HTTPSREAD-only user-delegation SAS for OneDeploy, retaining private container/sharedkeydisabled/appingressdisabled/runtimeVMroles. Prepare smallest operator procedure/tool/relatedtestsdocs, not a real token/IAM/provider/resource/upload/publication/job. Securitysource67/9/6 and rawARM63/15/0, FC1quota/provider, genuine key/recipient/what-if, exact activation/realMI/host/independent alerts and cost49.08USD22sessions versus50.28USD23sessions remain gated. All main/private/cutover/start/arming approvals remain open."
+    "next_action": "Publication preparation dbc12f6e/final205df197 accepted OFFLINE after one bounded review, exact47928132856 inspected and independent45Windows focused cases passed. Prior B3/B4/correctedB5 unchanged. Next ONE consolidated disposition of existing security15raw/FC1quota-provider/publickey-recipient-additivewhatif/budget49.08USD22sessions versus50.28USD23sessions/growth and required approvals; no new code audit. Real token/IAM/provider/resource/upload/publication/job/main/private/cutover/start/arming remain unauthorized; actual Flex activation/MI-host-restore/independent alerts/CAD remain commissioning gates."
   },
   {
     "id": "taskboard",
