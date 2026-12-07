@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "Corrected B5 source38e100ef/finalab2b163 accepted OFFLINE CODE after ONE integrated review/sole correction; exact47922852254 and independent14 native Functions controls verified, earlier68native/Bicep/originalCI retained separately. No more code audit. Next only source-backed read-only private OneDeploy route resolution or finite policy decision. B3/B4 accepted; sourceCheckov67/9/6 and rawARM63/15/0 are not a security pass. FC1quota/provider, genuine key/recipient/what-if, real MI/host/independent alerts and cost49.08USD22sessions versus50.28USD23sessions remain gated. All live roles/jobs/main/resource/private/cutover/start/arming approvals remain open."
+    "next_action": "B3/B4/correctedB5 offline code accepted; no new audit. User now approves only design/offline preparation of <=15minute exact-package HTTPSREAD-only user-delegation SAS for OneDeploy, retaining private container/sharedkeydisabled/appingressdisabled/runtimeVMroles. Prepare smallest operator procedure/tool/relatedtestsdocs, not a real token/IAM/provider/resource/upload/publication/job. Securitysource67/9/6 and rawARM63/15/0, FC1quota/provider, genuine key/recipient/what-if, exact activation/realMI/host/independent alerts and cost49.08USD22sessions versus50.28USD23sessions remain gated. All main/private/cutover/start/arming approvals remain open."
   },
   {
     "id": "taskboard",

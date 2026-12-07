@@ -299,6 +299,51 @@ No workaround, SAS/public ingress, extra network spend, live assignment,
 publication/job, main/resource/private/source/broker/host/start or arming
 operation follows from this acceptance. No new code audit is selected.
 
+### Approved B5 private-publication preparation exception
+
+The bounded route investigation found that
+[ARM package deployment is a service-side pull](https://learn.microsoft.com/en-us/azure/azure-functions/functions-deployment-technologies#secured-virtual-networks),
+not client push to SCM. Public app ingress need not be opened for that reason.
+However, the documented
+[OneDeploy package source](https://learn.microsoft.com/en-us/azure/azure-functions/functions-infrastructure-as-code?pivots=flex-consumption-plan#deployment-package)
+does not establish which credential authenticates a separate private OAuth
+`packageUri`. Destination-container managed identity is not source-fetch proof;
+this is an unverified contract, not demonstrated Azure rejection.
+
+The user selected **design and offline preparation of one user-delegation SAS
+exception**, instead of holding the OAuth-only route pending Microsoft support.
+The eventual URL is HTTPS, read-only, scoped to exactly one reviewed
+`released-package.zip`, and valid for **at most 15 minutes** with no automatic
+renewal/authority extension. Keep the container private/nonanonymous,
+`allowSharedKeyAccess=false`, app ingress disabled and destination MI/runtime/
+VM roles unchanged. This supersedes only the prior prohibition on preparing
+this specific SAS route, not operational approval gates.
+
+Microsoft documents
+[Entra-signed user-delegation SAS](https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-user-delegation-sas-create-cli)
+and [permits it when Shared Key is disabled](https://learn.microsoft.com/en-us/azure/storage/common/shared-key-authorization-prevent#understand-how-disallowing-shared-key-affects-sas-tokens).
+Any needed delegation-key permission is operator-only at the dedicated
+Functions storage account; package read/upload permissions stay at the source
+container and publication/read rights at the selected app. Verify exact
+minimum rights separately; do not grant publication to the runtime controller,
+use account keys, or add broad subscription roles.
+
+The URL is a **bearer secret disclosed to ARM/the deployment service**. Prepare
+private, redacted operator handling; do not print it to chat, Git, artifacts,
+command lines or logs. Secure parameters alone do not prove resource-provider/
+history/log secrecy. No SAS generation or private-value inspection occurred.
+Exact Flex activation, expiry behavior and terminal status still need approved
+commissioning; direct Blob upload is not activation and timeout is not success.
+No new fixed-charge resource is proposed, but actual request/byte costs are
+unmeasured, not a refreshed unconditional quote.
+
+The existing implementer may prepare only the smallest operator procedure/tool
+and directly required tests/docs within B5. No live token, IAM/provider/resource
+change, upload/publication/job, public ingress/private-network spend,
+main/private/source/broker/host/start or arming action is authorized.
+Preserve accepted B3/B4/corrected-B5 code and remaining security/quota/what-if/
+cost/CAD/host/independent-alert gates; no new audit campaign.
+
 ### Review and stopping rule
 
 Wait for the current task's committed handoff; do not pre-review its live
@@ -905,7 +950,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"Corrected B5 source38e100ef/finalab2b163 accepted OFFLINE CODE after one integrated21-file review/sole package correction. Independent14 native Functions controls/exact47922852254 verified; earlier68native/Bicep/originalCI retained separately, not commissioning. Next only source-backed read-only private OneDeploy route resolution or finite policy decision. Security15raw/nullseverity, FC1providerquota, genuine key/recipient/additivewhatif, conditional22-session49.08USD versus23-session50.28USD and hostMI/independent-alert commissioning remain open. Prior inventory/provider observations are historical, not allocation proof; existing Supabase retained. No more code audit or main/resource/liveIAM/jobs/private/source/broker/host/start/arming permission.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"in_progress","milestone":"Infrastructure readiness","note":"Corrected B5 source38e100ef/finalab2b163 accepted OFFLINE CODE after one integrated21-file review/sole package correction. Independent14native/exact47922852254 and earlier68native/Bicep/originalCI retained separately, not commissioning. User selected DESIGN/OFFLINE PREP ONLY of <=15minute exact-package HTTPSREAD-only user-delegation SAS; private container/sharedkeydisabled/appingressdisabled/runtimeVMroles unchanged. Next smallest operator-only procedure/tool/testsdocs; no real token/IAM/provider/resource/upload/publication/job action. Security15raw/nullseverity, FC1providerquota, genuine key/recipient/additivewhatif,22-session49.08USD versus23-session50.28USD and actual activation/hostMI/independent-alert/CAD commissioning remain open. Prior observations are not allocation proof; Supabase retained. No new audit/main/private/source/broker/host/start/arming permission.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
