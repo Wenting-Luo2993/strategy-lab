@@ -325,6 +325,29 @@ platform skips rather than pretending that host contract ran there. One new
 exact corrected-source CI/actual artifact build remains required; do not rerun
 the old CI or open another implementation/audit batch.
 
+Corrected source is committed/pushed at
+`38e100ef8feaede15468d562f57e198cd47591db` (six files, only this finding,
+focused tests/native CI selector and related documentation).
+Exact [47922852254](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47922852254)
+completed/success on that full SHA; all3jobs/every27steps/full relevant logs
+were personally inspected. Python3.11 guardrails pass393 with4 explicit
+Linux3.12-only skips/1warning; the native Python3.12 packaging job runs those
+same4 cases and passes all4/no skips/1warning, then actually builds/imports
+the exact1.26.0 artifact under `-I -S`, verifies ZIP content, pipcheck and the
+negative candidate-install gate. Native package imports therefore cannot borrow
+the globally installed SDK in this corrected run.
+
+Runtime1304passes/no skips/34warnings and build-only image
+`sha256:777ed1ea8032e7d7bd6d4a7a9068cb2cd4941da76000098e2b18f7dc8ea16a03`
+are actual completed-run evidence, not startup/commissioning. Original
+47751988465 was not rerun and remains valid. Metadata/full logs are retained
+in `b5-correction-release-ci-metadata.json` and `b5-correction-release-ci.log`.
+The owned temporary native correction venv was removed; shared packages,
+resources, host-only wheel contract and IaC were untouched. Taskboard remains
+valid/regenerated5projects/51tasks/18documents. This completes the sole code
+correction and stops at corrected handoff; security15/raw, FC1/private OneDeploy,
+genuine inputs/what-if,23-session50.28 cost and commissioning remain open.
+
 ### Review and stopping rule
 
 Wait for the current task's committed handoff; do not pre-review its live
@@ -3979,7 +4002,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"review","milestone":"Infrastructure readiness","note":"One bounded21-file B5 offline FunctionsPython3.12/native ZIP/root-helper batch sourcea6537c4cd793fcc41cdb0d5e54500ba6d3cd96cf committed/pushed; exact47751988465 completed/success/all3jobs/27steps/393deployment+1304runtime/no skips/1+34warnings/full build-only3f6e2d... personally inspected. Actual native hash install/pipcheck/import/decorator/ZIP roots/exclusions and candidate-install refusal passed; no image/service/cloud job/root installer started. One integrated B5 review is next, not another stage. B3/B4 accepted; selected VM/disks/Supabase/Key Vault/symbols/risk unchanged. Bicep compiles; actualCheckov3.4.14 source67/9/6 and rawARM63/15/0/no parse errors retain original6+new9 scoped findings, severity null and Phase6 unpassed. Local68native/25Windows+one native-only skip remain distinct/overlap. Conditional49.08USD assumes22x8h/bounded ancillary40GB;23x8h50.28 and archive/extra allocation remain unknown. Regional/DASv5quota20/0 and IPv4quota10/0/image/SKU are read-only, not capacity. Actual FC1 memory quota/private OAuth OneDeploy/real operator public key+recipient/additive what-if/delivered alerts remain finite B5 gates. No main/resource/IAM/job/private/source/start/arming authority or extra audit batch.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"review","milestone":"Infrastructure readiness","note":"One integrated B5 review of originala6537c4/b8970db selected ONLY Functions artifact pin/ambient SDK masking. Corrected source38e100ef8feaede15468d562f57e198cd47591db committed/pushed; exact47922852254 completed/success/fullSHA/all3jobs/27steps personally inspected:393guardrails/4explicit native-only skips/1warning, native package job executes same4 regressions/allpass/no skips/1warning plus actual strict-I-S artifact import/ZIP/hash install/pipcheck/candidate refusal, runtime1304/no skips/34warnings/full build-only777ed1... No image/service/job/root installer started. Original47751988465/actual1.26.0 artifact/393+1304 success remains valid, not rerun. Local4 expected red then14Functions green, parent68native/original Windows scopes remain separate. Shared host wheel contract/IaC/B3/B4 unchanged; stop at corrected handoff, no new audit. ActualCheckov source67/9/6/raw63/15/0/severity null/Phase6 unpassed; conditional22-session49.08/23-session50.28USD and growth uncertainty unchanged. FC1 quota/private OAuth OneDeploy/genuine public key+recipient/additive what-if/MI-host-delivered alerts and all operational approvals remain gates, not new implementation requests. No main/resource/IAM/job/private/source/start/arming action.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

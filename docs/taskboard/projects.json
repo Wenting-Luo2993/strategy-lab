@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "The one B5 review selected only Functions artifact SDK pin/ambient-import masking. Finish that narrow correction in the same batch, commit/push and inspect one new exact-source CI/native artifact build, then corrected handoff/stop; no old-CI rerun or new audit. Original a6537c4/exact47751988465 actual1.26.0 artifact/393+1304 passes remain valid. Shared host-only wheel contract and B3/B4 unchanged. Security15 raw findings, FC1 quota/private OAuth OneDeploy, genuine key/recipient/additive what-if, conditional23-session50.28 cost and actual MI/host/independent alerts remain gated, not new implementation requests. No main/resource/IAM/job/private/cutover/start/arming authority."
+    "next_action": "Corrected B5 handoff/stop: sole review finding fixed at38e100ef8feaede15468d562f57e198cd47591db; exact47922852254 success/all3jobs/27steps/393guardrail+4native-package+1304runtime passes. General4native-only skips execute/passed in actualLinux3.12 packaging job; strict-I-S exact1.26.0 artifact/ZIP validation passed. Originala6537c4/exact47751988465 remains valid, not rerun. Shared host-only wheel contract/IaC/B3/B4 unchanged. Security15 raw findings, FC1 quota/private OAuth OneDeploy, genuine key/recipient/additive what-if, conditional23-session50.28 cost and actual MI/host/delivered independent alerts remain gated, not new implementation/audit requests. No main/resource/IAM/job/private/cutover/start/arming authority."
   },
   {
     "id": "taskboard",
