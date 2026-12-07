@@ -143,7 +143,7 @@ class AzureBlobStorageProvider(CloudStorageProvider):
 class AzureRecoveryStorage:
     """Managed-identity immutable recovery, distinct from legacy mutable DB sync."""
 
-    def __init__(self, storage_name: str):
+    def __init__(self, storage_name: str, check=lambda: None):
         from vibe.trading_bot.core.azure_coordination import StorageManagedIdentity
         from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
 
@@ -160,6 +160,7 @@ class AzureRecoveryStorage:
         )
         self._lease = None
         self._renewed_at = 0.0
+        self._check = check
 
     @contextmanager
     def _operation(self):
@@ -173,6 +174,7 @@ class AzureRecoveryStorage:
     def _renew(self, *, required: bool = False) -> None:
         from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
 
+        self._check()
         if self._lease is None:
             if required:
                 raise LifecycleBlocked("Exclusive recovery lease is required for mutations")

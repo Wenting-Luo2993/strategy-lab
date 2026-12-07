@@ -5,7 +5,7 @@
 
 ## Frozen launch blockers (2026-12-06)
 
-**User-directed scope freeze, version 1:** finish the implementer's current
+**User-directed scope freeze, version 1.1:** finish the implementer's current
 task, give it one proportionate integrated review, then work only on the six
 blockers below. The task active at the freeze was recovered logging
 root/parent/first-active-file binding and its selected CLI/factory/application-
@@ -15,9 +15,9 @@ documentation, validation and exact-revision committed handoff are now recorded
 below at `57bc810c9404f7ba5dfb8dc909319f28a0813faf`, with canonical handoff
 `0e1f5898ef22a9e0112283670628430845a03a66`. The coordinator's one integrated
 review accepted that bounded task and selected one integrated B3 completion
-batch, not another logging-inventory audit. That batch is now implementation-
-blocked on the concrete backup-ordering decision recorded below; no runtime
-change or operational action has followed. This incorporates the coordinator's
+batch, not another logging-inventory audit. The user subsequently approved the
+stopped-writer ordering amendment below; its integrated B3 implementation is
+under final validation, not deployed or accepted. This incorporates the coordinator's
 documentation-only freeze
 `80bf5a90eb0948f12dbd75a05a8237d432e19913` without replacing newer evidence.
 
@@ -33,7 +33,7 @@ acceptance.
 | --- | --- | --- |
 | B1 | Safe cold start and paper-account ownership | Reviewed pinned release, complete approved Key Vault configuration, correct data mount/permissions, calendar/session fence, explicit expected-account/order binding and one active paper host. Missing or inconsistent inputs block entries; no inherited-exposure reset or reboot bypass. Existing record: `reliability-azure-lifecycle`. |
 | B2 | Correct software-USD risk on the CAD account | Unchanged five-symbol risk caps use authoritative whole-account totals and valid decision-time FX, preserving native CAD/USD labels and history. Missing/stale/ambiguous inputs block entries. Complete the existing freshness commissioning and mixed-currency replay acceptance at their recorded gates; neither is waived by USD-only tests or this freeze. No FX trade, base change, new historical download or research run. Existing record: `reliability-azure-lifecycle`; session tracking: `azure-currency-risk-contract`. |
-| B3 | Recoverable state and truthful ordered shutdown | Finish a practical inventory of the configured bot/Gateway stores and actual write sources needed for restore. Preserve journals, risk/indicator state, logs and Supabase identities/outbox history; pending delivery must remain replayable and observable. Exercise actual writer joining, a consistent verified bot/Gateway-inclusive backup before final SDK/host teardown, fresh flat/settled broker checks and bot-before-Gateway stop. Uncertain exposure, missing required data or failed flush/backup/stop must not issue a successful shutdown receipt. Existing record: `reliability-azure-lifecycle`. |
+| B3 | Recoverable state and truthful ordered shutdown | Preserve the practical configured bot/Gateway inventory, journals, risk/indicator/cache/log history and identity-bound Supabase/outbox replay. Verify a provisional bot checkpoint; fence entries and freshly reconcile flat/settled exposure immediately before actual joined bot-before-Gateway stop. Verify both stopped, then capture/verify/upload the complete stopped-writer recovery set before an expiring receipt/deallocation. Failure or uncertainty preserves history/allocation, alerts and forbids automatic resumption. Existing record: `reliability-azure-lifecycle`. |
 | B4 | Safe external scheduling and deallocation | The existing controller handles calendar/DST, duplicate or late jobs, ownership loss, exact-session/boot/revision receipt expiry/replay, and ambiguous ARM results. Deallocate only from verified safe-stop evidence; otherwise alert and leave allocated. Independent failure/heartbeat alerts and pause work. A budget is not authority for unsafe shutdown. Existing record: `cicd-azure-controller`. |
 | B5 | Bounded, secure and cost-reviewed Azure preparation | Finish the selected non-zonal D2as_v5/two-SSD IaC, resolve or explicitly review the existing scanner findings under the existing security gate, verify remaining quote/quota/network/image inputs, additive what-if and real alert commissioning. Retain existing Supabase and least-privilege Key Vault/Blob access. Show an honest estimate against the selected $50 envelope, not a spending-cap claim. Provision only after specific approval and keep the destination unarmed. Existing records: `cicd-azure-infrastructure`, `execution-azure-prepare`. |
 | B6 | Approved exclusive cutover and observed operation | Obtain the existing separate private-import, fresh source/broker inspection, Oracle stop/consistent transfer and destination-start approvals. Preserve protective orders and newest history; never run both hosts or automatically fail back. Retain three complete eligible cold-start sessions with reconciliation, persistence, EOD/backup/stop/deallocation evidence, then obtain explicit unattended-arming approval. Existing records: `execution-azure-cutover`, `execution-azure-shakedown`, `reliability-azure-arming`. |
@@ -44,6 +44,32 @@ tests remain intact. Code preparation, unarmed provisioning, paper entry and
 unattended arming are different milestones: a later operational observation is
 not a prerequisite for writing code, and an offline pass is not permission to
 trade. Live commissioning and private actions retain their existing approvals.
+
+### Approved B3 ordering amendment
+
+The user explicitly selected `stopped_writer_backup` in the coordinator's sole
+December 6 decision, persisted in parent documentation-only
+`99a7398f2ed68c963a58b89948b970da40f239a5`. Version 1.1 changes **only** B3 ordering:
+verified provisional bot checkpoint -> fresh entry-fenced flat/settled
+pre-disconnect checks -> actual joined/drained bot-before-Gateway stop and
+both-stopped verification -> complete stopped-writer backup verified/uploaded
+-> unexpired single-use success receipt/deallocation.
+
+This supersedes the original full-bot/Gateway-before-SDK requirement.
+Earlier evidence discussing that requirement, including the `6a1063b` blocker
+below, remains **historical**, not an active contrary policy. No completed live
+Gateway checkpoint has been established; public IBC findings are not private
+pinned-image commissioning. The provisional checkpoint does not certify the
+final set or later callbacks. A receipt records the safe-stop chain and final
+backup, never a new live broker observation after disconnect. Preserve original
+freshness/generation/deadlines; do not extend them to manufacture success.
+
+Any checkpoint/drain/reconciliation/stop/backup/readback/upload/deadline failure
+preserves disks/history, alerts, leaves allocated, denies a usable success
+receipt and forbids automatic resumption. Partial stop never proves both stopped.
+Credential exclusions and all order/data/source/CAD/replay safeguards remain.
+B1/B2/B4/B5/B6 and main/resource/private/source/broker/host/session/arming
+approvals are unchanged; this is design/code authority only.
 
 ### Review and stopping rule
 
@@ -411,7 +437,7 @@ Without owner/state services, fail closed for **new entries**, while existing
 broker-protected positions continue their approved management/EOD path.
 No automatic intraday VM restart, image update or forced deallocation.
 
-## Required runtime changes: not implemented
+## Required runtime contracts (design baseline; current implementation evidence below)
 
 The current [deploy harness](../../../deploy/ibkr-docker/deploy.sh) supports
 `stop`, but stopping is **not** broker flattening or a daily-start contract.
@@ -428,7 +454,7 @@ available commands**:
 | Daily resume | Clean reviewed main release; existing image digest/config hash unchanged; data mount and ownership correct; complete approved Key Vault credential set retrieved before container start; exclusive owner; no pull/build; paper/account/client identity reconciled; startup fence default closed |
 | Session admission | Current calendar/session/boot/revision identity, no stale permit, correct paper account, fresh broker/data and journal recovery, warm-up/E0 success |
 | Prepare shutdown | Entries durably fenced; normal strategy EOD left account flat and no working orders; actual cooldown/report work completed |
-| Final stop receipt | Fresh broker reconciliation, writers drained and stopped, durable data/backup verified, bot stopped before Gateway, both verified stopped, single-use receipt |
+| Final stop receipt | Recorded fresh pre-disconnect checks, actual joined bot-before-Gateway stop and both-stopped verification, complete stopped-writer backup verified/uploaded, single-use unexpired receipt and fresh guest confirmation; not a new broker observation after disconnect |
 
 Repository review found these specific gaps:
 
@@ -462,25 +488,32 @@ absence of a callback or a VM power-state response.
    block. Dead-letter rows or stale-version rejection are not proof of delivery;
    explain/reconcile them rather than counting them as published.
    A notification failure is recorded/alerted, not disguised as success.
-4. Produce a consistent private backup with manifest/checksums and verify upload
-   completion. Recheck broker state immediately before stopping; reject any
-   intervening event or identity change. Stop bot first, then Gateway through
-   the approved harness; verify both are stopped and no writer remains.
-5. Record a single-use receipt bound to session date, VM resource ID and boot
+   Verify the provisional pre-stop bot recovery checkpoint; it is not the
+   final full set while SDK/Gateway callbacks or writers remain.
+4. Recheck broker state immediately before stopping; reject intervening events,
+   unavailable visibility or identity changes. Actually drain/join bot and stop
+   it before Gateway through the approved harness; verify both stopped.
+5. Capture the complete stopped-writer bot/Gateway recovery set with manifest,
+   integrity/checksum readback and completed upload, preserving required history
+   and credential exclusions. Failed/late backup blocks receipt/deallocation.
+6. Record a single-use receipt bound to session date, VM resource ID and boot
    ID, release/config/calendar hash, owner generation, broker observation,
    journal/backup manifest, stop results, nonce and short expiry (proposed
    five minutes). Controller atomically claims it under the lease, checks
-   expiry/identity/closed fence, then requests ARM deallocation.
-6. Verify **Deallocated**, not just guest shutdown or Stopped/allocated.
+   expiry/identity/closed fence and fresh original guest/backup/no-failure
+   confirmation, then requests ARM deallocation. No fresh-after-disconnect
+   broker claim is made.
+7. Verify **Deallocated**, not just guest shutdown or Stopped/allocated.
    Reconcile delayed ARM completion. An expired receipt requires a fresh
    guarded verification, not extending its old expiry. Persist consumption
    and final power state so duplicate jobs cannot restart the same session.
 
-A failed/unknown check leaves the VM running and alerts the operator; a cost
+A failed/unknown check leaves the VM allocated and alerts the operator; a cost
 limit never authorizes unsafe shutdown. Protect this invariant against the
 stop/deallocate race: durable fence remains closed, containers stay explicitly
 stopped, and manual/automatic resume cannot bypass the owner generation.
 Any manual interference invalidates the receipt.
+Failure permits no automatic resumption; report the actual partial stop state.
 
 ## Persistence, backups and recovery
 
@@ -3353,9 +3386,10 @@ blocker list. After acceptance the coordinator selected the integrated B3
 completion batch below. This changes workflow only, not safety or main/resource/
 private/source/broker/host/session/arming permissions.
 
-### Integrated B3 completion: backup-ordering decision required (2026-12-06)
+### Historical B3 backup-ordering blocker at 6a1063b (2026-12-06)
 
-**Implementation-blocked, not completed:** the accepted source remains
+**Historical, explicitly superseded by approved v1.1 above:** at this checkpoint
+the batch was implementation-blocked and the accepted source remained
 `57bc810c9404f7ba5dfb8dc909319f28a0813faf`; the following is a bounded read-only
 integration trace, not a new runtime implementation, fault-test campaign,
 private Gateway inspection or operational observation.
@@ -3405,6 +3439,72 @@ repeat the question. The original requirement remains until explicit user
 amendment. No additional ownership stage, main promotion, resource/private/
 source/broker/host/session/arming action or new image followed.
 
+### Integrated B3 stopped-writer implementation (2026-12-06)
+
+**Implementation under final validation; no deployment/acceptance yet.**
+The approved amendment is implemented as one configured-inventory/stop/backup
+batch using the existing runtime, original SDK/source owners, publisher and
+private recovery helpers. `shutdown_snapshot.py` captures all configured bot
+data/file logs/deployment history and classified Gateway settings. All seven
+required databases, including the immutable daily fence, use complete integrity
+checks and SQLite online backup to consolidate committed WAL; ordinary files
+have local checksum readback. Unknown databases, unsafe paths, missing histories
+or unclassified Gateway files refuse without repair/deletion.
+
+Prepared runtime cleanup creates a separately named provisional `checkpoints/`
+set before final SDK closure; final `sets/` adoption/pruning never credits it.
+Original fresh all-account/all-client flat/settled/journal/generation checks
+remain immediately before disconnect. Actual source/risk/publisher/store joining
+then records the identity-bound application chain. Failed/unidentified
+publication, dead letters or unverified versions refuse success; durable
+pending/failed outbox evidence remains replayable, not labelled delivered.
+Constructor-only runtime cleanup earns no application record.
+
+Reviewed `deploy.sh azure-stop` checks the pinned prepared containers/boot/mount/
+owner, requests bot SIGINT without forced kill, verifies its exit and original
+chain/checkpoint, stops Gateway only afterward and verifies both stopped.
+It holds the runtime lock through the final tree/SQLite capture, both bounded
+stopped Docker log captures, upload and complete readback. Required deployment
+history must already resolve into the verified disk. Deadline checks also run
+through hashing/upload/readback progress; the application deadline begins at
+the first stop request and receipt expiry cannot extend the host deadline.
+
+The success Blob also requires a durable local committed barrier. Any failed
+stop/publication/readback records `deployment/azure-stop-failed.json`, which
+blocks automatic startup and later receipt confirmation. A potentially uploaded
+receipt whose readback failed is **not usable**: B4's claim requires the fresh
+read-only `deploy.sh azure-stop-check` original guest/backup/no-failure barrier.
+Claims are immutable in `control`, held under the owner lease, with renewed
+owner/expiry/guest checks. They request no ARM action and cannot bypass later
+controller/ambiguous-result reconciliation.
+
+Gateway classification/cold-login restoration is a trusted **root-reviewed
+operator commissioning attestation**, not filename-based content certification.
+The host requires exact non-secret files, pinned image and the digest of the
+commissioned restore evidence described in the host README. No credential file
+is archived; unknown/credential-bearing files or unproven restore remain
+unsupported and block the path. No private Gateway evidence was inspected or
+commissioned here. Existing private/bootstrap/restore approvals remain required.
+
+Local scopes so far: 197 native runtime cases plus 64 recovery/host cases passed
+in the combined regression command; its additional existing actual Azure SDK
+transport test fails under cached Blob12.31.1 because the unchanged synthetic
+download response lacks the new `.response` attribute. That is not a green
+combined run. The declared Blob12.30.3 Windows transport controls passed;
+Windows CLI signal controls passed4. New host controls use real temporary
+SQLite/files and synthetic Docker/cloud boundaries, not real containers or a
+full prepared/live session. Final declared-version exact CI is still required.
+Earlier fixture/import failures were corrected without weakening required
+database/risk evidence; historical accepted source57bc810 remains distinct.
+
+The **B3/B4 code boundary**, not deployment, is the next single integrated
+committed handoff/review. B4's runnable controller, ARM reconciliation, pause
+and independent failure/heartbeat alerts are pending; redacted host output
+does not prove delivered alerts. B5 raw scanner/security/cost/preflight/what-if/
+commissioning and B1/B2/B6 including CAD commissioning/full replay remain open.
+No new audit stage, main promotion, resource/private/source/broker/host/session/
+arming action or started image occurred.
+
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
 Alert on unknown shutdown, backup failure and still-allocated state.
@@ -3453,11 +3553,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"waiting","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances preserved; indicator067c25e accepted with67 independent native cases/exact47714468892. Constructor logging-parent73aacb0 accepted with20 independent native cases/exact47716621738 success280/1281/no skips. Historical failure/diagnostic scopes retained separately. Initial recovered-log binding/CLI/factory/application-owner57bc810c9404f7ba5dfb8dc909319f28a0813faf and canonical0e1f589 accepted after the single integrated review:391 native/no skips including33 durable helpers, Windows192/166 native-only skips,20 added cases; exact47718445978 success280/1301/no skips/full build-only image; six independent ordinary native smoke cases, not whole prepare/CLI/SDK/production-UID execution. One integrated B3 completion batch selected, now implementation-blocked: establish a supported completed live Gateway checkpoint/known-writer quiescence mechanism, or obtain explicit user amendment allowing the complete stopped-writer bot/Gateway set after retained ordered stop but before receipt/deallocation, with a verified pre-teardown bot checkpoint. No ordering waiver or B3 runtime implementation. Required configured inventory/logs/source joining, backup integrity, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived; no universal-provenance or new adversarial campaign. No main/resources/private/source/broker/host/session/arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"in_progress","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances and historical failures remain in canonical evidence: indicator067c25e, constructor logging73aacb0 and initial recovered-log57bc810/canonical0e1f589 accepted after their recorded reviews, not deployed. User explicitly approved stopped_writer_backup v1.1; parent99a7398 reconciled while preserving historical6a1063b ordering blocker. One integrated B3 runtime/checkpoint/configured snapshot/ordered host stop/receipt guest-barrier batch is under final validation and committed handoff, not yet accepted. Existing actual SDK/source safeguards preserved. Local native supported/failure controls pass except the explicitly recorded cached Blob12.31.1 unchanged transport-fixture incompatibility; declared-version final CI remains required. Gateway non-secret classification/cold restore is trusted operator commissioning, not offline/private proof. B4 controller/independent alerts, CAD commissioning/full replay and all B1-B6 operational gates remain open. No extra audit/main/resources/private/source/broker/host/session/arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh pre-disconnect broker reconciliation, identity-bound Supabase acknowledgements/outbox replay/dead-letter handling, provisional bot checkpoint followed by actual ordered stop and verified complete stopped-writer backup before successful receipt/deallocation, and receipt expiry/replay/fresh guest rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Initial recovered-log task accepted after one integrated review; B3 completion is implementation-blocked on the documented Gateway checkpoint/backup-ordering decision. Finish only B4 against the tested native lifecycle, preserving receipt/safe-deallocation/independent-monitoring requirements without an open-ended audit. No success receipt/consumer is implemented by that investigation. Superseding SOFTWARE_USD implementation is under validation; full CAD cash/FX account-path parity remains an acceptance gate without a waiver. Heartbeat alert creation also requires live table/query commissioning. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Initial recovered-log57bc810 accepted after one integrated review; user-approved v1.1 B3 ordering implementation is under final handoff. New receipt/immutable owner-lease claim/fresh guest-barrier helpers are part of that batch, not a runnable external controller or ARM operation. ARM calendar/idempotency/reconciliation, pause/cost orchestration and independent failure/heartbeat alerts remain pending B4; alert creation/delivery requires actual table/query commissioning at B5. Preserve current CAD commissioning/full mixed replay and frozen gates, without new audit expansion. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

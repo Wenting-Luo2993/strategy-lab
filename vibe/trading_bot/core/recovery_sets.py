@@ -19,6 +19,7 @@ MAX_MANIFEST_BYTES = 1048576
 MAX_COMPONENTS = 1024
 RETAINED_SESSIONS = 14
 SET_NAME = re.compile(r"sets/(\d{4}-\d{2}-\d{2})/([0-9a-f]{32})/manifest\.json")
+CHECKPOINT_NAME = re.compile(r"checkpoints/(\d{4}-\d{2}-\d{2})/([0-9a-f]{32})/manifest\.json")
 
 
 class RecoveryStorage(Protocol):
@@ -48,7 +49,7 @@ def component_name(name: str) -> str:
     parts = PurePosixPath(name).parts if isinstance(name, str) else ()
     forbidden = {"secrets", "credentials", "runtime", "tws_password"}
     if (
-        not parts or len(parts) < 2 or parts[0] not in {"data", "logs", "deployment"}
+        not parts or len(parts) < 2 or parts[0] not in {"data", "logs", "deployment", "gateway"}
         or len(name) > 512 or "\\" in name or PurePosixPath(name).as_posix() != name
         or any(part in {".", ".."} or part.startswith(".") for part in parts)
         or any(part.lower() in forbidden or part.lower().endswith(".env") for part in parts)
@@ -58,8 +59,8 @@ def component_name(name: str) -> str:
     return name
 
 
-def parse_manifest(data: bytes, name: str) -> dict:
-    match = SET_NAME.fullmatch(name)
+def parse_manifest(data: bytes, name: str, *, checkpoint: bool = False) -> dict:
+    match = (CHECKPOINT_NAME if checkpoint else SET_NAME).fullmatch(name)
     if match is None or len(data) > MAX_MANIFEST_BYTES:
         raise LifecycleBlocked("Recovery manifest name/size is invalid")
 
@@ -116,8 +117,8 @@ def parse_manifest(data: bytes, name: str) -> dict:
 class VerifiedRecoverySets:
     """Caller supplies a complete consistent snapshot, not running database files."""
 
-    def __init__(self, storage: RecoveryStorage):
-        self.storage = storage
+    def __init__(self, storage: RecoveryStorage, check: Callable[[], None] = lambda: None):
+        self.storage, self.check = storage, check
 
     def commit(
         self, files: dict[str, Path], identity: Identity, created_at: datetime,
@@ -125,18 +126,30 @@ class VerifiedRecoverySets:
         with self.storage.exclusive():
             return self._commit(files, identity, created_at)
 
-    def _commit(self, files: dict[str, Path], identity: Identity, created_at: datetime) -> str:
+    def checkpoint(self, files: dict[str, Path], identity: Identity, created_at: datetime) -> str:
+        """Provisional bot checkpoint cannot be adopted or pruned as a final recovery set."""
+        with self.storage.exclusive():
+            return self._commit(files, identity, created_at, checkpoint=True)
+
+    def _commit(
+        self, files: dict[str, Path], identity: Identity, created_at: datetime, *, checkpoint: bool = False,
+    ) -> str:
         if not 1 <= len(files) <= MAX_COMPONENTS:
             raise LifecycleBlocked("A bounded complete recovery snapshot is required")
         timestamp = aware(created_at)
-        prefix = f"sets/{identity.session}/{uuid.uuid4().hex}/"
+        prefix = f"{'checkpoints' if checkpoint else 'sets'}/{identity.session}/{uuid.uuid4().hex}/"
         metadata = {}
         # Validate all selected sources before the first upload.
         for relative, path in files.items():
+            self.check()
             component_name(relative)
             if path.is_symlink() or not path.is_file() or path.resolve() != path.absolute():
                 raise LifecycleBlocked("Recovery snapshot must contain regular nonsymlink files")
-            size, checksum = file_digest(path, self.storage.maintain_lease)
+            def progress():
+                self.check()
+                self.storage.maintain_lease()
+
+            size, checksum = file_digest(path, progress)
             metadata[relative] = {"size": size, "sha256": checksum}
         document = {
             "schema": 1, "identity": asdict(identity),
@@ -144,27 +157,34 @@ class VerifiedRecoverySets:
         }
         body = json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
         name = f"{prefix}manifest.json"
-        parse_manifest(body, name)
+        parse_manifest(body, name, checkpoint=checkpoint)
         for relative, path in files.items():
+            self.check()
             self.storage.create(prefix + relative, path)
             file_metadata = metadata[relative]
             if self.storage.verify(prefix + relative, **file_metadata) is not True:
                 raise LifecycleBlocked("Uploaded recovery component failed complete readback")
+            self.check()
         # Only a complete readback-verified set acquires a discoverable manifest.
         with tempfile.TemporaryDirectory(prefix="strategy-lab-recovery-") as staging:
             manifest = Path(staging) / "manifest.json"
             manifest.write_bytes(body)
+            self.check()
             self.storage.create(name, manifest)
         if self.storage.read(name, MAX_MANIFEST_BYTES) != body:
             raise LifecycleBlocked("Uploaded recovery manifest failed exact readback")
+        self.check()
         return name
 
     def verify(self, name: str) -> dict:
+        self.check()
         document = parse_manifest(self.storage.read(name, MAX_MANIFEST_BYTES), name)
         prefix = name.removesuffix("manifest.json")
         for relative, metadata in document["files"].items():
+            self.check()
             if self.storage.verify(prefix + relative, **metadata) is not True:
                 raise LifecycleBlocked("Recovery manifest does not reference a complete verified set")
+        self.check()
         return document
 
     def prune(self, successor: str) -> list[str]:

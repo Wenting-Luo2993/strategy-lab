@@ -11,21 +11,21 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "Backtest squash is complete; initial recovered-log source57bc810/canonical0e1f589 passed the one integrated review. Resolve the concrete B3 Gateway checkpoint/full-backup ordering decision, then finish only frozen B1-B6. No ordering amendment is approved. Preserve five-symbol rules/risk/history and CAD software-USD commissioning/replay requirements. Creation, private import, exclusive Oracle cutover and arming retain approvals; require three complete cold-start sessions before unattended arming or ten-symbol review."
+    "next_action": "Initial recovered-log source57bc810/canonical0e1f589 is accepted. User-approved v1.1 replaces B3 ordering with provisional checkpoint, fresh pre-stop checks, actual bot-before-Gateway stop, full stopped-writer backup then receipt. Finish the integrated committed/tested B3 handoff and one review, then only frozen B1-B6. Preserve five symbols/risk/history and CAD commissioning/full replay. Creation/private import/cutover/arming retain approvals; three complete sessions precede unattended arming."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "B3 backup-ordering decision",
-    "next_action": "Initial recovered-log integration is accepted after the single review. The selected integrated B3 batch is implementation-blocked: establish a supported completed Gateway checkpoint/known-writer quiescence mechanism, or obtain explicit user amendment to full-set ordering; no backup-before-SDK requirement is waived. Complete configured history/log/source joining and verified backup/receipt wiring after that decision, without new speculative ownership audits. Preserve CAD commissioning/full replay and all frozen B1-B6 gates. Keep Oracle unchanged until approved cutover."
+    "stage": "Integrated B3 validation",
+    "next_action": "Complete the single integrated stopped-writer B3 batch under explicitly approved v1.1, including original source/SDK joining, fixed configured inventory, full final backup and expiring receipt/guest barrier. Unknown Gateway credential/restore evidence stays commissioning-blocked; no blind whitelist. Finish committed handoff/exact CI and one review, not new ownership audits. B4 independent alerts/controller, CAD commissioning/full replay and all operational gates remain open; Oracle unchanged."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "Initial recovered-log source57bc810/canonical0e1f589 is accepted after the single review. Resolve B3 Gateway checkpoint/full-backup ordering before successful receipt wiring; finish only B4 controller and B5 secure/cost-reviewed unarmed preparation alongside frozen runtime blockers. Reuse existing targeted tests and final net-release CI; no per-helper audit expansion. Promote only reviewed code through main and retain creation/cutover/arming approvals. Unrelated CI/refactor backlog remains separate."
+    "next_action": "Finish the approved-v1.1 B3 stop/final-backup/receipt integration with exact final CI and one committed handoff/review. B4 owner-lease claim/guest barrier helpers do not implement ARM scheduling/reconciliation, independent alerts or pause; finish those and B5 security/cost-reviewed unarmed preparation only within frozen blockers. Reviewed-main promotion and creation/cutover/arming approvals remain required. Unrelated CI/refactor backlog stays separate."
   },
   {
     "id": "taskboard",

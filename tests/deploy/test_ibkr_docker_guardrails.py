@@ -191,6 +191,7 @@ def test_deploy_actions_documented_in_skill():
     actions = _deploy_actions()
     assert actions == {
         "status", "check", "bot", "gateway", "rollback-bot", "recover-dashboard-metrics", "stop",
+        "azure-stop", "azure-stop-check",
     }
     for action in actions:
         assert f"deploy.sh {action}" in skill, f"SKILL.md does not document 'deploy.sh {action}'"

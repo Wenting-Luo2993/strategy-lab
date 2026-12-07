@@ -362,6 +362,7 @@ class TradingOrchestrator:
         self._run_body_finished = asyncio.Event()
         self._run_body_finished.set()
         self._shutdown_task: Optional[asyncio.Task] = None
+        self._shutdown_deadline: Optional[float] = None
         self._shutdown_owner: Optional[_ApplicationStopOwner] = None
         self._shutdown_capture_failed = False
         self._azure_broker_closure: Optional[BrokerClosureEvidence] = None
@@ -371,6 +372,7 @@ class TradingOrchestrator:
         self._indicator_source_inventory: Optional[Dict[str, Any]] = None
         self._logging_source_inventory: Optional[Dict[str, Any]] = None
         self._final_publication_report: Optional[Dict[str, Any]] = None
+        self._application_stop_evidence: Optional[Dict[str, Any]] = None
 
         # Health API server task
         self._health_server_task: Optional[asyncio.Task] = None
@@ -5081,6 +5083,8 @@ class TradingOrchestrator:
         """Fence admission even if synchronous owner capture itself fails."""
         from vibe.trading_bot.core.azure_session import AzureSessionRuntime
 
+        if self._shutdown_deadline is None:
+            self._shutdown_deadline = time.monotonic() + self.config.shutdown_timeout_seconds
         self._stop_requested.set()
         if self._shutdown_capture_failed:
             raise RuntimeError("First application stop capture failed; reconciliation is required")
@@ -5356,6 +5360,9 @@ class TradingOrchestrator:
         owner = self._shutdown_owner
         assert owner is not None
         runtime = owner.runtime
+        stop_deadline = self._shutdown_deadline
+        if stop_deadline is None:
+            raise RuntimeError("Original shutdown request deadline is missing")
         self.logger.info("Joining application cleanup...")
         if isinstance(runtime, AzureSessionRuntime):
             self._require_azure_stop_owner()
@@ -5413,6 +5420,17 @@ class TradingOrchestrator:
         if runtime is not None:
             await self._close_indicator_state_source(owner)
             await self._close_logging_source(owner)
+        if isinstance(runtime, AzureSessionRuntime) and runtime.prepared_shutdown:
+            self._preflight_risk_state_source(owner)
+            owner.risk.verify_durable_state()
+            sequence, generation = owner.broker._broker_event_sequence, owner.broker._connection_generation
+            await runtime.checkpoint_for_stop(stop_deadline)
+            self._require_azure_stop_owner()
+            if (
+                sequence != owner.broker._broker_event_sequence
+                or generation != owner.broker._connection_generation
+            ):
+                raise RuntimeError("Broker changed during provisional checkpoint; no safe-stop evidence")
         await self._close_exchange_owner()
         self._require_shutdown_owner()
         if runtime is not None:
@@ -5437,10 +5455,82 @@ class TradingOrchestrator:
             self._close_registered_stores(owner)
         elif self.trade_store is not None:
             self.trade_store.close()
+        if isinstance(runtime, AzureSessionRuntime) and runtime.prepared_shutdown:
+            evidence = self._build_application_stop_evidence(owner)
+            runtime.record_application_stop(evidence, stop_deadline)
+            self._application_stop_evidence = evidence
         self.logger.info(
             "Application cleanup joined; safe-stop evidence remains incomplete"
             if runtime is not None else "Graceful shutdown complete"
         )
+
+    def _build_application_stop_evidence(self, owner: _ApplicationStopOwner) -> Dict[str, Any]:
+        """Recorded pre-disconnect safety and joined configured sources, not a host receipt."""
+        from vibe.trading_bot.core.azure_session import ROOTS
+
+        self._require_azure_stop_owner()
+        owner.broker.assert_closure_current(self._azure_broker_closure)
+        inventory, publication = self._retained_source_inventory, self._final_publication_report
+        if (
+            not self._registered_stores_closed or inventory is None or inventory["missing_stores"]
+            or any(inventory["unidentified_source_rows"].values())
+            or inventory["logging"]["status"] != "joined_known_logging_calls"
+            or inventory["indicator_state"]["status"] != "joined_known_state_calls"
+            or inventory["risk_state"]["status"] != "joined_state_writer"
+            or type(owner.data.manager) is not DataManager
+            or type(owner.data.provider) is not YahooDataProvider
+            or type(owner.order_manager) is not OrderManager
+            or self._reporting_source_inventory is None
+            or self._reporting_source_inventory["status"] != "joined"
+            or not isinstance(publication, dict) or publication.get("supplied_readers") != 4
+        ):
+            raise RuntimeError("Required configured source/report/publication evidence is incomplete")
+        supplied = publication["outbox"]["supplied_sources"]["classifications"]
+        retained = publication["outbox"]["classifications"]
+        permitted = {"applied_upsert", "applied_delete", "applied_noop", "pending", "failed"}
+        if any(count and name not in permitted for name, count in supplied.items()) or any(
+            retained.get(name, 0) for name in ("publishing", "dead_letter", "published_unverified", "superseded_unverified")
+        ):
+            raise RuntimeError("Unreconciled publication history blocks successful application stop")
+        databases = {}
+        for name, store in (
+            *((binding.name, binding.store) for binding in owner.stores),
+            ("daily_fence", owner.fence.store),
+        ):
+            path = (store.path if name == "daily_fence" else store.db_path).absolute()
+            matches = [
+                prefix + "/" + path.relative_to(root).as_posix()
+                for prefix, root in ROOTS.items() if root in path.parents
+            ]
+            if len(matches) != 1:
+                raise RuntimeError("Configured database is outside the stopped recovery inventory")
+            rows = inventory["daily_fence"] if name == "daily_fence" else inventory["stores"][name]
+            databases[matches[0]] = {
+                "schema_sha": rows["schema_sha"],
+                "tables": {
+                    table: {key: value for key, value in metadata.items() if key != "publication_role"}
+                    for table, metadata in rows["tables"].items()
+                },
+            }
+        closure = self._azure_broker_closure
+        observed = closure.observation
+        return {
+            "schema": 1, "identity": asdict(owner.runtime.identity),
+            "checkpoint": owner.runtime._checkpoint_evidence,
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "broker": {
+                "observed_at": observed.observed_at.isoformat(),
+                "closed_at": closure.closed_at.isoformat(), "flat_and_settled": observed.flat_and_settled,
+                "connection_generation": closure.connection_generation,
+                "event_sequence": closure.event_sequence, "journal_sha": closure.journal_sha,
+            },
+            "fence": "closed", "databases": databases,
+            "publication": publication["outbox"],
+            "sources": {
+                name: ("not_started" if name == "health" and self._health_server_task is None else "joined")
+                for name in ("reports", "runtime", "health", "orders", "providers", "cache", "bars", "indicators", "logging", "risk", "sdk", "publisher")
+            },
+        }
 
     def _preflight_logging_source(self, owner: _ApplicationStopOwner) -> None:
         self._require_azure_stop_owner()

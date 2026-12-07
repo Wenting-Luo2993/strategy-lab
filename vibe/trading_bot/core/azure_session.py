@@ -10,7 +10,10 @@ import os
 import re
 import sqlite3
 import stat
+import tempfile
+import time
 from contextlib import ExitStack
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -196,6 +199,9 @@ class AzureSessionRuntime:
         self._admission_revoked_reason: str | None = None
         self._binding: dict | None = None
         self._close_task: asyncio.Task | None = None
+        self._prepared_settings: AppSettings | None = None
+        self._checkpoint_task: asyncio.Task | None = None
+        self._checkpoint_evidence: dict | None = None
 
     async def _off_loop(self, operation, *args, state_source: PortfolioRiskManager | None = None):
         if self._stopping:
@@ -338,7 +344,21 @@ class AzureSessionRuntime:
                                 if len(selected) > MAX_COMPONENTS:
                                     raise LifecycleBlocked("Local recovery coverage exceeds the reviewed component bound")
                         directories.append((parent, parent_descriptor, identity, sorted(names)))
-                if set(selected) != set(document["files"]):
+                bot_files = {
+                    name: metadata for name, metadata in document["files"].items()
+                    if any(name.startswith(prefix + "/") for prefix in ROOTS)
+                }
+                gateway_files = {
+                    name: metadata for name, metadata in document["files"].items()
+                    if name.startswith("gateway/")
+                }
+                if gateway_files and digest(gateway_files) != binding["gateway_sha"]:
+                    raise LifecycleBlocked("Host Gateway adoption conflicts with the final recovery set")
+                if set(document["files"]) - set(bot_files) - set(gateway_files) - {
+                    "logs/containers/trading-bot.jsonl", "logs/containers/ib-gateway.jsonl",
+                }:
+                    raise LifecycleBlocked("Recovery set has unconfigured external source components")
+                if set(selected) != set(bot_files):
                     raise LifecycleBlocked("Local durable history does not match complete adopted recovery coverage")
                 for name, (path, parent_descriptor, identity) in selected.items():
                     def require_parent():
@@ -373,6 +393,9 @@ class AzureSessionRuntime:
             _check_settings(settings, policy)
             require_image_release(policy["release_sha"])
             await runtime._off_loop(runtime._probe_mounts, binding)
+            failure = ROOTS["deployment"] / "azure-stop-failed.json"
+            if failure.exists() or failure.is_symlink():
+                raise LifecycleBlocked("Failed stop requires operator reconciliation; automatic resumption refused")
             await runtime._off_loop(runtime._lock_host)
             vm = await runtime._off_loop(
                 read_json_url,
@@ -410,6 +433,7 @@ class AzureSessionRuntime:
                 admission_check=runtime.require_admission,
                 admission_invalidator=runtime.invalidate_admission,
             )
+            runtime._prepared_settings = settings
             return runtime
         except BaseException:
             await runtime.drain()
@@ -429,6 +453,80 @@ class AzureSessionRuntime:
         owner = await self.reader()
         self._verify_owner_binding(owner, datetime.now(timezone.utc))
         return owner
+
+    @property
+    def prepared_shutdown(self) -> bool:
+        """Constructor-only test/legacy runtimes still cannot issue stop evidence."""
+        return self._prepared_settings is not None
+
+    async def checkpoint_for_stop(self, deadline: float) -> dict:
+        from vibe.trading_bot.core.shutdown_snapshot import require_nonsecret_files, snapshot
+
+        if not self.prepared_shutdown or not self._stopping:
+            raise LifecycleBlocked("Checkpoint requires the actual prepared and drained Azure runtime")
+        now = datetime.now(timezone.utc)
+        if not self.session.eligible or now < self.session.closes or self.identity.session != self.session.day:
+            raise LifecycleBlocked("Checkpoint is outside the completed eligible exchange session")
+        settings = self._prepared_settings
+        roots = dict(ROOTS)
+
+        def check():
+            if time.monotonic() >= deadline:
+                raise LifecycleBlocked("Bot checkpoint deadline expired; no shutdown evidence")
+            for root, (descriptor, device, inode) in self._roots.items():
+                _require_directory(root, descriptor, (device, inode))
+
+        def capture():
+            check()
+            databases = set(_required_stores(settings)) | {self.fence.path.absolute()}
+            storage = AzureRecoveryStorage(self._binding["policy"]["storage"], check=check)
+            try:
+                with tempfile.TemporaryDirectory(prefix="strategy-lab-checkpoint-") as directory:
+                    files = snapshot(roots, databases, Path(directory), check)
+                    require_nonsecret_files(files, (
+                        settings.notifications.discord_webhook_url or "",
+                        settings.dashboard.supabase_service_key or "",
+                        settings.operational_metrics.supabase_anon_key or "",
+                    ), check)
+                    manifest = VerifiedRecoverySets(storage, check).checkpoint(files, self.identity, now)
+                    check()
+                    raw = storage.read(manifest, MAX_MANIFEST_BYTES)
+                    document = parse_manifest(raw, manifest, checkpoint=True)
+                    if document["identity"] != asdict(self.identity):
+                        raise LifecycleBlocked("Bot checkpoint identity changed during readback")
+                    return {"manifest": manifest, "sha256": hashlib.sha256(raw).hexdigest()}
+            finally:
+                storage.close()
+
+        if self._checkpoint_task is None:
+            self._checkpoint_task = asyncio.create_task(asyncio.to_thread(capture))
+            self._checkpoint_task.add_done_callback(self._close_done)
+        result = await asyncio.wait_for(
+            asyncio.shield(self._checkpoint_task), timeout=max(.001, deadline - time.monotonic()),
+        )
+        check()
+        self._checkpoint_evidence = result
+        return result
+
+    def record_application_stop(self, evidence: dict, deadline: float) -> None:
+        from vibe.trading_bot.core.durable_files import atomic_write_durable
+
+        if not self.prepared_shutdown or self._checkpoint_evidence is None or time.monotonic() >= deadline:
+            raise LifecycleBlocked("Verified provisional checkpoint and unexpired stop deadline required")
+        if evidence["identity"] != asdict(self.identity) or evidence["checkpoint"] != self._checkpoint_evidence:
+            raise LifecycleBlocked("Application stop chain conflicts with its actual runtime")
+        root = ROOTS["deployment"]
+        descriptor, device, inode = self._roots[root]
+        _require_directory(root, descriptor, (device, inode))
+        target = root / f"stop-{self.identity.sha}.json"
+        if target.exists() or target.is_symlink():
+            raise LifecycleBlocked("An existing stop chain cannot be overwritten or replayed")
+        atomic_write_durable(
+            target, json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False).encode(),
+        )
+        _require_directory(root, descriptor, (device, inode))
+        if time.monotonic() >= deadline:
+            raise LifecycleBlocked("Application stop record completed after its original deadline")
 
     def require_admission(self) -> None:
         if self._stopping or self._entry_close_requested or self._admitted_identity != self.identity.sha:

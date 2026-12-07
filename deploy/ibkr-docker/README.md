@@ -21,6 +21,8 @@ Every host and every coding agent deploys the same way: merge to `main`, then ru
 | Gateway image/settings or IBKR password change | `bash deploy/ibkr-docker/deploy.sh gateway` |
 | Undo the last bot deploy | `bash deploy/ibkr-docker/deploy.sh rollback-bot` |
 | Pause this host without deleting containers/data | `bash deploy/ibkr-docker/deploy.sh stop` |
+| Guarded Azure stop/backup, separately approved prepared main only | `bash deploy/ibkr-docker/deploy.sh azure-stop` |
+| Read-only original guest/receipt confirmation | `bash deploy/ibkr-docker/deploy.sh azure-stop-check <session/nonce.json>` |
 | Retry reviewed dashboard metric conflicts (approval required) | `bash deploy/ibkr-docker/deploy.sh recover-dashboard-metrics` |
 
 `deploy.sh` refuses to change anything Mon–Fri 09:25–16:05 ET unless `--allow-market-hours` is given, and prompts before changing production unless `--yes` is given.
@@ -28,14 +30,78 @@ Every host and every coding agent deploys the same way: merge to `main`, then ru
 For the proposed daily-start Azure destination, read the
 [scheduled VM design](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md).
 The user approved implementation/preflight in a fresh branch after the backtest
-squash. Daily resume/admission integration and shutdown receipts are not
-implemented; the host-only Key Vault adapter foundation exists below.
+squash. The experimental runtime now implements checkpoint/stop evidence and
+the guarded stopped-writer backup/receipt actions below; daily host startup,
+external scheduling and operational commissioning remain unfinished.
 Supabase persistence is retained; secrets/private
 IDs, including the expected IB paper account, come from Key Vault and non-secret
 values from reviewed host configuration. Compose account precedence and explicit
 outbound IB account binding have focused offline coverage in this branch.
 Specific Azure creation, private credential import, Oracle cutover and scheduler
 arming remain separate approval gates.
+
+### Guarded Azure stop: implementation, not deployment
+
+The approved B3 v1.1 order is provisional bot checkpoint -> fresh flat/settled
+pre-disconnect reconciliation -> actual joined bot stop -> Gateway stop and
+both-stopped verification -> complete stopped-writer backup/readback -> expiring
+receipt. A recorded broker observation is never refreshed after disconnect.
+Failure/timeout does not force-kill the bot, assume Gateway stopped, issue a
+usable receipt or permit automatic resumption. History/disks remain allocated.
+The persistent `deployment/azure-stop-failed.json` requires operator
+reconciliation and blocks both startup and later receipt confirmation.
+
+Host prerequisites are Linux UID 1000, reviewed main, the verified data disk
+and Compose data/log/state links, `deploys.log` linked into
+`<data_root>/deployment/deploys.log`, restart policy `no`, pinned images and the
+explicit prepared `--azure-bootstrap` bot. The root-owned reviewed
+`/etc/strategy-lab/azure-stop.json` has exactly:
+`schema=1`, `binding` (absolute bootstrap policy path), `credentials_manifest`
+(absolute approved version-pinned Key Vault manifest), `data_root` (absolute
+verified disk root), `data_uuid`, `gateway_image_sha`,
+`gateway_nonsecret_files` (exact full `gateway/tws_settings/...` components),
+`gateway_restore_evidence_sha`, and `deadline_seconds` (30-900).
+No credentials belong in this policy or archives.
+
+The independently root-reviewed
+`/etc/strategy-lab/gateway-restore-evidence.json` must have exactly `schema=1`,
+the pinned `image_sha`, matching `files`, `cold_login_restored=true` and
+`credentials_excluded=true`; its canonical JSON digest must match the policy.
+This is a **trusted operator commissioning attestation**, not a universal
+secret scanner or proof supplied by offline tests. Every required Gateway file
+must be classified non-secret and restored with approved Key Vault cold login
+at the existing private/commissioning gate. Unknown/credential-bearing files
+or an unproven restore block this path; never whitelist them to make it pass.
+No private Gateway inspection or commissioning occurred in this implementation.
+Before upload, the runtime/host also refuse known literal credential bytes in
+database/files/Gateway/container logs, including values spanning read chunks.
+The host retrieves the complete approved active Key Vault versions without
+stale-file fallback; values are never printed. This check does not certify
+opaque/encoded files or replace pinned-image/operator secret classification.
+
+The snapshot preserves all seven actual databases (including the daily fence),
+committed WAL via online SQLite backup/integrity checks, risk/indicator/cache
+files, required file logs, deployment history and classified Gateway settings.
+Both stopped containers' bounded Docker logs are captured separately.
+Pending/failed publication passes only with the existing durable identity-bound
+outbox evidence; dead letters or unverified delivery refuse success and are
+retained. Provisional `checkpoints/` never become adoptable final `sets/`.
+Do not report local synthetic restore coverage as actual Gateway/Supabase
+commissioning or full CAD replay.
+
+A receipt lasts at most five minutes **and** the original stop deadline.
+Its local committed/no-failure barrier plus fresh original guest/backup
+confirmation **and successful completed stop-command result** are mandatory
+before any controller ARM call. A lost/ambiguous command response is not success,
+even if a receipt Blob exists. A failed data mount cannot be used to write a
+failure marker into an OS-disk shadow; preserve disks and reconcile the
+failed/unknown command rather than bypassing it. Immutable claims
+live in `control`, held under the owner lease; ambiguous/replayed claims require
+ARM reconciliation rather than another attempt. The helper requests no ARM
+operation. B4's controller, pause policy and **independent failure/heartbeat
+alerts are still pending**; the host's redacted failure output is not delivered
+email/Discord evidence. No unattended operation is allowed until those gates
+and the separate arming approval pass. Neither new action has been run on a host.
 
 **Account migration prerequisite:** `BROKER__IB_ACCOUNT_ID` is no longer an
 inline Compose override. Before deploying this change on any existing host,

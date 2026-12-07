@@ -66,12 +66,14 @@ Run from `/opt/strategy-lab` on the VM. `D=deploy/ibkr-docker`.
 | Rotate a bot secret (Supabase, Discord, …) | `sudo bash $D/rotate-env-key.sh <VAR_NAME>` → `bash $D/deploy.sh bot` |
 | Bad bot deploy | `bash $D/deploy.sh rollback-bot`, then revert on `main` and `deploy.sh bot` |
 | Pause the stack without deleting the host or data | With approval: `bash $D/deploy.sh stop` |
+| Guarded stopped-writer Azure backup (prepared reviewed main only; specific approval) | `bash $D/deploy.sh azure-stop` |
+| Read-only exact Azure receipt/guest confirmation | `bash $D/deploy.sh azure-stop-check <session/nonce.json>` |
 | Retry dashboard metric identity conflicts | After approved schema repair, backup and bot deployment: `bash $D/deploy.sh recover-dashboard-metrics` |
 | Docker stack itself broken | `sudo bash $D/rollback-to-systemd.sh` (last resort; tell the user) |
 | Fresh host | README "Fresh Host Setup", finishing with `deploy.sh check` then `deploy.sh gateway` |
 
 `deploy.sh` actions: `status`, `check`, `bot`, `gateway`, `rollback-bot`,
-`recover-dashboard-metrics`, `stop`.
+`recover-dashboard-metrics`, `stop`, `azure-stop`, `azure-stop-check`.
 Options: `--yes` (skip the prompt; required without a TTY), `--allow-market-hours`.
 `status --watch-connections` is read-only and repeats a metadata-only socket,
 JVM and resource-counter audit every 60 seconds. It creates no additional service
@@ -88,6 +90,21 @@ The harness preflights, previews eligible latest dead letters and appends
 immutable successors under a checked plan. It never deletes failure history or
 changes orders. "Metric recovery queued" does not mean published: verify the
 successors and remote readback after the existing publisher drains them.
+
+`azure-stop` is Azure-only and production-changing: ask for the specific stop
+approval, not just implementation approval. It requires the root-reviewed
+stop/bootstrap policies, correct data disk, pinned prepared bot/Gateway,
+complete non-secret Gateway classification and commissioned cold-restore
+evidence. It checkpoints the bot, retains fresh flat/settled pre-disconnect
+checks, joins/stops bot before Gateway, verifies both stopped and uploads the
+full stopped-writer backup before an expiring receipt. Failure retains history
+and allocation, records a durable failure and forbids automatic resumption.
+It never requests ARM deallocation or flattens/cancels broker orders.
+`azure-stop-check` re-verifies that exact receipt, original guest stop state,
+local commit/no-failure barrier and complete backup; it is read-only, not
+deallocation authority by itself. The external controller/independent alerts,
+reviewed-main deployment and private commissioning gates remain separate.
+Neither action is deployed or authorized for Oracle by this code documentation.
 
 ## Workflow
 

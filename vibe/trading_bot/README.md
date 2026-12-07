@@ -128,12 +128,36 @@ newest verified complete set indefinitely during a pause; prune verified
 superseded sets by 14 completed sessions, never elapsed days. Unknown or
 checksum-conflicting versions/snapshots remain for operator reconciliation.
 The adapter requires Azure Blob SDK 12.30.3+ (below 13); CI pins the tested version.
-It accepts only explicitly selected non-secret `data/`, `logs/` and
-`deployment/` snapshot files. Callers must first produce and verify a complete
+It accepts only explicitly selected non-secret `data/`, `logs/`,
+`deployment/` and classified `gateway/` snapshot files. Callers must first produce and verify a complete
 consistent snapshot with all writers drained; a successful upload does not
 prove consistency, Gateway-settings completeness or safe shutdown. These
-caller/receipt/harness integrations are still unfinished, and no backup has
-been uploaded to Azure.
+caller integrations now have an experimental B3 stopped-writer implementation
+described below; daily host startup/controller/commissioning remain unfinished,
+and no backup has been uploaded to Azure.
+
+`core/shutdown_snapshot.py` captures the fixed configured trees with complete
+SQLite integrity/readback and committed WAL consolidation. The prepared runtime
+uploads a provisional `checkpoints/<session>/<nonce>/` bot set before final SDK
+closure; it cannot be adopted/pruned as a completed final recovery set. The
+original shutdown deadline starts at the first stop request and bounds checkpoint
+progress. Existing fresh account/open-order/execution/generation checks stay at
+the actual pre-disconnect barrier; source/store/outbox closure then records
+`deployment/stop-<identity.sha>.json`. Constructor-only runtimes earn no record.
+The CLI's successful application exit is not a host-stop/backup receipt.
+
+The reviewed host `deploy.sh azure-stop` verifies actual bot-before-Gateway stop,
+captures the full stopped-writer bot/Gateway/log set and only then publishes an
+expiring receipt. `shutdown_receipt.claim_receipt` holds the owner lease,
+persists an immutable claim and requires a fresh actual guest confirmation;
+the ARM caller must renew/recheck and reconcile ambiguous results. Blob parsing
+alone is insufficient: failed publication readback, missing local receipt commit,
+failure markers, restart, stale/expired identity or missing backup prevent use.
+No ARM/controller or independent-monitoring operation is implemented by these
+helpers. The [host runbook](../../deploy/ibkr-docker/README.md) defines the
+root-reviewed non-secret Gateway inventory/cold-restore attestation and required
+deployment-history link; no actual private restore or session is claimed.
+All B1/B2/B4/B5/B6 and operational approvals remain open.
 
 The opt-in `PortfolioRiskManager(require_durable_state=True)` requires restricted
 file and parent-directory flushes plus exact readback. Recovered same-session

@@ -103,8 +103,11 @@ class TradingBotCLI:
             await self.orchestrator.run()
 
             if self.azure_runtime is not None:
-                logger.warning("Azure process ended without publication/backup/ordered-stop receipt evidence")
-            return 1 if self.azure_runtime is not None else 0
+                if self.orchestrator._application_stop_evidence is None:
+                    logger.warning("Azure process ended without joined application-stop evidence")
+                    return 1
+                logger.info("Azure application joined; host stop and final backup/receipt are still required")
+            return 0
 
         except KeyboardInterrupt:
             logger.info("Interrupted by user")

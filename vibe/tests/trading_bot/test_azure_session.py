@@ -1281,6 +1281,124 @@ def retained_fence_phase(fixture):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native configured checkpoint and actual SDK closure")
+@pytest.mark.parametrize("fault", [None, "checkpoint", "late_order"])
+async def test_integrated_bot_checkpoint_precedes_actual_sdk_stop(
+    fixture, monkeypatch, tmp_path, restored_logging, fault,
+):
+    import runpy
+    MemoryStorage = runpy.run_path(
+        str(Path(__file__).resolve().parents[3] / "tests" / "deploy" / "test_azure_recovery_sets.py")
+    )["MemoryStorage"]
+    from vibe.common.indicators.engine import IncrementalIndicatorEngine
+    from vibe.common.risk import PositionSizer
+    from vibe.tests.trading_bot.test_dashboard_orchestrator_integration import _close_driver_stores
+    from vibe.tests.trading_bot.test_source_closure import _source, _history
+    from vibe.trading_bot.config import logging_config
+    from vibe.trading_bot.core.owned_indicator_state import OwnedIndicatorStateStore
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+    from vibe.trading_bot.execution.order_manager import OrderManager
+    from vibe.trading_bot.execution.trade_executor import TradeExecutor
+    from vibe.trading_bot.brokers import interactive_brokers
+    from vibe.trading_bot.core import orchestrator
+    from vibe.trading_bot.core.daily_lifecycle import DailyFence
+    from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
+
+    bot_root = tmp_path / "configured-bot"
+    bot_root.mkdir()
+    fence_path = bot_root / "lifecycle.db"
+    with closing(sqlite3.connect(fixture.fence.path)) as source, closing(sqlite3.connect(fence_path)) as target:
+        source.backup(target)
+    risk_path = bot_root / "risk.json"
+    risk_path.write_bytes(fixture.risk.state_path.read_bytes())
+    risk = PortfolioRiskManager(
+        fixture.risk.config, fixture.risk.position_sizer, state_path=risk_path,
+        require_durable_state=True, account_base_currency="USD", expected_account_id=fixture.broker.account_id,
+    )
+    risk.begin_session(fixture.risk.session_date)
+    scoped = SimpleNamespace(**{**vars(fixture), "fence": DailyFence(fence_path), "risk": risk})
+    driver, runtime, broker, transport, _ = actual_stop_driver(scoped, monkeypatch, bot_root)
+    now = fixture.session.closes + timedelta(minutes=30)
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = now
+    for consumer in (module, orchestrator, interactive_brokers):
+        monkeypatch.setattr(consumer, "datetime", clock)
+    fixture.owner["observed_at"] = now.isoformat()
+    runtime._startup_broker = broker
+    runtime._prepared_settings = driver.config
+    driver.config.dashboard.supabase_service_key = "synthetic-excluded-service-key"
+    driver.config.broker.ib_execution_db_path = str(broker.execution_store.db_path)
+    runtime._binding["policy"] = {"storage": "syntheticstorage"}
+    roots = {"data/trading-bot": bot_root, "logs/trading-bot": tmp_path / "logs", "deployment": tmp_path / "deployment"}
+    for prefix, root in roots.items():
+        root.mkdir(exist_ok=True)
+        monkeypatch.setitem(module.ROOTS, prefix, root)
+        descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        runtime._handles.callback(os.close, descriptor)
+        row = os.fstat(descriptor)
+        runtime._roots[root] = descriptor, row.st_dev, row.st_ino
+    monkeypatch.setattr(logging_config, "get_log_directory", lambda environment: roots["logs/trading-bot"])
+    driver.logging_source = logging_config.setup_owned_logging(environment="production")
+    state_dir = bot_root / "indicator-state"
+    store = OwnedIndicatorStateStore(state_dir, expected_uid=os.getuid())
+    driver.indicator_engine = IncrementalIndicatorEngine(state_dir=state_dir, state_store=store)
+    _, driver.data_manager = _source(bot_root, monkeypatch, lambda *args: _history())
+    driver.trade_executor = TradeExecutor(driver.exchange, OrderManager(driver.exchange), PositionSizer(risk_pct=.01))
+    manager = driver.cooldown_manager = CooldownPhaseManager(driver)
+    monkeypatch.setattr(manager, "_run_parity_report", AsyncMock(return_value=None))
+    storage = MemoryStorage()
+    storage.close = lambda: None
+    monkeypatch.setattr(module, "AzureRecoveryStorage", lambda name, **kwargs: storage)
+    if fault == "checkpoint":
+        storage.corrupt_readback = True
+    elif fault == "late_order":
+        original = storage.create
+
+        def uploaded(name, source):
+            original(name, source)
+            broker.ib.reqAllOpenOrdersAsync.return_value = [SimpleNamespace(order=SimpleNamespace(account=broker.account_id))]
+
+        monkeypatch.setattr(storage, "create", uploaded)
+    stopping = asyncio.create_task(driver.shutdown())
+    try:
+        if fault is None:
+            await asyncio.wait_for(transport.close_started.wait(), 5)
+            assert any(name.startswith("checkpoints/") and name.endswith("manifest.json") for name in storage.objects)
+            assert not any(name.startswith("sets/") for name in storage.objects)
+            assert runtime._checkpoint_evidence and driver._application_stop_evidence is None
+            transport.finish()
+            await asyncio.wait_for(stopping, 5)
+            assert driver._application_stop_evidence["broker"]["flat_and_settled"] is True
+            assert driver._application_stop_evidence["fence"] == "closed"
+            assert len(driver._application_stop_evidence["databases"]) == 7
+            path = roots["deployment"] / f"stop-{runtime.identity.sha}.json"
+            assert json.loads(path.read_bytes()) == driver._application_stop_evidence
+            assert driver._registered_stores_closed
+        else:
+            with pytest.raises((LifecycleBlocked, RuntimeError), match="readback|unsafe"):
+                await asyncio.wait_for(stopping, 5)
+            assert broker.ib.isConnected() and not transport.close_started.is_set()
+            assert driver._application_stop_evidence is None
+            assert not (roots["deployment"] / f"stop-{runtime.identity.sha}.json").exists()
+        broker.ib.cancelOrder.assert_not_called()
+    finally:
+        transport.finish()
+        await asyncio.gather(stopping, return_exceptions=True)
+        await runtime.close()
+        if not store._handles_closed:
+            await store.close(2)
+        if not driver.logging_source.handler._disposed:
+            await driver.logging_source.close(2)
+        await driver.remote_data_publisher.close(2)
+        await risk.close_state_source(2)
+        broker.ib.disconnect()
+        transport.finish()
+        broker.execution_store.close()
+        _close_driver_stores(driver)
+        runtime._handles.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native actual risk parent/root descriptors")
 @pytest.mark.parametrize("namespace", ["original", "foreign_root"])
 async def test_actual_sdk_cleanup_retains_native_risk_file_inventory_without_projection_credit(
@@ -3239,7 +3357,7 @@ async def test_cli_retains_one_signal_shutdown_and_joins_before_runtime_close(
 
     driver = SimpleNamespace(
         run=AsyncMock(side_effect=run), shutdown=AsyncMock(side_effect=shutdown),
-        request_shutdown=Mock(),
+        request_shutdown=Mock(), _application_stop_evidence=None,
     )
     monkeypatch.setattr(main, "TradingOrchestrator", Mock(return_value=driver))
     recovery = object()
