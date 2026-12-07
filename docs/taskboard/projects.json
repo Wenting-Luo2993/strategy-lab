@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "Finish one bounded B5 committed/exact-CI handoff for user-approved FunctionsPython3.12/native ZIP and narrow host-helper preparation, then one integrated review. B3/B4 accepted; Bicep compiles, sourceCheckov67/9/6 and rawARM63/15/0 retain original6 plus new9 scoped findings, severity unknown, security gate unpassed. Conditional49.08USD assumes22x8h/bounded ancillary use;23x8h50.28 and archive/extra-allocation growth remain review items. Actual FC1 quota/private OAuth OneDeploy publication, real-input additive what-if, minimum-scope MI/host/independent delivered alerts remain gated. No main/resource/IAM/job/private/cutover/start/arming authority or extra audit batch."
+    "next_action": "Give the one integrated B5 review of sourcea6537c4cd793fcc41cdb0d5e54500ba6d3cd96cf and exact47751988465 success/all3jobs/every27steps/393+1304/no skips/1+34warnings/build-only3f6e2d...; actual native hash-install/import/ZIP and negative candidate gate passed. Stop at this frozen boundary. B3/B4 accepted; Bicep compiles, sourceCheckov67/9/6 and rawARM63/15/0 retain original6+new9 scoped findings, severity unknown, security gate unpassed. Conditional49.08USD assumes22x8h/bounded ancillary;23x8h50.28 and growth remain review items. Actual FC1 quota/private OAuth OneDeploy, real-input additive what-if, minimum-scope MI/host/delivered independent alerts remain gated. No main/resource/IAM/job/private/cutover/start/arming authority or extra audit batch."
   },
   {
     "id": "taskboard",

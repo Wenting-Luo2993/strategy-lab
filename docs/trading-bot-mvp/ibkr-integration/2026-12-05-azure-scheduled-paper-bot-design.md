@@ -96,8 +96,8 @@ The user selected **Azure Functions/Python3.12** in the sole runtime decision.
 This approves design/code/IaC for the **external controller only**, not resource
 creation, IAM assignment, jobs, main promotion, private actions, source stop,
 broker/host/session start or arming. Automation Python3.10 packaging is
-**superseded**, not accepted despite EOL. Python3.10 reached community EOL on
-2026-10-01; Microsoft's Automation retirement policy says retired runtimes
+**superseded**, not accepted despite EOL. Python3.10 reached community EOL in
+October2026; Microsoft's Automation retirement policy says retired runtimes
 receive no security updates. Earlier Automation-specific schedules, hosting,
 diagnostics and the $45.39 allowance below are historical design evidence,
 superseded by this amendment and current B5 estimate. B1/B2/B3/B4/B6 safeguards,
@@ -243,6 +243,45 @@ established by those docs; it remains a finite B5 commissioning/policy blocker.
 No SAS, shared-key/public-source, temporarily public ingress or added private
 network spend/permission is inferred. The offline builder now uses the exact
 required filename and the CI checks actual ZIP roots/dependencies/exclusions.
+
+### B5 committed source and exact release CI
+
+Source `a6537c4cd793fcc41cdb0d5e54500ba6d3cd96cf` is committed/pushed:
+one21-file batch implements supported Functions/native package and narrow
+host-helper preparation, associated IaC/docs/tests, not another B4 audit.
+Exact [47751988465](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47751988465)
+completed successfully on that full SHA. All3jobs/every27steps were personally
+inspected: guardrails393passes/1warning, runtime1304passes/34warnings, no skips;
+bash-n, ShellCheck and dummy Compose configuration pass. The Ubuntu24.04/
+Python3.12 job actually installed full hash-locked native dependencies,
+passed pipcheck, imported the original helpers with Blob12.30.3/
+Functions1.26.0 and no application start, built/inspected the actual
+`released-package.zip` root/dependencies/no wheelhouse-or-bytecode, imported the
+actual decorator and refused candidate installation. This replaces the
+earlier unexecuted-build draft claim with real native build evidence.
+
+Full build-only runtime image:
+`sha256:3f6e2d8fcd4e60305d7ffdfcd67cb4a4e55984541484e64d8665009bc279b1d3`.
+No image, broker, Functions timer/cloud job or root installer was started.
+Existing action runtime annotations note Node20 actions forced onto Node24;
+these are separate from the1/34 Python warnings, not a new validation pass
+or an unrequested action-upgrade stage. Local68 native and25Windows/
+one explicit native-only skip remain distinct/overlapping evidence.
+
+Exact metadata/full logs are retained in session `b5-release-ci-metadata.json`
+and `b5-release-ci.log`. Raw/source Checkov files are retained unchanged
+(PowerShell UTF16 output, not silently converted):
+source SHA256 `3d295a1c170c6d1bda10643872cc7425d80fc908519d102344ca57387aeaf24b`,
+raw SHA256 `d33e7335ec52537f79a2557efae6cbaf6c482a1421fb86ebb53ea73986c306ad`.
+All failed severity fields are null;67/9/6 and63/15/0 remain non-passing.
+Initial premature per-job log retrieval was unavailable until the whole run
+completed; final full logs are actual completed-run evidence.
+
+This source receives **one integrated B5 review/handoff**, not acceptance of
+security/FC1 quota/private OneDeploy/real-input what-if/commissioning or
+deployment. Follow-up evidence changes only documentation/project records, not
+tested source. No main/resource/IAM/private/source/broker/host/session/arming
+authority changed; stop here for the frozen review boundary.
 
 ### Review and stopping rule
 
@@ -3898,7 +3937,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"review","milestone":"Infrastructure readiness","note":"One bounded B5 offline FunctionsPython3.12/native ZIP/root-helper preparation batch reaches committed/exact-CI handoff next; source is not deployed. B3/B4 accepted; selected D2as_v5/two SSDs/Supabase/Key Vault/five symbols/risk unchanged. Bicep compiles without source diagnostics; actualCheckov3.4.14 source67/9/6 and rawARM63/15/0/no parse errors retain original6 plus new9 scoped findings, severity null and Phase6 unpassed. Native68 hosting/package/retained-caller checks pass/no skips; actual isolated15-wheel install/pipcheck/imports are not cloud commissioning. Conditional49.08USD assumes22x8h and bounded ancillary/retained40GB use;23x8h50.28 and unbounded archive/extra-allocation growth require review, not history deletion. Current regional/DASv5quota20/0 and IPv4quota10/0/image/SKU are read-only evidence, not capacity. FC1 subscription-memory quota, private OAuth OneDeploy package-source activation, real operator public key/recipient/additive what-if and delivered independent alerts remain finite B5 gates. No main/resource/live IAM/job/private/cutover/start/arming authority or extra audit batch.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"review","milestone":"Infrastructure readiness","note":"One bounded21-file B5 offline FunctionsPython3.12/native ZIP/root-helper batch sourcea6537c4cd793fcc41cdb0d5e54500ba6d3cd96cf committed/pushed; exact47751988465 completed/success/all3jobs/27steps/393deployment+1304runtime/no skips/1+34warnings/full build-only3f6e2d... personally inspected. Actual native hash install/pipcheck/import/decorator/ZIP roots/exclusions and candidate-install refusal passed; no image/service/cloud job/root installer started. One integrated B5 review is next, not another stage. B3/B4 accepted; selected VM/disks/Supabase/Key Vault/symbols/risk unchanged. Bicep compiles; actualCheckov3.4.14 source67/9/6 and rawARM63/15/0/no parse errors retain original6+new9 scoped findings, severity null and Phase6 unpassed. Local68native/25Windows+one native-only skip remain distinct/overlap. Conditional49.08USD assumes22x8h/bounded ancillary40GB;23x8h50.28 and archive/extra allocation remain unknown. Regional/DASv5quota20/0 and IPv4quota10/0/image/SKU are read-only, not capacity. Actual FC1 memory quota/private OAuth OneDeploy/real operator public key+recipient/additive what-if/delivered alerts remain finite B5 gates. No main/resource/IAM/job/private/source/start/arming authority or extra audit batch.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
