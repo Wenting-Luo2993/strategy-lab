@@ -172,7 +172,7 @@ replay, private restoration, reviewed-main promotion and all creation/private/
 source-stop/destination-start/arming approvals remain open. No Azure resource,
 role assignment, cloud job, broker login or host action occurred.
 
-### B5 controller-runtime decision pending
+### Approved B5 controller-runtime amendment
 
 The selected Python controller has a concrete hosting-maintenance conflict,
 not a new trading-code defect or ownership audit. The coordinator independently
@@ -186,25 +186,29 @@ end-of-life on **2026-10-01**. Continued ability to run a retired environment is
 not security-maintenance evidence. No cloud runtime was probed or vulnerability
 severity inferred.
 
-One code/design decision is pending. The coordinator recommends moving only the
-external controller to **Azure Functions with supported Python 3.12**, retaining
-most reviewed controller code and all bot/VM/disk/receipt safeguards. Microsoft
+The user selected **Azure Functions with supported Python 3.12** in the runtime
+decision form. This approves **design/code/IaC for the external controller only**,
+retaining most reviewed controller code and all bot/VM/disk/receipt safeguards.
+It supersedes Automation Python 3.10 packaging, not the accepted B3/B4 behavior.
+Microsoft
 [lists Python 3.12 as GA through October 2028](https://learn.microsoft.com/en-us/azure/azure-functions/supported-languages);
 the [Flex Consumption plan](https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan)
 supports scale-to-zero with optional always-ready instances defaulting to zero.
-This is a proposed hosting change, not validated deployment, subscription
-availability, price or managed-identity evidence. Its packaging, timer, exact
-permission scopes, diagnostics and complete costs would need B5 validation.
+The hosting amendment is approved, but the Functions plan/SKU, subscription/
+region availability, package/runtime behavior, timer adapter, exact host/storage/
+identity permissions, diagnostics, independent alerts and complete costs still
+need B5 validation. Product capability is not deployment or managed-identity
+evidence. Preserve VM-only execution and the separately approved dedicated-RG
+operation-status read scope; do not silently broaden them.
 
-The alternative is to retain Automation and port only the controller to
-**PowerShell 7.6**, which Microsoft documents for cloud runbooks: fewer service
-changes but more controller-code changes. Waiting for supported Automation
-Python is also possible. No option, EOL-runtime risk acceptance or new
-permission has been approved. Hold affected Python packaging while independent
-host preparation, the six existing scanner findings and authorized read-only
-cost/preflight work continue. B3/B4 offline acceptance, B1-B6, the selected
-five-symbol bot and all operational/private/creation/arming approvals remain
-unchanged.
+Retaining Automation with a PowerShell 7.6 port or waiting for maintained
+Automation Python were alternatives, not selected decisions. No EOL-runtime
+risk acceptance, resource creation, live role assignment, cloud job, main
+promotion, private/source/broker/host action or arming was approved. Continue
+the existing bounded B5 batch, including host preparation, the six scanner
+findings and authorized read-only cost/preflight work. Actual additive what-if
+still needs genuine alert-recipient/public-SSH-key inputs. Preserve B1-B6 and
+one integrated committed handoff/review; no new ownership campaign.
 
 ### Review and stopping rule
 
@@ -240,12 +244,13 @@ sources stay explicitly unsupported and cannot be relabeled verified.
 
 ## Decision and authorization boundary
 
-**Recommendation: one D2as_v5 Linux VM, persistent Docker deployment, and an
-external Azure Automation controller.** Start approximately one hour before
+**Selected design: one D2as_v5 Linux VM, persistent Docker deployment, and an
+external Azure Functions/Python 3.12 controller.** Start approximately one hour before
 the exchange opens; deallocate only after verified session completion.
 The approved **draft resource selection** is 2 sustained vCPUs / 8 GiB RAM,
-two 64-GiB Standard SSDs, restricted networking, Automation, Blob storage and
-small external monitoring. The user chose a **strict $50 monthly estimate**
+two 64-GiB Standard SSDs, restricted networking, Functions, Blob storage and
+small external monitoring. Functions hosting/permissions/cost validation remains
+part of B5. The user chose a **strict $50 monthly estimate**
 and declined further subscription inventory.
 
 **User-directed update:** continue using the existing **Supabase project for
@@ -301,7 +306,7 @@ trading host.
 flowchart LR
     Operator["Operator: approvals and email alerts"]
     Calendar["Pinned exchange calendar<br/>New York session boundaries"]
-    Controller["Azure Automation cloud runbook<br/>Managed identity; bounded jobs"]
+    Controller["Azure Functions / Python 3.12<br/>Managed identity; bounded invocations"]
     State["Private Blob containers<br/>Owner lease, stop receipts, recovery backups"]
     Vault["Azure Key Vault Standard<br/>IBKR, Supabase and notification credentials"]
     Supabase["Existing Supabase project<br/>Persisted trading data and dashboard tables"]
@@ -340,7 +345,7 @@ flowchart LR
 The controller must be hosted **outside the VM**: a deallocated VM cannot run
 its own wake-up cron. VM allocation, Linux boot, Docker readiness, broker
 login, data readiness and trading authorization are different states.
-Automation is not an order-execution service and receives no trading secrets.
+The controller is not an order-execution service and receives no trading secrets.
 
 ## Resources and security
 
@@ -356,17 +361,18 @@ SKU availability. A deallocated VM may fail to reacquire capacity.
 | OS SSD | 64 GiB StandardSSD_LRS; OS, Docker and reviewed checkout; user retained the two-disk layout |
 | Data SSD | 64 GiB StandardSSD_LRS; persistent runtime state separate from OS/rebuilds, not a redundant copy |
 | Network | One VNet/subnet, NIC, NSG and Standard static IPv4; explicit outbound connectivity |
-| Automation | Basic account, supported cloud PowerShell runtime, system-assigned identity; no Hybrid Worker on the sleeping VM |
+| External controller | Azure Functions/Python 3.12 with managed identity; hosting plan/SKU and required host/storage/package permissions await B5 validation; no controller on the sleeping VM |
 | Supabase, existing | Retain the existing project, trading tables, publisher identity and dashboard integration; no replacement Azure database |
 | Key Vault | Standard vault, Entra/RBAC, soft delete and purge protection; VM identity can read required credentials |
 | Blob storage | StorageV2 Standard_LRS for coordination/recovery only, HTTPS/TLS 1.2+, anonymous/shared-key access disabled, identity-based access |
-| Monitoring | Small PerGB2018 Log Analytics workspace, Automation diagnostics, independent scheduled-query alert and email action group |
+| Monitoring | Small PerGB2018 Log Analytics workspace, Functions controller diagnostics, independent scheduled-query alert and email action group; exact export/query contract awaits B5 validation |
 | Budget | Dedicated resource-group $50 budget with alerts; **not a spending cap** |
 
-Use names such as `vm-strategylab-paper-eus`, `aa-strategylab-paper-eus`
+Use names such as `vm-strategylab-paper-eus`, `func-strategylab-paper-eus`
 and `stslpaper` plus an eight-character lowercase alphanumeric suffix.
 Storage names are globally unique and limited to 24 characters; verify
-availability at provisioning. The machine-readable resource draft is
+availability at provisioning. The machine-readable resource draft, whose
+Automation-specific entries await the approved B5 hosting revision, is
 [`.azure/infrastructure-plan.json`](../../../.azure/infrastructure-plan.json).
 Empty [insights](../../../.azure/insights.json) means **inventory was declined**,
 not that the subscription has no resources. Preserve that historical meaning
@@ -386,13 +392,13 @@ Run Command uses Azure VM Agent/control-plane connectivity, not public SSH.
 Constrain its scripts to reviewed lifecycle operations with fixed arguments.
 It is root-capable: run-command RBAC is powerful, not a security sandbox.
 
-Automation identity gets a custom role scoped to **this VM only**: read VM
+The controller identity gets a custom role scoped to **this VM only**: read VM
 and instance state, start, invoke Action Run Command and deallocate.
 The approved B4 code/IaC amendment adds only a separate
 `Microsoft.Compute/locations/operations/read` grant at the dedicated resource
 group for async status tracking, with actual effective access still unverified.
 It adds no execution or other write authority outside this VM.
-Automation has no VM create/delete/resize or role-assignment permission. Give separate
+The controller has no VM create/delete/resize or role-assignment permission. Give separate
 container-scoped Blob permissions for controller state, not backups.
 The VM identity can write lifecycle receipts/backups but cannot deallocate
 or grant roles. Define distinct `control`, `receipts` and `backups` containers;
@@ -403,7 +409,7 @@ Use platform encryption at rest and HTTPS in transit. Customer-managed
 disk/storage encryption keys, Bastion, NAT Gateway, private endpoints, ACR,
 AKS and a second trading VM remain intentionally omitted.
 Blob endpoints are network-public but **data is private and authenticated**;
-cloud Automation needs access. This is a documented tradeoff, not a
+the external controller needs access. This is a documented tradeoff, not a
 private-network architecture. Protect monitor access similarly with RBAC.
 
 ### Credentials: Key Vault to the Docker runtime
@@ -425,7 +431,7 @@ The **VM's managed identity** receives `Key Vault Secrets User` on this
 dedicated vault; it can read secret values but cannot change/delete them or
 grant access. `Key Vault Reader` alone does not permit reading values.
 The approved operator has separate secret-management access.
-Automation is given no Key Vault data-plane role and never transports secret
+The controller is given no Key Vault data-plane role and never transports secret
 values in job parameters/output. Its root-capable Run Command permission
 still makes it a privileged host-management trust boundary.
 
@@ -498,14 +504,13 @@ this design is not evidence that the guards are implemented or deployed.
 | 16:30 | Cloud dispatcher requests guarded stop; deallocates only with a fresh stop receipt |
 | Later hourly checks | Reconcile a pending safe shutdown; otherwise alert and leave allocated |
 
-Use an hourly Automation schedule at `:30` and a weekday 09:15 checkpoint.
-Most hourly invocations, including weekends/holidays, cheaply do nothing.
-Use a supported local timezone and independently convert with
-`America/New_York`; verify Automation's exact timezone identifier in an
-integration test rather than assuming fixed UTC offsets. Scheduling supports
-DST; neither cloud job launch nor VM start is an exact-time guarantee.
-Newer APIs also support minute schedules, but this design needs only hourly
-dispatch plus the readiness checkpoint.
+The Functions timer adapter must retain hourly dispatch at `:30` and the
+weekday 09:15 checkpoint in `America/New_York`. Verify the selected plan's
+timer/UTC behavior across DST rather than assuming local-timezone support or
+fixed UTC offsets. The accepted controller's pinned calendar and dispatch
+fences remain authoritative, including duplicate/late invocation handling.
+Most invocations, including weekends/holidays, do nothing but emit a heartbeat;
+neither cloud invocation nor VM start is an exact-time guarantee.
 
 Both components must consume the **same pinned exchange-session manifest**,
 including calendar version/hash, open/close and early-close classification.
@@ -664,6 +669,13 @@ retention on VM deletion and review any resource-group deletion separately.
 
 ## Budget: estimate, not a hard cloud cap
 
+**Historical Automation baseline:** the table and job-minute calculations below
+predate the approved Functions amendment. They preserve prior pricing evidence,
+not a complete current quote. The $28.39 compute/disk/IP subtotal is unchanged;
+Functions hosting, host/package storage, diagnostics and invocation costs require
+a refreshed B5 estimate before provisioning. The $45.39 envelope and derivative
+23-session estimate are not validated totals for the amended design.
+
 Public East US Linux consumption prices checked December 5, 2026:
 D2as_v5 $0.086/hour; D4as_v5 $0.172/hour; 64-GiB Standard SSD $4.80/month;
 Standard static IPv4 $0.005/hour. Disks/IP are retained for the whole month.
@@ -732,14 +744,16 @@ and subscription must change.
 
 ## Monitoring and rollout gates
 
-Cloud-side monitoring must survive a stopped VM and a failed/missing runbook.
-Export bounded Automation JobLogs/JobStreams to the workspace; omit trading
+Cloud-side monitoring must survive a stopped VM and a failed/missing controller
+invocation. Export bounded Functions invocation failures and structured
+controller records to the workspace; verify actual tables and queries in B5.
+Omit trading
 secrets and raw account data. Emit a structured heartbeat even for a no-op,
-and configure an independent scheduled-query alert for failed/suspended jobs
+and configure an independent scheduled-query alert for failed invocations
 or stale/absent controller heartbeat. Handle the initially empty table and
 log-ingestion delay explicitly; test a deliberately absent run.
-Do not claim Activity Log alerts alone detect runbook failures/absence.
-Commission heartbeat-only cloud jobs before enabling the freshness alert;
+Do not claim Activity Log alerts alone detect controller failures/absence.
+Commission heartbeat-only cloud invocations before enabling the freshness alert;
 these can run with power/trading actions unarmed. An unarmed controller still
 emits no-op heartbeats, so pausing trading does not disable failure detection.
 
@@ -798,7 +812,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"B4 sourceb1f6a80/canonical643f745 is accepted offline after the single integrated review; exact47744353754 fullhead/allsteps success367/1304/no skips/build-only and independent native113 cases. No POST replay, pinned status plus actual Location result, completed stop/receipt/guest evidence, claim tracking, pause and lost-response handling were reviewed. User-approved separate dedicated-RG Microsoft.Compute/locations/operations/read is implemented in code/IaC only; all VM execution stays VM-scoped. Await actual minimum-scope MI endpoint, supported Automation packaging/policy, diagnostics/query/heartbeat-only and delivered-alert commissioning. Reported source49/0/6skips and rawARM45/6/0skips retain six unresolved B5 findings, not security acceptance. Proceed only with B5 offline readiness; preserve B3 and B1-B6 safeguards/permissions. No live roles/resources/jobs, main/private/source/broker/host/start/arming action or new audit.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"B4 sourceb1f6a80/canonical643f745 is accepted offline after the single integrated review; exact47744353754 fullhead/allsteps success367/1304/no skips/build-only and independent native113 cases. No POST replay, pinned status plus actual Location result, completed stop/receipt/guest evidence, claim tracking, pause and lost-response handling were reviewed. User-approved separate dedicated-RG Microsoft.Compute/locations/operations/read is implemented in code/IaC only; all VM execution stays VM-scoped. User selected Functions/Python3.12 for external-controller design/code/IaC only; AutomationPython3.10 packaging is superseded, not accepted B3/B4 behavior. Await necessary B5 host/storage/package/timer/IAM/cost adaptation and actual minimum-scope MI endpoint, diagnostics/query/heartbeat-only and delivered-alert commissioning. Reported source49/0/6skips and rawARM45/6/0skips retain six unresolved B5 findings, not security acceptance. One integrated B5 handoff/review; preserve B3 and B1-B6 safeguards/permissions. No live roles/resources/jobs, main/private/source/broker/host/start/arming action or new audit.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

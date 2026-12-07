@@ -18,14 +18,14 @@
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
     "stage": "Offline B4 accepted; commissioning pending",
-    "next_action": "B4 sourceb1f6a80/canonical643f745 accepted after one integrated review, exact47744353754 success367/1304/no skips/build-only and independent113 native controls. B3 remains accepted. Actual UID/mount/root/Automation package, minimum-scope MI endpoint, independent alerts, private Gateway/backup and CAD freshness/full replay remain uncommissioned. Select B5 offline readiness only; no new B4 audit, main/resource/private/source/host/login/arming action."
+    "next_action": "B4 sourceb1f6a80/canonical643f745 accepted after one integrated review, exact47744353754 success367/1304/no skips/build-only and independent113 native controls. B3 remains accepted. User selected external-controller Functions/Python3.12 design/code/IaC only. Actual UID/mount/root/Functions package, minimum-scope MI endpoint, independent alerts, private Gateway/backup and CAD freshness/full replay remain uncommissioned. Continue B5 offline readiness only; no new B4 audit, main/resource/private/source/host/login/arming action."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "B3 and B4 accepted offline. B5 holds Python controller packaging for ONE user decision: documented Automation Python3.10 is EOL with no retired-runtime security updates; proposed Functions/Python3.12 versus Automation/PowerShell7.6 or wait is not approved. Independent existing six findings, host preparation and authorized read-only costs/preflight continue; actual what-if needs genuine recipient/public-key inputs. Source49/0/6skips and rawARM45/6/0skips are not a security pass. Actual MI/host/diagnostics/alerts and all main/resource/private/cutover/start/arming approvals remain open."
+    "next_action": "B3 and B4 accepted offline. User approved moving only the external controller to Functions/Python3.12 in design/code/IaC, superseding EOL AutomationPython3.10 packaging. Continue ONE B5 batch: necessary supported hosting/package/timer/least-privilege IAM/diagnostics adaptation, existing six findings, host preparation and authorized read-only complete cost/preflight. Actual what-if needs genuine recipient/public-key inputs; previous Automation total is historical, not a Functions quote. Source49/0/6skips and rawARM45/6/0skips are not a security pass. Actual MI/host/alerts and all live roles/jobs/main/resource/private/cutover/start/arming approvals remain open."
   },
   {
     "id": "taskboard",
