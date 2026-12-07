@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "B3 and B4 accepted offline. User approved moving only the external controller to Functions/Python3.12 in design/code/IaC, superseding EOL AutomationPython3.10 packaging. Continue ONE B5 batch: necessary supported hosting/package/timer/least-privilege IAM/diagnostics adaptation, existing six findings, host preparation and authorized read-only complete cost/preflight. Actual what-if needs genuine recipient/public-key inputs; previous Automation total is historical, not a Functions quote. Source49/0/6skips and rawARM45/6/0skips are not a security pass. Actual MI/host/alerts and all live roles/jobs/main/resource/private/cutover/start/arming approvals remain open."
+    "next_action": "ONE B5 review of sourcea6537c4/finalb8970db found one package validation blocker: enforce Functions1.26.0 in the artifact and exclude ambient SDK import fallback; focused same-batch correction/final exact CI assigned, not a new audit. Original exact47751988465 success393/1304, native package and independent68 controls/Bicep evidence remain valid. B3/B4 accepted. Reported sourceCheckov67/9/6 and rawARM63/15/0 are not a security pass. FC1quota/provider, private OAuth OneDeploy, genuine key/recipient/what-if, real MI/host/alerts and cost49.08USD22sessions versus50.28USD23sessions remain gated. All live roles/jobs/main/resource/private/cutover/start/arming approvals remain open."
   },
   {
     "id": "taskboard",

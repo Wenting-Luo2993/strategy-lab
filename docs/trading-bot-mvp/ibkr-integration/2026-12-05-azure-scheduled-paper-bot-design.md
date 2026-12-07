@@ -210,6 +210,54 @@ findings and authorized read-only cost/preflight work. Actual additive what-if
 still needs genuine alert-recipient/public-SSH-key inputs. Preserve B1-B6 and
 one integrated committed handoff/review; no new ownership campaign.
 
+### Integrated B5 review: one package correction pending
+
+The coordinator reviewed the committed 21-file B5 batch at
+`a6537c4cd793fcc41cdb0d5e54500ba6d3cd96cf`; final
+`b8970db1b8db77588f84f5ae99f2e489c833a9db` changes only canonical documentation,
+projects and the infrastructure README. The review used committed objects,
+not the implementer's live checkout, and found **one code-blocking package
+validation defect**, not another ownership or trading-code campaign.
+
+`prepare_azure_functions.py` installs the generated `requirements.lock`,
+but shared host preparation checks only the Blob 12.30.3 direct pin. The
+coordinator reproduced that actual lock generator accepting Functions 1.25.0
+while committed Functions requirements specify 1.26.0. The builder's `-I`
+import check still sees global site-packages; an ambient SDK can mask a missing
+or wrong artifact dependency. A prebuilt `remoteBuild=false` package must not
+claim its direct requirements were validated through that fallback.
+The smallest correction is to verify the pinned SDK in the artifact and
+exclude ambient packages from its import check, with focused missing/wrong/
+masking regressions. That correction was assigned within this same B5 batch.
+
+The original exact
+[CI 47751988465](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47751988465)
+remains successful: full source SHA, all three jobs and 27 step states were
+independently inspected, including relevant execution logs. Its actual package
+contains Functions 1.26.0 and Blob 12.30.3; native hash install, pipcheck,
+ZIP roots/exclusions, decorator/import and candidate-install refusal passed.
+Deployment/runtime tests report 393/1304 passes, no skips, 1/34 warnings.
+The build-only image is
+`sha256:3f6e2d8fcd4e60305d7ffdfcd67cb4a4e55984541484e64d8665009bc279b1d3`;
+it was not started. The bad-input defect does not retroactively invalidate
+that good artifact. The coordinator independently reran 68 native controls
+without skips and separately 50 Windows controls with 18 native-only skips.
+Missing SDK/transitive dependency collection failures were corrected only
+in a session-local dependency target; no source was changed. Independent
+Bicep compilation passed, with only an available-upgrade advisory.
+
+No other code-blocking finding was selected. B3/B4 acceptance remains intact;
+B5 acceptance awaits this one corrected source and its exact final CI, not a
+new full audit. The child-reported source Checkov 67/9/6 and raw ARM 63/15/0
+still retain unresolved findings and unknown severity, **not a security pass**.
+FC1 provider/regional-memory quota, private OAuth OneDeploy publication,
+genuine operator key/recipient/additive what-if and real host/MI/diagnostics/
+query/email commissioning remain gated. The reported conditional estimate is
+$49.08 for 22 eight-hour sessions but $50.28 for 23 under the same assumptions;
+unknown growth and extra allocation are not bounded by that quote or the
+budget. No resource, role, job, main, private/source/broker/host/start or
+arming action occurred or was approved by this review.
+
 ### Review and stopping rule
 
 Wait for the current task's committed handoff; do not pre-review its live
