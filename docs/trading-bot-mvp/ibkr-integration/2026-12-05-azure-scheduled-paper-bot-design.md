@@ -7,13 +7,18 @@
 
 **User-directed scope freeze, version 1:** finish the implementer's current
 task, give it one proportionate integrated review, then work only on the six
-blockers below. The current task is recovered logging root/parent/first-active-
-file binding and its selected CLI/factory/application-owner integration.
+blockers below. The task active at the freeze was recovered logging
+root/parent/first-active-file binding and its selected CLI/factory/application-
+owner integration.
 At the freeze it was uncommitted and not accepted or deployed. Its existing
 documentation, validation and exact-revision committed handoff are now recorded
-below at `57bc810c9404f7ba5dfb8dc909319f28a0813faf`. Implementation stops
-for the integrated review without starting a logging-inventory stage or another
-audit. This incorporates the coordinator's documentation-only freeze
+below at `57bc810c9404f7ba5dfb8dc909319f28a0813faf`, with canonical handoff
+`0e1f5898ef22a9e0112283670628430845a03a66`. The coordinator's one integrated
+review accepted that bounded task and selected one integrated B3 completion
+batch, not another logging-inventory audit. That batch is now implementation-
+blocked on the concrete backup-ordering decision recorded below; no runtime
+change or operational action has followed. This incorporates the coordinator's
+documentation-only freeze
 `80bf5a90eb0948f12dbd75a05a8237d432e19913` without replacing newer evidence.
 
 The target is the existing five-symbol **personal paper bot**:
@@ -3324,7 +3329,18 @@ ShellCheck, dummy-secret Compose and the full build-only image passed:
 `sha256:299e8ce6ce2752cc2b4c8aac815781f820dabaaf38a188c6be88f9854ff5e221`.
 No image was started. A client watch socket failed; direct REST run/job state
 and the actual full log confirmed this success without rerunning the workflow.
-The requested single integrated batch review remains pending.
+The coordinator subsequently accepted source `57bc810c9404f7ba5dfb8dc909319f28a0813faf`
+and canonical handoff `0e1f5898ef22a9e0112283670628430845a03a66` after the
+requested one proportionate integrated review. Complete current-task runtime,
+binding, handler, factory, CLI, application-owner and all 20 added-case diffs
+were read, and exact CI was personally inspected. Six ordinary native smoke
+controls passed through the actual committed consumer/factory: retained active
+log, new active log, new directory, identical replacement refusal, missing-known
+history refusal and unchanged legacy defaults. This used a temporary process-
+UID binding, not independent whole prepare/CLI/SDK/production-UID execution.
+Existing complete application evidence remains read/exact-CI evidence. This
+closes only B3 initial recovered-log integration; previous bounded acceptances
+and their explicit limits remain unchanged.
 
 This is initial recovered log binding, not subsequent external-file record
 continuity, complete logging inventory/latest projection, fsync log durability,
@@ -3332,9 +3348,62 @@ signed/arbitrary-tamper provenance or complete tree/snapshot coverage. Complete
 cache/deployment/Gateway/external source coverage, consistent private bot/Gateway
 backup before SDK, receipt/controller integration, CAD/replay and all operational
 gates remain unfinished. At this batch's committed handoff implementation/audits
-stop for one integrated coordinator review and a frozen finite launch-blocker
-list; no follow-on stage is started. This changes workflow only, not safety or
-main/resource/private/source/broker/host/session/arming permissions.
+stopped for one integrated coordinator review and the frozen finite launch-
+blocker list. After acceptance the coordinator selected the integrated B3
+completion batch below. This changes workflow only, not safety or main/resource/
+private/source/broker/host/session/arming permissions.
+
+### Integrated B3 completion: backup-ordering decision required (2026-12-06)
+
+**Implementation-blocked, not completed:** the accepted source remains
+`57bc810c9404f7ba5dfb8dc909319f28a0813faf`; the following is a bounded read-only
+integration trace, not a new runtime implementation, fault-test campaign,
+private Gateway inspection or operational observation.
+
+The configured Compose Gateway persists `state/tws_settings` at
+`/home/ibgateway/tws_settings`, while the actual Azure recovery roots currently
+cover only bot data, bot logs and deployment state. `VerifiedRecoverySets.commit`
+checks/uploads a caller-supplied consistent snapshot; it does not produce one.
+The actual adapter persists execution/commission callbacks while connected.
+`close_owner()` seals and joins its producers, then observes SDK transport
+closure. The orchestrator currently closes that SDK before risk-state closure,
+final publication and registered store closure. Neither inserting a backup
+await into this order nor hashing/copying the live Gateway tree establishes
+the required restorable bot/Gateway-inclusive backup before final SDK teardown.
+
+The public [IBC command dispatcher](https://github.com/IbcAlpha/IBC/blob/master/src/ibcalpha/ibc/CommandDispatcher.java)
+was inspected at file blob `9e78e5bbc298e28c99404dcaabaa0db027c00308`.
+It provides no SAVE/completed-checkpoint command; STOP exits the Gateway and
+PAUSE takes a restart/logout path, not a filesystem freeze. The public
+[settings saver](https://github.com/IbcAlpha/IBC/blob/master/src/ibcalpha/ibc/TwsSettingsSaver.java),
+blob `16abdd46ec10e2c5a2555d385ac0b73fd53fa53e`, schedules a menu action without
+acknowledged completion, durability or writer quiescence. This is current public
+IBC source evidence, not verification of the pinned image or proof that no
+other supported checkpoint mechanism exists. Docker pause alone would not
+prove that Java buffers and multi-file settings form a completed checkpoint.
+
+**Launch impact and smallest decision:** retain the existing B3 requirement
+until either a supported completed Gateway checkpoint/known-writer quiescence
+mechanism is established, or the user explicitly amends the full-set ordering.
+The recommended practical amendment is a verified pre-stop bot recovery
+checkpoint, fresh flat/settled reconciliation and actual joined/drained
+bot-before-Gateway stop, followed by a complete stopped-writer bot/Gateway
+recovery set verified and uploaded
+**before any success receipt or deallocation**. Failed backup/stop still
+preserves disks and history, alerts, leaves the VM allocated and never permits
+automatic resumption; a failed stop does not establish that either or both
+services stopped. This recommendation is not an approved policy, an
+available command or permission to stop either process.
+
+The integrated batch has not implemented fixed complete inventory, snapshot
+production, stop receipts or their consumer. Required histories, Supabase
+identities/outbox/dead letters, credential exclusions, existing CAD commissioning/
+full replay and B1/B2/B4/B5/B6 gates remain mandatory. No logs/source gaps are
+silently deferred or relabeled verified. The coordinator is routing this
+specific B3 amendment to the user; hold runtime/ordering changes and do not
+repeat the question. The original requirement remains until explicit user
+amendment. No additional ownership stage, main promotion, resource/private/
+source/broker/host/session/arming action or new image followed.
 
 Existing bot notifications
 cover intraday failures, but do not replace cloud-controller monitoring.
@@ -3384,11 +3453,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"waiting","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances preserved; indicator067c25e accepted with67 independent native cases/exact47714468892. Constructor logging-parent73aacb0 accepted with20 independent native cases/exact47716621738 success280/1281/no skips. Canonical historical failure/diagnostic scopes retained separately. Current batch is original recovered logging root/parent/first-file binding and selected CLI/factory/application-owner integration only at57bc810c9404f7ba5dfb8dc909319f28a0813faf:391 native/no skips including33 durable helpers, Windows192/166 native-only skips,20 added cases; exact47718445978 success280/1301/no skips/full build-only image. Stop after committed handoff for one integrated review under frozen B1-B6, not another fine-grained stage. Required configured logs/source joining/backup integrity remain B3 blockers, not deferred; universal provenance/latest-projection/adversarial campaigns are not selected. Backup-before-SDK, consistent private bot/Gateway backup, receipts/controller and CAD commissioning/full replay remain unfinished/unwaived. No main promotion, resources, private/source/broker/host/session or arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"waiting","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances preserved; indicator067c25e accepted with67 independent native cases/exact47714468892. Constructor logging-parent73aacb0 accepted with20 independent native cases/exact47716621738 success280/1281/no skips. Historical failure/diagnostic scopes retained separately. Initial recovered-log binding/CLI/factory/application-owner57bc810c9404f7ba5dfb8dc909319f28a0813faf and canonical0e1f589 accepted after the single integrated review:391 native/no skips including33 durable helpers, Windows192/166 native-only skips,20 added cases; exact47718445978 success280/1301/no skips/full build-only image; six independent ordinary native smoke cases, not whole prepare/CLI/SDK/production-UID execution. One integrated B3 completion batch selected, now implementation-blocked: establish a supported completed live Gateway checkpoint/known-writer quiescence mechanism, or obtain explicit user amendment allowing the complete stopped-writer bot/Gateway set after retained ordered stop but before receipt/deallocation, with a verified pre-teardown bot checkpoint. No ordering waiver or B3 runtime implementation. Required configured inventory/logs/source joining, backup integrity, receipt/controller and CAD commissioning/full replay remain unfinished/unwaived; no universal-provenance or new adversarial campaign. No main/resources/private/source/broker/host/session/arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, verified recovery backup, ordered stop and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Approved design; finish only B4 against the tested native lifecycle after current committed handoff and integrated review, preserving receipt/safe-deallocation/independent-monitoring requirements without an open-ended audit. Superseding SOFTWARE_USD implementation is under validation; full CAD cash/FX account-path parity remains an acceptance gate without a waiver. Heartbeat alert creation also requires live table/query commissioning. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Initial recovered-log task accepted after one integrated review; B3 completion is implementation-blocked on the documented Gateway checkpoint/backup-ordering decision. Finish only B4 against the tested native lifecycle, preserving receipt/safe-deallocation/independent-monitoring requirements without an open-ended audit. No success receipt/consumer is implemented by that investigation. Superseding SOFTWARE_USD implementation is under validation; full CAD cash/FX account-path parity remains an acceptance gate without a waiver. Heartbeat alert creation also requires live table/query commissioning. No cloud job, trading login or automatic cutover authorized.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
