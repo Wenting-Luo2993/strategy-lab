@@ -721,9 +721,13 @@ unsafe deallocation, extend controller deadlines or automatically resume.
 **Remaining external lane:** actual FC1 memory/configuration/provider
 confirmation. The user authorized preparation of a Microsoft portal request
 **for review only**; no submission, support purchase, quota increase or
-registration. Permitted UI navigation has not opened the support form and
-screenshots are unavailable; an operator-opened Help + support view is needed
-before claiming a portal draft. No support ticket exists from this work.
+registration. Initial permitted background navigation did not open support
+and screenshot capture was unavailable. The user then opened **Help + support**;
+its **Create a support request** opens a **Support + troubleshooting** question
+panel. The exact confirmation question was entered there and its complete
+text verified in the returned UI state. **Go was not clicked.** This is prepared
+initial-question text, not a submitted inquiry, saved case or created support
+ticket. No contact details, private account export or diagnostics were attached.
 Resource creation and all later operational approvals remain separate.
 
 ### B5 bounded readiness: two external inputs (historical 2026-12-07)
@@ -1527,7 +1531,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"Accepted code/source/CI,10risks/5staticdispositions/access/inputs/39Createonlywhatif retained. Approved source253401630bytes and c4bdb191 budget-only planning closure reviewed; no further source collection/audit.49.85510080USD/headroom.14489920:3sessions48VMh,1552x600sFunctions,2GBlogs,256decimalGBmonth/ops,34GBegress,3USDincludedcontingency. Assumptions1GiBseed+4GiBgrowth;40x5GiBcopies+16GiBhostpackage=231.928234decimalGB;local48/OS42GiB nominal, not measuredfuturebounds/enforcedcaps/local14retention/guarantee. Preserveallhistory/safestop; actualcommissioning/admission reforecast remains. Actual portalAppService/Flex+memory NoData!=0/pass. MicrosoftactualFC1memory/configuration/nonVNetARM-App confirmation remains external; draft-only approval, supportview not opened by permitted UI actions, no ticket/submission/payment/increase/provider/resource authority. Existing reviewedmain/unarmedMI/activation/root/mount/restore/deliveredalerts and CAD/fullreplay/privatecutover/3sessions/arming remain separatelygated.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"Accepted code/CI/static/access/inputs/39Createonlywhatif retained. Approved source253401630bytes and c4bdb191 budget planning closure complete49.85510080USD/headroom.14489920:3sessions48VMh,1552x600sFunctions,2GBlogs,256decimalGBmonth/ops,34GBegress,3USDincludedcontingency. Explicit finite growth/copy/local48/OS42GiB assumptions, not measuredfuturecaps/guarantee/pruning; commissioning/admission reforecast preserved, no further source study. Portal Flex/memory NoData!=0/pass; Microsoft actualFC1memory/configuration/nonVNetARM-App confirmation external. User opened Help+support after initial UI navigation issue; exact confirmation question entered/verified in Support+troubleshooting panel. Go NOTclicked: initial draft text only, not inquiry/savedcase/ticket. No submission/payment/increase/provider/resource authority. Reviewedmain/unarmedMI/activation/root/mount/restore/deliveredalerts/CAD/fullreplay/privatecutover/3sessions/arming remain separate.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
