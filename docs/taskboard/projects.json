@@ -10,22 +10,22 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Host foundation complete; commissioning unfinished",
-    "next_action": "Cold main053ce752 resources, guest inspection and separately approved non-trading host foundation verified. New ext4 UUID mount /srv/strategy-lab/UID1000 survived one reboot; DockerCompose/venv and root-equivalent ubuntu Docker access verified, zero containers/images. VM again deallocated03:59:04UTC; disks/IP billable. Next genuine clean reviewed-main host bundle and exact runtime/root-wrapper/sudoers installation approval, not another audit/support loop. Actual quota/MI/activation/private restore/alerts/CAD/cutover/0of3sessions/arming remain open; no trading/private/Oracle/broker/controller action."
+    "stage": "Host runtime installed; operational evidence pending",
+    "next_action": "Approved genuine reviewed-main053ce752 native host bundle/installation complete: exact18source map/12hashedwheels, root resume wrapper/specific no-argument rule, isolated helper/SDK/native imports, clean Ubuntu-owned source verified. Start path not invoked; VM deallocated05:14:15UTC, zero containers/images/private policy. Next operator-private configuration and scoped access/recovery/alert rehearsal, not another installation or audit. Actual quota before controller reliance/MI/activation/restore/alerts/CAD/cutover/0of3sessions/arming remain; no credential/Oracle/broker/controller action. Disks/IP billable."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Host foundation verified; runtime controls pending",
-    "next_action": "Accepted B3/B4/B5 implementation remains closed. Separately approved non-trading foundation completed after first inspection: new data ext4 UUID/UID1000 persisted over one reboot; installed DockerCompose/venv and ubuntu Docker access verified, zero containers/images. VM deallocated03:59:04UTC. Basic mounted capacity is not missing-mount refusal, restricted resume-helper installation, Functions-MI, private restore or safe-stop proof. Next reviewed-main host bundle/exact runtime-install permission. MI/activation/alerts/private recovery/CAD freshness/full replay/Oracle/broker/cutover/arming gates remain."
+    "stage": "Runtime installed; lifecycle uncommissioned",
+    "next_action": "Accepted B3/B4/B5 closed. Approved native reviewed-main host runtime/root-helper installation and isolated imports verified; no-argument resume not invoked, VM deallocated05:14:15UTC. Specific sudoers rule is not total privilege isolation: other existing sudoALL and Docker-root rights remain. Basic UUID/reboot/root installation is not missing-mount refusal, Functions-MI, private restore or safe-stop proof. Next scoped private configuration/access/recovery/alerts, not another installation approval or audit. CAD/full replay/Oracle/broker/cutover/arming gates preserved."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Cold Azure deployed; controller uncommissioned",
-    "next_action": "Release PR4/main053ce752/CI retained. Cold roles/settings, guest inspection and separately approved non-trading host foundation/one reboot verified; VM deallocated03:59:04UTC. Docker guest access is root-equivalent; no Azure IAM change, trading app, restricted resume helper or controller package/publication/job. Operator Run Command is not runtime-MI proof. Actual app-specific quota remains unobserved before controller reliance; no generic support loop or App registration. Conditional49.85510080USD forecast is not cap; disks/IP billable. Next exact reviewed-main host bundle/runtime-install approval; MI/activation/monitoring/private/Oracle/broker/CAD/cutover/3sessions/arming gates remain."
+    "next_action": "Release PR4/main053ce752/CI retained. Approved genuine public-main native host bundle/preparer/installer run unchanged; actual18source/12hashedwheel identity, root wrapper/rule, isolated native imports and clean checkout verified. VM deallocated05:14:15UTC; no Azure IAM/network/SAS/upload, controller publication/job or trading start. Operator action is not runtime-MI proof. Actual app quota before controller reliance, private config/restore/activation/delivered alerts/CAD/cutover/3sessions/arming remain. Next scoped private commissioning, not more installation/audit/support. Conditional49.85510080USD forecast not cap; disks/IP billable."
   },
   {
     "id": "taskboard",
