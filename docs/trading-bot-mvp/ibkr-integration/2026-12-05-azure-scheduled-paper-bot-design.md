@@ -15,7 +15,7 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
 | 3 | Close the finite offline release gates | Access, inputs, 39-create-only preview, static dispositions and source-backed budget planning complete. Three-session forecast $49.85510080 is conditional, not a billing cap. User approved skipping support and moving actual Flex quota verification into unarmed commissioning before controller reliance; no quota pass claimed. |
-| 4 | Obtain approval and commission an unarmed Azure destination | Cold deployment, guest/foundation preparation and approved reviewed-main host-runtime installation complete. Genuine clean main053ce752 checkout, finite native bundle, root resume wrapper/specific no-argument sudoers rule and isolated imports verified. No no-argument resume invocation, private configuration, trading containers or controller job. VM again deallocated at 05:14:15 UTC. Actual quota/MI, private restore, controller activation and delivered monitoring remain open. |
+| 4 | Obtain approval and commission an unarmed Azure destination | Cold deployment, guest/foundation preparation and reviewed-main host-runtime installation complete; VM last observed deallocated at 05:14:15 UTC. Separately approved operator-private vault import complete: seven active current-version metadata references observed at 05:53 UTC; default-deny/no-bypass/zero-IP firewall and no direct Secrets Officer grant verified. No secret values requested by the agent. Root-owned pinned host configuration/hydration, actual quota/MI, private restore, controller activation and delivered monitoring remain open. No resume, trading containers or controller job started. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
 
@@ -963,6 +963,48 @@ CAD/full replay, **0/3 complete sessions** and unattended arming are not
 authorized or passed by this installation. The installation approval is
 consumed; do not invoke resume just to demonstrate installation.
 
+### Operator-private vault import completed (2026-12-08 UTC)
+
+The user separately approved guided private entry of the seven existing
+runtime secret targets. The narrowly scoped permission allowed a temporary
+current operator IPv4 `/32` and, only if needed, a temporary **Key Vault
+Secrets Officer** assignment for the signed-in operator on this vault alone.
+It did not authorize broader roles, credential rotation, overwriting existing
+entries, SSH/VM starts, Oracle changes, broker login, controller activation or
+arming. The operator used their own private portal window, not the shared
+browser, and confirmed **all seven entered and temporary access removed**.
+
+The coordinator subsequently verified **metadata only through ARM**, not the
+data-plane secret-value API. Three bounded metadata pages completed at
+**05:53:00 UTC**, covering exactly the seven required names with enabled,
+not-future/not-expired current-version references:
+`ib-username`, `ib-password`, `ib-account`, `dashboard-account`,
+`supabase-service-key`, `discord-webhook` and `metrics-anon-key`.
+Version identifiers and raw metadata remain operator-private outside
+Git/Library; no secret values were requested or displayed. The ARM
+[management model](https://github.com/Azure/azure-rest-api-specs/blob/dc6d6b20eef61d11208d2ea9925f66e37f5f4a0c/specification/keyvault/resource-manager/Microsoft.KeyVault/KeyVault/models.tsp)
+explicitly states that its secret `value` is never returned.
+
+Actual access readback showed **RBAC enabled, default Deny, bypass None,
+zero IP rules, one subnet rule, one direct vault assignment and zero direct
+Secrets Officer assignments**. This verifies the selected access pattern
+after cleanup, not absence of inherited operator privileges or runtime
+managed-identity authorization. Local CLI argument/Windows command-wrapper
+continuation issues were corrected without changing Azure permissions;
+pagination retained the exact management host/resource boundary.
+
+**The private-entry step is complete, not complete host configuration.**
+The observed references are inputs for a later version-pinned manifest, not
+an installed/approved manifest, proof of correct values, successful VM
+hydration or preservation of the reporting-account mapping. Root-owned host
+policy/configuration, actual MI allow/deny and activation checks, private
+complete-set recovery and delivered failure/absence alerts remain open.
+There was no agent cloud mutation, VM/Oracle/broker/controller operation,
+source transfer or arming. The last VM-state observation remains the earlier
+05:14:15 UTC deallocation; this metadata batch did not start or inspect the
+guest. The one-time import permission is consumed, not standing access or
+approval for another import/rotation.
+
 ### User-approved quota gate correction (2026-12-08 UTC)
 
 The user accepted skipping Help + support rather than treating an empty
@@ -1884,7 +1926,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Cold/foundation and explicitly approved host-runtime installation complete. Genuine clean main053ce752 source checked out on destination; native noncandidate18source/12wheel bundle hash-pinned and released installer run unchanged. Root resume wrapper/no-argument rule, argument rejection beforePython, visudo, installed-source/nativeSDK imports and deploy-user clean Git verified. Existing other sudoALL/Docker-root rights observed, not a least-privilege claim. VM again deallocated05:14:15UTC, zero containers/images/private policy/bootstrap; resume start path never invoked. Data63596892160free/OS62606741504free bytes. Installation approval consumed; next operator-private configuration and scoped MI/restore/activation/alerts evidence, not more installation or code audit. No credentials, source stop/transfer, broker login, controller job or arming; preserve Oracle/Supabase/all history.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-08","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Cold/foundation and explicitly approved host-runtime installation complete. Genuine clean main053ce752 source checked out on destination; native noncandidate18source/12wheel bundle hash-pinned and released installer run unchanged. Root resume wrapper/no-argument rule, argument rejection beforePython, visudo, installed-source/nativeSDK imports and deploy-user clean Git verified. Existing other sudoALL/Docker-root rights observed, not a least-privilege claim. VM last observed deallocated05:14:15UTC, zero containers/images/private policy/bootstrap; resume start path never invoked. Data63596892160free/OS62606741504free bytes. Separately approved operator-private vault entry complete: seven active current-version references verified via ARM metadata05:53UTC; RBAC/defaultDeny/noBypass/0IPrules/1subnet/1directassignment/0directSecretsOfficer. No values requested by agent; references remain private. Installation/import permissions consumed. Next root-owned pinned host configuration and scoped actual MI/hydration/restore/activation/alerts evidence, not repeated secret entry, installation or audit. No source stop/transfer, broker login, controller job or arming; preserve Oracle/Supabase/all history.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-08","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
