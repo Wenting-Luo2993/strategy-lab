@@ -3,29 +3,29 @@
     "id": "orb-research",
     "title": "ORB strategy research",
     "goal": "Determine whether a precisely defined ORB rule can deliver credible positive net returns with less drawdown, limited overnight exposure and returns that complement buy-and-hold; preserve what each experiment teaches us.",
-    "stage": "Exploration evidence review",
-    "next_action": "Resume from the November 15 handoff: review the recommended two-arm matched stack design, supported by payoff diagnostics, while paper-fill evidence accumulates. These are documented backlog proposals, not authorized runs. Close row 13 without retuning/enabling its gates; freeze any new protocol and keep confirmation/final holdout locked."
+    "stage": "Deferred during Azure launch",
+    "next_action": "No research/dashboard implementation, experiment reruns or runner optimization is active in the Azure launch plan. Preserve the November 15 handoff, recommended two-arm matched stack and payoff diagnostics as backlog, not authorization. Resume only on user direction; keep confirmation/final holdout locked and do not retune/enable row 13 gates."
   },
   {
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "Bounded offline B3 source28325a2 and B4 sourceb1f6a80 accepted after one review each, not deployed. B5 prepares the user-selected Functions/Python3.12 host/package and narrow root helper; no new strategy or audit batch. VM execution stays VM-only; approved status-read is dedicated-RG-only. Preserve five symbols/risk/history, stopped-writer chain, exact adopted set plus late receipts/control history, CAD commissioning/full mixed replay and separate private/source/start/arming approvals. Three complete sessions precede unattended arming."
+    "next_action": "Offline code/static/access/inputs/39createonlypreview/source-budgetplanning complete, not operationally commissioned. User approved ready Azure release PR/mainmerge after docs synchronization/normal checks only. Next exactcoldresource/IAM and unarmed commissioning retain approval; actual Flex quota is app-specific commissioning before controller reliance, not a support prerequisite. Conditional3session49.85510080USD forecast retains50USD policy;150credit separate. Preserve five-symbol rules/risk/history, CAD freshness/fullreplay, exclusivecutover/0of3sessions/explicitarming gates;research deferred."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "B5 offline release preparation",
-    "next_action": "B3/B4 are accepted offline; retain exact47744353754 evidence367/1304/no skips/build-only and coordinator independent113 controls as distinct/overlapping scopes. Functions/Python3.12 replaces retired AutomationPython3.10 by user decision, not new operational permission. Verify existing cold boot/root/mount/image/account/MI/restore/diagnostic/alert and CAD freshness/full mixed-replay commissioning at their gates. No automatic replay/resume after failure, private Gateway/live SDK proof, source stop or destination start; Oracle unchanged."
+    "stage": "Offline B4 accepted; commissioning pending",
+    "next_action": "B4 sourceb1f6a80/canonical643f745 accepted after one integrated review, exact47744353754 success367/1304/no skips/build-only and independent113 native controls. B3 remains accepted. User selected external-controller Functions/Python3.12; actual UID/mount/root/package/MI/independent alerts/private Gateway/backup/CAD freshness/fullreplay remain uncommissioned. ReleasePR/main authorization is not host/source/broker/cloud/job/arming permission. No B4 reaudit or automaticresumption."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "Budget preparation CLOSED at planning level from approved aggregate report:253401630initialbytes includingknownlegacyhistory;futuregrowth unknown, explicitly assumed notzero. Conservative reduced3session month49.85510080USD:48VMh incl12commission/12extra,all1552Functionsruns600s,2GBlogs,256GB-monthcloud,operations/34GBegress/3USDcontingency. Explicit40recoverycopyslotsat5GiB plus16GiBhostpackage fit231.928234decimalGB;local48GiB/OS42GiB are assumptions, notmeasuredcaps/local14retention. Preserveprovisional/unknown/failed/latehistory,no pruning/unsafe shutdown;actualcommissioning/nextadmission rechecks remain, no further source collection. Tenrisks/fivestaticdispositions/genuineinputs/39createonlypreview/accessregister complete;acceptedcode/IaC/CI unchanged. Coordinator owns externalactualFC1memory confirmation;no duplicategenericquota work. Creation stillNO-GO pendingFC1/specificreviewedmain-resource-IAM approvals,thenunarmedMI/activation/restore/deliveredalerts. CAD/fullreplay/privatecutover/3sessions/explicitarming remain separatelygated;no newcloud/private/source/start action."
+    "next_action": "Userrelease_to_main=true: synchronize parentc6df17b canonical/projects without discarding detailedc4budget/history, open readyAzurePR andmerge after normal checks/ordinaryrequirements;stopatverified releasehandoff. Accepted code/CI/security/IaC unchanged. Full accessregister/genuineinputs/39createonlypreview/staticdispositions/budgetplanning49.85510080USD complete, assumptions notcaps/commissioning. Quota correction:skip HelpSupport precreation;appDiagnoseandSolve FlexQuota during approvedUNARMEDcommissioning BEFOREcontrollerreliance;NoData not0/pass,Microsoftonlyconcreteerror,no automaticincrease/provider/hostingescalation.150USDcredit not50USDforecastincrease. Exactcoldresource/IAM/private/publication/job/host/source/broker/cutover/3sessions/armingapprovals remainopen;no sourcecollection/research/audit. This authorization permits PR/main only, not cloud operations."
   },
   {
     "id": "taskboard",
