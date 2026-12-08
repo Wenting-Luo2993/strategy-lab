@@ -12,11 +12,11 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 
 | Order | Work | Current state and exit |
 | --- | --- | --- |
-| 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
+| 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; live publication remains an operator-only private-terminal step and has not occurred. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
 | 3 | Close the finite offline release gates | Access, inputs, 39-create-only preview, static dispositions and source-backed budget planning complete. Three-session forecast $49.85510080 is conditional, not a billing cap. User approved skipping support and moving actual Flex quota verification into unarmed commissioning before controller reliance; no quota pass claimed. |
-| 4 | Obtain approval and commission an unarmed Azure destination | Cold deployment, guest/foundation preparation and reviewed-main host-runtime installation complete; VM last observed deallocated at 05:14:15 UTC. Separately approved operator-private vault import complete: seven active current-version metadata references observed at 05:53 UTC; default-deny/no-bypass/zero-IP firewall and no direct Secrets Officer grant verified. No secret values requested by the agent. Root-owned pinned host configuration/hydration, actual quota/MI, private restore, controller activation and delivered monitoring remain open. No resume, trading containers or controller job started. |
-| 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
+| 4 | Obtain approval and commission an unarmed Azure destination | Cold/foundation/native host installation and private seven-target vault entry complete. After-close batch built the actual main053ce752 bot image, prefetched the exact pinned Gateway and passed scoped VM-MI Blob allow/deny and vault-metadata checks at 21:24:51 UTC. VM deallocated21:25:38, freshly reconfirmed21:27:11; zero containers, timer disabled/heartbeat-only. No secret values requested. Pinned private host configuration/hydration, actual Functions quota/MI/activation, complete private restore and delivered monitoring remain open. |
+| 5 | Perform approved exclusive cutover and required account/risk commissioning | Task-scoped commissioning/cutover and controlled Oracle recovery are user-authorized; no repeat generic approval is needed. Actual controlled source access, complete consistent history, fresh inherited-exposure reconciliation and account/CAD/software-USD freshness/full replay remain required. No source recovery/transfer or destination broker start occurred; no late/full-session fence bypass. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
 
 B3, B4 and corrected B5 code are **accepted offline**, not three passed
@@ -31,10 +31,15 @@ evidence, not current guaranteed admissions under the selected $50 envelope.
 An overall completion percentage would conflate code, approvals and unobserved
 operation; report these concrete milestones instead.
 
-This update records the separately approved cold operation, initial guest
-inspection, host foundation and reviewed runtime installation below, not new
-implementation scope, research, an audit campaign or permission for further
-private/controller/trading actions.
+The user subsequently authorized task-scoped end-to-end commissioning and the
+first eligible paper session, including controlled source recovery. Earlier
+installation/import-only permission limits below describe their historical
+batches, not a reason to request routine Azure permission again. This is not
+authority for unrelated subscription changes, real-money trading, implicit
+inherited-position/order cancellation, history resets or permanent unattended
+arming. Private operator-only publication and actual operational proofs still
+apply. The after-close non-trading result below does not start a new
+implementation, research or audit campaign.
 Preserve the existing task IDs, accepted evidence and B1-B6
 exit criteria below. Necessary mixed-currency replay is an existing engineering
 acceptance gate, not permission for new strategy research or data acquisition.
@@ -1005,6 +1010,91 @@ source transfer or arming. The last VM-state observation remains the earlier
 guest. The one-time import permission is consumed, not standing access or
 approval for another import/rotation.
 
+### After-close non-trading images and VM-MI checks (2026-12-08 UTC)
+
+The user authorized task-scoped commissioning while preserving the existing
+risk, history, privacy and single-owner boundaries. One scheduled after-close
+batch ran against the existing destination only. Fresh live `main` remained
+`053ce752f1a0ef21d15436724a46e71013ab3ce0`; the actual VM/disk identities,
+deallocated baseline and disabled/heartbeat-only controller matched. Guest
+guards rechecked clean deploy-user `main`, the installed root-owned finite
+18-source runtime, wrapper/launcher/specific sudoers rule, exact data UUID,
+ownership and capacity. No resume wrapper was invoked.
+
+Start intent was **21:19:14 UTC**. The guest completed at **21:24:51 UTC**,
+after using the released CI's non-starting `docker build` pattern with the
+actual `SOURCE_REVISION`, source Dockerfile and Docker ignore rules. It then
+prefetched the released Gateway digest, without creating an application
+container:
+
+| Artifact | Actual retained identity |
+| --- | --- |
+| Bot image | `sha256:a133e407bd936fc7d0cdcbc1d06ff8e45e8652c86724bf36a54cb11e21dca5f3`; 285,630,657 bytes; Linux/amd64, user `trading`, revision label matches full main053ce752 |
+| Gateway image | `ghcr.io/gnzsnz/ib-gateway:10.50.1f@sha256:1e2236804ac949b789197c225a048c0c891c9958f948c87166226e5b647ff581`; 497,881,894 bytes; Linux/amd64, actual repository digest matches |
+| Actual VM SDK | Installed artifact's Blob **12.30.3**, imported from the explicit finite runtime paths, not a global SDK or developer credential |
+
+These are real local images, not running services or observed bot behavior.
+Three local image IDs were counted after the build/prefetch; **zero containers**
+and **zero broker listening ports** were observed. No application credentials,
+private policy or bootstrap were installed.
+
+The same native VM identity performed these actual scoped operations:
+
+| Probe | Observed result |
+| --- | --- |
+| Paper-storage `control` container properties and bounded namespace listing | Allowed |
+| `receipts` nonsecret commissioning Blob create and exact byte readback | Allowed |
+| `backups` nonsecret commissioning Blob create and exact byte readback | Allowed |
+| A uniquely named `control` Blob write | HTTP 403, `AuthorizationPermissionMismatch` |
+| Dedicated Functions-storage `packages` container read | HTTP 403, `AuthorizationPermissionMismatch` |
+| Key Vault **list metadata only** | Exact seven expected names, all enabled; no secret-value request |
+
+The two small probe Blobs remain in their unique `commissioning/` namespace.
+They are **not** a shutdown receipt, an execution journal, a valid recovery
+manifest, a snapshot or a complete database backup. No history was deleted or
+pruned. No secret value, token or version identifier was returned to chat,
+Git or Library. Listing metadata does not prove actual version-pinned secret
+retrieval, correct values, all-or-nothing hydration or reporting-ID mapping.
+These VM checks also do not establish Functions-MI execution or overall
+operator privilege isolation; the previously observed sudoALL/Docker-root
+rights remain unchanged.
+
+Known-complete command output and a fresh nonproducing check preceded the
+single deallocation. Final deallocated state was verified at
+**21:25:38 UTC**, then independently re-read at **21:27:11 UTC**. The controller
+still had its timer disabled and mode `heartbeat-only`. OS available space was
+**58,222,948,352 bytes (54.2243 GiB)**; data available remained
+**63,596,892,160 bytes (59.2292 GiB)**. The start-intent to deallocation-
+verification interval was **6.39 minutes**, an observation envelope rather
+than a metered bill; it consumes the existing commissioning allowance.
+No new cloud resource or role was created.
+
+Root-private intent/completion records and build logs are retained under
+`/var/lib/strategy-lab-unarmed-prep-20261208`. Sanitized session evidence is
+`nontrading-preparation-context.json` and `nontrading-preparation-result.json`,
+with the exact guest/driver script hashes. Raw ARM metadata/diagnostics remain
+operator-private. The one-time conversation schedule is consumed; no automatic
+continuation, application start or trading timer is armed.
+
+**Remaining frontier:** privately supply the existing Supabase HTTPS endpoint,
+finalize actual settings/ruleset/calendar and version-pinned host policies,
+hydrate through the reviewed mechanism, restore and reconcile the complete
+source history, and finish actual Functions quota/MI/private activation,
+failure/absence delivery and CAD/full mixed-currency acceptance. The final
+Functions builder requires the real validated policy; no placeholder policy,
+candidate or installable-looking final ZIP was produced.
+
+Controlled Oracle recovery still needs an established operator connection;
+a normal power-on may restart old `unless-stopped` containers and is not a
+safe substitute. In exact main, `warmup.py` explicitly excludes a new Azure
+owner from legacy carryover auto-flattening; the cold broker assertion requires
+a fresh **flat-and-settled** account/orders/journal observation. Do not rely on
+Azure warmup to resolve inherited exposure, confuse same-Azure-session
+management recovery with source adoption, or cancel protection implicitly.
+No Oracle boot, private transfer, broker login/order, controller publication/job,
+paper session or unattended arming occurred in this batch. The three-session
+count remains **0/3**.
+
 ### User-approved quota gate correction (2026-12-08 UTC)
 
 The user accepted skipping Help + support rather than treating an empty
@@ -1926,11 +2016,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Cold/foundation and explicitly approved host-runtime installation complete. Genuine clean main053ce752 source checked out on destination; native noncandidate18source/12wheel bundle hash-pinned and released installer run unchanged. Root resume wrapper/no-argument rule, argument rejection beforePython, visudo, installed-source/nativeSDK imports and deploy-user clean Git verified. Existing other sudoALL/Docker-root rights observed, not a least-privilege claim. VM last observed deallocated05:14:15UTC, zero containers/images/private policy/bootstrap; resume start path never invoked. Data63596892160free/OS62606741504free bytes. Separately approved operator-private vault entry complete: seven active current-version references verified via ARM metadata05:53UTC; RBAC/defaultDeny/noBypass/0IPrules/1subnet/1directassignment/0directSecretsOfficer. No values requested by agent; references remain private. Installation/import permissions consumed. Next root-owned pinned host configuration and scoped actual MI/hydration/restore/activation/alerts evidence, not repeated secret entry, installation or audit. No source stop/transfer, broker login, controller job or arming; preserve Oracle/Supabase/all history.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-08","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Cold/foundation/native18source12wheel host runtime and seven-target private vault entry complete; prior exact evidence retained above. User task-scoped commissioning authority is recorded, not missing routine permission. After-close21:24:51UTC real main053ce752 bot image built/pinned and exactGateway image prefetched; actual finiteBlob12.30.3 VM identity passed control read/list, receipts/backups nonsecret create/readback, expected403controlwrite/Functionspackagesread and seven-enabled-name vault metadata list. No secret values requested or app containers created. Two tiny probeBlobs retained, not a recovery backup/receipt. VM deallocated21:25:38UTC, freshly reconfirmed21:27:11; timerdisabled/heartbeat-only, zero containers/listeningbrokerports. OS58222948352/data63596892160availablebytes. Rootprivatehost config/endpoint/hydration, wrong-mount/failure/private complete restore, actual Functionsquota/MI/activation and delivered alerts remain; no placeholder finalZIP. No resume/source/Oracle/broker/controllerjob/arming. Existing sudoALL/Docker-root rights unchanged. No repeated secret entry/install/audit; preserve Oracle/Supabase/allhistory.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-08","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"Await destination readiness and separate approvals for source stop, complete consistent private-state transfer and destination startup. Old account-flat/liveness observations are not current evidence.","acceptance":"Fresh source/account checks, verified approved Oracle stop, integrity-checked complete journals/identity restoration and separately approved Azure paper start establish one active owner without deleting Oracle or losing execution history.","reviewed":"2026-12-05","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
+{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"User authorized task-scoped commissioning/cutover/firsteligiblepaper validation and controlled Oracle recovery; do not request routine approval again. Source reportedly powered off directly, no current complete off-source recovery and operator connection not established. A normal boot can autostart oldcontainers; establish controlled nonproducing recovery first. Destination images/scopedVM-MI checks now complete, but private host setup/complete history and fresh account/risk evidence remain. Exactmain newAzureowner skips legacy carryoverflatten and requires flat/settled; obtain explicit inherited-exposure disposition/reconciliation without implicit protectiveorder cancellation. No source transfer/brokerstart occurred; old flat/liveness evidence is not current and no late admission bypass.","acceptance":"Fresh source/account checks, verified approved Oracle stop, integrity-checked complete journals/identity restoration and approved Azure paper start establish one active owner without deleting Oracle or losing execution history.","reviewed":"2026-12-08","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
 ```
 
 ```taskboard-task

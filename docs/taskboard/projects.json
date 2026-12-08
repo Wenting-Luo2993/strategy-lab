@@ -10,22 +10,22 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Runtime installed; vault inputs verified",
-    "next_action": "Reviewed-main053ce752 host runtime/root-helper installation complete; last VM observation deallocated05:14:15UTC, no resume invocation. Separately approved operator-private entry complete: exact7 active current-version references verified via ARM metadata05:53UTC; RBAC/defaultDeny/noBypass/0IPrules/1subnet/1directvaultassignment/0directSecretsOfficer. No values requested by agent; references stay private. Next root-owned pinned host configuration and scoped actual MI/hydration/recovery/alert rehearsal, not repeated secret entry, installation or audit. Actual quota before controller reliance/activation/restore/alerts/CAD/cutover/0of3sessions/arming remain. No VM/Oracle/broker/controller operation in import verification; disks/IP billable."
+    "stage": "Images ready; scoped VM MI checked",
+    "next_action": "Task-scoped commissioning/cutover already authorized. Actual main053ce752 bot image built and pinnedGateway prefetched21:24:51UTC; nativeBlob12.30.3 VM identity passed controlread/list, receipts/backups nonsecret create/readback, expected403controlwrite/Functionspackagesread and seven-enabled-name vaultmetadata list. No values or appcontainers. VM deallocated21:25:38/fresh21:27:11, timerdisabled/heartbeat-only; one-off preparation schedule consumed. Next private existingSupabaseHTTPS endpoint/hostpolicies/hydration, controlled nonproducing Oracle connection and complete history/exposure reconciliation, actual Functionsquota/MI/activation/deliveredalerts and CAD/fullreplay. NewAzurecoldstart does not inherit legacyautoflatten. No source/broker/controllerstart;0of3sessions, permanentarming separate. No repeat generic approvals/secretentry/install/audit; disks/IP billable."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Runtime installed; lifecycle uncommissioned",
-    "next_action": "Accepted B3/B4/B5 closed. Reviewed-main host runtime/root helper installed; last VM observation deallocated05:14:15UTC, no resume invocation. Operator-private vault entry and cleanup complete, seven active current-version metadata references verified05:53UTC without values. Specific sudoers rule is not total privilege isolation: existing sudoALL/Docker-root rights remain. Root-owned pinned host configuration, actual MI/hydration/missing-mount refusal/private restore/safe-stop/alerts remain uncommissioned. No repeated secret-entry or installation approval/audit. CAD/full replay/Oracle/broker/cutover/arming gates preserved."
+    "stage": "Images ready; lifecycle uncommissioned",
+    "next_action": "Accepted B3/B4/B5 unchanged. After-close realimages/scoped VM-MI allow-deny and vaultmetadata checks complete21:24:51UTC without secretvalues or containers; VMdeallocated21:25:38/fresh21:27:11, noresume. Two nonsecret probeBlobs retained, not a realrecoverybackup/receipt. Hostprivateconfiguration/hydration/missing-mount refusal/completeprivate restore/safe-stop/deliveredalerts and FunctionsMI remain uncommissioned. Existing sudoALL/Docker-root rights unchanged, no overall privilege-isolation claim. Task-scoped authority already present; controlled sourceaccess/fullhistory and explicit exposure disposition/fresh flat-settled proof remain actual gates. Preserve CAD/fullreplay/entryfences/0of3sessions/permanentarming boundaries."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Cold Azure deployed; controller uncommissioned",
-    "next_action": "Release PR4/main053ce752/CI and native host installation retained unchanged. Operator separately completed approved private vault import and removed temporary access; read-only ARM verified7 active version references, defaultDeny/noBypass/0IPrules/1subnet/1directvaultassignment/0directSecretsOfficer at05:53UTC. No values requested, agent cloud mutation, SAS/upload, controller publication/job or trading start. Operator import/ARM metadata is not runtime-MI proof or installed host configuration. Actual app quota before controller reliance, pinned host policy/hydration/restore/activation/delivered alerts/CAD/cutover/3sessions/arming remain. Conditional49.85510080USD forecast not cap; disks/IP billable."
+    "stage": "Images ready; controller uncommissioned",
+    "next_action": "Release PR4/main053ce752/CI/native runtime unchanged. Actual reviewed-source botimage and pinnedGateway prepared; scoped native VM-MI allow-deny/metadata proof now recorded, no secretvalues or appcontainers. VMdeallocated21:25:38UTC/fresh21:27:11; timerdisabled/heartbeat-only. No FunctionsMI execution/SAS/upload/publication/job/arming. FinalFunctionsZIP requires real validated endpoint/settings/ruleset/calendar policy; no candidate/placeholder issued. Next private hostconfig/source reconciliation and operator-only publication/actual appquota/activation/independent deliveredalerts/CAD/cutover/0of3sessions. Task-scoped authority is recorded; no generic support/audit loop. Six-minute nontrading preparation used existing commissioning allowance, not a meteredbill; conditional49.85510080USD forecast notcap, disks/IP billable."
   },
   {
     "id": "taskboard",
