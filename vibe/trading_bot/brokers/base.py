@@ -4,11 +4,47 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional, Protocol
+from typing import Any, Callable, ContextManager, Dict, List, Literal, Optional, Protocol
 
 OrderSide = Literal["buy", "sell"]
 OrderType = Literal["market", "limit", "stop"]
 BenchmarkType = Literal["executable_quote", "limit_price", "stop_quote", "stop_trigger", "legacy"]
+
+
+@dataclass(frozen=True)
+class BrokerShutdownObservation:
+    """Fresh all-asset/account observation, not a local-position health check."""
+
+    account_id: str = field(repr=False)
+    observed_at: datetime
+    connection_generation: int
+    event_sequence: int
+    positions: tuple[float, ...]
+    working_orders: int
+    unresolved_commissions: int
+    journal_sha: Optional[str] = None
+    positions_available_at: Optional[datetime] = None
+    orders_available_at: Optional[datetime] = None
+    executions_available_at: Optional[datetime] = None
+    journal_verified_at: Optional[datetime] = None
+
+    @property
+    def flat_and_settled(self) -> bool:
+        return (
+            all(quantity == 0 for quantity in self.positions)
+            and type(self.working_orders) is int
+            and type(self.unresolved_commissions) is int
+            and self.working_orders == 0
+            and self.unresolved_commissions == 0
+        )
+
+
+class BrokerEntryGuard(Protocol):
+    async def __call__(self, order: "BrokerOrder") -> None: ...
+
+    def assert_current(self, order: "BrokerOrder") -> None: ...
+
+    def submission_scope(self, order: "BrokerOrder") -> ContextManager[Optional[Callable[[], None]]]: ...
 
 
 @dataclass(frozen=True)
@@ -69,6 +105,8 @@ class BrokerOrder:
     permanent_order_id: Optional[str] = None
     account_id: Optional[str] = None
     client_id: Optional[int] = None
+    risk_valuation: Optional[Dict[str, Any]] = None
+    sizing_evidence: Optional[Dict[str, Any]] = None
 
     def __post_init__(self) -> None:
         if self.quantity <= 0:
@@ -183,6 +221,10 @@ class BrokerAccount:
     unrealized_pnl_currency: Optional[str] = None
     available_funds: Optional[float] = None
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+    available_funds_currency: Optional[str] = None
+    cash_balances: Optional[Dict[str, float]] = None
+    settled_cash_balances: Optional[Dict[str, float]] = None
 
 
 class BrokerAPI(Protocol):

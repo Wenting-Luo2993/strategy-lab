@@ -87,6 +87,11 @@ def test_bot_talks_to_gateway_over_compose_network(bot):
     assert env["BROKER__IB_PORT"] == "4004"
 
 
+def test_account_identity_is_not_overridden_by_compose(bot):
+    assert "BROKER__IB_ACCOUNT_ID" not in _env(bot)
+    assert "DASHBOARD__ACCOUNT_ID" not in _env(bot)
+
+
 def test_bot_waits_for_healthy_gateway(bot):
     assert bot["depends_on"]["ib-gateway"]["condition"] == "service_healthy"
 
@@ -186,6 +191,7 @@ def test_deploy_actions_documented_in_skill():
     actions = _deploy_actions()
     assert actions == {
         "status", "check", "bot", "gateway", "rollback-bot", "recover-dashboard-metrics", "stop",
+        "azure-stop", "azure-stop-check", "azure-resume", "azure-session-check",
     }
     for action in actions:
         assert f"deploy.sh {action}" in skill, f"SKILL.md does not document 'deploy.sh {action}'"

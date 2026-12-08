@@ -1,0 +1,20 @@
+# Azure-only overlay; requires the reviewed daily harness and explicit operational approval.
+# No daemon/container restart may bypass mount, credentials or daily admission.
+services:
+  ib-gateway:
+    restart: "no"
+    env_file: !override
+      - path: ./secrets/ib-gateway.env
+        format: raw
+  trading-bot:
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    command: ["run", "--azure-bootstrap", "/run/strategy-lab/bootstrap.json"]
+    volumes:
+      - ./deployment:/run/strategy-lab/deployment
+      - /run/strategy-lab/bootstrap.json:/run/strategy-lab/bootstrap.json:ro
+    env_file: !override
+      - path: ./secrets/trading-bot.env
+        format: raw

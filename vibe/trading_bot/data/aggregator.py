@@ -3,14 +3,30 @@ Bar aggregator for converting trades to OHLCV bars.
 """
 
 import logging
+import inspect
+import math
+import threading
 from datetime import datetime, timedelta
-from typing import Callable, Dict, List, Optional
+from functools import wraps
+from typing import Any, Callable, Dict, List, Optional, TypeVar
 
 import pandas as pd
 import pytz
 
 
 logger = logging.getLogger(__name__)
+T = TypeVar("T")
+
+
+def _serialized_mutation(method: Callable[..., T]) -> Callable[..., T]:
+    @wraps(method)
+    def guarded(self: "BarAggregator", *args: Any, **kwargs: Any) -> T:
+        with self._mutation_lock:
+            if self._closing:
+                raise RuntimeError("Bar aggregator is terminally sealed")
+            return method(self, *args, **kwargs)
+
+    return guarded
 
 
 class Bar:
@@ -127,7 +143,13 @@ class BarAggregator:
         # Track late trades
         self.late_trades_count = 0
         self.previous_bar: Optional[Bar] = None
+        self._mutation_lock = threading.RLock()
+        self._closing = False
+        self._closed = False
+        self._failed = False
+        self._callback_thread: Optional[int] = None
 
+    @_serialized_mutation
     def on_bar_complete(self, callback: Callable[[dict], None]) -> None:
         """
         Register callback for bar completion.
@@ -136,6 +158,23 @@ class BarAggregator:
             callback: Function called with bar dict when bar completes
         """
         self._on_bar_complete = callback
+
+    def _emit_completed(self, bar: dict) -> None:
+        if self._on_bar_complete is None:
+            return
+        previous = self._callback_thread
+        self._callback_thread = threading.get_ident()
+        try:
+            result = self._on_bar_complete(bar)
+            if inspect.isawaitable(result):
+                if inspect.iscoroutine(result):
+                    result.close()
+                raise RuntimeError("Bar completion requires a synchronous owned callback")
+        except BaseException:
+            self._failed = True
+            raise
+        finally:
+            self._callback_thread = previous
 
     def _get_bar_start_time(self, timestamp: datetime) -> datetime:
         """
@@ -176,6 +215,7 @@ class BarAggregator:
 
         return bar_start
 
+    @_serialized_mutation
     def add_trade(
         self,
         timestamp: datetime,
@@ -260,10 +300,11 @@ class BarAggregator:
                 # Call completion callback
                 if completed_bar is not None and self._on_bar_complete:
                     logger.info(f"[TRADE-TRIGGERED] Completing bar {completed_bar['timestamp']}")
-                    self._on_bar_complete(completed_bar)
+                    self._emit_completed(completed_bar)
 
                 return completed_bar
 
+    @_serialized_mutation
     def flush(self) -> Optional[dict]:
         """
         Flush the current bar.
@@ -283,10 +324,11 @@ class BarAggregator:
 
         if self._on_bar_complete:
             logger.info(f"[MANUAL-FLUSH] Completing bar {completed_bar['timestamp']}")
-            self._on_bar_complete(completed_bar)
+            self._emit_completed(completed_bar)
 
         return completed_bar
 
+    @_serialized_mutation
     def flush_if_elapsed(self, current_time: datetime) -> Optional[dict]:
         """
         Flush current bar if we've crossed a time boundary.
@@ -310,6 +352,9 @@ class BarAggregator:
             expected_bar_start = 9:33:00 AM (should be building this bar now)
             → 9:33:00 > 9:32:00 → Complete 9:32:00 bar (we've fallen behind)
         """
+        return self._flush_if_elapsed(current_time)
+
+    def _flush_if_elapsed(self, current_time: datetime) -> Optional[dict]:
         if self.current_bar is None or self.current_bar.trade_count == 0:
             return None
 
@@ -333,7 +378,7 @@ class BarAggregator:
             # Call completion callback
             if self._on_bar_complete:
                 logger.info(f"[TIME-TRIGGERED] Completing bar {completed_bar['timestamp']}")
-                self._on_bar_complete(completed_bar)
+                self._emit_completed(completed_bar)
 
             logger.debug(
                 f"Time-triggered bar completion: {completed_bar['timestamp']} "
@@ -361,12 +406,68 @@ class BarAggregator:
             "timezone": str(self.timezone),
         }
 
+    @_serialized_mutation
     def reset(self) -> None:
         """Reset aggregator state."""
         self.current_bar = None
         self.current_bar_start_time = None
         self.previous_bar = None
         self.late_trades_count = 0
+
+    def begin_close(self) -> None:
+        self._closing = True
+
+    def join_callbacks(self, timeout_seconds: float) -> None:
+        """Wait off-loop for existing callbacks without emitting from a worker."""
+        if (
+            isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
+        ):
+            raise ValueError("Bar aggregator joining requires a finite positive timeout")
+        self.begin_close()
+        if self._callback_thread == threading.get_ident():
+            self._failed = True
+            raise RuntimeError("A bar completion callback cannot join itself")
+        if not self._mutation_lock.acquire(timeout=timeout_seconds):
+            raise RuntimeError("Bar aggregator callbacks did not join")
+        try:
+            if self._failed:
+                raise RuntimeError("Bar aggregator projection failed; reconciliation is required")
+        finally:
+            self._mutation_lock.release()
+
+    def close(self, current_time: datetime, timeout_seconds: float) -> Optional[dict]:
+        """Join callbacks and project elapsed bars only; retain incomplete state."""
+        if (
+            isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
+        ):
+            raise ValueError("Bar aggregator close requires a finite positive timeout")
+        if current_time.tzinfo is None or current_time.utcoffset() is None:
+            raise ValueError("Bar aggregator closure requires an aware current time")
+        self.begin_close()
+        if self._callback_thread == threading.get_ident():
+            self._failed = True
+            raise RuntimeError("A bar completion callback cannot join itself")
+        if not self._mutation_lock.acquire(timeout=timeout_seconds):
+            raise RuntimeError("Bar aggregator callbacks did not join")
+        try:
+            if self._failed:
+                raise RuntimeError("Bar aggregator projection failed; reconciliation is required")
+            if self._closed:
+                return None
+            completed = self._flush_if_elapsed(current_time)
+            self._closed = True
+            return completed
+        finally:
+            self._mutation_lock.release()
+
+    def assert_closed(self) -> None:
+        if not self._closing or not self._closed or self._failed:
+            raise RuntimeError("Bar aggregator closure is unverified")
+        with self._mutation_lock:
+            if self._failed or self._callback_thread is not None:
+                raise RuntimeError("Bar aggregator closure is unverified")
 
     @staticmethod
     def create_bars_dataframe(bars: List[dict]) -> pd.DataFrame:

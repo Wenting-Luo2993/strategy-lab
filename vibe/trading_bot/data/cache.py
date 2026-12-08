@@ -5,6 +5,8 @@ Data cache manager for storing historical data with TTL-based invalidation.
 import json
 import logging
 import os
+import math
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
@@ -44,6 +46,11 @@ class DataCache:
         self._hits = 0
         self._misses = 0
         self._writes = 0
+        self._mutation_lock = threading.RLock()
+        self._closing = False
+        self._closed = False
+        self._write_failed = False
+        self._writer_thread: Optional[int] = None
 
         logger.info(f"Initialized DataCache at {self.cache_dir} with TTL {ttl_seconds}s")
 
@@ -113,6 +120,7 @@ class DataCache:
             with open(metadata_path, "w") as f:
                 json.dump(metadata, f)
         except Exception as e:
+            self._write_failed = True
             logger.warning(f"Error saving metadata for {symbol}/{timeframe}: {e}")
 
     def _is_cache_valid(self, symbol: str, timeframe: str) -> bool:
@@ -197,7 +205,19 @@ class DataCache:
             self._misses += 1
             return None
 
-    def put(
+    def put(self, symbol: str, timeframe: str, df: pd.DataFrame) -> None:
+        """Cache a frame while accepting no mutations after terminal sealing."""
+        with self._mutation_lock:
+            if self._closing:
+                raise RuntimeError("Data cache is terminally sealed")
+            previous = self._writer_thread
+            self._writer_thread = threading.get_ident()
+            try:
+                self._put(symbol, timeframe, df)
+            finally:
+                self._writer_thread = previous
+
+    def _put(
         self,
         symbol: str,
         timeframe: str,
@@ -249,9 +269,22 @@ class DataCache:
             )
 
         except Exception as e:
+            self._write_failed = True
             logger.error(f"Error caching data for {symbol}/{timeframe}: {e}")
 
     def clear(self, symbol: Optional[str] = None, timeframe: Optional[str] = None) -> None:
+        """Clear selected cache entries only while this cache is live."""
+        with self._mutation_lock:
+            if self._closing:
+                raise RuntimeError("Data cache is terminally sealed")
+            previous = self._writer_thread
+            self._writer_thread = threading.get_ident()
+            try:
+                self._clear(symbol, timeframe)
+            finally:
+                self._writer_thread = previous
+
+    def _clear(self, symbol: Optional[str] = None, timeframe: Optional[str] = None) -> None:
         """
         Clear cache for specific symbol/timeframe or all data.
 
@@ -288,6 +321,34 @@ class DataCache:
                 file.unlink()
 
             logger.info("Cleared all cache")
+
+    def assert_writes_verified(self) -> None:
+        if self._write_failed:
+            raise RuntimeError("Data cache persistence failed; reconciliation is required")
+
+    def close(self, timeout_seconds: float) -> None:
+        if (
+            isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0
+        ):
+            raise ValueError("Data cache close requires a finite positive timeout")
+        self._closing = True
+        if self._writer_thread == threading.get_ident():
+            self._write_failed = True
+            raise RuntimeError("A data cache writer cannot join itself")
+        if not self._mutation_lock.acquire(timeout=timeout_seconds):
+            raise RuntimeError("Data cache writers did not join")
+        try:
+            self.assert_writes_verified()
+            self._closed = True
+        finally:
+            self._mutation_lock.release()
+
+    def assert_closed(self) -> None:
+        if not self._closing or not self._closed:
+            raise RuntimeError("Data cache closure is unverified")
+        with self._mutation_lock:
+            self.assert_writes_verified()
 
     def stats(self) -> dict:
         """

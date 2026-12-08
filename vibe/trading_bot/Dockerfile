@@ -8,6 +8,7 @@ WORKDIR /build
 # Install build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    libsqlite3-dev \
     git \
     && rm -rf /var/lib/apt/lists/*
 
@@ -17,6 +18,10 @@ COPY vibe/trading_bot/requirements.txt .
 # Install dependencies to /build/venv
 RUN python -m venv /build/venv && \
     /build/venv/bin/pip install --no-cache-dir -r requirements.txt
+
+COPY vibe/trading_bot/storage/sqlite_file_authority.c /build/
+RUN cc -std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared \
+    /build/sqlite_file_authority.c -o /build/sqlite_file_authority.so
 
 # Stage 2: Runtime
 FROM python:3.11-slim
@@ -36,6 +41,12 @@ COPY --from=builder /build/venv /app/venv
 
 # Copy application code (entire vibe package for proper imports)
 COPY --chown=trading:trading vibe/ /app/vibe/
+COPY --from=builder /build/sqlite_file_authority.so /app/vibe/trading_bot/storage/sqlite_file_authority.so
+
+ARG SOURCE_REVISION=unverified
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
+RUN python -m vibe.trading_bot.core.release_identity \
+    --output /app/image-release.json --revision "$SOURCE_REVISION"
 
 # Create data and logs directories (will be mounted as volumes)
 RUN mkdir -p /app/data /app/logs && chown trading:trading /app/data /app/logs

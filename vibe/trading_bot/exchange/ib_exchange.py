@@ -123,6 +123,8 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
                         or_source=restored.or_source,
                         or_high=restored.or_high,
                         or_low=restored.or_low,
+                        risk_valuation=restored.risk_valuation,
+                        sizing_evidence=restored.sizing_evidence,
                         permanent_order_id=restored.permanent_order_id,
                         account_id=restored.account_id,
                     )
@@ -151,6 +153,7 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
                         "strategy_name", "strategy_stop_price", "take_profit", "oca_group",
                         "entry_cancel_after_seconds", "entry_expiry_bars",
                         "entry_signal_bar_timestamp", "entry_bar_interval_seconds",
+                        "risk_valuation", "sizing_evidence",
                     ):
                         value = getattr(restored, field)
                         if value is not None:
@@ -285,6 +288,8 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
                 or_source=metadata.get("or_source"),
                 or_high=metadata.get("or_high"),
                 or_low=metadata.get("or_low"),
+                risk_valuation=metadata.get("risk_valuation"),
+                sizing_evidence=metadata.get("sizing_evidence"),
             )
             self._orders[order_id] = order
         elif (
@@ -456,6 +461,8 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
             entry_bar_interval_seconds=(lifecycle_metadata or {}).get(
                 "entry_bar_interval_seconds"
             ),
+            risk_valuation=(lifecycle_metadata or {}).get("risk_valuation"),
+            sizing_evidence=(lifecycle_metadata or {}).get("sizing_evidence"),
         )
         # Validate immediately before the call that reaches placeOrder. There
         # must be no contract qualification after this point.
@@ -518,6 +525,8 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
                 entry_expiry_bars=broker_order.entry_expiry_bars,
                 entry_signal_bar_timestamp=broker_order.entry_signal_bar_timestamp,
                 entry_bar_interval_seconds=broker_order.entry_bar_interval_seconds,
+                risk_valuation=broker_order.risk_valuation,
+                sizing_evidence=broker_order.sizing_evidence,
                 order_role=broker_order.order_role,
             )
             order = self._orders.get(order_id) or order
@@ -558,6 +567,8 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
             entry_expiry_bars=broker_order.entry_expiry_bars,
             entry_signal_bar_timestamp=broker_order.entry_signal_bar_timestamp,
             entry_bar_interval_seconds=broker_order.entry_bar_interval_seconds,
+            risk_valuation=broker_order.risk_valuation,
+            sizing_evidence=broker_order.sizing_evidence,
             order_role=broker_order.order_role,
             execution_id=fill.execution_id,
             execution_ids=[item["execution_id"] for item in fill.executions],
@@ -737,8 +748,14 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
             broker_equity=account.net_liquidation,
             broker_buying_power=account.buying_power,
             available_funds=getattr(account, "available_funds", None),
+            available_funds_currency=getattr(account, "available_funds_currency", None),
+            cash_balances=getattr(account, "cash_balances", None),
+            settled_cash_balances=getattr(account, "settled_cash_balances", None),
             timestamp=account.timestamp,
         )
+
+    async def get_fx_quote(self):
+        return await self.broker.get_fx_quote()
 
     async def fetch_session_minute_bars(self, symbol: str, session_date: Any):
         """The session's regular-hours 1-minute bars as a tz-aware OHLCV frame."""
@@ -926,6 +943,8 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
                 or_source=metadata.get("or_source"),
                 or_high=metadata.get("or_high"),
                 or_low=metadata.get("or_low"),
+                risk_valuation=metadata.get("risk_valuation"),
+                sizing_evidence=(metadata.get("sizing_evidence") or {}).get(leg.side),
             )
 
         brackets = [(broker_order(leg, "entry"), broker_order(leg, "protective_stop")) for leg in legs]
@@ -970,6 +989,8 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
                     or_source=bo.or_source,
                     or_high=bo.or_high,
                     or_low=bo.or_low,
+                    risk_valuation=bo.risk_valuation,
+                    sizing_evidence=bo.sizing_evidence,
                 )
                 self._orders[order_id] = order
                 pair.append(order)

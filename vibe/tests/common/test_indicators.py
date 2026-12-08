@@ -14,6 +14,68 @@ from vibe.common.indicators.orb_levels import ORBCalculator, ORBLevels
 from vibe.common.indicators.mtf_store import MTFDataStore, Bar, TIMEFRAME_MINUTES
 
 
+class MemoryIndicatorStateStore:
+    def __init__(self, directory):
+        self.state_dir = directory
+        self.states = {}
+        self.failed = False
+
+    def require_live(self):
+        if self.failed:
+            raise RuntimeError("Retained memory state store failed")
+
+    def mark_failed(self):
+        self.failed = True
+
+    def load(self, key):
+        return self.states.get(key)
+
+    def save(self, key, state):
+        self.states[key] = state
+
+
+@pytest.mark.parametrize("replacement", ["backend", "directory"])
+def test_selected_indicator_backend_cannot_switch_to_legacy_file_io(tmp_path, replacement):
+    store = MemoryIndicatorStateStore(tmp_path)
+    engine = IncrementalIndicatorEngine(tmp_path, store)
+    state = IndicatorState("ema", {"length": 2}, "QQQ", "5m")
+    engine.state_store = None if replacement == "backend" else store
+    engine.state_dir = tmp_path / "foreign" if replacement == "directory" else tmp_path
+    with pytest.raises(RuntimeError, match="ownership"):
+        engine._save_state("retained", state)
+    engine.state_store, engine.state_dir = store, tmp_path
+    with pytest.raises(RuntimeError, match="failed"):
+        engine._load_state("retained")
+    assert store.states == {} and list(tmp_path.iterdir()) == []
+
+
+def test_selected_indicator_backend_owns_directory_creation(tmp_path, monkeypatch):
+    store = MemoryIndicatorStateStore(tmp_path / "backend-owned")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Legacy directory IO bypassed the selected backend")
+
+    monkeypatch.setattr(Path, "mkdir", forbidden)
+    engine = IncrementalIndicatorEngine(store.state_dir, store)
+    state = IndicatorState("ema", {"length": 2}, "QQQ", "5m")
+    engine._save_state("retained", state)
+    assert engine._load_state("retained") is state
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_indicator_backend_failures_are_not_optional_state_fallbacks(tmp_path):
+    store = MemoryIndicatorStateStore(tmp_path)
+    store.failed = True
+    engine = IncrementalIndicatorEngine(tmp_path, store)
+    frame = pd.DataFrame({"open": [100.], "high": [101.], "low": [99.],
+                          "close": [100.], "volume": [1]})
+    with pytest.raises(RuntimeError, match="failed"):
+        engine.update(frame, 0, [{"name": "ema", "params": {"length": 2}}], "QQQ", "5m")
+    assert engine.states == {} and store.states == {}
+    with pytest.raises(ValueError, match="original state directory"):
+        IncrementalIndicatorEngine(tmp_path / "foreign", store)
+
+
 class TestIncrementalIndicatorEngine:
     """Tests for IncrementalIndicatorEngine."""
 

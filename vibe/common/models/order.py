@@ -91,6 +91,8 @@ class Order(BaseModel):
     )
     or_high: Optional[float] = Field(default=None, description="Opening-range high used")
     or_low: Optional[float] = Field(default=None, description="Opening-range low used")
+    risk_valuation: Optional[dict] = None
+    sizing_evidence: Optional[dict] = None
 
     @field_validator("side")
     @classmethod

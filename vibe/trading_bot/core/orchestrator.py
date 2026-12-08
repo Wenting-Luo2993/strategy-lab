@@ -5,10 +5,11 @@ import logging
 import math
 import time
 import uuid
+from dataclasses import asdict, dataclass
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional, List, Dict, Any
+from typing import TYPE_CHECKING, Optional, List, Dict, Any, Callable
 
 from vibe.trading_bot.config.settings import AppSettings, get_settings
 from vibe.trading_bot.core.market_schedulers import create_scheduler, BaseMarketScheduler
@@ -21,9 +22,10 @@ from vibe.trading_bot.data.aggregator import BarAggregator
 from vibe.trading_bot.data.providers.yahoo import YahooDataProvider
 from vibe.trading_bot.data.providers.finnhub import FinnhubWebSocketClient
 from vibe.trading_bot.data.providers.factory import DataProviderFactory
+from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
 from vibe.trading_bot.data.providers.types import RealtimeDataProvider, WebSocketDataProvider, RESTDataProvider
 from vibe.trading_bot.storage.trade_store import TradeStore
-from vibe.trading_bot.storage.ib_execution_store import execution_order_identity
+from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore, execution_order_identity
 from vibe.trading_bot.storage.metrics_store import MetricType, MetricsStore
 from vibe.trading_bot.storage.dashboard_store import (
     AccountRecord,
@@ -33,6 +35,7 @@ from vibe.trading_bot.storage.dashboard_store import (
     PositionSnapshot,
     PriceBar,
     PriceBarStore,
+    PublicationAcknowledgement,
     PublishOutboxEvent,
     PublishOutboxStore,
     StrategyAnnotation,
@@ -41,7 +44,7 @@ from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublishe
 import pandas as pd
 from vibe.trading_bot.exchange.mock_exchange import MockExchange
 from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
-from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+from vibe.trading_bot.brokers.interactive_brokers import BrokerClosureEvidence, InteractiveBrokersAPI
 from vibe.trading_bot.execution.order_manager import OrderManager, OrderRetryPolicy
 from vibe.trading_bot.execution.trade_executor import (
     EntryOrderIntent,
@@ -52,6 +55,7 @@ from vibe.trading_bot.execution.portfolio_risk import (
     DAILY_LOSS_LIMIT,
     NET_LIQUIDATION_UNAVAILABLE,
     PortfolioRiskManager,
+    SessionEquitySnapshot,
 )
 from vibe.common.risk.portfolio_sizing import net_liquidation
 from vibe.common.models import OrderStatus, Trade
@@ -59,6 +63,8 @@ from vibe.common.risk import PositionSizer
 from vibe.common.strategies import ORBStrategy
 from vibe.common.strategies.orb import ORBStrategyConfig, take_profit_settings
 from vibe.common.indicators.engine import IncrementalIndicatorEngine
+from vibe.trading_bot.core.owned_indicator_state import IndicatorRecoveryBinding, OwnedIndicatorStateStore
+from vibe.trading_bot.core.owned_logging import OwnedLoggingSource
 from vibe.trading_bot.notifications.discord import DiscordNotifier
 from vibe.trading_bot.notifications.payloads import (
     OrderNotificationPayload,
@@ -66,6 +72,112 @@ from vibe.trading_bot.notifications.payloads import (
     TradeClosedPayload,
     SystemStatusPayload,
 )
+
+if TYPE_CHECKING:
+    from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+    from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+
+
+@dataclass(frozen=True, repr=False)
+class _ProviderStopOwner:
+    provider: Optional[RealtimeDataProvider]
+    broker: Optional[InteractiveBrokersAPI]
+    owns_broker_lifecycle: Optional[bool]
+
+
+@dataclass(frozen=True, repr=False)
+class _AggregatorStopOwner:
+    aggregator: BarAggregator
+    mutation_lock: object
+    callback: Optional[object]
+
+
+@dataclass(frozen=True, repr=False)
+class _DataStopOwner:
+    manager: Optional[DataManager]
+    provider: Optional[object]
+    cache: Optional[object]
+    manager_aggregator: Optional[BarAggregator]
+    aggregators: tuple[tuple[str, BarAggregator], ...]
+    manager_work: Optional[object]
+    manager_callbacks: tuple[Optional[object], ...]
+    provider_work: Optional[object]
+    cache_lock: Optional[object]
+    cache_path: Optional[object]
+    aggregator_work: tuple[_AggregatorStopOwner, ...]
+
+
+@dataclass(frozen=True, repr=False)
+class _StoreStopOwner:
+    name: str
+    store: Optional[object]
+    connections: Optional[object]
+    path: Optional[object]
+    binding: Optional[object]
+
+
+@dataclass(frozen=True, repr=False)
+class _IndicatorStopOwner:
+    engine: Optional[IncrementalIndicatorEngine]
+    states: Optional[object]
+    directory: Optional[Path]
+    store: Optional[object]
+    work: Optional[object]
+    thread: Optional[object]
+    authority: Optional[object]
+    disposer: Optional[object]
+    recovery: Optional[object]
+    verified_keys: Optional[object]
+    file_records: Optional[object]
+
+
+@dataclass(frozen=True, repr=False)
+class _LoggingStopOwner:
+    source: Optional[OwnedLoggingSource]
+    handler: Optional[object]
+    routes: Optional[object]
+    work: Optional[object]
+    lock: Optional[object]
+    context: Optional[object]
+    count_lock: Optional[object]
+    configuration: Optional[object]
+    directory: Optional[object]
+    directory_disposer: Optional[object]
+    recovery: Optional[object]
+
+
+@dataclass(frozen=True, repr=False)
+class _ApplicationStopOwner:
+    runtime: Optional["AzureSessionRuntime"]
+    broker: Optional[InteractiveBrokersAPI]
+    exchange: object
+    guard: Optional[object]
+    adopted_broker: Optional[object]
+    account_id: Optional[str]
+    client_id: int
+    providers: tuple[_ProviderStopOwner, ...]
+    data: _DataStopOwner
+    publisher: Optional[object]
+    publisher_outbox: Optional[object]
+    stores: tuple[_StoreStopOwner, ...]
+    risk: Optional[PortfolioRiskManager]
+    risk_snapshot: Optional[SessionEquitySnapshot]
+    risk_snapshot_sha: Optional[str]
+    risk_state_path: Optional[Path]
+    risk_work: Optional[object]
+    risk_thread: Optional[object]
+    risk_context: Optional[object]
+    risk_lock: Optional[object]
+    risk_mode: Optional[bool]
+    risk_file_binding: Optional[object]
+    indicators: _IndicatorStopOwner
+    logging: _LoggingStopOwner
+    executor: Optional[TradeExecutor]
+    order_manager: Optional[OrderManager]
+    strategy: Optional[ORBStrategy]
+    cooldown: Optional["CooldownPhaseManager"]
+    report_work: Optional[object]
+    fence: _StoreStopOwner
 
 
 def _iso_datetime(value: datetime | str) -> str:
@@ -125,6 +237,8 @@ class TradingOrchestrator:
         market_scheduler: Optional[BaseMarketScheduler] = None,
         testing_mode: bool = False,
         bar_interval: str = "5m",
+        azure_runtime=None,
+        logging_source: Optional[OwnedLoggingSource] = None,
     ):
         """Initialize trading orchestrator.
 
@@ -137,6 +251,17 @@ class TradingOrchestrator:
                          Use "1m" for integration testing to see bars complete faster.
         """
         self.config = config or get_settings()
+        self.azure_runtime = azure_runtime
+        self.logging_source = logging_source
+        if azure_runtime is not None:
+            from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
+            if not isinstance(azure_runtime, AzureSessionRuntime):
+                raise ValueError("An actual verified Azure bootstrap runtime is required")
+            if testing_mode or market_scheduler is not None or ruleset is not None or bar_interval != "5m":
+                raise ValueError("Azure runtime cannot use injected trading/scheduler overrides")
+            azure_runtime.assert_pre_store_current(self.config)
+            set_readiness_blocker("azure_admission", "Azure daily entry admission is pending")
         self.logger = logging.getLogger(__name__)
         self._testing_mode = testing_mode
         self._bar_interval = bar_interval
@@ -160,10 +285,15 @@ class TradingOrchestrator:
         else:
             self.market_scheduler: BaseMarketScheduler = market_scheduler
         self.health_monitor = HealthMonitor()
-        self.trade_store = TradeStore(db_path=self.config.database_path)
+        self.trade_store = TradeStore(
+            db_path=self.config.database_path, file_binding=self._store_binding(self.config.database_path),
+        )
         self.operational_metrics_store: Optional[MetricsStore] = None
         if self.config.operational_metrics.enabled:
-            self.operational_metrics_store = MetricsStore(db_path=self.config.operational_metrics.local_database_path)
+            self.operational_metrics_store = MetricsStore(
+                db_path=self.config.operational_metrics.local_database_path,
+                file_binding=self._store_binding(self.config.operational_metrics.local_database_path),
+            )
         self.dashboard_price_store: Optional[PriceBarStore] = None
         self.dashboard_store: Optional[DashboardStore] = None
         self.dashboard_outbox_store: Optional[PublishOutboxStore] = None
@@ -176,12 +306,22 @@ class TradingOrchestrator:
         self._dashboard_order_sent_at: Dict[str, datetime] = {}
         self._dashboard_exit_order_progress: Dict[str, tuple[float, float]] = {}
         self._pending_exit_reasons: Dict[str, str] = {}
+        self._execution_projection_failures: set[str] = set()
         self._position_publication_process_id = uuid.uuid4().hex
         self._positions_published_this_process: set[str] = set()
         if self.config.dashboard.enabled:
-            self.dashboard_price_store = PriceBarStore(db_path=self.config.dashboard.local_price_db_path)
-            self.dashboard_store = DashboardStore(db_path=self.config.dashboard.local_dashboard_db_path)
-            self.dashboard_outbox_store = PublishOutboxStore(db_path=self.config.dashboard.local_outbox_db_path)
+            self.dashboard_price_store = PriceBarStore(
+                db_path=self.config.dashboard.local_price_db_path,
+                file_binding=self._store_binding(self.config.dashboard.local_price_db_path),
+            )
+            self.dashboard_store = DashboardStore(
+                db_path=self.config.dashboard.local_dashboard_db_path,
+                file_binding=self._store_binding(self.config.dashboard.local_dashboard_db_path),
+            )
+            self.dashboard_outbox_store = PublishOutboxStore(
+                db_path=self.config.dashboard.local_outbox_db_path,
+                file_binding=self._store_binding(self.config.dashboard.local_outbox_db_path),
+            )
 
         # Retry/backoff state
         self._consecutive_failures = 0
@@ -215,9 +355,24 @@ class TradingOrchestrator:
         # Trading loop control
         self._running = False
         self._shutdown_event = asyncio.Event()
+        self._stop_requested = asyncio.Event()
 
         # Main loop task
         self._main_task: Optional[asyncio.Task] = None
+        self._run_body_finished = asyncio.Event()
+        self._run_body_finished.set()
+        self._shutdown_task: Optional[asyncio.Task] = None
+        self._shutdown_deadline: Optional[float] = None
+        self._shutdown_owner: Optional[_ApplicationStopOwner] = None
+        self._shutdown_capture_failed = False
+        self._azure_broker_closure: Optional[BrokerClosureEvidence] = None
+        self._registered_stores_closed = False
+        self._retained_source_inventory: Optional[Dict[str, Any]] = None
+        self._risk_source_inventory: Optional[Dict[str, Any]] = None
+        self._indicator_source_inventory: Optional[Dict[str, Any]] = None
+        self._logging_source_inventory: Optional[Dict[str, Any]] = None
+        self._final_publication_report: Optional[Dict[str, Any]] = None
+        self._application_stop_evidence: Optional[Dict[str, Any]] = None
 
         # Health API server task
         self._health_server_task: Optional[asyncio.Task] = None
@@ -272,6 +427,9 @@ class TradingOrchestrator:
             f"Timeframe: {self.ruleset.instruments.timeframe}"
         )
 
+    def _store_binding(self, path: str):
+        return self.azure_runtime.bind_store(path) if self.azure_runtime is not None else None
+
     def _create_execution_engine(self):
         """Create the configured execution engine and shared IB broker if needed."""
         broker_config = getattr(self.config, "broker", None)
@@ -292,8 +450,12 @@ class TradingOrchestrator:
                 connect_max_retries=broker_config.ib_connect_max_retries,
                 connect_retry_delay_seconds=broker_config.ib_connect_retry_delay_seconds,
                 execution_db_path=broker_config.ib_execution_db_path,
+                entry_guard=self.azure_runtime.entry_guard if self.azure_runtime is not None else None,
+                execution_file_binding=self._store_binding(broker_config.ib_execution_db_path),
             )
             self._shared_ib_broker.ib.errorEvent += self._on_ib_connectivity_error
+            if hasattr(self._shared_ib_broker.ib, "disconnectedEvent"):
+                self._shared_ib_broker.ib.disconnectedEvent += self._on_ib_disconnect
             return InteractiveBrokersExecutionEngine(self._shared_ib_broker)
         return MockExchange()
 
@@ -308,8 +470,19 @@ class TradingOrchestrator:
             reason = "Awaiting fresh account verification"
         else:
             return
+        self._warmup_ready = False
+        if getattr(self, "azure_runtime", None) is not None:
+            self.azure_runtime.invalidate_admission(reason)
         self._dependency_failures["ib_upstream"] = reason
         set_readiness_blocker("ib_upstream", reason)
+
+    def _on_ib_disconnect(self) -> None:
+        self._warmup_ready = False
+        reason = "IB execution connection lost"
+        self._dependency_failures["ib_upstream"] = reason
+        set_readiness_blocker("ib_upstream", reason)
+        if getattr(self, "azure_runtime", None) is not None:
+            self.azure_runtime.invalidate_admission(reason)
 
     async def _report_dependency_failure(
         self, component: str, reason: Optional[str],
@@ -409,15 +582,35 @@ class TradingOrchestrator:
             for store in (self.dashboard_store, self.dashboard_price_store, self.trade_store)
             if store is not None
         ]
+        if self.azure_runtime is not None:
+            source_stores = [self.dashboard_store, self.dashboard_price_store, self.trade_store]
+            unidentified = self.trade_store.unidentified_publication_rows() if self.trade_store is not None else 0
+            if unidentified:
+                self.logger.warning(
+                    "%s durable legacy trade rows lack retained trade/account identity; "
+                    "preserved locally and unverified for publication",
+                    unidentified,
+                )
+            if self.config.operational_metrics.enabled:
+                source_stores.append(self.operational_metrics_store)
+                if self.operational_metrics_store is not None:
+                    unidentified = self.operational_metrics_store.unidentified_publication_rows()
+                    if unidentified:
+                        self.logger.warning(
+                            "%s durable legacy metric rows have no retained remote identity; "
+                            "preserved locally and unverified for publication",
+                            unidentified,
+                        )
         if source_stores:
             from vibe.trading_bot.utils.datetime_utils import get_market_date
 
             reconciled = self.remote_data_publisher.reconcile_sources(
                 source_stores,
                 get_market_date(self.market_scheduler),
+                strict=self.azure_runtime is not None,
             )
             if reconciled:
-                self.logger.info("Reconciled %s durable execution publish events", reconciled)
+                self.logger.info("Reconciled %s durable dashboard publish events", reconciled)
         await self.remote_data_publisher.start()
         self.logger.info("Dashboard RemoteDataPublisher started")
 
@@ -430,8 +623,11 @@ class TradingOrchestrator:
         aggregate_id: str,
         payload: Dict[str, Any],
         original_event_timestamp: datetime | str,
+        strict: bool = False,
     ) -> bool:
         if self.dashboard_outbox_store is None:
+            if strict and self._dashboard_enabled():
+                raise RuntimeError("Required dashboard publication outbox is unavailable")
             return False
         try:
             enqueued = self.dashboard_outbox_store.enqueue_event(PublishOutboxEvent(
@@ -447,6 +643,8 @@ class TradingOrchestrator:
             return enqueued or self.dashboard_outbox_store.is_published(event_id)
         except Exception as exc:
             self.logger.warning("Dashboard outbox enqueue failed for %s: %s", event_id, exc)
+            if strict:
+                raise
             return False
 
     def _trade_payload_from_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
@@ -899,8 +1097,11 @@ class TradingOrchestrator:
         self,
         *,
         event: OrderEvent,
+        strict: bool = False,
     ) -> None:
         if self.operational_metrics_store is None:
+            if strict and self.config.operational_metrics.enabled:
+                raise RuntimeError("Required execution metrics store is unavailable")
             return
         try:
             if event.execution_id is None:
@@ -981,11 +1182,14 @@ class TradingOrchestrator:
                         "timestamp": _iso_datetime(event.filled_at or event.occurred_at),
                     },
                     original_event_timestamp=event.filled_at or event.occurred_at,
+                    strict=strict,
                 )
         except Exception as exc:
             self.logger.warning("Dashboard fill metric persistence failed for %s: %s", event.execution_id, exc)
+            if strict:
+                raise
 
-    def record_parity_report(self, report: Any) -> None:
+    def record_parity_report(self, report: Any, *, require_context: Optional[Callable[[], None]] = None) -> None:
         """Persist the daily parity report and publish its summary as metrics.
 
         The full report is written as JSON next to the local databases; the
@@ -993,17 +1197,28 @@ class TradingOrchestrator:
         and dashboard outbox (synced to Supabase), so no new remote table is
         needed. Each metric is idempotent per session date.
         """
+        from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
+        if require_context is not None:
+            require_context()
+        strict = isinstance(self.azure_runtime, AzureSessionRuntime)
         session = report.session_date.isoformat()
         try:
             directory = Path(self.config.database_path).parent / "parity_reports"
             directory.mkdir(parents=True, exist_ok=True)
             import json
 
+            if require_context is not None:
+                require_context()
             (directory / f"{session}.json").write_text(
                 json.dumps(report.to_dict(), indent=2, default=str), encoding="utf-8"
             )
+            if require_context is not None:
+                require_context()
         except Exception as exc:
             self.logger.error("Failed to write parity report file: %s", exc, exc_info=True)
+            if strict:
+                raise
 
         timestamp = datetime.now(timezone.utc).isoformat()
         samples: List[tuple[str, float, Dict[str, Any]]] = [
@@ -1033,6 +1248,8 @@ class TradingOrchestrator:
             dimensions = {"report": "daily_parity", "session_date": session, **extra}
             aggregate_id = f"parity:{session}:{metric_name}:{extra.get('symbol', 'all')}"
             try:
+                if require_context is not None:
+                    require_context()
                 if self.operational_metrics_store is not None:
                     self.operational_metrics_store.record_metric(
                         metric_type=MetricType.TRADE.value,
@@ -1042,6 +1259,8 @@ class TradingOrchestrator:
                         timestamp=timestamp,
                         idempotency_key=aggregate_id,
                     )
+                if require_context is not None:
+                    require_context()
                 self._enqueue_dashboard_event(
                     event_id=f"metric:{aggregate_id}",
                     event_type="upsert",
@@ -1055,15 +1274,45 @@ class TradingOrchestrator:
                         "timestamp": timestamp,
                     },
                     original_event_timestamp=timestamp,
+                    strict=strict,
                 )
+                if require_context is not None:
+                    require_context()
             except Exception as exc:
                 self.logger.warning("Parity metric %s not recorded: %s", metric_name, exc)
+                if strict:
+                    raise
 
-    def _ingest_durable_ib_execution(self, execution: Dict[str, Any]) -> None:
+    def _durable_execution_is_in_scope(
+        self, execution: Dict[str, Any], *, strict: bool = False,
+        legacy_account: Optional[str] = None,
+    ) -> bool:
+        configured_account = str(self.config.broker.ib_account_id or legacy_account or "").strip()
+        execution_account = str(execution.get("account_id") or "").strip()
+        if strict and not configured_account:
+            raise RuntimeError("Strict execution recovery requires an explicit broker account identity")
+        if configured_account and not execution_account and strict:
+            raise RuntimeError("Durable execution is missing the required broker account identity")
+        if configured_account and execution_account and execution_account != configured_account:
+            self.logger.warning(
+                "Skipping known foreign-account execution projection %s",
+                execution.get("execution_id"),
+            )
+            return False
+        return True
+
+    def _ingest_durable_ib_execution(
+        self, execution: Dict[str, Any], *, strict: bool = False,
+    ) -> None:
         """Project one durable IB execution or commission correction idempotently."""
         if self.dashboard_store is None and self.operational_metrics_store is None:
+            if strict:
+                raise RuntimeError("Required durable execution projection stores are unavailable")
             return
+        execution_id = str(execution.get("execution_id") or "unknown_execution")
         try:
+            if not self._durable_execution_is_in_scope(execution, strict=strict):
+                return
             if execution.get("account_id"):
                 self._resolved_dashboard_account_id = str(execution["account_id"])
             metadata = execution.get("order_metadata") or {}
@@ -1094,6 +1343,7 @@ class TradingOrchestrator:
                 event_id=event_id,
                 execution_id=str(execution["execution_id"]),
                 account_id=(
+                    self._dashboard_account_id() if self._dashboard_enabled() else
                     execution.get("account_id")
                     or getattr(self.config.broker, "ib_account_id", None)
                     or "unknown"
@@ -1136,24 +1386,30 @@ class TradingOrchestrator:
                 raw_status="Filled",
             )
             if self._dashboard_enabled():
-                self._persist_and_publish_order_event(event)
-            self._record_dashboard_fill_metrics(event=event)
+                self._persist_and_publish_order_event(event, strict=True)
+            self._record_dashboard_fill_metrics(event=event, strict=True)
+            self._execution_projection_failures.discard(execution_id)
         except Exception as exc:
+            self._execution_projection_failures.add(execution_id)
             self.logger.exception(
                 "Durable IB execution projection failed for %s: %s",
                 execution.get("execution_id"),
                 exc,
             )
+            if strict:
+                raise
 
-    def _recover_durable_execution_projections(self) -> None:
+    def _recover_durable_execution_projections(self, *, strict: bool = False) -> None:
         """Repair execution projections and metrics across crash boundaries."""
         list_executions = getattr(self.exchange, "list_durable_executions", None)
+        if strict and list_executions is None:
+            raise RuntimeError("Required durable broker execution journal is unavailable")
         if list_executions is not None:
             for execution in list_executions():
-                self._ingest_durable_ib_execution(execution)
+                self._ingest_durable_ib_execution(execution, strict=strict)
         if self.dashboard_store is not None:
             for event in self.dashboard_store.iter_execution_order_events():
-                self._record_dashboard_fill_metrics(event=event)
+                self._record_dashboard_fill_metrics(event=event, strict=strict)
 
     async def _recover_durable_lifecycle_projections(self) -> None:
         """Replay durable executions into trades and live strategy state."""
@@ -1187,23 +1443,13 @@ class TradingOrchestrator:
             execution_id = str(execution["execution_id"])
             order_id = execution_order_identity(execution)
             execution_account_id = str(execution.get("account_id") or "").strip()
-            if (
-                configured_account_id
-                and execution_account_id
-                and execution_account_id != configured_account_id
-            ):
-                self.logger.warning(
-                    "Ignoring durable execution %s for foreign account %s "
-                    "(configured account=%s)",
-                    execution_id,
-                    execution_account_id,
-                    configured_account_id,
-                )
+            if not self._durable_execution_is_in_scope(execution, legacy_account=configured_account_id):
                 continue
-            account_id = str(
+            broker_account_id = str(
                 execution_account_id
                 or configured_account_id
             )
+            account_id = self._dashboard_account_id() if self._dashboard_enabled() else broker_account_id
             symbol = str(execution["symbol"])
             side = str(execution["side"])
             quantity = abs(float(execution["quantity"]))
@@ -1214,7 +1460,7 @@ class TradingOrchestrator:
                     f"Durable execution {execution_id} is missing filled_at"
                 )
             metadata = execution.get("order_metadata") or {}
-            key = (account_id, symbol)
+            key = (broker_account_id, symbol)
             state = positions.setdefault(
                 key,
                 {
@@ -1247,6 +1493,8 @@ class TradingOrchestrator:
                     strategy=metadata.get("strategy_name")
                     or self.strategy.config.name,
                 )
+                if row.get("account_id") != account_id:
+                    raise RuntimeError("Existing trade projection has conflicting reporting identity")
                 previous_quantity = abs(previous_signed)
                 total_quantity = previous_quantity + quantity
                 state["avg_price"] = (
@@ -1368,7 +1616,7 @@ class TradingOrchestrator:
             if bar_start is None:
                 return
             provider = self.active_provider.provider_name if self.active_provider else "unknown"
-            ingestion_time = datetime.utcnow()
+            ingestion_time = datetime.now(timezone.utc)
             price_bar = PriceBar(
                 symbol=symbol,
                 timeframe=self._bar_interval,
@@ -1404,9 +1652,12 @@ class TradingOrchestrator:
                     "is_complete": True,
                 },
                 original_event_timestamp=bar_start,
+                strict=self.azure_runtime is not None,
             )
         except Exception as exc:
             self.logger.warning("Dashboard price bar persistence failed for %s: %s", symbol, exc)
+            if self.azure_runtime is not None:
+                raise
 
     async def _persist_dashboard_account_and_positions(
         self,
@@ -1859,7 +2110,10 @@ class TradingOrchestrator:
             removed += self.dashboard_store.complete_equity_retention_job(job["job_id"])
         return removed
 
-    def _persist_and_publish_order_event(self, event: OrderEvent) -> None:
+    def _persist_and_publish_order_event(self, event: OrderEvent, *, strict: bool = False) -> None:
+        existing = self.dashboard_store.get_row("order_events", "event_id", event.event_id)
+        if existing is not None and existing.get("account_id") != event.account_id:
+            raise RuntimeError("Existing order event has conflicting reporting identity")
         self.dashboard_store.upsert_order_event(event)
         payload = {
             key: _iso_datetime(value) if isinstance(value, datetime) else value
@@ -1872,6 +2126,7 @@ class TradingOrchestrator:
             aggregate_id=event.event_id,
             payload=payload,
             original_event_timestamp=event.occurred_at,
+            strict=strict,
         )
 
     async def initialize(self) -> bool:
@@ -1914,6 +2169,8 @@ class TradingOrchestrator:
             # 2. Initialize exchange
             try:
                 await self.exchange.initialize()
+                if self.azure_runtime is not None:
+                    await self.azure_runtime.verify_initialization_broker(self._shared_ib_broker)
                 self._recover_durable_execution_projections()
                 self.logger.info("Exchange initialized")
             except Exception as e:
@@ -1955,14 +2212,21 @@ class TradingOrchestrator:
 
                 # Create trade executor
                 if self.ruleset is not None and self.ruleset.portfolio is not None:
+                    risk_state_path = Path(self.config.database_path).parent / "session_risk_state.json"
+                    risk_file_binding = None
+                    if self.azure_runtime is not None:
+                        risk_file_binding = await self.azure_runtime._off_loop(
+                            self.azure_runtime.bind_risk_state, risk_state_path,
+                        )
                     self.portfolio_risk_manager = PortfolioRiskManager(
                         config=self.ruleset.portfolio,
                         position_sizer=position_sizer,
-                        state_path=(
-                            Path(self.config.database_path).parent
-                            / "session_risk_state.json"
-                        ),
+                        state_path=risk_state_path,
                         market_timezone=str(self.market_scheduler.timezone),
+                        account_base_currency=self.config.broker.ib_account_base_currency,
+                        expected_account_id=self.config.broker.ib_account_id,
+                        require_durable_state=self.azure_runtime is not None,
+                        file_binding=risk_file_binding,
                     )
                     self.logger.info(
                         "Account-level risk enabled: %s",
@@ -1983,7 +2247,19 @@ class TradingOrchestrator:
             # 4. Initialize indicator engine
             try:
                 indicator_state_dir = Path(self.config.database_path).parent / "indicator_state"
-                self.indicator_engine = IncrementalIndicatorEngine(state_dir=indicator_state_dir)
+                indicator_store = None
+                if self.azure_runtime is not None:
+                    indicator_recovery = await self.azure_runtime._off_loop(
+                        self.azure_runtime.bind_indicator_state, indicator_state_dir,
+                    )
+                    if type(indicator_recovery) is not IndicatorRecoveryBinding:
+                        raise RuntimeError("Azure indicator initialization requires original recovery binding")
+                    indicator_store = OwnedIndicatorStateStore(
+                        indicator_state_dir, expected_uid=1000, recovery=indicator_recovery,
+                    )
+                self.indicator_engine = IncrementalIndicatorEngine(
+                    state_dir=indicator_state_dir, state_store=indicator_store,
+                )
                 self.logger.info("Indicator engine initialized")
             except Exception as e:
                 self.logger.error(f"Failed to initialize indicator engine: {e}")
@@ -2050,7 +2326,10 @@ class TradingOrchestrator:
                 self.strategy = ORBStrategy(config=strategy_config)
                 await self._recover_durable_lifecycle_projections()
                 list_open_orders = getattr(self.exchange, "list_open_orders", None)
-                if list_open_orders is not None and self.trade_executor is not None:
+                if (
+                    self.azure_runtime is None
+                    and list_open_orders is not None and self.trade_executor is not None
+                ):
                     open_orders = list_open_orders()
                     await self._adopt_restored_protective_stops(open_orders)
                     restored_count = self.trade_executor.order_manager.restore_open_orders(
@@ -2960,6 +3239,8 @@ class TradingOrchestrator:
 
         except Exception as e:
             self.logger.error(f"Error handling completed bar for {symbol}: {e}", exc_info=True)
+            if self.azure_runtime is not None:
+                raise
 
     async def _flush_elapsed_bars(self) -> None:
         """
@@ -3057,7 +3338,7 @@ class TradingOrchestrator:
                             self.logger.warning(f"No bar data received for {symbol}")
 
                     # Wait before next poll
-                    await asyncio.sleep(poll_interval)
+                    await self._sleep_until_shutdown(poll_interval, wake_for_stop=False)
 
                 except Exception as e:
                     self.logger.error(f"Error during REST polling: {e}", exc_info=True)
@@ -3067,16 +3348,20 @@ class TradingOrchestrator:
                         )
 
                     # Try fallback to secondary provider
+                    if self._shutdown_event.is_set():
+                        break
                     if self.secondary_provider and self.active_provider != self.secondary_provider:
                         await self._switch_to_secondary_provider()
 
                     # Wait before retry
-                    await asyncio.sleep(30)
+                    await self._sleep_until_shutdown(30, wake_for_stop=False)
 
         except asyncio.CancelledError:
             self.logger.info("REST polling task cancelled")
+            raise
         except Exception as e:
             self.logger.error(f"Fatal error in REST polling: {e}", exc_info=True)
+            raise
 
     async def _switch_to_secondary_provider(self):
         """Switch from primary to secondary provider on failure."""
@@ -3134,18 +3419,52 @@ class TradingOrchestrator:
             await self._switch_to_secondary_provider()
 
     async def run(self) -> None:
+        """Own the main body and join retained cleanup, without self-joining."""
+        if self._main_task is not None:
+            raise RuntimeError("The trading main body cannot be started more than once")
+        self._main_task = asyncio.current_task()
+        self._run_body_finished.clear()
+        try:
+            if not self._shutdown_event.is_set():
+                await self._run_trading_loop()
+        finally:
+            self._run_body_finished.set()
+            await self.shutdown()
+
+    async def _sleep_until_shutdown(self, seconds: float, *, wake_for_stop: bool = True) -> None:
+        events = (self._shutdown_event, self._stop_requested) if wake_for_stop else (self._shutdown_event,)
+        if any(event.is_set() for event in events):
+            return
+        waiters = [asyncio.create_task(event.wait()) for event in events]
+        try:
+            await asyncio.wait(waiters, timeout=max(0, seconds), return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for waiter in waiters:
+                if not waiter.done():
+                    waiter.cancel()
+            await asyncio.gather(*waiters, return_exceptions=True)
+
+    async def _run_trading_loop(self) -> None:
         """Run main trading loop.
 
         Continuously checks market hours, fetches data, generates signals,
         and executes trades until shutdown is triggered.
         """
-        await self.initialize()
+        initialized = await self.initialize()
+        if self.azure_runtime is not None and not initialized:
+            set_readiness_blocker("azure_admission", "Azure component initialization failed")
+            raise RuntimeError("Azure initialization failed; no trading loop is authorized")
+        if self._shutdown_event.is_set():
+            return
 
         # Start health API server for Docker healthcheck
         self._health_server_task = await start_health_server_task(
             host="0.0.0.0",
-            port=self.config.health_check_port
+            port=self.config.health_check_port,
+            shutdown_event=self._shutdown_event,
         )
+        if self._shutdown_event.is_set():
+            return
         self.logger.info(f"Health API server started on port {self.config.health_check_port}")
 
         # Mark bot as alive for healthcheck
@@ -3156,7 +3475,27 @@ class TradingOrchestrator:
 
         try:
             while not self._shutdown_event.is_set():
+                management_stop_active = False
                 try:
+                    if (
+                        self.azure_runtime is not None and not self._stop_requested.is_set()
+                        and self.azure_runtime.session_finished(datetime.now(timezone.utc))
+                    ):
+                        self.logger.warning(
+                            "Azure daily process window ended; fencing entries before broker reconciliation"
+                        )
+                        self.request_shutdown()
+                        if self._shutdown_event.is_set():
+                            break
+                    if self._stop_requested.is_set() and not self._shutdown_event.is_set():
+                        management_stop_active = True
+                        if await self._prepare_azure_management_stop():
+                            self._shutdown_event.set()
+                            break
+                        await self._trading_cycle(management_only=True)
+                        self.health_monitor.check_heartbeat()
+                        await self._sleep_until_shutdown(self._base_cycle_interval, wake_for_stop=False)
+                        continue
                     # Check if we should send end-of-day summary
                     await self._check_and_send_daily_summary()
 
@@ -3184,18 +3523,12 @@ class TradingOrchestrator:
                                 )
                                 self._market_closed_logged = True
 
-                            try:
-                                sleep_seconds = (target_time - get_market_now(
-                                    self.market_scheduler
-                                )).total_seconds()
-                                # Use shorter sleep in testing mode
-                                max_sleep = 1 if self._testing_mode else 300
-                                await asyncio.wait_for(
-                                    self._shutdown_event.wait(),
-                                    timeout=min(sleep_seconds, max_sleep)
-                                )
-                            except asyncio.TimeoutError:
-                                pass
+                            sleep_seconds = (target_time - get_market_now(
+                                self.market_scheduler
+                            )).total_seconds()
+                            # Use shorter sleep in testing mode
+                            max_sleep = 1 if self._testing_mode else 300
+                            await self._sleep_until_shutdown(min(sleep_seconds, max_sleep))
                             continue
 
                         # Run cooldown phase (process final data, disconnect provider)
@@ -3216,15 +3549,9 @@ class TradingOrchestrator:
                                     f"Checking for shutdown every 5 minutes."
                                 )
 
-                            try:
-                                # Check for shutdown every 5 minutes (or 1s in testing mode)
-                                max_sleep = 1 if self._testing_mode else 300
-                                await asyncio.wait_for(
-                                    self._shutdown_event.wait(),
-                                    timeout=min(sleep_seconds, max_sleep)
-                                )
-                            except asyncio.TimeoutError:
-                                pass
+                            # Check for shutdown every 5 minutes (or 1s in testing mode)
+                            max_sleep = 1 if self._testing_mode else 300
+                            await self._sleep_until_shutdown(min(sleep_seconds, max_sleep))
 
                         continue
 
@@ -3251,7 +3578,7 @@ class TradingOrchestrator:
                                 )
                                 # Use shorter sleep in testing mode
                                 max_sleep = 1 if self._testing_mode else sleep_until_open
-                                await asyncio.sleep(max_sleep)
+                                await self._sleep_until_shutdown(max_sleep)
 
                         continue
 
@@ -3276,7 +3603,7 @@ class TradingOrchestrator:
                                 self.logger.error(
                                     "Warm-up failed; trading cycle is blocked until dependencies recover"
                                 )
-                                await asyncio.sleep(1 if self._testing_mode else 60)
+                                await self._sleep_until_shutdown(1 if self._testing_mode else 60)
                                 continue
 
                         # Run trading cycle
@@ -3300,7 +3627,7 @@ class TradingOrchestrator:
                             f"sleeping for {sleep_interval}s before retry"
                         )
 
-                    await asyncio.sleep(sleep_interval)
+                    await self._sleep_until_shutdown(sleep_interval)
 
                 except asyncio.CancelledError:
                     self.logger.info("Trading loop cancelled")
@@ -3312,10 +3639,12 @@ class TradingOrchestrator:
                     # Use exponential backoff on errors too
                     backoff = min(5 * (2 ** min(self._consecutive_failures, 5)), 300)
                     self.logger.info(f"Backing off for {backoff}s after error")
-                    await asyncio.sleep(backoff)
+                    await self._sleep_until_shutdown(
+                        backoff, wake_for_stop=not management_stop_active,
+                    )
 
         finally:
-            await self.shutdown()
+            self._running = False
 
     def _has_active_positions(self) -> bool:
         """Check if we have any active positions.
@@ -3574,7 +3903,7 @@ class TradingOrchestrator:
                 exc_info=True,
             )
 
-    async def _trading_cycle(self) -> bool:
+    async def _trading_cycle(self, *, management_only: bool = False) -> bool:
         """Execute one trading cycle: fetch data, generate signals, execute trades.
 
         Returns:
@@ -3594,7 +3923,7 @@ class TradingOrchestrator:
             # (Yahoo is 15-min delayed and would interfere with real-time data)
             market_open = self.market_scheduler.is_market_open()
             await self._enforce_account_risk_limits()
-            if self._resting_entries_due():
+            if not management_only and not self._stop_requested.is_set() and self._resting_entries_due():
                 await self._place_due_resting_entries()
             realtime_provider_active = bool(
                 self.active_provider
@@ -3735,6 +4064,9 @@ class TradingOrchestrator:
                             symbol,
                             current_bar_timestamp,
                         )
+
+                    if management_only or self._stop_requested.is_set():
+                        continue
 
                     if getattr(self.strategy, "needs_daily_atr", False):
                         await self._ensure_daily_atr(symbol, current_bar.get("timestamp"))
@@ -4020,6 +4352,14 @@ class TradingOrchestrator:
         # entries rather than sizing today off a stale snapshot.
         risk_manager.begin_session(now.date())
 
+        from vibe.common.risk.valuation import OBSERVED_USD_ADMISSION_UNCOMMISSIONED
+        if risk_manager.account_base_currency == "CAD" or (
+            risk_manager.snapshot is not None
+            and risk_manager.snapshot.native_equity_currency == "CAD"
+        ):
+            self.logger.error("[RISK] %s", OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
+            return OBSERVED_USD_ADMISSION_UNCOMMISSIONED
+
         if risk_manager.halted_reason == DAILY_LOSS_LIMIT:
             if await self.trade_executor.account_positions():
                 await self.trade_executor.cancel_all_pending_entries()
@@ -4039,15 +4379,22 @@ class TradingOrchestrator:
                 account.broker_equity,
             )
             return NET_LIQUIDATION_UNAVAILABLE
+        valuation = await risk_manager.prepare_valuation(account, self.exchange)
+        if valuation is not None and valuation.account_base_currency == "CAD":
+            self.logger.error("[RISK] %s", OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
+            return OBSERVED_USD_ADMISSION_UNCOMMISSIONED
+        current_equity = risk_manager.current_equity(account, valuation)
         if self._ib_upstream_error is None:
             await self._report_dependency_failure("ib_upstream", None)
-        status = risk_manager.check_daily_loss(current_equity)
+        risk_currency = "USD" if valuation else account.equity_currency
+        status = risk_manager.check_daily_loss(current_equity, risk_currency)
         if not status.triggered:
             return
 
         detail = (
-            f"session P&L ${status.pnl:+,.2f} <= limit ${status.limit:+,.2f} "
-            f"(E0 ${status.session_equity:,.2f}, NLV ${status.current_equity:,.2f})"
+            f"session P&L {status.pnl:+,.2f} <= limit {status.limit:+,.2f} "
+            f"(E0 {status.session_equity:,.2f}, NLV {status.current_equity:,.2f}; "
+            f"currency={risk_currency or 'unknown'})"
         )
         self.logger.error("[RISK] Daily loss limit reached: %s", detail)
         risk_manager.halt(DAILY_LOSS_LIMIT, detail)
@@ -4070,6 +4417,7 @@ class TradingOrchestrator:
                             "were cancelled and all positions flattened."
                         ),
                         session_equity=status.session_equity,
+                        currency=risk_currency,
                         current_equity=status.current_equity,
                         pnl=status.pnl,
                         limit=status.limit,
@@ -4625,89 +4973,824 @@ class TradingOrchestrator:
         except Exception as e:
             self.logger.error(f"Signal execution error: {e}", exc_info=True)
 
-    async def shutdown(self) -> None:
-        """Gracefully shutdown all components.
+    def _stop_stores(self) -> tuple[tuple[str, Optional[object]], ...]:
+        return (
+            ("trades", self.trade_store),
+            ("metrics", self.operational_metrics_store),
+            ("prices", self.dashboard_price_store),
+            ("dashboard", self.dashboard_store),
+            ("outbox", self.dashboard_outbox_store),
+            ("journal", getattr(self._shared_ib_broker, "execution_store", None)),
+        )
 
-        Closes positions, syncs data, and cleans up resources.
-        """
-        if not self._running:
-            return
+    @staticmethod
+    def _stop_snapshot_sha(snapshot: Optional[SessionEquitySnapshot]) -> Optional[str]:
+        return None if snapshot is None else PublicationAcknowledgement.digest({
+            **asdict(snapshot), "session_date": snapshot.session_date.isoformat(),
+        })
 
-        self.logger.info("Initiating graceful shutdown...")
-        self._running = False
-        self._shutdown_event.set()
-
-        try:
-            # Cancel main task if still running
-            if self._main_task and not self._main_task.done():
-                self._main_task.cancel()
-                try:
-                    await asyncio.wait_for(
-                        self._main_task,
-                        timeout=self.config.shutdown_timeout_seconds
+    def _capture_stop_owner(self) -> _ApplicationStopOwner:
+        runtime = self.azure_runtime
+        risk = self.portfolio_risk_manager
+        snapshot = risk.snapshot if risk is not None else None
+        fence = getattr(runtime, "fence", None)
+        engine = self.indicator_engine
+        indicator_store = getattr(engine, "_state_store_owner", None)
+        logging_source = self.logging_source
+        log_handler = getattr(logging_source, "_handler_owner", None)
+        return _ApplicationStopOwner(
+            runtime, self._shared_ib_broker, self.exchange,
+            getattr(runtime, "entry_guard", None),
+            getattr(runtime, "_startup_broker", None),
+            self.config.broker.ib_account_id, self.config.broker.ib_client_id,
+            tuple(
+                _ProviderStopOwner(
+                    provider,
+                    provider.broker if isinstance(provider, InteractiveBrokersDataProvider) else None,
+                    provider.owns_broker_lifecycle if isinstance(provider, InteractiveBrokersDataProvider) else None,
+                )
+                for provider in (self.primary_provider, self.active_provider, self.secondary_provider)
+            ),
+            _DataStopOwner(
+                self.data_manager,
+                self.data_manager.provider if self.data_manager is not None else None,
+                self.data_manager.cache if self.data_manager is not None else None,
+                self.data_manager.aggregator if self.data_manager is not None else None,
+                tuple(self.bar_aggregators.items()),
+                getattr(self.data_manager, "_source_work", None),
+                tuple(
+                    getattr(self.data_manager, name, None)
+                    for name in ("_on_data_update", "_on_data_gap", "_on_quality_check")
+                ),
+                getattr(getattr(self.data_manager, "provider", None), "_source_work", None),
+                getattr(getattr(self.data_manager, "cache", None), "_mutation_lock", None),
+                getattr(getattr(self.data_manager, "cache", None), "cache_dir", None),
+                tuple(
+                    _AggregatorStopOwner(
+                        aggregator, getattr(aggregator, "_mutation_lock", None),
+                        getattr(aggregator, "_on_bar_complete", None),
                     )
-                except (asyncio.TimeoutError, asyncio.CancelledError):
-                    self.logger.warning("Main task did not complete gracefully")
+                    for aggregator in (
+                        *self.bar_aggregators.values(),
+                        *((self.data_manager.aggregator,) if (
+                            self.data_manager is not None and self.data_manager.aggregator is not None
+                        ) else ()),
+                    )
+                ),
+            ),
+            self.remote_data_publisher,
+            getattr(self.remote_data_publisher, "outbox_store", None),
+            tuple(
+                _StoreStopOwner(
+                    name, store, getattr(store, "_connections", None),
+                    getattr(store, "db_path", None), getattr(store, "file_binding", None),
+                )
+                for name, store in self._stop_stores()
+            ),
+            risk, snapshot, self._stop_snapshot_sha(snapshot), getattr(risk, "state_path", None),
+            getattr(risk, "_state_source_owner", None), getattr(risk, "_state_source_thread", None),
+            getattr(risk, "_state_context_owner", None), getattr(risk, "_state_count_lock", None),
+            getattr(risk, "_state_source_mode", None),
+            getattr(risk, "_file_binding_owner", None),
+            _IndicatorStopOwner(
+                engine, getattr(engine, "states", None), getattr(engine, "state_dir", None),
+                indicator_store, getattr(indicator_store, "_work_owner", None),
+                getattr(indicator_store, "_source_thread", None),
+                getattr(indicator_store, "_authority_owner", None),
+                getattr(indicator_store, "_handles_owner", None),
+                getattr(indicator_store, "_recovery_owner", None),
+                getattr(indicator_store, "_verified_keys_owner", None),
+                getattr(indicator_store, "_file_records_owner", None),
+            ),
+            _LoggingStopOwner(
+                logging_source, log_handler, getattr(logging_source, "_routes_owner", None),
+                getattr(log_handler, "_work_owner", None), getattr(log_handler, "_lock_owner", None),
+                getattr(log_handler, "_context_owner", None), getattr(log_handler, "_count_owner", None),
+                getattr(log_handler, "_configuration", None),
+                getattr(log_handler, "_directory_owner", None),
+                getattr(log_handler, "_directory_handles_owner", None),
+                getattr(log_handler, "_recovery_owner", None),
+            ),
+            self.trade_executor, getattr(self.trade_executor, "order_manager", None), self.strategy,
+            self.cooldown_manager, getattr(self.cooldown_manager, "_source_work", None),
+            _StoreStopOwner(
+                "daily_fence", fence, getattr(fence, "_connections", None),
+                getattr(fence, "path", None), getattr(fence, "file_binding", None),
+            ),
+        )
 
-            # Cancel polling task if running
-            if self._polling_task and not self._polling_task.done():
-                self._polling_task.cancel()
-                try:
-                    await self._polling_task
-                except asyncio.CancelledError:
-                    self.logger.debug("Polling task cancelled")
-                except Exception as e:
-                    self.logger.error(f"Error cancelling polling task: {e}")
+    def request_shutdown(self) -> None:
+        """Fence admission even if synchronous owner capture itself fails."""
+        from vibe.trading_bot.core.azure_session import AzureSessionRuntime
 
-            # Disconnect from data providers
+        if self._shutdown_deadline is None:
+            self._shutdown_deadline = time.monotonic() + self.config.shutdown_timeout_seconds
+        self._stop_requested.set()
+        if self._shutdown_capture_failed:
+            raise RuntimeError("First application stop capture failed; reconciliation is required")
+        runtime = self._shutdown_owner.runtime if self._shutdown_owner is not None else self.azure_runtime
+        try:
+            if self._shutdown_owner is None:
+                self._shutdown_capture_failed = True
+                self._shutdown_owner = self._capture_stop_owner()
+                self._shutdown_capture_failed = False
+        finally:
+            if runtime is not None:
+                if isinstance(runtime, AzureSessionRuntime) and not self._shutdown_capture_failed:
+                    runtime.begin_entry_close()
+                else:
+                    set_readiness_blocker("azure_admission", "Azure runtime is terminally stopping")
+                    runtime.begin_close()
+            if self.azure_runtime is not runtime:
+                set_readiness_blocker("azure_admission", "Application stop runtime ownership changed")
+                if self.azure_runtime is not None:
+                    self.azure_runtime.begin_close()
+            if (
+                self._shutdown_capture_failed or not isinstance(runtime, AzureSessionRuntime)
+                or self._run_body_finished.is_set() or runtime._startup_broker is None
+            ):
+                self._shutdown_event.set()
+                self._running = False
+        self._require_shutdown_owner()
+
+    async def _prepare_azure_management_stop(self) -> bool:
+        """Use the original live session, never local positions or a replacement owner."""
+        self._require_azure_stop_owner()
+        owner = self._shutdown_owner
+        assert owner is not None and owner.runtime is not None
+        broker = owner.broker
+        if not isinstance(broker, InteractiveBrokersAPI) or owner.adopted_broker is not broker:
+            raise RuntimeError("Stop management requires the original cold-adopted session broker")
+        await owner.runtime.fence_entries_for_stop()
+        self._require_azure_stop_owner()
+        if (
+            not self._warmup_ready
+            or (self.primary_provider and not self.primary_provider.connected)
+            or not broker.ib.isConnected()
+        ):
+            self._warmup_ready = await self.warmup_manager.execute(send_notification=False)
+            self._require_azure_stop_owner()
+            if not self._warmup_ready:
+                raise RuntimeError("Original stop-management dependencies have not recovered")
+        observation = await broker.get_fresh_shutdown_observation()
+        self._require_azure_stop_owner()
+        broker.assert_management_observation_current(observation)
+        if observation.flat_and_settled:
+            await self._join_azure_reporting(owner)
+            self._require_azure_stop_owner()
+            observation = await broker.get_fresh_shutdown_observation()
+            self._require_azure_stop_owner()
+            broker.assert_management_observation_current(observation)
+        if not observation.flat_and_settled:
+            self.logger.warning(
+                "Azure stop is blocked by broker exposure/orders/unresolved executions; "
+                "original management remains active with entries fenced"
+            )
+        return observation.flat_and_settled
+
+    def _require_shutdown_owner(self) -> None:
+        if self._shutdown_capture_failed:
+            raise RuntimeError("First application stop capture failed; reconciliation is required")
+        owner = self._shutdown_owner
+        if owner is None or self.azure_runtime is not owner.runtime:
+            raise RuntimeError("Application stop ownership changed; reconciliation is required")
+        if owner.runtime is None:
+            return
+        logging_owner = owner.logging
+        if (
+            self.logging_source is not logging_owner.source
+            or getattr(logging_owner.source, "handler", None) is not logging_owner.handler
+            or getattr(logging_owner.source, "_handler_owner", None) is not logging_owner.handler
+            or getattr(logging_owner.source, "_routes", None) is not logging_owner.routes
+            or getattr(logging_owner.source, "_routes_owner", None) is not logging_owner.routes
+            or getattr(logging_owner.handler, "_source_work", None) is not logging_owner.work
+            or getattr(logging_owner.handler, "_work_owner", None) is not logging_owner.work
+            or getattr(logging_owner.handler, "lock", None) is not logging_owner.lock
+            or getattr(logging_owner.handler, "_lock_owner", None) is not logging_owner.lock
+            or getattr(logging_owner.handler, "_calls", None) is not logging_owner.context
+            or getattr(logging_owner.handler, "_context_owner", None) is not logging_owner.context
+            or getattr(logging_owner.handler, "_count_lock", None) is not logging_owner.count_lock
+            or getattr(logging_owner.handler, "_count_owner", None) is not logging_owner.count_lock
+            or getattr(logging_owner.handler, "_configuration", None) is not logging_owner.configuration
+            or getattr(logging_owner.handler, "_directory", None) is not logging_owner.directory
+            or getattr(logging_owner.handler, "_directory_owner", None) is not logging_owner.directory
+            or getattr(logging_owner.handler, "_directory_handles", None) is not logging_owner.directory_disposer
+            or getattr(logging_owner.handler, "_directory_handles_owner", None) is not logging_owner.directory_disposer
+            or getattr(logging_owner.handler, "_recovery", None) is not logging_owner.recovery
+            or getattr(logging_owner.handler, "_recovery_owner", None) is not logging_owner.recovery
+        ):
+            if type(logging_owner.source) is OwnedLoggingSource:
+                logging_owner.source._failed = True
+                logging_owner.handler._work_owner.mark_failed()
+            raise RuntimeError("Application logging stop ownership changed; reconciliation is required")
+        if type(logging_owner.source) is OwnedLoggingSource:
+            logging_owner.source.require_current()
+        indicator = owner.indicators
+        if (
+            self.indicator_engine is not indicator.engine
+            or getattr(indicator.engine, "states", None) is not indicator.states
+            or getattr(indicator.engine, "state_dir", None) != indicator.directory
+            or getattr(indicator.engine, "state_store", None) is not indicator.store
+            or getattr(indicator.engine, "_state_store_owner", None) is not indicator.store
+            or getattr(indicator.store, "_source_work", None) is not indicator.work
+            or getattr(indicator.store, "_source_thread", None) is not indicator.thread
+            or getattr(indicator.store, "_authority", None) is not indicator.authority
+            or getattr(indicator.store, "_handles", None) is not indicator.disposer
+            or getattr(indicator.store, "_handles_owner", None) is not indicator.disposer
+            or getattr(indicator.store, "_recovery", None) is not indicator.recovery
+            or getattr(indicator.store, "_recovery_owner", None) is not indicator.recovery
+            or getattr(indicator.store, "_verified_keys", None) is not indicator.verified_keys
+            or getattr(indicator.store, "_verified_keys_owner", None) is not indicator.verified_keys
+            or getattr(indicator.store, "_file_records", None) is not indicator.file_records
+            or getattr(indicator.store, "_file_records_owner", None) is not indicator.file_records
+        ):
+            if isinstance(indicator.store, OwnedIndicatorStateStore):
+                indicator.store.mark_failed()
+            raise RuntimeError("Application indicator stop ownership changed; reconciliation is required")
+        fence = owner.fence
+        if (
+            getattr(owner.runtime, "fence", None) is not fence.store
+            or getattr(owner.guard, "fence", None) is not fence.store
+            or getattr(fence.store, "_connections", None) is not fence.connections
+            or getattr(fence.store, "path", None) != fence.path
+            or getattr(fence.store, "file_binding", None) is not fence.binding
+        ):
+            raise RuntimeError("Application daily fence stop ownership changed; reconciliation is required")
+        if self.cooldown_manager is not owner.cooldown or (
+            owner.cooldown is not None and (
+                getattr(owner.cooldown, "orchestrator", None) is not self
+                or getattr(owner.cooldown, "_source_work", None) is not owner.report_work
+            )
+        ):
+            raise RuntimeError("Application daily reporting stop ownership changed; reconciliation is required")
+        risk_source_changed = (
+            getattr(owner.risk, "_source_work", None) is not owner.risk_work
+            or getattr(owner.risk, "_state_source_thread", None) is not owner.risk_thread
+            or getattr(owner.risk, "_state_calls", None) is not owner.risk_context
+            or getattr(owner.risk, "_state_count_lock", None) is not owner.risk_lock
+            or getattr(owner.risk, "require_durable_state", None) is not owner.risk_mode
+            or getattr(owner.risk, "file_binding", None) is not owner.risk_file_binding
+        )
+        if risk_source_changed and isinstance(owner.risk, PortfolioRiskManager):
+            owner.risk._state_source_owner.mark_failed()
+        if (
+            self.portfolio_risk_manager is not owner.risk
+            or getattr(owner.risk, "snapshot", None) is not owner.risk_snapshot
+            or self._stop_snapshot_sha(getattr(owner.risk, "snapshot", None)) != owner.risk_snapshot_sha
+            or getattr(owner.risk, "state_path", None) != owner.risk_state_path
+            or risk_source_changed
+            or self.trade_executor is not owner.executor
+            or getattr(owner.executor, "order_manager", None) is not owner.order_manager
+            or self.strategy is not owner.strategy
+        ):
+            raise RuntimeError("Application management/E0 stop ownership changed; reconciliation is required")
+        if (
+            self.remote_data_publisher is not owner.publisher
+            or getattr(owner.publisher, "outbox_store", None) is not owner.publisher_outbox
+            or any(
+                name != binding.name or store is not binding.store
+                or getattr(store, "_connections", None) is not binding.connections
+                or getattr(store, "db_path", None) != binding.path
+                or getattr(store, "file_binding", None) is not binding.binding
+                for binding, (name, store) in zip(owner.stores, self._stop_stores(), strict=True)
+            )
+        ):
+            raise RuntimeError("Application store/publisher stop ownership changed; reconciliation is required")
+        if (
+            self._shared_ib_broker is not owner.broker or self.exchange is not owner.exchange
+            or getattr(self.azure_runtime, "entry_guard", None) is not owner.guard
+            or getattr(self.azure_runtime, "_startup_broker", None) is not owner.adopted_broker
+            or self.config.broker.ib_account_id != owner.account_id
+            or self.config.broker.ib_client_id != owner.client_id
+            or (owner.broker is not None and (
+                owner.broker.account_id != owner.account_id or owner.broker.client_id != owner.client_id
+                or owner.broker.entry_guard is not owner.guard
+                or (isinstance(owner.exchange, InteractiveBrokersExecutionEngine)
+                    and owner.exchange.broker is not owner.broker)
+            ))
+        ):
+            raise RuntimeError("Application stop ownership changed; reconciliation is required")
+        for binding, provider in zip(
+            owner.providers, (self.primary_provider, self.active_provider, self.secondary_provider), strict=True,
+        ):
+            if provider is not binding.provider or (
+                isinstance(provider, InteractiveBrokersDataProvider) and (
+                    provider.broker is not binding.broker
+                    or provider.owns_broker_lifecycle is not binding.owns_broker_lifecycle
+                )
+            ):
+                raise RuntimeError("Application stop ownership changed; reconciliation is required")
+        data = owner.data
+        if (
+            self.data_manager is not data.manager
+            or (data.manager is not None and (
+                data.manager.provider is not data.provider or data.manager.cache is not data.cache
+                or data.manager.aggregator is not data.manager_aggregator
+                or getattr(data.manager, "_source_work", None) is not data.manager_work
+                or any(
+                    getattr(data.manager, name, None) is not callback
+                    for name, callback in zip(
+                        ("_on_data_update", "_on_data_gap", "_on_quality_check"),
+                        data.manager_callbacks, strict=True,
+                    )
+                )
+                or getattr(data.provider, "_source_work", None) is not data.provider_work
+                or getattr(data.cache, "_mutation_lock", None) is not data.cache_lock
+                or getattr(data.cache, "cache_dir", None) != data.cache_path
+            ))
+            or len(self.bar_aggregators) != len(data.aggregators)
+            or any(self.bar_aggregators.get(symbol) is not aggregator for symbol, aggregator in data.aggregators)
+            or any(
+                getattr(binding.aggregator, "_mutation_lock", None) is not binding.mutation_lock
+                or getattr(binding.aggregator, "_on_bar_complete", None) is not binding.callback
+                for binding in data.aggregator_work
+            )
+        ):
+            raise RuntimeError("Application data stop ownership changed; reconciliation is required")
+
+    def _require_azure_stop_owner(self) -> None:
+        self._require_shutdown_owner()
+        owner = self._shutdown_owner
+        if owner is None or owner.runtime is None:
+            raise RuntimeError("Azure terminal closure requires its original stop owner")
+        if (
+            not isinstance(owner.broker, InteractiveBrokersAPI)
+            or not isinstance(owner.exchange, InteractiveBrokersExecutionEngine)
+            or owner.exchange.broker is not owner.broker or owner.guard is None
+            or (owner.adopted_broker is not None and owner.adopted_broker is not owner.broker)
+        ):
+            raise RuntimeError("Azure terminal closure requires the actual owning IB exchange")
+        for binding in owner.providers:
+            if binding.provider is not None and (
+                not isinstance(binding.provider, InteractiveBrokersDataProvider)
+                or binding.broker is not owner.broker or binding.owns_broker_lifecycle is not False
+            ):
+                raise RuntimeError("Azure stop requires reviewed borrowed IB provider ownership")
+
+    @staticmethod
+    def _shutdown_done(task: asyncio.Task) -> None:
+        if task.cancelled():
+            logging.getLogger(__name__).error("Retained application cleanup was unexpectedly cancelled")
+        elif task.exception() is not None:
+            logging.getLogger(__name__).error(
+                "Retained application cleanup failed (%s); no safe-stop evidence",
+                type(task.exception()).__name__,
+            )
+
+    async def shutdown(self) -> None:
+        """Join retained application cleanup; this does not certify safe shutdown."""
+        self.request_shutdown()
+        if asyncio.current_task() is self._main_task and not self._run_body_finished.is_set():
+            raise RuntimeError("The owned run body cannot join itself; request shutdown instead")
+        if self._shutdown_task is None:
+            self._shutdown_task = asyncio.create_task(self._shutdown_application())
+            self._shutdown_task.add_done_callback(self._shutdown_done)
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(self._shutdown_task), timeout=self.config.shutdown_timeout_seconds,
+            )
+        except asyncio.TimeoutError:
+            raise RuntimeError("Application retained cleanup did not join; reconciliation is required") from None
+
+    async def _shutdown_application(self) -> None:
+        from vibe.trading_bot.core.azure_session import AzureSessionRuntime
+
+        await self._run_body_finished.wait()
+        self._require_shutdown_owner()
+        owner = self._shutdown_owner
+        assert owner is not None
+        runtime = owner.runtime
+        stop_deadline = self._shutdown_deadline
+        if stop_deadline is None:
+            raise RuntimeError("Original shutdown request deadline is missing")
+        self.logger.info("Joining application cleanup...")
+        if isinstance(runtime, AzureSessionRuntime):
+            self._require_azure_stop_owner()
+            await runtime.fence_entries_for_stop()
+            self._require_azure_stop_owner()
+            broker = owner.broker
+            assert isinstance(broker, InteractiveBrokersAPI)
+            observation = await broker.get_fresh_shutdown_observation()
+            self._require_azure_stop_owner()
+            broker.assert_observation_generation_current(observation)
+            await self._join_azure_reporting(owner)
+            self._require_azure_stop_owner()
+            observation = await broker.get_fresh_shutdown_observation()
+            self._require_azure_stop_owner()
+            broker.assert_observation_generation_current(observation)
+            if owner.risk is not None:
+                self._preflight_risk_state_source(owner)
+            self._preflight_indicator_source(owner)
+            self._preflight_logging_source(owner)
+        if runtime is not None:
+            await runtime.close()
+        self._require_shutdown_owner()
+        if self._polling_task is not None:
+            await asyncio.shield(self._polling_task)
+        self._require_shutdown_owner()
+        if self.trade_executor is not None:
+            await self.trade_executor.order_manager.stop_local_producers()
+        self._require_shutdown_owner()
+        set_health_state(is_alive=False, websocket_connected=False)
+        if self._health_server_task is not None:
             try:
-                if self.remote_data_publisher is not None:
-                    await self.remote_data_publisher.stop()
-                    self.logger.info("Dashboard RemoteDataPublisher stopped")
-            except Exception as e:
-                self.logger.error(f"Error stopping dashboard publisher: {e}")
+                await asyncio.shield(self._health_server_task)
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling() or not self._health_server_task.cancelled():
+                    raise
+                raise RuntimeError("Health server was cancelled; request producers did not join") from None
+        self._require_shutdown_owner()
+        if runtime is not None:
+            self._require_azure_stop_owner()
+            _, active, secondary = (binding.provider for binding in owner.providers)
+        else:
+            active, secondary = self.active_provider, self.secondary_provider
+        for provider in (active, secondary if secondary is not active else None):
+            if provider is not None:
+                self._require_shutdown_owner()
+                await provider.disconnect()
+                self._require_shutdown_owner()
+        if runtime is not None or isinstance(owner.data.manager, DataManager) or any(
+            isinstance(aggregator, BarAggregator) for _, aggregator in owner.data.aggregators
+        ):
+            await self._close_data_sources(owner.data)
+            self._require_shutdown_owner()
+        if runtime is not None and owner.risk is not None:
+            self._preflight_risk_state_source(owner)
+        if runtime is not None:
+            await self._close_indicator_state_source(owner)
+            await self._close_logging_source(owner)
+        if isinstance(runtime, AzureSessionRuntime) and runtime.prepared_shutdown:
+            self._preflight_risk_state_source(owner)
+            owner.risk.verify_durable_state()
+            sequence, generation = owner.broker._broker_event_sequence, owner.broker._connection_generation
+            await runtime.checkpoint_for_stop(stop_deadline)
+            self._require_azure_stop_owner()
+            if (
+                sequence != owner.broker._broker_event_sequence
+                or generation != owner.broker._connection_generation
+            ):
+                raise RuntimeError("Broker changed during provisional checkpoint; no safe-stop evidence")
+        await self._close_exchange_owner()
+        self._require_shutdown_owner()
+        if runtime is not None:
+            await self._close_risk_state_source(owner)
+        if self.remote_data_publisher is not None:
+            if runtime is not None and isinstance(owner.publisher, RemoteDataPublisher):
+                sources = [
+                    binding.store for binding in owner.stores
+                    if binding.name in {"trades", "metrics", "prices", "dashboard"}
+                    and binding.store is not None
+                ]
+                self._final_publication_report = await owner.publisher.finalize_sources(
+                    sources, timeout_seconds=self.config.shutdown_timeout_seconds,
+                    max_batches=5,
+                )
+            else:
+                await self.remote_data_publisher.close(
+                    timeout_seconds=self.config.shutdown_timeout_seconds,
+                )
+        self._require_shutdown_owner()
+        if runtime is not None and self._azure_broker_closure is not None:
+            self._close_registered_stores(owner)
+        elif self.trade_store is not None:
+            self.trade_store.close()
+        if isinstance(runtime, AzureSessionRuntime) and runtime.prepared_shutdown:
+            evidence = self._build_application_stop_evidence(owner)
+            runtime.record_application_stop(evidence, stop_deadline)
+            self._application_stop_evidence = evidence
+        self.logger.info(
+            "Application cleanup joined; safe-stop evidence remains incomplete"
+            if runtime is not None else "Graceful shutdown complete"
+        )
 
-            # Disconnect from data providers
+    def _build_application_stop_evidence(self, owner: _ApplicationStopOwner) -> Dict[str, Any]:
+        """Recorded pre-disconnect safety and joined configured sources, not a host receipt."""
+        from vibe.trading_bot.core.azure_session import ROOTS
+
+        self._require_azure_stop_owner()
+        owner.broker.assert_closure_current(self._azure_broker_closure)
+        inventory, publication = self._retained_source_inventory, self._final_publication_report
+        if (
+            not self._registered_stores_closed or inventory is None or inventory["missing_stores"]
+            or any(inventory["unidentified_source_rows"].values())
+            or inventory["logging"]["status"] != "joined_known_logging_calls"
+            or inventory["indicator_state"]["status"] != "joined_known_state_calls"
+            or inventory["risk_state"]["status"] != "joined_state_writer"
+            or type(owner.data.manager) is not DataManager
+            or type(owner.data.provider) is not YahooDataProvider
+            or type(owner.order_manager) is not OrderManager
+            or self._reporting_source_inventory is None
+            or self._reporting_source_inventory["status"] != "joined"
+            or not isinstance(publication, dict) or publication.get("supplied_readers") != 4
+        ):
+            raise RuntimeError("Required configured source/report/publication evidence is incomplete")
+        supplied = publication["outbox"]["supplied_sources"]["classifications"]
+        retained = publication["outbox"]["classifications"]
+        permitted = {"applied_upsert", "applied_delete", "applied_noop", "pending", "failed"}
+        if any(count and name not in permitted for name, count in supplied.items()) or any(
+            retained.get(name, 0) for name in ("publishing", "dead_letter", "published_unverified", "superseded_unverified")
+        ):
+            raise RuntimeError("Unreconciled publication history blocks successful application stop")
+        databases = {}
+        for name, store in (
+            *((binding.name, binding.store) for binding in owner.stores),
+            ("daily_fence", owner.fence.store),
+        ):
+            path = (store.path if name == "daily_fence" else store.db_path).absolute()
+            matches = [
+                prefix + "/" + path.relative_to(root).as_posix()
+                for prefix, root in ROOTS.items() if root in path.parents
+            ]
+            if len(matches) != 1:
+                raise RuntimeError("Configured database is outside the stopped recovery inventory")
+            rows = inventory["daily_fence"] if name == "daily_fence" else inventory["stores"][name]
+            databases[matches[0]] = {
+                "schema_sha": rows["schema_sha"],
+                "tables": {
+                    table: {key: value for key, value in metadata.items() if key != "publication_role"}
+                    for table, metadata in rows["tables"].items()
+                },
+            }
+        closure = self._azure_broker_closure
+        observed = closure.observation
+        return {
+            "schema": 1, "identity": asdict(owner.runtime.identity),
+            "checkpoint": owner.runtime._checkpoint_evidence,
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "broker": {
+                "observed_at": observed.observed_at.isoformat(),
+                "closed_at": closure.closed_at.isoformat(), "flat_and_settled": observed.flat_and_settled,
+                "connection_generation": closure.connection_generation,
+                "event_sequence": closure.event_sequence, "journal_sha": closure.journal_sha,
+            },
+            "fence": "closed", "databases": databases,
+            "publication": publication["outbox"],
+            "sources": {
+                name: ("not_started" if name == "health" and self._health_server_task is None else "joined")
+                for name in ("reports", "runtime", "health", "orders", "providers", "cache", "bars", "indicators", "logging", "risk", "sdk", "publisher")
+            },
+        }
+
+    def _preflight_logging_source(self, owner: _ApplicationStopOwner) -> None:
+        self._require_azure_stop_owner()
+        if owner.logging.source is None:
+            return
+        if type(owner.logging.source) is not OwnedLoggingSource:
+            raise RuntimeError("Azure logging closure requires the actual original owned logging source")
+        owner.logging.source.require_current()
+        if owner.logging.handler._work_owner._failed:
+            raise RuntimeError("Logging writer failed; reconciliation is required before SDK closure")
+
+    async def _close_logging_source(self, owner: _ApplicationStopOwner) -> None:
+        self._preflight_logging_source(owner)
+        if owner.logging.source is None:
+            self._logging_source_inventory = {"status": "missing_unverified"}
+            return
+        await owner.logging.source.close(
+            self.config.shutdown_timeout_seconds, self._require_azure_stop_owner,
+        )
+        self._require_azure_stop_owner()
+        owner.logging.source.assert_closed()
+        self._logging_source_inventory = {
+            "status": "joined_known_logging_calls", "file_inventory": "unverified",
+            "recovered_source_coverage": "unverified", "final_projection": "unverified",
+        }
+
+    def _preflight_risk_state_source(self, owner: _ApplicationStopOwner) -> None:
+        self._require_azure_stop_owner()
+        if type(owner.risk) is not PortfolioRiskManager or owner.risk_mode is not True:
+            raise RuntimeError("Azure risk closure requires the actual original durable state owner")
+        owner.risk._require_state_source_owner()
+        if owner.risk_file_binding is not None:
+            owner.risk_file_binding.require_current(owner.risk_state_path)
+        if owner.risk._state_source_owner._failed:
+            raise RuntimeError("Risk state source failed; reconciliation is required before SDK closure")
+
+    def _preflight_indicator_source(self, owner: _ApplicationStopOwner) -> None:
+        self._require_azure_stop_owner()
+        indicator = owner.indicators
+        if indicator.engine is None:
+            return
+        if (
+            type(indicator.engine) is not IncrementalIndicatorEngine
+            or type(indicator.store) is not OwnedIndicatorStateStore
+        ):
+            raise RuntimeError("Azure indicator closure requires the actual owned indicator state store")
+        indicator.store._require_source_owner()
+        if indicator.store._work_owner._failed:
+            raise RuntimeError("Indicator state source failed; reconciliation is required before SDK closure")
+
+    async def _close_indicator_state_source(self, owner: _ApplicationStopOwner) -> None:
+        self._preflight_indicator_source(owner)
+        if owner.indicators.engine is None:
+            self._indicator_source_inventory = {"status": "missing_unverified"}
+            return
+        await owner.indicators.store.close(
+            self.config.shutdown_timeout_seconds, self._require_azure_stop_owner,
+        )
+        self._require_azure_stop_owner()
+        owner.indicators.store.assert_closed()
+        self._indicator_source_inventory = {
+            "status": "joined_known_state_calls",
+            "file_inventory": owner.indicators.store.retained_file_inventory(),
+            "recovered_source_coverage": "unverified", "final_projection": "unverified",
+        }
+
+    async def _close_risk_state_source(self, owner: _ApplicationStopOwner) -> None:
+        self._require_azure_stop_owner()
+        if owner.risk is None:
+            self._risk_source_inventory = {"status": "missing_unverified"}
+            return
+        self._preflight_risk_state_source(owner)
+        await owner.risk.close_state_source(self.config.shutdown_timeout_seconds)
+        self._require_azure_stop_owner()
+        owner.risk.assert_state_source_closed()
+        self._risk_source_inventory = {
+            "status": "joined_state_writer",
+            "file_inventory": (
+                "unverified" if owner.risk_file_binding is None
+                else owner.risk.retained_state_file_inventory()
+            ),
+            "final_projection": "unverified",
+            "source_coverage": "unverified",
+        }
+
+    async def _join_azure_reporting(self, owner: _ApplicationStopOwner) -> None:
+        from vibe.trading_bot.core.phases.cooldown import CooldownPhaseManager
+
+        self._require_azure_stop_owner()
+        if owner.cooldown is None:
+            self._reporting_source_inventory = {"status": "missing_unverified"}
+            return
+        if type(owner.cooldown) is not CooldownPhaseManager:
+            raise RuntimeError("Azure daily reporting requires the actual original phase manager")
+        report = await owner.cooldown.finalize_reports_for_stop(self.config.shutdown_timeout_seconds)
+        self._require_azure_stop_owner()
+        owner.cooldown._source_work.assert_closed()
+        self._reporting_source_inventory = {
+            "status": "joined",
+            "parity": "unavailable_unverified" if report is None else report.to_dict(),
+            "source_coverage": "unverified",
+            "delivery": "unverified",
+        }
+
+    def _close_registered_stores(self, owner: _ApplicationStopOwner) -> None:
+        from vibe.trading_bot.core.daily_lifecycle import DailyFence
+
+        self._require_azure_stop_owner()
+        if not isinstance(owner.publisher, RemoteDataPublisher) or (
+            not owner.publisher._closing or owner.publisher._close_task is None
+            or not owner.publisher._close_task.done() or owner.publisher._close_task.cancelled()
+            or owner.publisher._close_task.exception() is not None or owner.publisher._producer_failed
+            or owner.publisher._flush_tasks or owner.publisher._loop_tasks
+        ):
+            raise RuntimeError("Registered store closure requires the actual joined publisher")
+        classes = {
+            "trades": TradeStore, "metrics": MetricsStore, "prices": PriceBarStore,
+            "dashboard": DashboardStore, "outbox": PublishOutboxStore, "journal": IBExecutionStore,
+        }
+        stores = [binding for binding in owner.stores if binding.store is not None]
+        if any(type(binding.store) is not classes[binding.name] for binding in stores):
+            raise RuntimeError("Registered store closure requires reviewed actual store classes")
+        fence = owner.fence.store
+        if fence is not None:
+            if type(fence) is not DailyFence:
+                raise RuntimeError("Fence inventory requires the reviewed actual source owner")
+            fence.assert_connections_closed()
+        unidentified = {
+            binding.name: binding.store.unidentified_publication_rows()
+            for binding in stores if binding.name in {"trades", "metrics"}
+        }
+        for binding in stores:
+            binding.store._connections.begin_close()
+        # Preflight every set before any disposal; foreign handles remain with their owners.
+        for binding in stores:
+            store = binding.store
+            if not store._connection_lock.acquire(timeout=self.config.shutdown_timeout_seconds):
+                raise RuntimeError("Application store connection registration did not join")
             try:
-                if self.active_provider:
-                    await self.active_provider.disconnect()
-                    self.logger.info(f"Disconnected from {self.active_provider.provider_name}")
-            except Exception as e:
-                self.logger.error(f"Error disconnecting active provider: {e}")
+                store._require_binding(initial=False)
+                store._connections.require_ready_to_close(require_authority=store.file_binding is not None)
+            finally:
+                store._connection_lock.release()
+        self._require_shutdown_owner()
+        for binding in stores:
+            binding.store.seal_and_close(self.config.shutdown_timeout_seconds)
+        for binding in stores:
+            binding.store.assert_connections_closed()
+        inventory = {binding.name: binding.store.retained_inventory() for binding in stores}
+        publication_tables = {
+            "trades": {"trades"}, "metrics": {"metrics"}, "prices": {"price_bars"},
+            "dashboard": {
+                "accounts", "equity_snapshots", "positions", "order_events",
+                "strategy_annotations", "equity_retention_jobs",
+            },
+            "outbox": {
+                "publish_outbox", "publication_ledger", "publication_version_watermarks", "publish_failures",
+            },
+            "journal": {"ib_submitted_orders", "ib_order_lifetimes", "ib_executions"},
+        }
+        local_tables = {
+            "trades": {"sqlite_sequence", "trade_lifecycle_projections", "execution_lifecycle_watermarks"},
+            "metrics": {"sqlite_sequence"}, "prices": set(), "dashboard": set(),
+            "outbox": {"sqlite_sequence"}, "journal": set(),
+        }
+        for name, database in inventory.items():
+            for table, rows in database["tables"].items():
+                rows["publication_role"] = (
+                    "source_unverified" if table in publication_tables[name]
+                    else "local_only" if table in local_tables[name]
+                    else "unsupported_unverified"
+                )
+        self._require_shutdown_owner()
+        fence_inventory: Dict[str, Any] = {"status": "missing_unverified"}
+        if fence is not None:
+            fence_inventory = {
+                "status": "joined_registered",
+                "provenance": "native_bound" if owner.fence.binding is not None else "unverified",
+                **fence.retained_inventory(),
+            }
+            for table, rows in fence_inventory["tables"].items():
+                rows["publication_role"] = (
+                    "local_only" if table == "daily_lifecycle" else "unsupported_unverified"
+                )
+        self._require_shutdown_owner()
+        owner.broker.assert_closure_current(self._azure_broker_closure)
+        self._retained_source_inventory = {
+            "stores": inventory,
+            "missing_stores": [binding.name for binding in owner.stores if binding.store is None],
+            "unidentified_source_rows": unidentified,
+            "daily_fence": fence_inventory,
+            "risk_state": self._risk_source_inventory,
+            "indicator_state": self._indicator_source_inventory,
+            "logging": self._logging_source_inventory,
+            "publication_coverage": "unverified",
+        }
+        self._registered_stores_closed = True
 
-            try:
-                if self.secondary_provider and self.secondary_provider != self.active_provider:
-                    await self.secondary_provider.disconnect()
-                    self.logger.info(f"Disconnected from {self.secondary_provider.provider_name}")
-            except Exception as e:
-                self.logger.error(f"Error disconnecting secondary provider: {e}")
+    async def _close_data_sources(self, data: _DataStopOwner) -> None:
+        """Join retained historical work and elapsed-bar callbacks, not all writers."""
+        self._require_shutdown_owner()
+        azure = self._shutdown_owner is not None and self._shutdown_owner.runtime is not None
+        if azure and data.manager is not None and (
+            not isinstance(data.manager, DataManager) or not isinstance(data.provider, YahooDataProvider)
+        ):
+            raise RuntimeError("Azure data closure requires the reviewed historical source owner")
+        aggregators = list(aggregator for _, aggregator in data.aggregators)
+        if data.manager_aggregator is not None and all(
+            aggregator is not data.manager_aggregator for aggregator in aggregators
+        ):
+            aggregators.append(data.manager_aggregator)
+        if azure and any(not isinstance(aggregator, BarAggregator) for aggregator in aggregators):
+            raise RuntimeError("Azure data closure requires the reviewed bar aggregator owners")
+        aggregators = [aggregator for aggregator in aggregators if isinstance(aggregator, BarAggregator)]
+        timeout = self.config.shutdown_timeout_seconds
+        if isinstance(data.manager, DataManager):
+            await data.manager.close(timeout)
+            self._require_shutdown_owner()
+            data.manager.assert_closed()
+            if isinstance(data.provider, YahooDataProvider):
+                await data.provider.close(timeout)
+                self._require_shutdown_owner()
+                data.provider.assert_closed()
+            await asyncio.to_thread(data.manager.cache.close, timeout)
+            self._require_shutdown_owner()
+            data.manager.cache.assert_closed()
+        from vibe.trading_bot.utils.datetime_utils import get_market_now
 
-            # Update health state before shutdown
-            set_health_state(is_alive=False, websocket_connected=False)
+        for aggregator in aggregators:
+            aggregator.begin_close()
+        for aggregator in aggregators:
+            await asyncio.to_thread(aggregator.join_callbacks, timeout)
+            self._require_shutdown_owner()
+            aggregator.close(get_market_now(self.market_scheduler), timeout)
+            self._require_shutdown_owner()
+            aggregator.assert_closed()
 
-            # Stop health server
-            if self._health_server_task and not self._health_server_task.done():
-                self._health_server_task.cancel()
-                try:
-                    await self._health_server_task
-                except asyncio.CancelledError:
-                    self.logger.debug("Health server task cancelled")
-                except Exception as e:
-                    self.logger.error(f"Error stopping health server: {e}")
-
-            # Close components
-            try:
-                await self.exchange.close()
-            except Exception as e:
-                self.logger.error(f"Error closing exchange: {e}")
-
-            if self.trade_store:
-                self.trade_store.close()
-
-            self.logger.info("Graceful shutdown complete")
-
-        except Exception as e:
-            self.logger.error(f"Shutdown error: {e}", exc_info=True)
+    async def _close_exchange_owner(self) -> None:
+        self._require_shutdown_owner()
+        owner = self._shutdown_owner
+        assert owner is not None
+        if owner.runtime is None:
+            await self.exchange.close()
+            return
+        self._require_azure_stop_owner()
+        broker = owner.broker
+        if not isinstance(broker, InteractiveBrokersAPI):
+            raise RuntimeError("Azure terminal closure requires the actual owning IB exchange")
+        observation = await broker.get_fresh_shutdown_observation()
+        self._require_azure_stop_owner()
+        broker.assert_observation_generation_current(observation)
+        evidence = await broker.close_owner(observation)
+        self._require_azure_stop_owner()
+        broker.assert_closure_current(evidence)
+        self._recover_durable_execution_projections(strict=True)
+        if self._execution_projection_failures:
+            raise RuntimeError("Final durable execution projections require reconciliation")
+        self._require_azure_stop_owner()
+        broker.assert_closure_current(evidence)
+        self._azure_broker_closure = evidence
 
     def get_health(self) -> Dict[str, Any]:
         """Get current system health status."""

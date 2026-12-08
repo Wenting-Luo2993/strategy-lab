@@ -6,10 +6,17 @@ import hashlib
 import json
 import re
 import sqlite3
+import stat
 import threading
+import time
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+from vibe.trading_bot.storage.sqlite_store import (
+    SQLiteFileBinding, install_connection_authority, require_connection_authority,
+    ManagedSQLiteConnection, SQLiteConnectionRegistry, require_close_timeout,
+)
 
 def permanent_order_identity(account_id: Any, permanent_order_id: Any) -> Optional[str]:
     """IB's permanent ID, unlike its API order number, identifies an order lifetime."""
@@ -94,23 +101,77 @@ def dedupe_corrections(executions: Iterable[Dict[str, Any]]) -> List[Dict[str, A
 class IBExecutionStore:
     """Persist IB callback data before exposing it to in-process consumers."""
 
-    def __init__(self, db_path: str = "./data/local/ib_executions.db"):
+    def __init__(self, db_path: str = "./data/local/ib_executions.db", *, file_binding: SQLiteFileBinding | None = None):
         self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.file_binding = file_binding
+        if file_binding is None:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            file_binding.require_current(self.db_path, initial=True)
         self._lock = threading.Lock()
+        self._connection_lock = threading.Lock()
+        self._connections = SQLiteConnectionRegistry()
         self._local = threading.local()
+        self._file_identity: Optional[tuple[int, int]] = (
+            file_binding.signature[:2] if file_binding is not None else None
+        )
+        self._adoption_opened = False
         self._init_schema()
 
     def _connection(self) -> sqlite3.Connection:
+        with self._connection_lock:
+            return self._open_connection()
+
+    def _require_binding(self, *, initial: bool) -> None:
+        if self.file_binding is not None:
+            self.file_binding.require_current(self.db_path, initial=initial)
+
+    def _open_connection(self) -> sqlite3.Connection:
+        self._connections.require_live()
+        self._require_binding(initial=not self._adoption_opened)
+        bound = self._file_identity
+        if bound is not None:
+            info = self.db_path.lstat()
+            if (info.st_dev, info.st_ino) != bound:
+                raise RuntimeError("Execution journal was replaced after opening")
         if not hasattr(self._local, "connection") or self._local.connection is None:
-            self._local.connection = sqlite3.connect(
-                f"file:{self.db_path}?mode=rwc",
-                uri=True,
-                timeout=30.0,
+            candidate = sqlite3.connect(
+                self.db_path.absolute().as_uri() + ("?mode=rwc" if bound is None else "?mode=rw"),
+                uri=True, timeout=5.0, factory=ManagedSQLiteConnection,
             )
-            self._local.connection.row_factory = sqlite3.Row
-            self._local.connection.execute("PRAGMA journal_mode=WAL")
-            self._local.connection.execute("PRAGMA busy_timeout=5000")
+            try:
+                self._require_binding(initial=not self._adoption_opened)
+                if self.file_binding is not None:
+                    install_connection_authority(candidate)
+                info = self.db_path.lstat()
+                opened = (info.st_dev, info.st_ino)
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or (self._file_identity is not None and opened != self._file_identity)
+                ):
+                    raise RuntimeError("Execution journal was replaced during connection opening")
+                candidate.row_factory = sqlite3.Row
+                candidate.execute("PRAGMA journal_mode=WAL")
+                candidate.execute("PRAGMA synchronous=FULL")
+                candidate.execute("PRAGMA busy_timeout=5000")
+                current = self.db_path.lstat()
+                if (current.st_dev, current.st_ino) != opened:
+                    raise RuntimeError("Execution journal changed during connection setup")
+                self._require_binding(initial=False)
+                if self.file_binding is not None:
+                    require_connection_authority(candidate)
+                if self._file_identity is None:
+                    self._file_identity = opened
+                elif self._file_identity != opened:
+                    raise RuntimeError("Execution journal cannot rebind its first identity")
+                self._connections.register(candidate)
+                self._local.connection = candidate
+                self._adoption_opened = True
+            except BaseException:
+                candidate.close()
+                raise
+        elif self.file_binding is not None:
+            require_connection_authority(self._local.connection)
         return self._local.connection
 
     def _init_schema(self) -> None:
@@ -299,6 +360,9 @@ class IBExecutionStore:
         with self._lock:
             existing = self.get_submitted_order(order_identity=identity)
             if existing:
+                for field in ("risk_valuation", "sizing_evidence"):
+                    if payload.get(field) is not None and existing.get(field) != payload[field]:
+                        raise ValueError(f"Immutable order decision evidence conflict: {field}")
                 for field in ("account_id", "permanent_order_id", "symbol", "side"):
                     if existing.get(field) and payload.get(field) and existing[field] != payload[field]:
                         raise ValueError(f"Order lifetime identity conflict: {field}")
@@ -512,6 +576,96 @@ class IBExecutionStore:
         return result
 
     def close(self) -> None:
-        if hasattr(self._local, "connection") and self._local.connection is not None:
-            self._local.connection.close()
+        with self._connection_lock:
+            if getattr(self._local, "connection", None) is not None:
+                self._connections.close_current(self._local.connection)
+                self._local.connection = None
+
+    def seal_and_close(self, timeout_seconds: float) -> None:
+        require_close_timeout(timeout_seconds)
+        self._connections.begin_close()
+        if not self._connection_lock.acquire(timeout=timeout_seconds):
+            raise RuntimeError("Execution journal connection registration did not join")
+        try:
+            self._require_binding(initial=False)
+            self._connections.seal_and_close(require_authority=self.file_binding is not None)
             self._local.connection = None
+            self._connections.assert_closed()
+        finally:
+            self._connection_lock.release()
+
+    def assert_connections_closed(self) -> None:
+        with self._connection_lock:
+            self._connections.assert_closed()
+
+    def retained_inventory(self) -> Dict[str, Any]:
+        from vibe.trading_bot.storage.sqlite_store import retained_sqlite_inventory
+
+        self.assert_connections_closed()
+        return retained_sqlite_inventory(self.db_path, self.file_binding)
+
+    def durable_fingerprint(self) -> str:
+        """Read all committed journal rows through a fresh, bounded WAL-aware snapshot."""
+        deadline = time.monotonic() + 5
+        had_connection = getattr(self._local, "connection", None) is not None
+        if not self._lock.acquire(timeout=5):
+            raise TimeoutError("Execution journal verification lock timed out")
+        try:
+            with self._connection_lock:
+                sealed = self._connections._sealed.is_set()
+                if sealed:
+                    self._connections.assert_closed()
+            if not sealed:
+                self.require_durable_write_state()
+            info = self.db_path.lstat()
+            if (
+                not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or self.db_path.resolve() != self.db_path.absolute()
+                or (info.st_dev, info.st_ino) != self._file_identity
+            ):
+                raise RuntimeError("Execution journal is aliased, replaced or not durably committed")
+            sha = hashlib.sha256()
+            with closing(sqlite3.connect(
+                self.db_path.absolute().as_uri() + "?mode=ro", uri=True, timeout=5,
+            )) as readback:
+                self._require_binding(initial=False)
+                if self.file_binding is not None:
+                    install_connection_authority(readback)
+                readback.row_factory = sqlite3.Row
+                readback.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+                readback.execute("BEGIN")
+                if [tuple(row) for row in readback.execute("PRAGMA quick_check")] != [("ok",)]:
+                    raise RuntimeError("Execution journal integrity verification failed")
+                for table, key in (
+                    ("ib_submitted_orders", "broker_order_id"),
+                    ("ib_order_lifetimes", "order_identity"),
+                    ("ib_executions", "execution_id"),
+                ):
+                    sha.update(table.encode())
+                    for row in readback.execute(f"SELECT * FROM {table} ORDER BY {key}"):
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("Execution journal readback timed out")
+                        sha.update(json.dumps(
+                            dict(row), sort_keys=True, separators=(",", ":"), allow_nan=False,
+                        ).encode())
+                        sha.update(b"\n")
+                self._require_binding(initial=False)
+                if self.file_binding is not None:
+                    require_connection_authority(readback)
+            current = self.db_path.lstat()
+            if (
+                time.monotonic() >= deadline or current.st_nlink != 1
+                or (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino)
+                or self.db_path.resolve() != self.db_path.absolute()
+            ):
+                raise RuntimeError("Execution journal changed identity during readback")
+            return sha.hexdigest()
+        finally:
+            self._lock.release()
+            if not had_connection:
+                self.close()
+
+    def require_durable_write_state(self) -> None:
+        connection = self._connection()
+        if connection.in_transaction or connection.execute("PRAGMA synchronous").fetchone()[0] != 2:
+            raise RuntimeError("Execution journal has pending writes or weak synchronization")

@@ -1,17 +1,21 @@
 """Tests for live dashboard persistence integration in the orchestrator."""
 
+import asyncio
+import sqlite3
+from contextlib import closing as closing_connection
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from vibe.tests.trading_bot.test_interactive_brokers_api import terminal_broker
 from vibe.trading_bot.config.settings import AppSettings
 from vibe.trading_bot.core.market_schedulers import MockMarketScheduler
 from vibe.trading_bot.core.orchestrator import TradingOrchestrator
 from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublisher
-from vibe.trading_bot.storage.dashboard_store import EquitySnapshot
+from vibe.trading_bot.storage.dashboard_store import EquitySnapshot, PriceBar, PublicationAcknowledgement
 from vibe.common.models import AccountState, Position, Trade
 from vibe.trading_bot.brokers.base import BrokerPosition
 from vibe.common.risk import PositionSizer
@@ -56,6 +60,909 @@ def _scheduler():
         initial_date=datetime(2026, 7, 20, 9, 35),
         timezone="America/New_York",
     )
+
+
+def _synthetic_ib_execution(execution_id="separate-entry", side="buy", price=100.0):
+    return {
+        "execution_id": execution_id,
+        "broker_order_id": execution_id,
+        "account_id": "DU-SYNTHETIC",
+        "symbol": "AAPL", "side": side, "quantity": 2, "price": price,
+        "filled_at": datetime(2026, 7, 20, 14, 35, tzinfo=timezone.utc).isoformat(),
+        "trade_currency": "USD", "commission": 0.5, "commission_currency": "USD",
+        "order_metadata": {"strategy_stop_price": 95, "exit_reason": "eod" if side == "sell" else None},
+    }
+
+
+def _synthetic_publication_ack(event):
+    digest = PublicationAcknowledgement.digest
+    return PublicationAcknowledgement(
+        outcome="applied", operation="upsert",
+        publication_version=event["publication_version"], returned_version=event["publication_version"],
+        event_id_sha=digest(event["event_id"]), event_sha=PublicationAcknowledgement.event_digest(event),
+        payload_sha=digest(event["payload"]), identity_sha=digest(event["aggregate_id"]),
+        endpoint_sha=digest("synthetic-destination"), request_sha=digest(event),
+        code_revision="synthetic", validated_at=datetime.now(timezone.utc),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing_metrics", [False, True])
+async def test_azure_publisher_start_reconciles_identified_metrics_or_refuses_missing_source(
+    tmp_path, monkeypatch, caplog, missing_metrics,
+):
+    config = _dashboard_config(tmp_path)
+    config.dashboard.remote_provider = "supabase"
+    config.dashboard.supabase_url = "https://example.supabase.co"
+    config.dashboard.supabase_service_key = "synthetic"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    metrics = orchestrator.operational_metrics_store
+    metrics.record_metric(
+        "trade", "commission", 0.75, {"commission_currency": "USD"},
+        "2026-07-20T13:30:00+00:00", "synthetic-execution:commission",
+    )
+    metrics.record_metric("health", "historical", 1.0)
+    orchestrator.azure_runtime = SimpleNamespace()
+    if missing_metrics:
+        orchestrator.operational_metrics_store = None
+    start = AsyncMock()
+    monkeypatch.setattr(RemoteDataPublisher, "start", start)
+    try:
+        if missing_metrics:
+            with pytest.raises(ValueError, match="every source reader"):
+                await orchestrator._start_dashboard_publisher()
+            assert orchestrator.remote_data_publisher._producer_failed
+            start.assert_not_awaited()
+            assert orchestrator.dashboard_outbox_store.count_by_status("pending") == 0
+        else:
+            await orchestrator._start_dashboard_publisher()
+            start.assert_awaited_once()
+            event = orchestrator.dashboard_outbox_store.get_event("metric:synthetic-execution:commission")
+            assert event["payload"]["metric_value"] == 0.75
+            assert event["payload"]["metric_id"] == "synthetic-execution:commission"
+            assert "preserved locally and unverified for publication" in caplog.text
+            assert metrics.unidentified_publication_rows() == 1
+    finally:
+        for store in (
+            orchestrator.trade_store, orchestrator.dashboard_store,
+            orchestrator.dashboard_price_store, orchestrator.dashboard_outbox_store, metrics,
+        ):
+            store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("azure_enabled", [False, True])
+async def test_failed_azure_initialization_never_starts_health_or_trading_loop(
+    tmp_path, monkeypatch, azure_enabled,
+):
+    orchestrator = TradingOrchestrator(
+        config=_dashboard_config(tmp_path), ruleset=_ruleset(),
+        market_scheduler=_scheduler(), testing_mode=True,
+    )
+    orchestrator.initialize = AsyncMock(return_value=False)
+    orchestrator.shutdown = AsyncMock()
+    if azure_enabled:
+        orchestrator.azure_runtime = SimpleNamespace()
+    health_start = AsyncMock(side_effect=lambda **kwargs: orchestrator._shutdown_event.set())
+    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", health_start)
+    try:
+        if azure_enabled:
+            with pytest.raises(RuntimeError, match="Azure initialization failed"):
+                await orchestrator.run()
+            health_start.assert_not_awaited()
+            assert not orchestrator._running
+        else:
+            await orchestrator.run()
+            health_start.assert_awaited_once()
+            orchestrator.shutdown.assert_awaited_once()
+    finally:
+        for store in (
+            orchestrator.trade_store, orchestrator.dashboard_store,
+            orchestrator.dashboard_price_store, orchestrator.dashboard_outbox_store,
+            orchestrator.operational_metrics_store,
+        ):
+            store.close()
+
+
+def _shutdown_driver(tmp_path, *, actual_ib_owner=False):
+    driver = TradingOrchestrator(
+        config=_dashboard_config(tmp_path), ruleset=_ruleset(),
+        market_scheduler=_scheduler(), testing_mode=True,
+    )
+    driver.azure_runtime = SimpleNamespace(
+        close=AsyncMock(), invalidate_admission=Mock(),
+        session_finished=Mock(return_value=False),
+    )
+    runtime = driver.azure_runtime
+    runtime.begin_close = Mock(
+        side_effect=lambda: runtime.invalidate_admission("stopping"),
+    )
+    driver.initialize = AsyncMock(return_value=True)
+    driver._warmup_ready = True
+    driver._check_and_send_daily_summary = AsyncMock()
+    driver._calculate_sleep_interval = lambda: 0
+    driver.exchange = SimpleNamespace(close=AsyncMock())
+    driver.trade_executor = SimpleNamespace(order_manager=SimpleNamespace(
+        stop_local_producers=AsyncMock(), shutdown=AsyncMock(),
+    ))
+    driver.remote_data_publisher = SimpleNamespace(close=AsyncMock(), stop=AsyncMock())
+    if not actual_ib_owner:
+        driver._close_exchange_owner = AsyncMock(side_effect=driver.exchange.close)
+        driver._require_azure_stop_owner = Mock()
+    return driver
+
+
+def _close_driver_stores(driver):
+    for store in (
+        driver.trade_store, driver.dashboard_store, driver.dashboard_price_store,
+        driver.dashboard_outbox_store, driver.operational_metrics_store,
+    ):
+        store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [
+    None, "nonflat", "wrong_owner", "foreign_adoption", "projection", "runtime_replaced",
+])
+async def test_application_shutdown_requires_actual_owning_ib_terminal_boundary(
+    tmp_path, monkeypatch, terminal_broker, failure,
+):
+    from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
+    from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
+
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    driver.config.broker.ib_account_id = api.account_id
+    driver.config.broker.ib_client_id = api.client_id
+    driver._shared_ib_broker = api if failure != "wrong_owner" else None
+    driver.exchange = InteractiveBrokersExecutionEngine(api)
+    driver.exchange.add_execution_listener(driver._ingest_durable_ib_execution)
+    driver.azure_runtime.entry_guard = api.entry_guard = object()
+    driver.azure_runtime._startup_broker = object() if failure == "foreign_adoption" else api
+    driver.active_provider = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=False)
+    destination = SimpleNamespace(publish=AsyncMock(side_effect=AssertionError("No remote service")))
+    if failure is None:
+        destination.publish.side_effect = _synthetic_publication_ack
+        driver.remote_data_publisher = RemoteDataPublisher(driver.dashboard_outbox_store, destination)
+        driver.dashboard_price_store.upsert_bar(PriceBar(
+            "AAPL", "5m", "2026-07-20T14:30:00+00:00", 100, 101, 99, 100, 1000,
+            "synthetic", "2026-07-20T14:35:00+00:00",
+        ))
+        driver.operational_metrics_store.record_metric(
+            "trade", "commission", .75, timestamp="2026-07-20T14:35:00+00:00",
+            idempotency_key="synthetic:enqueue-gap",
+        )
+        assert driver.dashboard_outbox_store.get_event("metric:synthetic:enqueue-gap") is None
+    api.execution_store.upsert_execution(_synthetic_ib_execution())
+    if failure == "nonflat":
+        monkeypatch.setattr(api.ib, "reqPositionsAsync", AsyncMock(return_value=[
+            SimpleNamespace(account=api.account_id, position=1),
+        ]))
+    if failure == "projection":
+        monkeypatch.setattr(
+            driver, "_recover_durable_execution_projections",
+            Mock(side_effect=RuntimeError("Synthetic final projection failure")),
+        )
+    closing = asyncio.create_task(driver.shutdown())
+    try:
+        if failure in {"nonflat", "wrong_owner", "foreign_adoption"}:
+            with pytest.raises(RuntimeError, match="unsafe|owning IB"):
+                await closing
+            assert not transport.close_started.is_set()
+            assert api.ib.isConnected()
+        else:
+            await asyncio.wait_for(transport.close_started.wait(), 2)
+            assert not closing.done()
+            if failure is None:
+                assert not driver.remote_data_publisher._closing
+            else:
+                driver.remote_data_publisher.close.assert_not_awaited()
+            assert getattr(driver, "_azure_broker_closure", None) is None
+            if failure == "runtime_replaced":
+                driver.azure_runtime = SimpleNamespace(**vars(driver.azure_runtime))
+            transport.finish()
+            if failure in {"projection", "runtime_replaced"}:
+                with pytest.raises(RuntimeError, match="final projection failure|owning IB|stop ownership"):
+                    await closing
+            else:
+                await closing
+                evidence = driver._azure_broker_closure
+                api.assert_closure_current(evidence)
+                assert evidence.observation.flat_and_settled
+                with closing_connection(sqlite3.connect(
+                    driver.dashboard_outbox_store.db_path.absolute().as_uri() + "?mode=ro", uri=True,
+                )) as readback:
+                    assert readback.execute(
+                        "SELECT status FROM publish_outbox WHERE event_id = ?",
+                        ("order_event:EXECUTION:separate-entry",),
+                    ).fetchone()[0] == "published"
+                    assert readback.execute(
+                        "SELECT COUNT(*) FROM publish_outbox WHERE status NOT IN ('published', 'superseded')"
+                    ).fetchone()[0] == 0
+                    assert readback.execute(
+                        "SELECT status FROM publish_outbox WHERE event_id = 'metric:synthetic:enqueue-gap'"
+                    ).fetchone()[0] == "published"
+                publisher = driver.remote_data_publisher
+                assert publisher._closing and publisher._close_task.done()
+                assert driver._retained_source_inventory["publication_coverage"] == "unverified"
+                assert driver._retained_source_inventory["daily_fence"] == {"status": "missing_unverified"}
+                assert driver._final_publication_report["outbox"]["classifications"]["applied_upsert"] > 0
+                assert driver._final_publication_report["reconciled_events"] >= 2
+                assert driver._final_publication_report["source_coverage"] == "unverified"
+                assert destination.publish.await_count > 0
+        if failure is not None:
+            assert getattr(driver, "_azure_broker_closure", None) is None
+            driver.remote_data_publisher.close.assert_not_awaited()
+        api.ib.cancelOrder.assert_not_called()
+        api.ib.placeOrder.assert_not_called()
+    finally:
+        transport.finish()
+        await asyncio.gather(closing, return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_shutdown_joins_active_main_body_once_and_keeps_final_projection_sink_alive(tmp_path, monkeypatch):
+    driver = _shutdown_driver(tmp_path)
+    entered, release = asyncio.Event(), asyncio.Event()
+    sequence = []
+
+    async def cycle():
+        entered.set()
+        await release.wait()
+        sequence.append("cycle")
+        return True
+
+    async def exchange_close():
+        driver._ingest_durable_ib_execution(_synthetic_ib_execution())
+        sequence.append("exchange")
+
+    async def publisher_close(timeout_seconds):
+        assert timeout_seconds == driver.config.shutdown_timeout_seconds
+        assert driver.dashboard_outbox_store.get_event("order_event:EXECUTION:separate-entry")
+        sequence.append("publisher")
+
+    driver._trading_cycle = cycle
+    driver.exchange.close.side_effect = exchange_close
+    driver.remote_data_publisher.close.side_effect = publisher_close
+    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", AsyncMock(return_value=None))
+    running = asyncio.create_task(driver.run())
+    stopping = []
+    try:
+        await entered.wait()
+        stopping = [asyncio.create_task(driver.shutdown()), asyncio.create_task(driver.shutdown())]
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not any(task.done() for task in stopping)
+        driver.exchange.close.assert_not_awaited()
+        assert driver._main_task is running and not running.cancelled()
+        driver.azure_runtime.invalidate_admission.assert_called()
+        release.set()
+        await asyncio.wait_for(asyncio.gather(running, *stopping), 2)
+        assert sequence == ["cycle", "exchange", "publisher"]
+        driver.azure_runtime.close.assert_awaited_once()
+        driver.trade_executor.order_manager.stop_local_producers.assert_awaited_once()
+        driver.trade_executor.order_manager.shutdown.assert_not_awaited()
+        driver.exchange.close.assert_awaited_once()
+        driver.remote_data_publisher.stop.assert_not_awaited()
+    finally:
+        release.set()
+        driver._shutdown_event.set()
+        await asyncio.gather(running, *stopping, return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("waiter_failure", ["cancelled", "timeout"])
+async def test_shutdown_waiter_failure_retains_the_same_live_cleanup(tmp_path, waiter_failure):
+    driver = _shutdown_driver(tmp_path)
+    driver.config.shutdown_timeout_seconds = 1
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def close_runtime():
+        entered.set()
+        await release.wait()
+
+    driver.azure_runtime.close.side_effect = close_runtime
+    first = asyncio.create_task(driver.shutdown())
+    try:
+        await entered.wait()
+        if waiter_failure == "cancelled":
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+        else:
+            with pytest.raises(RuntimeError, match="retained cleanup"):
+                await asyncio.wait_for(first, 1.2)
+        retained = getattr(driver, "_shutdown_task", None)
+        assert retained is not None and not retained.done()
+        second = asyncio.create_task(driver.shutdown())
+        await asyncio.sleep(0)
+        assert driver._shutdown_task is retained and not second.done()
+        release.set()
+        await asyncio.wait_for(second, 2)
+        driver.azure_runtime.close.assert_awaited_once()
+        driver.exchange.close.assert_awaited_once()
+    finally:
+        release.set()
+        await asyncio.gather(first, return_exceptions=True)
+        task = getattr(driver, "_shutdown_task", None)
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_failed_exchange_close_is_retained_and_does_not_close_the_final_sink(tmp_path):
+    driver = _shutdown_driver(tmp_path)
+    driver._running = True
+    driver.exchange.close.side_effect = RuntimeError("Synthetic exchange close failure")
+    try:
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="exchange close failure"):
+                await driver.shutdown()
+        driver.exchange.close.assert_awaited_once()
+        driver.remote_data_publisher.close.assert_not_awaited()
+        driver.remote_data_publisher.stop.assert_not_awaited()
+    finally:
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", ["removed", "same_guard_clone"])
+async def test_shutdown_retains_first_runtime_owner_across_pre_broker_join(tmp_path, replacement):
+    driver = _shutdown_driver(tmp_path)
+    original = driver.azure_runtime
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def close_runtime():
+        entered.set()
+        await release.wait()
+
+    original.close.side_effect = close_runtime
+    closing = asyncio.create_task(driver.shutdown())
+    try:
+        await entered.wait()
+        driver.azure_runtime = None if replacement == "removed" else SimpleNamespace(**vars(original))
+        release.set()
+        with pytest.raises(RuntimeError, match="stop ownership"):
+            await closing
+        assert driver._shutdown_owner.runtime is original
+        assert driver._shutdown_task.done() and not driver._shutdown_task.cancelled()
+        with pytest.raises(RuntimeError, match="stop ownership"):
+            await driver.shutdown()
+        original.close.assert_awaited_once()
+        driver.exchange.close.assert_not_awaited()
+        driver.remote_data_publisher.close.assert_not_awaited()
+    finally:
+        release.set()
+        await asyncio.gather(closing, return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [
+    "broker_exchange", "exchange_broker", "guard", "account", "client",
+    "provider", "primary_provider", "provider_lifecycle", "provider_broker",
+    "adoption_removed", "runtime_removed", "runtime_clone", "legacy_replaced",
+])
+async def test_first_stop_preserves_broker_and_provider_owner_before_main_body_barrier(
+    tmp_path, monkeypatch, terminal_broker, changed,
+):
+    from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+    from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
+    from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
+
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    driver.config.broker.ib_account_id, driver.config.broker.ib_client_id = api.account_id, api.client_id
+    driver._shared_ib_broker = driver.azure_runtime._startup_broker = api
+    driver.exchange = InteractiveBrokersExecutionEngine(api)
+    driver.azure_runtime.entry_guard = api.entry_guard = object()
+    provider = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=False)
+    assert await provider.connect()
+    driver.primary_provider = driver.active_provider = provider
+    provider.disconnect = AsyncMock(wraps=provider.disconnect)
+    original_runtime = driver.azure_runtime
+    if changed == "legacy_replaced":
+        driver.azure_runtime = None
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def cycle():
+        entered.set()
+        await release.wait()
+        return True
+
+    driver._trading_cycle = cycle
+    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", AsyncMock(return_value=None))
+    running = asyncio.create_task(driver.run())
+    stopping, foreign = None, None
+    replacement = None
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        stopping = asyncio.create_task(driver.shutdown())
+        await asyncio.sleep(0)
+        assert not driver._run_body_finished.is_set() and not stopping.done()
+        if changed in {"broker_exchange", "exchange_broker", "provider_broker"}:
+            foreign = InteractiveBrokersAPI(
+                account_id=api.account_id, client_id=api.client_id,
+                execution_db_path=str(tmp_path / "foreign.sqlite3"),
+            )
+            foreign.entry_guard = driver.azure_runtime.entry_guard
+            if changed == "broker_exchange":
+                driver._shared_ib_broker = driver.azure_runtime._startup_broker = foreign
+                driver.exchange = InteractiveBrokersExecutionEngine(foreign)
+            elif changed == "exchange_broker":
+                driver.exchange.broker = foreign
+            else:
+                provider.broker = foreign
+        elif changed == "guard":
+            driver.azure_runtime.entry_guard = api.entry_guard = object()
+        elif changed == "account":
+            driver.config.broker.ib_account_id = api.account_id = "DU-OTHER-SYNTHETIC"
+        elif changed == "client":
+            driver.config.broker.ib_client_id = api.client_id = api.client_id + 1
+        elif changed in {"provider", "primary_provider"}:
+            replacement = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=True)
+            replacement.disconnect = AsyncMock(wraps=replacement.disconnect)
+            if changed == "provider":
+                driver.active_provider = replacement
+            else:
+                driver.primary_provider = replacement
+        elif changed == "provider_lifecycle":
+            provider._owns_broker_lifecycle = True
+        elif changed == "adoption_removed":
+            driver.azure_runtime._startup_broker = None
+        elif changed == "legacy_replaced":
+            driver.azure_runtime = original_runtime
+        else:
+            driver.azure_runtime = None if changed == "runtime_removed" else SimpleNamespace(**vars(driver.azure_runtime))
+        release.set()
+        for task in (running, stopping):
+            with pytest.raises(RuntimeError, match="stop ownership"):
+                await asyncio.wait_for(task, 2)
+        provider.disconnect.assert_not_awaited()
+        if replacement is not None:
+            replacement.disconnect.assert_not_awaited()
+        assert not transport.close_started.is_set()
+        driver.remote_data_publisher.close.assert_not_awaited()
+        api.ib.cancelOrder.assert_not_called()
+        api.ib.placeOrder.assert_not_called()
+    finally:
+        release.set()
+        driver._shutdown_event.set()
+        transport.finish()
+        await asyncio.gather(running, *([stopping] if stopping is not None else []), return_exceptions=True)
+        if foreign is not None:
+            foreign.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unsupported", ["owning", "foreign", "non_ib"])
+async def test_azure_shutdown_preflights_all_provider_owners_before_any_disconnect(
+    tmp_path, terminal_broker, unsupported,
+):
+    from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+    from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
+    from vibe.trading_bot.data.providers.types import RESTDataProvider
+    from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
+
+    api, transport, _ = terminal_broker
+    driver = _shutdown_driver(tmp_path, actual_ib_owner=True)
+    driver.config.broker.ib_account_id, driver.config.broker.ib_client_id = api.account_id, api.client_id
+    driver._shared_ib_broker = driver.azure_runtime._startup_broker = api
+    driver.exchange = InteractiveBrokersExecutionEngine(api)
+    driver.azure_runtime.entry_guard = api.entry_guard = object()
+    active = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=False)
+    active.disconnect = AsyncMock(wraps=active.disconnect)
+    driver.primary_provider = driver.active_provider = active
+    foreign = None
+    if unsupported == "foreign":
+        foreign = InteractiveBrokersAPI(
+            account_id=api.account_id, client_id=api.client_id,
+            execution_db_path=str(tmp_path / "foreign-provider.sqlite3"),
+        )
+        secondary = InteractiveBrokersDataProvider(foreign, owns_broker_lifecycle=False)
+    elif unsupported == "owning":
+        secondary = InteractiveBrokersDataProvider(api, owns_broker_lifecycle=True)
+    else:
+        secondary = Mock(spec=RESTDataProvider)
+    secondary.disconnect = AsyncMock(wraps=secondary.disconnect)
+    driver.secondary_provider = secondary
+    try:
+        with pytest.raises(RuntimeError, match="borrowed IB provider ownership"):
+            await driver.shutdown()
+        active.disconnect.assert_not_awaited()
+        secondary.disconnect.assert_not_awaited()
+        assert not transport.close_started.is_set()
+        assert driver._azure_broker_closure is None
+        driver.remote_data_publisher.close.assert_not_awaited()
+        api.ib.cancelOrder.assert_not_called()
+        api.ib.placeOrder.assert_not_called()
+    finally:
+        transport.finish()
+        if foreign is not None:
+            foreign.execution_store.close()
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_initialization_exception_still_joins_application_cleanup(tmp_path, monkeypatch):
+    driver = _shutdown_driver(tmp_path)
+    driver.initialize.side_effect = RuntimeError("Synthetic initialization failure")
+    health = AsyncMock()
+    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", health)
+    try:
+        with pytest.raises(RuntimeError, match="initialization failure"):
+            await driver.run()
+        health.assert_not_awaited()
+        driver.azure_runtime.close.assert_awaited_once()
+        driver.exchange.close.assert_awaited_once()
+        driver.trade_executor.order_manager.shutdown.assert_not_awaited()
+    finally:
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["initialize", "health_start"])
+async def test_shutdown_during_startup_cannot_create_or_resurrect_main_producers(tmp_path, monkeypatch, phase):
+    driver = _shutdown_driver(tmp_path)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def blocked(**kwargs):
+        entered.set()
+        await release.wait()
+        return True if phase == "initialize" else None
+
+    health = AsyncMock(return_value=None)
+    if phase == "initialize":
+        driver.initialize.side_effect = blocked
+    else:
+        health.side_effect = blocked
+    driver._trading_cycle = AsyncMock(return_value=True)
+    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.start_health_server_task", health)
+    running = asyncio.create_task(driver.run())
+    stopping = None
+    try:
+        await entered.wait()
+        driver.request_shutdown()
+        stopping = asyncio.create_task(driver.shutdown())
+        await asyncio.sleep(0)
+        assert not stopping.done()
+        release.set()
+        await asyncio.wait_for(asyncio.gather(running, stopping), 2)
+        assert not driver._running
+        driver._trading_cycle.assert_not_awaited()
+        assert health.await_count == (1 if phase == "health_start" else 0)
+        driver.exchange.close.assert_awaited_once()
+    finally:
+        release.set()
+        driver._shutdown_event.set()
+        await asyncio.gather(running, *([stopping] if stopping is not None else []), return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+async def test_shutdown_joins_actual_poll_loop_without_canceling_inflight_source_work(tmp_path):
+    from vibe.trading_bot.data.providers.types import RESTDataProvider
+
+    driver = _shutdown_driver(tmp_path)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def bars(**kwargs):
+        entered.set()
+        await release.wait()
+        driver.operational_metrics_store.record_metric(
+            "health", "final-poll", 1.0, idempotency_key="synthetic:final-poll",
+        )
+        return {}
+
+    provider = Mock(spec=RESTDataProvider)
+    provider.provider_name = "synthetic-rest"
+    provider.get_multiple_latest_bars = AsyncMock(side_effect=bars)
+    provider.disconnect = AsyncMock()
+    driver.active_provider = provider
+    driver._report_dependency_failure = AsyncMock()
+    driver._running = True
+    polling = driver._polling_task = asyncio.create_task(driver._start_rest_polling())
+    stopping = None
+    try:
+        await entered.wait()
+        stopping = asyncio.create_task(driver.shutdown())
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not stopping.done() and not polling.done()
+        provider.disconnect.assert_not_awaited()
+        release.set()
+        await asyncio.wait_for(stopping, 2)
+        assert not polling.cancelled()
+        assert driver.operational_metrics_store.get_metrics(metric_name="final-poll")[0]["metric_value"] == 1.0
+        provider.disconnect.assert_awaited_once()
+        provider.get_multiple_latest_bars.assert_awaited_once()
+    finally:
+        release.set()
+        driver._shutdown_event.set()
+        driver._running = False
+        await asyncio.gather(polling, *([stopping] if stopping is not None else []), return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["complete", "failed", "cancelled"])
+async def test_shutdown_joins_health_producer_before_resources_and_retains_failure(tmp_path, outcome):
+    driver = _shutdown_driver(tmp_path)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def health_work():
+        entered.set()
+        await release.wait()
+        if outcome == "failed":
+            raise RuntimeError("Synthetic health producer failure")
+        driver.operational_metrics_store.record_metric(
+            "health", "final-request", 1.0, idempotency_key="synthetic:final-request",
+        )
+
+    server = driver._health_server_task = asyncio.create_task(health_work())
+    stopping = None
+    try:
+        await entered.wait()
+        stopping = asyncio.create_task(driver.shutdown())
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not stopping.done() and not server.done()
+        driver.exchange.close.assert_not_awaited()
+        if outcome == "cancelled":
+            server.cancel()
+        else:
+            release.set()
+        if outcome == "complete":
+            await asyncio.wait_for(stopping, 2)
+            assert not server.cancelled()
+            assert driver.operational_metrics_store.get_metrics(metric_name="final-request")
+            driver.exchange.close.assert_awaited_once()
+        else:
+            for _ in range(2):
+                with pytest.raises(RuntimeError, match="health producer|Health server"):
+                    await driver.shutdown()
+            driver.exchange.close.assert_not_awaited()
+            driver.remote_data_publisher.close.assert_not_awaited()
+    finally:
+        release.set()
+        await asyncio.gather(server, *([stopping] if stopping is not None else []), return_exceptions=True)
+        _close_driver_stores(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interruption", ["none", "cancel", "timeout", "worker_failure"])
+async def test_application_shutdown_runs_actual_publisher_close_after_final_projection(
+    tmp_path, monkeypatch, interruption,
+):
+    driver = _shutdown_driver(tmp_path)
+    started, release, closing = (asyncio.Event() for _ in range(3))
+
+    class Destination:
+        async def publish(self, event):
+            assert event["event_id"] == "order_event:EXECUTION:separate-entry"
+            started.set()
+            await release.wait()
+            if interruption == "worker_failure":
+                raise RuntimeError("Synthetic destination failure")
+            # A legacy synthetic outcome tests joining, not strict delivery.
+            return None
+
+    publisher = RemoteDataPublisher(
+        driver.dashboard_outbox_store, Destination(), wake_event=driver.dashboard_publish_wake_event,
+    )
+    driver.remote_data_publisher = publisher
+    actual_close_worker = publisher._close_owned
+
+    async def observed_close_worker():
+        assert driver.dashboard_outbox_store.get_event("order_event:EXECUTION:separate-entry")
+        closing.set()
+        await actual_close_worker()
+
+    monkeypatch.setattr(publisher, "_close_owned", observed_close_worker)
+    if interruption == "worker_failure":
+        def failure_history(*_args, **_kwargs):
+            raise OSError("Synthetic failure-history writer failed")
+        monkeypatch.setattr(driver.dashboard_outbox_store, "record_failure", failure_history)
+    actual_trade_close = driver.trade_store.close
+    trade_close = Mock(wraps=actual_trade_close)
+    monkeypatch.setattr(driver.trade_store, "close", trade_close)
+
+    async def exchange_close():
+        driver._ingest_durable_ib_execution(_synthetic_ib_execution())
+        if interruption == "timeout":
+            # Outlive the first caller's already-captured one-second wait.
+            driver.config.shutdown_timeout_seconds = 5
+        await publisher.start()
+        await started.wait()
+
+    driver.exchange.close.side_effect = exchange_close
+    if interruption == "timeout":
+        driver.config.shutdown_timeout_seconds = 1
+    first = asyncio.create_task(driver.shutdown())
+    close_wait = asyncio.create_task(closing.wait())
+    try:
+        done, _ = await asyncio.wait({first, close_wait}, timeout=2, return_when=asyncio.FIRST_COMPLETED)
+        if first in done:
+            await first
+        assert close_wait in done and publisher._closing
+        trade_close.assert_not_called()
+        assert publisher._close_task is not None and not publisher._close_task.done()
+        retained = driver._shutdown_task
+        if interruption == "cancel":
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+        elif interruption == "timeout":
+            with pytest.raises(RuntimeError, match="retained cleanup"):
+                await first
+        release.set()
+        if interruption == "worker_failure":
+            for _ in range(2):
+                with pytest.raises(RuntimeError, match="publisher worker failed"):
+                    await driver.shutdown()
+            trade_close.assert_not_called()
+            assert publisher._producer_failed
+        else:
+            await driver.shutdown()
+            assert driver._shutdown_task is retained and not retained.cancelled()
+            assert publisher._close_task.done() and not publisher._close_task.cancelled()
+            assert not publisher._loop_tasks and not publisher._flush_tasks
+            trade_close.assert_called_once()
+            assert driver.dashboard_outbox_store.publication_evidence_report()["classifications"]["published_unverified"] == 1
+        driver.exchange.close.assert_awaited_once()
+    finally:
+        release.set()
+        close_wait.cancel()
+        tasks = [first, close_wait]
+        if driver._shutdown_task is not None:
+            tasks.append(driver._shutdown_task)
+        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await publisher.close(2)
+        except RuntimeError:
+            if interruption != "worker_failure":
+                raise
+        _close_driver_stores(driver)
+
+
+@pytest.mark.parametrize("configured_broker", [None, "DU-SYNTHETIC"])
+def test_distinct_broker_account_does_not_replace_reporting_fill_identity(tmp_path, configured_broker):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = configured_broker
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    execution = _synthetic_ib_execution()
+    orchestrator._ingest_durable_ib_execution(execution)
+    row = orchestrator.dashboard_store.get_row("order_events", "event_id", "EXECUTION:separate-entry")
+    event = next(
+        event for event in orchestrator.dashboard_outbox_store.claim_pending(limit=20, claimed_by="synthetic")
+        if event["aggregate_type"] == "order_event"
+    )
+    assert row["account_id"] == "DU123"
+    assert event["payload"]["account_id"] == "DU123"
+    assert execution["account_id"] == "DU-SYNTHETIC"
+
+
+@pytest.mark.asyncio
+async def test_distinct_broker_account_replay_uses_existing_reporting_trade_scope(tmp_path):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-SYNTHETIC"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    executions = [_synthetic_ib_execution(), _synthetic_ib_execution("separate-exit", "sell", 101)]
+    orchestrator.exchange = SimpleNamespace(list_durable_executions=lambda: executions)
+    orchestrator.strategy = ORBStrategy(ORBStrategyConfig(name="test"))
+    orchestrator.trade_executor = TradeExecutor(
+        exchange=orchestrator.exchange, order_manager=SimpleNamespace(),
+        position_sizer=PositionSizer(risk_pct=0.01),
+    )
+    await orchestrator._recover_durable_lifecycle_projections()
+    await orchestrator._recover_durable_lifecycle_projections()
+    rows = orchestrator.trade_store.get_trades(account_id="DU123", status="closed")
+    assert len(rows) == 1 and rows[0]["pnl"] == pytest.approx(2.0)
+    assert orchestrator.trade_store.get_trades(account_id="DU-SYNTHETIC") == []
+    assert executions[0]["account_id"] == "DU-SYNTHETIC"
+
+
+def test_historical_projection_identity_conflict_is_retained_and_blocks_strict_recovery(tmp_path):
+    from vibe.trading_bot.storage.dashboard_store import OrderEvent
+
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-SYNTHETIC"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    orchestrator.dashboard_store.upsert_order_event(OrderEvent(
+        event_id="EXECUTION:separate-entry", execution_id="separate-entry",
+        account_id="historical-report", broker="interactive_brokers",
+        broker_order_id="separate-entry", event_type="ORDER_FILLED",
+        symbol="AAPL", side="buy", quantity=2, price=100,
+        occurred_at=datetime(2026, 7, 20, 14, 35, tzinfo=timezone.utc),
+    ))
+    with pytest.raises(RuntimeError, match="reporting identity"):
+        orchestrator._ingest_durable_ib_execution(_synthetic_ib_execution(), strict=True)
+    row = orchestrator.dashboard_store.get_row("order_events", "event_id", "EXECUTION:separate-entry")
+    assert row["account_id"] == "historical-report"
+    assert orchestrator.dashboard_outbox_store.count_by_status("pending") == 0
+
+
+def test_foreign_execution_does_not_enter_reporting_scope_or_poison_account_cache(tmp_path):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-EXPECTED"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    execution = _synthetic_ib_execution()
+    orchestrator.exchange = SimpleNamespace(list_durable_executions=lambda: [execution])
+    orchestrator._recover_durable_execution_projections(strict=True)
+    assert orchestrator.dashboard_store.get_row("order_events", "event_id", "EXECUTION:separate-entry") is None
+    assert orchestrator.dashboard_outbox_store.count_by_status("pending") == 0
+    assert orchestrator._resolved_dashboard_account_id is None
+
+
+@pytest.mark.parametrize("failure", ["metric_write", "outbox_write", "missing_account"])
+def test_strict_execution_recovery_surfaces_nested_failures_and_can_replay(tmp_path, monkeypatch, failure):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-SYNTHETIC"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    execution = _synthetic_ib_execution()
+    orchestrator.exchange = SimpleNamespace(list_durable_executions=lambda: [execution])
+
+    def reject(*args, **kwargs):
+        raise OSError("synthetic durable write failure")
+
+    with monkeypatch.context() as faults:
+        if failure == "metric_write":
+            faults.setattr(orchestrator.operational_metrics_store, "record_metric", reject)
+        elif failure == "outbox_write":
+            faults.setattr(orchestrator.dashboard_outbox_store, "enqueue_event", reject)
+        else:
+            faults.setitem(execution, "account_id", "")
+        with pytest.raises((OSError, RuntimeError)):
+            orchestrator._recover_durable_execution_projections(strict=True)
+        assert "separate-entry" in orchestrator._execution_projection_failures
+    orchestrator._recover_durable_execution_projections(strict=True)
+    orchestrator._recover_durable_execution_projections(strict=True)
+    assert orchestrator._execution_projection_failures == set()
+    row = orchestrator.dashboard_store.get_row("order_events", "event_id", "EXECUTION:separate-entry")
+    assert row["account_id"] == "DU123"
+
+
+@pytest.mark.asyncio
+async def test_historical_trade_watermark_identity_is_preserved_on_recovery_conflict(tmp_path):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-SYNTHETIC"
+    orchestrator = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    execution = _synthetic_ib_execution()
+    row, _ = orchestrator.trade_store.apply_entry_execution_projection(
+        execution_id=execution["execution_id"], broker_order_id=execution["broker_order_id"],
+        account_id="historical-report", symbol="AAPL", side="buy", quantity=2,
+        price=100, entry_time=datetime.fromisoformat(execution["filled_at"]),
+        pnl_currency="USD", strategy="test",
+    )
+    orchestrator.exchange = SimpleNamespace(list_durable_executions=lambda: [execution])
+    orchestrator.strategy = ORBStrategy(ORBStrategyConfig(name="test"))
+    orchestrator.trade_executor = TradeExecutor(
+        exchange=orchestrator.exchange, order_manager=SimpleNamespace(),
+        position_sizer=PositionSizer(risk_pct=0.01),
+    )
+    with pytest.raises(RuntimeError, match="reporting identity"):
+        await orchestrator._recover_durable_lifecycle_projections()
+    rows = orchestrator.trade_store.get_trades(account_id="historical-report")
+    assert len(rows) == 1 and rows[0]["id"] == row["id"]
+    assert orchestrator.trade_store.get_trades(account_id="DU123") == []
 
 
 def test_completed_bar_persists_price_bar_and_outbox_event(tmp_path):
@@ -111,12 +1018,13 @@ async def test_rest_polling_reports_missing_symbol_then_clears_on_recovery(tmp_p
     monkeypatch.setattr(orchestrator, "_send_operator_alert", notify)
     states = []
 
-    async def next_poll(_seconds):
+    async def next_poll(_seconds, *, wake_for_stop=True):
+        assert not wake_for_stop
         states.append(dict(get_health_state().readiness_blockers))
         if len(states) == 2:
             orchestrator._running = False
 
-    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.asyncio.sleep", next_poll)
+    monkeypatch.setattr(orchestrator, "_sleep_until_shutdown", next_poll)
     try:
         await orchestrator._start_rest_polling()
         assert "market_data:AAPL" in states[0]

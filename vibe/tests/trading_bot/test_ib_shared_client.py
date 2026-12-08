@@ -1,7 +1,7 @@
 """Behavioral coverage for concurrent consumers of the single IB client."""
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -133,6 +133,180 @@ async def cancelled(task):
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+def fx_contracts(ib):
+    async def qualify(contract):
+        contract.conId = 123 if contract.secType == "CASH" else 1
+        return [contract]
+    ib.qualifyContractsAsync = qualify
+
+
+def fx_tick(ib, rate=1.5, timestamp=None, data_type=1):
+    ticker = ib.tickers["USD"]
+    ticker.marketDataType = data_type
+    ticker.time = datetime.now(timezone.utc)
+    ticker.tickByTicks[:] = [SimpleNamespace(
+        time=timestamp or datetime.now(timezone.utc),
+        bidPrice=rate, askPrice=rate,
+    )]
+    ticker.updateEvent.emit(ticker)
+
+
+@pytest.mark.asyncio
+async def test_fx_uses_one_existing_client_stream_and_observes_rate_changes(shared_broker):
+    broker, ib = shared_broker
+    fx_contracts(ib)
+    first = asyncio.create_task(broker.get_fx_quote(timeout_seconds=1))
+    second = asyncio.create_task(broker.get_fx_quote(timeout_seconds=1))
+    await started(ib, "USD")
+    fx_tick(ib)
+    assert (await first).bid == (await second).bid == 1.5
+    fx_tick(ib, rate=1.25)
+    assert (await broker.get_fx_quote()).bid == 1.25
+    assert len(ib.request_times) == 1
+    assert ib.connect_calls == 0
+    await broker.disconnect()
+    assert not ib.active
+    assert len(ib.tickers["USD"].updateEvent) == 0
+
+
+@pytest.mark.asyncio
+async def test_fx_does_not_relabel_local_receipt_time_or_return_stale_cache(shared_broker):
+    broker, ib = shared_broker
+    fx_contracts(ib)
+    initial = asyncio.create_task(broker.get_fx_quote(timeout_seconds=1))
+    await started(ib, "USD")
+    fx_tick(ib)
+    await initial
+    fx_tick(ib, timestamp=datetime.now(timezone.utc) - timedelta(seconds=20))
+    with pytest.raises(TimeoutError, match="Current timestamped"):
+        await broker.get_fx_quote(timeout_seconds=.01)
+    fx_tick(ib, rate=1.3)
+    assert (await broker.get_fx_quote()).bid == 1.3
+    await broker.disconnect()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rate,data_type", [(float("nan"), 1), (1.5, 3)])
+async def test_invalid_or_delayed_fx_invalidates_prior_valid_tick(shared_broker, rate, data_type):
+    broker, ib = shared_broker
+    fx_contracts(ib)
+    initial = asyncio.create_task(broker.get_fx_quote(timeout_seconds=1))
+    await started(ib, "USD")
+    fx_tick(ib)
+    await initial
+    fx_tick(ib, rate=rate, data_type=data_type)
+    with pytest.raises(ValueError, match="Invalid live"):
+        await broker.get_fx_quote()
+    await broker.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_fx_waiter_cancellation_does_not_leave_or_duplicate_subscriptions(shared_broker):
+    broker, ib = shared_broker
+    fx_contracts(ib)
+    waiter = asyncio.create_task(broker.get_fx_quote(timeout_seconds=1))
+    await started(ib, "USD")
+    await cancelled(waiter)
+    fx_tick(ib)
+    assert (await broker.get_fx_quote()).bid == 1.5
+    assert len(ib.request_times) == 1
+    await broker.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_fx_waiter_disconnect_does_not_consume_a_replacement_stream(shared_broker):
+    broker, ib = shared_broker
+    fx_contracts(ib)
+    waiter = asyncio.create_task(broker.get_fx_quote(timeout_seconds=1))
+    await started(ib, "USD")
+    await broker.disconnect()
+    with pytest.raises(ConnectionError, match="ownership changed"):
+        await waiter
+    assert not ib.active and broker._fx_quote is None
+
+
+@pytest.mark.asyncio
+async def test_fx_reconnect_never_reuses_previous_connection_quote(shared_broker):
+    broker, ib = shared_broker
+    fx_contracts(ib)
+    initial = asyncio.create_task(broker.get_fx_quote(timeout_seconds=1))
+    await started(ib, "USD")
+    fx_tick(ib)
+    await initial
+    ib.disconnect()
+    ib.connected = True
+    fresh = asyncio.create_task(broker.get_fx_quote(timeout_seconds=1))
+    await started(ib, "USD")
+    assert not fresh.done()
+    fx_tick(ib, rate=1.4)
+    assert (await fresh).bid == 1.4
+    await broker.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_live_fx_leaves_four_of_five_tick_slots_for_stock_quotes(shared_broker):
+    broker, ib = shared_broker
+    fx_contracts(ib)
+    fx = asyncio.create_task(broker.get_fx_quote(timeout_seconds=1))
+    await started(ib, "USD")
+    fx_tick(ib)
+    await fx
+    stocks = [asyncio.create_task(broker.get_market_data(
+        f"S{index}", timeout_seconds=1,
+        qualified_contract=SimpleNamespace(symbol=f"S{index}", conId=200 + index),
+    )) for index in range(5)]
+    for _ in range(4):
+        await asyncio.wait_for(ib.started.get(), timeout=1)
+    assert len(ib.active) == 5
+    assert ib.started.empty()
+    ib.emit("S0")
+    await stocks[0]
+    await started(ib, "S4")
+    for index in range(1, 5):
+        ib.emit(f"S{index}")
+    await asyncio.gather(*stocks)
+    await broker.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_fx_cleanup_failure_is_not_silently_accepted(shared_broker):
+    broker, ib = shared_broker
+    fx_contracts(ib)
+    initial = asyncio.create_task(broker.get_fx_quote(timeout_seconds=1))
+    await started(ib, "USD")
+    fx_tick(ib)
+    await initial
+    def fail_cleanup(contract, *args):
+        raise RuntimeError("FX cancellation not confirmed")
+    ib.cancelTickByTickData = fail_cleanup
+    with pytest.raises(RuntimeError, match="cancellation not confirmed"):
+        await broker.disconnect()
+    assert broker._fx_quote is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["wrong_pair", "subscription"])
+async def test_fx_contract_or_subscription_failure_never_returns_cached_money(shared_broker, failure):
+    broker, ib = shared_broker
+    fx_contracts(ib)
+    if failure == "wrong_pair":
+        async def wrong(contract):
+            contract.conId = 123
+            contract.currency = "EUR"
+            return [contract]
+        ib.qualifyContractsAsync = wrong
+        with pytest.raises(RuntimeError, match="wrong FX contract"):
+            await broker.get_fx_quote()
+        assert not ib.active
+    else:
+        ib.fail_tick_subscription = True
+        with pytest.raises(RuntimeError, match="subscription rejected"):
+            await broker.get_fx_quote()
+        assert not ib.active
+        with pytest.raises(RuntimeError, match="subscription rejected"):
+            await broker.disconnect()
 
 
 @pytest.mark.asyncio

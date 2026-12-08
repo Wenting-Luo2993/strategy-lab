@@ -56,5 +56,17 @@ The completed-bar backtest consumer uses the standard execution-realism policy;
 custom execution configurations are refused. Next-open entries are booked at
 the following bar, including checks for stops reached on that entry bar.
 
+`IncrementalIndicatorEngine` accepts an optional `IndicatorStateStore` backend
+for its original state directory. The constructor freezes that selection:
+switching backend/directory cannot silently fall back to legacy file IO.
+Selected backends own directory creation too; the engine does not perform a
+second legacy pathname mkdir.
+Backend errors propagate before updates or state access; the default `None`
+backend retains existing in-memory/optional file behavior. The protocol contains
+storage operations only, with no execution, provider or strategy imports.
+Indicator calculations, seeds and output alignment are unchanged. Backends own
+their IO/lifecycle guarantees; this interface is not snapshot, recovery or
+untrusted-pickle certification.
+
 Repository guardrail: [CLAUDE.md](../../../CLAUDE.md#shared-indicator-architecture).
 Agent-scoped instructions: `.github/instructions/indicators.instructions.md`.

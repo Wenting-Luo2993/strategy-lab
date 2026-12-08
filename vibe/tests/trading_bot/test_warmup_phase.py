@@ -1,6 +1,8 @@
 """Tests for trading bot warmup phase behavior."""
 
 from contextlib import asynccontextmanager
+import hashlib
+import logging
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -276,6 +278,122 @@ async def test_warmup_reconnects_trading_client_before_account_reads(reconnectin
     assert case.orchestrator._ib_upstream_error is None
     assert not case.orchestrator._dependency_failures
     assert not case.orchestrator._dependency_alerted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("currency", ["CAD", "USD"])
+async def test_good_e0_separates_entry_readiness_in_outcome_log_and_embed(
+    reconnecting_warmup, monkeypatch, caplog, currency,
+):
+    from vibe.common.risk.valuation import (
+        OBSERVED_USD_ADMISSION_UNCOMMISSIONED, FxQuote, SoftwareUSDValuation,
+    )
+    from vibe.trading_bot.notifications.formatter import DiscordNotificationFormatter
+    import vibe.trading_bot.execution.portfolio_risk as risk_module
+    import vibe.trading_bot.core.phases.warmup as warmup_module
+
+    case = reconnecting_warmup
+    native = 15000 if currency == "CAD" else 10000
+    case.broker.get_account_info = AsyncMock(return_value=BrokerAccount(
+        "DU123", native, native, native, currency=currency,
+        net_liquidation_currency=currency, available_funds=native,
+        available_funds_currency=currency,
+    ))
+    case.risk = PortfolioRiskManager(
+        case.risk.config, case.risk.position_sizer, state_path=case.risk.state_path,
+        require_durable_state=True, account_base_currency=currency,
+        expected_account_id="DU123",
+    )
+    case.orchestrator.portfolio_risk_manager = case.risk
+    case.orchestrator.trade_executor.risk_manager = case.risk
+
+    def semantic_write(path, raw):
+        path.write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    monkeypatch.setattr(risk_module, "atomic_write_durable", semantic_write)
+    proof = SoftwareUSDValuation(
+        currency, case.now,
+        FxQuote("USD", "CAD", 1.5, 1.5, case.now, case.now, 123) if currency == "CAD" else None,
+    )
+    case.risk.record_snapshot(SessionEquitySnapshot(
+        case.now.date(), 10000, case.now, "DU123", equity_currency="USD",
+        native_equity=native, native_equity_currency=currency,
+        risk_valuation=proof.to_dict(), account_available_at=case.now,
+    ))
+    case.orchestrator.config.notifications.discord_webhook_url = "https://discord.example/webhook"
+    sent = []
+    embeds = []
+
+    class Notifier:
+        async def send_system_status(self, payload):
+            sent.append(payload)
+            embeds.append(DiscordNotificationFormatter().format_system_status(payload)["embeds"][0])
+            return True
+
+    @asynccontextmanager
+    async def notification_context(url):
+        assert url == "https://discord.example/webhook"
+        yield Notifier()
+
+    monkeypatch.setattr(warmup_module, "discord_notification_context", notification_context)
+    with caplog.at_level(logging.INFO):
+        assert await case.manager.execute(send_notification=True) is True
+    outcome = case.manager.last_outcome
+    assert outcome.prepared and outcome.healthy and outcome.equity_ready
+    assert outcome.exit_management_ready
+    assert len(sent) == 1 and sent[0].warmup_completed and sent[0].equity_ready
+    assert sent[0].timestamp == case.now
+    assert embeds[0]["footer"]["text"] == f"Trading Bot {warmup_module.BUILD_VERSION}"
+    if currency == "CAD":
+        assert not outcome.entry_ready
+        assert outcome.entry_blocked_reason == OBSERVED_USD_ADMISSION_UNCOMMISSIONED
+        assert sent[0].overall_status == "degraded" and not sent[0].entry_ready
+        assert OBSERVED_USD_ADMISSION_UNCOMMISSIONED in sent[0].details["message"]
+        assert OBSERVED_USD_ADMISSION_UNCOMMISSIONED in embeds[0]["description"]
+        assert "Ready for market open!" not in caplog.text
+        assert "is ready for trading" not in embeds[0]["description"]
+        assert "Entry Readiness Degraded" in embeds[0]["title"]
+        assert any(field["name"] == "Entry Blocked Reason" for field in embeds[0]["fields"])
+    else:
+        assert outcome.entry_ready and outcome.entry_blocked_reason is None
+        assert sent[0].overall_status == "healthy" and sent[0].entry_ready
+        assert sent[0].details["message"] == "Ready for market open!"
+        assert "WARM-UP COMPLETE - Ready for market open!" in caplog.text
+        assert embeds[0]["title"].endswith("Market Open - Trading Bot Ready")
+
+
+@pytest.mark.asyncio
+async def test_azure_admission_failure_precedes_ready_log_and_notification(
+    reconnecting_warmup, monkeypatch, caplog,
+):
+    from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+    from vibe.trading_bot.core.phases import warmup as module
+
+    case = reconnecting_warmup
+    runtime = SimpleNamespace(
+        begin_warmup=Mock(return_value=False),
+        verify_startup_broker=AsyncMock(),
+        admit=AsyncMock(side_effect=LifecycleBlocked("synthetic broker admission stale")),
+    )
+    case.orchestrator.azure_runtime = runtime
+    case.orchestrator._shared_ib_broker = case.broker
+    case.manager._send_discord_notification = AsyncMock()
+    blocker = Mock()
+    monkeypatch.setattr(module, "set_readiness_blocker", blocker)
+    with caplog.at_level(logging.INFO):
+        assert await case.manager.execute() is True
+    runtime.verify_startup_broker.assert_awaited_once_with(case.broker)
+    case.manager._apply_carryover_position_policy.assert_not_awaited()
+    supplied = runtime.admit.await_args.args[2]
+    assert supplied.entry_ready
+    outcome = case.manager.last_outcome
+    assert outcome.prepared and outcome.equity_ready and outcome.exit_management_ready
+    assert not outcome.entry_ready and outcome.entry_blocked_reason == "synthetic broker admission stale"
+    assert case.manager._send_discord_notification.await_args.args[0] is outcome
+    assert "Ready for market open!" not in caplog.text
+    assert "synthetic broker admission stale" in caplog.text
+    blocker.assert_called_once_with("azure_admission", "synthetic broker admission stale")
 
 
 @pytest.mark.asyncio

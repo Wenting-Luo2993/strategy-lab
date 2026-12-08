@@ -15,7 +15,7 @@ from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEng
 @pytest.mark.asyncio
 @pytest.mark.parametrize("recovery_succeeds", [True, False])
 async def test_trading_client_disconnect_requires_recovery_with_healthy_data_client(
-    monkeypatch, recovery_succeeds
+    monkeypatch, recovery_succeeds, tmp_path
 ):
     scheduler = MockMarketScheduler(
         initial_date=datetime(2026, 7, 15, 10, 0),
@@ -24,7 +24,7 @@ async def test_trading_client_disconnect_requires_recovery_with_healthy_data_cli
     orchestrator = TradingOrchestrator(
         config=AppSettings(
             environment="test",
-            database_path=":memory:",
+            database_path=str(tmp_path / "trades.db"),
             health_check_port=0,
             trading={"symbols": ["QQQ"]},
             data={"primary_provider": "finnhub"},
@@ -59,7 +59,7 @@ async def test_trading_client_disconnect_requires_recovery_with_healthy_data_cli
     monkeypatch.setattr(orchestrator, "_trading_cycle", trade)
     monkeypatch.setattr(orchestrator, "_calculate_sleep_interval", lambda: 0)
     monkeypatch.setattr(orchestrator, "shutdown", AsyncMock())
-    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.asyncio.sleep", AsyncMock())
+    monkeypatch.setattr(orchestrator, "_sleep_until_shutdown", AsyncMock())
     monkeypatch.setattr(
         "vibe.trading_bot.core.orchestrator.start_health_server_task",
         AsyncMock(return_value=None),
@@ -72,14 +72,14 @@ async def test_trading_client_disconnect_requires_recovery_with_healthy_data_cli
 
 
 @pytest.mark.asyncio
-async def test_compressed_multi_day_warmup_market_cooldown_cycle(monkeypatch):
+async def test_compressed_multi_day_warmup_market_cooldown_cycle(monkeypatch, tmp_path):
     scheduler = MockMarketScheduler(
         initial_date=datetime(2026, 7, 15, 9, 25),
         timezone="America/New_York",
     )
     config = AppSettings(
         environment="test",
-        database_path=":memory:",
+        database_path=str(tmp_path / "trades.db"),
         health_check_port=0,
         trading={"symbols": ["QQQ"]},
         data={"primary_provider": "finnhub"},
@@ -138,7 +138,7 @@ async def test_compressed_multi_day_warmup_market_cooldown_cycle(monkeypatch):
         return True
 
     async def fake_sleep(seconds: float) -> None:
-        if scheduler.is_warmup_phase():
+        if seconds > 0 and scheduler.is_warmup_phase():
             scheduler.set_time(9, 30)
 
     async def fake_start_health_server_task(*args, **kwargs):
@@ -151,7 +151,7 @@ async def test_compressed_multi_day_warmup_market_cooldown_cycle(monkeypatch):
     monkeypatch.setattr(orchestrator, "_trading_cycle", fake_trading_cycle)
     monkeypatch.setattr(orchestrator, "_calculate_sleep_interval", lambda: 0)
     monkeypatch.setattr(orchestrator, "shutdown", fake_shutdown)
-    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.asyncio.sleep", fake_sleep)
+    monkeypatch.setattr(orchestrator, "_sleep_until_shutdown", fake_sleep)
     monkeypatch.setattr(
         "vibe.trading_bot.core.orchestrator.start_health_server_task",
         fake_start_health_server_task,
@@ -171,14 +171,14 @@ async def test_compressed_multi_day_warmup_market_cooldown_cycle(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_failed_warmup_blocks_market_hours_trading(monkeypatch):
+async def test_failed_warmup_blocks_market_hours_trading(monkeypatch, tmp_path):
     scheduler = MockMarketScheduler(
         initial_date=datetime(2026, 7, 15, 9, 25),
         timezone="America/New_York",
     )
     config = AppSettings(
         environment="test",
-        database_path=":memory:",
+        database_path=str(tmp_path / "trades.db"),
         health_check_port=0,
         trading={"symbols": ["QQQ"]},
         data={"primary_provider": "finnhub"},
@@ -227,7 +227,7 @@ async def test_failed_warmup_blocks_market_hours_trading(monkeypatch):
     monkeypatch.setattr(orchestrator, "initialize", fake_initialize)
     monkeypatch.setattr(orchestrator, "_trading_cycle", fake_trading_cycle)
     monkeypatch.setattr(orchestrator, "shutdown", fake_shutdown)
-    monkeypatch.setattr("vibe.trading_bot.core.orchestrator.asyncio.sleep", fake_sleep)
+    monkeypatch.setattr(orchestrator, "_sleep_until_shutdown", fake_sleep)
     monkeypatch.setattr(
         "vibe.trading_bot.core.orchestrator.start_health_server_task",
         fake_start_health_server_task,

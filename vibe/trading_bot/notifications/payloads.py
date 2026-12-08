@@ -231,6 +231,10 @@ class SystemStatusPayload:
 
     # Additional details
     details: Optional[Dict[str, Any]] = field(default_factory=dict)
+    entry_ready: Optional[bool] = None
+    entry_blocked_reason: Optional[str] = None
+    equity_ready: Optional[bool] = None
+    exit_management_ready: Optional[bool] = None
 
     def __post_init__(self) -> None:
         """Validate payload."""
@@ -311,6 +315,7 @@ class RiskAlertPayload:
     version: Optional[str] = None
 
     VALID_EVENT_TYPES = ("DAILY_LOSS_LIMIT", "EQUITY_SNAPSHOT_FAILED")
+    currency: Optional[str] = None
 
     def __post_init__(self) -> None:
         if self.event_type not in self.VALID_EVENT_TYPES:

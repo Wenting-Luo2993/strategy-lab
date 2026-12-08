@@ -1,0 +1,420 @@
+"""Offline dispatcher with real contracts and controlled Azure/guest boundaries."""
+
+import importlib.util
+import json
+import sys
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from azure.core.exceptions import AzureError, ResourceExistsError, ResourceModifiedError
+
+from vibe.trading_bot.core.daily_lifecycle import Identity, LifecycleBlocked, digest
+from vibe.trading_bot.core import shutdown_receipt
+
+DIRECTORY = Path(__file__).resolve().parents[2] / "deploy" / "ibkr-docker"
+sys.path.insert(0, str(DIRECTORY))
+try:
+    spec = importlib.util.spec_from_file_location("azure_controller", DIRECTORY / "azure_controller.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+finally:
+    sys.path.remove(str(DIRECTORY))
+
+VM = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-strategylab-paper-eus/providers/Microsoft.Compute/virtualMachines/vm-strategylab-paper-eus"
+
+
+class Cloud:
+    def __init__(self):
+        self.objects, self.versions, self.locked = {}, {}, set()
+        self.fail_renew = False
+        self.renew_counts = {}
+
+    def put(self, name, value):
+        self.objects[name] = json.dumps(value).encode()
+        self.versions[name] = self.versions.get(name, 0) + 1
+
+    def get(self, name):
+        return json.loads(self.objects[name])
+
+    def get_blob_client(self, name):
+        cloud = self
+
+        class Blob:
+            def upload_blob(self, value, overwrite=False, **kwargs):
+                if not overwrite and name in cloud.objects:
+                    raise ResourceExistsError("synthetic existing record")
+                if "etag" in kwargs and kwargs["etag"] != cloud.versions.get(name):
+                    raise ResourceModifiedError("synthetic owner conflict")
+                cloud.objects[name] = value if isinstance(value, bytes) else value.read()
+                cloud.versions[name] = cloud.versions.get(name, 0) + 1
+
+            def download_blob(self, **kwargs):
+                data = cloud.objects[name]
+                return SimpleNamespace(readall=lambda: data,
+                                       properties=SimpleNamespace(etag=cloud.versions.get(name)))
+
+            def acquire_lease(self, **kwargs):
+                if name in cloud.locked:
+                    error = AzureError("synthetic active lease")
+                    error.error_code = "LeaseAlreadyPresent"
+                    raise error
+                cloud.locked.add(name)
+
+                class Lease:
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        cloud.locked.remove(name)
+
+                    def renew(self, **kwargs):
+                        if cloud.fail_renew:
+                            raise AzureError("synthetic lease loss")
+                        cloud.renew_counts[name] = cloud.renew_counts.get(name, 0) + 1
+
+                return Lease()
+
+        return Blob()
+
+
+@pytest.fixture
+def dispatcher(monkeypatch):
+    clock = SimpleNamespace(value=datetime(2026, 12, 7, 13, 35, tzinfo=timezone.utc), ticks=0)
+
+    def advance(seconds):
+        clock.value += timedelta(seconds=seconds)
+        clock.ticks += seconds
+
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock.ticks)
+
+    class ClockDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock.value
+
+    monkeypatch.setattr(shutdown_receipt, "datetime", ClockDateTime)
+    calendar = {
+        "schema": 1, "calendar": "XNYS", "version": "synthetic", "first_day": "2026-12-06",
+        "last_day": "2026-12-08", "sessions": {
+            "2026-12-06": None,
+            "2026-12-07": {"open": "2026-12-07T14:30:00+00:00", "close": "2026-12-07T21:00:00+00:00", "early_close": False},
+            "2026-12-08": {"open": "2026-12-08T14:30:00+00:00", "close": "2026-12-08T21:00:00+00:00", "early_close": False},
+        },
+    }
+    runtime = {
+        "schema": 1, "storage": "syntheticstorage", "vm_id": VM,
+        "data_uuid": "00000000-0000-0000-0000-000000000002",
+        "release_sha": "a" * 40, "image_sha": "b" * 64, "settings_sha": "c" * 64,
+        "ruleset_sha": "d" * 64, "calendar": calendar,
+    }
+    policy = {"schema": 1, "storage": "syntheticstorage", "runtime_policy": runtime, "job_seconds": 600}
+    cloud, receipts = Cloud(), Cloud()
+    owner = {
+        "schema": 1, "owner_vm": VM, "generation": 1, "paused": False, "armed": True,
+        "release_sha": runtime["release_sha"], "config_sha": digest(runtime),
+        "calendar_sha": digest(calendar), "image_sha": runtime["image_sha"],
+        "recovery": {"manifest": "sets/2026-12-04/" + "e" * 32 + "/manifest.json", "sha256": "f" * 64},
+        "gateway_sha": "1" * 64,
+    }
+    cloud.put("owner.json", owner)
+    cloud.put("controller.json", {"schema": 1, "paused": False, "cost_paused": False, "policy_sha": digest(policy)})
+
+    class Arm:
+        def __init__(self):
+            self.check = lambda: None
+            self.before_post = lambda action: None
+            self.power_state = "deallocated"
+            self.actions = []
+            self.lost = None
+            self.before = None
+            self.polls = []
+            self.receipt = None
+
+        def power(self):
+            self.check()
+            return self.power_state
+
+        def status_url(self, value):
+            return module.ArmClient(VM, None).status_url(value)
+
+        def begin(self, action, request_id, script=None):
+            self.check()
+            if self.before:
+                self.before(action, script)
+            self.before_post(action)
+            self.actions.append((action, script))
+            if self.lost == action:
+                raise LifecycleBlocked("synthetic lost mutation result")
+            if action == "start":
+                self.power_state = "running"
+                return 204, {}, {}
+            if action == "deallocate":
+                self.power_state = "deallocated"
+                return 204, {}, {}
+            current = cloud.get("owner.json")
+            identity = Identity(current["admission"]["session"], VM, "actual-synthetic-boot",
+                                runtime["release_sha"], digest(runtime), digest(calendar), 1, runtime["image_sha"])
+            if "deploy.sh azure-resume " in script:
+                marker, result = "SL_RESUMED", {"identity": asdict(identity), "grant_id": current["admission"]["grant_id"]}
+            elif "deploy.sh azure-session-check " in script:
+                marker, result = "SL_SESSION_INITIALIZED", {"identity_sha": identity.sha, "entry_admitted": False}
+            elif "deploy.sh azure-stop-check " in script:
+                marker, result = "SL_STOP_CONFIRMED", {"identity_sha": identity.sha,
+                                                     "backup": self.receipt["backup"], "gateway_sha": "2" * 64}
+            else:
+                nonce = "3" * 32
+                self.receipt = {
+                    "schema": 1, "identity": asdict(identity), "nonce": nonce, "fence": "closed",
+                    "application_sha": "4" * 64,
+                    "backup": {"manifest": "sets/2026-12-07/" + "5" * 32 + "/manifest.json", "sha256": "6" * 64},
+                    "bot_stopped_at": (clock.value - timedelta(seconds=2)).isoformat(),
+                    "gateway_stopped_at": (clock.value - timedelta(seconds=1)).isoformat(),
+                    "issued_at": clock.value.isoformat(), "expires_at": (clock.value + timedelta(minutes=5)).isoformat(),
+                    "completed_by": (clock.value + timedelta(minutes=10)).isoformat(),
+                }
+                name = f"{identity.session}/{nonce}.json"
+                receipts.put(name, self.receipt)
+                marker, result = "SL_STOP_RECEIPT", {"name": name}
+            return 200, {}, {"value": [
+                {"code": "ComponentStatus/StdOut/succeeded", "message": marker + " " + json.dumps(result)},
+                {"code": "ComponentStatus/StdErr/succeeded", "message": ""},
+            ]}
+
+        def poll(self, url):
+            return self.polls.pop(0)
+
+    arm = Arm()
+
+    def invoke():
+        return module.Controller(policy, cloud, receipts, arm, clock=lambda: clock.value, sleep=advance).dispatch()
+
+    return SimpleNamespace(policy=policy, runtime=runtime, cloud=cloud, receipts=receipts,
+                           arm=arm, clock=clock, advance=advance, invoke=invoke)
+
+
+def test_supported_day_claims_once_adopts_final_set_and_never_restarts(dispatcher):
+    d = dispatcher
+    assert d.invoke() == "initialized_not_entry_admitted"
+    assert [action for action, _ in d.arm.actions] == ["start", "runCommand"]
+    assert d.invoke() == "session_running"
+    d.clock.value = datetime(2026, 12, 7, 14, 15, tzinfo=timezone.utc)
+    assert d.invoke() == "session_running"
+    d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+    assert d.invoke() == "deallocated"
+    assert sum(action == "start" for action, _ in d.arm.actions) == 1
+    assert sum(action == "deallocate" for action, _ in d.arm.actions) == 1
+    assert d.cloud.get("owner.json")["recovery"] == d.arm.receipt["backup"]
+    assert d.cloud.get("owner.json")["gateway_sha"] == "2" * 64
+    assert "claims/" + "3" * 32 + ".json" in d.cloud.objects
+    assert d.invoke() == "already_completed"
+    assert not d.cloud.locked
+
+
+@pytest.mark.parametrize("reason", ["holiday", "early", "late", "paused", "cost", "unarmed", "duplicate"])
+def test_noop_jobs_never_issue_arm_mutations(dispatcher, reason):
+    d = dispatcher
+    if reason == "holiday":
+        d.clock.value = datetime(2026, 12, 6, 13, 35, tzinfo=timezone.utc)
+    elif reason == "late":
+        d.clock.value = datetime(2026, 12, 7, 14, 15, tzinfo=timezone.utc)
+    elif reason == "early":
+        d.policy["runtime_policy"]["calendar"]["sessions"]["2026-12-07"].update(
+            close="2026-12-07T18:00:00+00:00", early_close=True,
+        )
+        settings = d.cloud.get("controller.json")
+        settings["policy_sha"] = digest(d.policy)
+        d.cloud.put("controller.json", settings)
+    elif reason in {"paused", "cost"}:
+        settings = d.cloud.get("controller.json")
+        settings["paused" if reason == "paused" else "cost_paused"] = True
+        d.cloud.put("controller.json", settings)
+    elif reason == "unarmed":
+        owner = d.cloud.get("owner.json")
+        owner["armed"] = False
+        d.cloud.put("owner.json", owner)
+    else:
+        d.cloud.put("dispatch.json", {"schema": 1, "blocked": False, "sessions": {}})
+        d.cloud.locked.add("dispatch.json")
+    d.invoke()
+    assert not d.arm.actions
+
+
+@pytest.mark.parametrize("fault", ["unexpected_power", "lost_start", "changed_owner", "pause_during_start", "late_resume"])
+def test_start_failure_is_sticky_and_does_not_reopen_or_retry(dispatcher, fault):
+    d = dispatcher
+    if fault == "unexpected_power":
+        d.arm.power_state = "running"
+    elif fault == "lost_start":
+        d.arm.lost = "start"
+    else:
+        def before(action, script):
+            if action != "runCommand":
+                return
+            if fault == "changed_owner":
+                owner = d.cloud.get("owner.json")
+                owner["generation"] = 2
+                d.cloud.put("owner.json", owner)
+            elif fault == "pause_during_start":
+                settings = d.cloud.get("controller.json")
+                settings["paused"] = True
+                d.cloud.put("controller.json", settings)
+            else:
+                d.clock.value += timedelta(hours=1)
+        d.arm.before = before
+    with pytest.raises(LifecycleBlocked):
+        d.invoke()
+    previous = list(d.arm.actions)
+    assert d.cloud.get("dispatch.json")["blocked"]
+    with pytest.raises(LifecycleBlocked):
+        d.invoke()
+    assert d.arm.actions == previous
+
+
+@pytest.mark.parametrize("fault", ["lost_stop", "expired", "guest_conflict", "lease_loss"])
+def test_stop_failure_never_credits_a_blob_or_issues_deallocate(dispatcher, fault):
+    d = dispatcher
+    d.invoke()
+    d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+    if fault == "lost_stop":
+        d.arm.lost = "runCommand"
+    else:
+        def before(action, script):
+            if action != "runCommand" or "azure-stop-check" not in script:
+                return
+            if fault == "expired":
+                d.clock.value += timedelta(minutes=6)
+            elif fault == "guest_conflict":
+                d.arm.receipt["backup"]["sha256"] = "7" * 64
+            else:
+                d.cloud.fail_renew = True
+        d.arm.before = before
+    with pytest.raises((LifecycleBlocked, AzureError)):
+        d.invoke()
+    assert not any(action == "deallocate" for action, _ in d.arm.actions)
+    assert d.cloud.get("dispatch.json")["blocked"]
+
+
+def test_operation_urls_and_guest_results_never_accept_other_scopes_or_202():
+    arm = module.ArmClient(VM, None)
+    good = module.ARM_ROOT + "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Compute/locations/eastus/operations/" + "a" * 32 + "?api-version=2024-11-01"
+    assert arm.status_url(good) == good
+    for bad in (good.replace("eastus", "westus"), good.replace("2024-11-01", "2026-04-01"),
+                good.replace("management.azure.com", "example.invalid"), good + "&api-version=2024-11-01"):
+        with pytest.raises(LifecycleBlocked):
+            arm.status_url(bad)
+    with pytest.raises(LifecycleBlocked):
+        module.guest_result({"status": "Succeeded"}, "SL_STOP_RECEIPT")
+    with pytest.raises(LifecycleBlocked):
+        module.guest_script("azure-stop-check", "2026-12-07/a; echo injected")
+
+
+def test_same_calendar_manifest_uses_dst_and_refuses_missing_coverage():
+    from vibe.trading_bot.core.daily_lifecycle import SessionManifest
+
+    document = {
+        "schema": 1, "calendar": "XNYS", "version": "synthetic-dst", "first_day": "2026-03-06",
+        "last_day": "2026-03-09", "sessions": {
+            "2026-03-06": {"open": "2026-03-06T14:30:00+00:00", "close": "2026-03-06T21:00:00+00:00", "early_close": False},
+            "2026-03-07": None, "2026-03-08": None,
+            "2026-03-09": {"open": "2026-03-09T13:30:00+00:00", "close": "2026-03-09T20:00:00+00:00", "early_close": False},
+        },
+    }
+    manifest = SessionManifest(document, digest(document))
+    manifest.session_at(datetime(2026, 3, 6, 13, 35, tzinfo=timezone.utc)).check_resume_window(
+        datetime(2026, 3, 6, 13, 35, tzinfo=timezone.utc))
+    manifest.session_at(datetime(2026, 3, 9, 12, 35, tzinfo=timezone.utc)).check_resume_window(
+        datetime(2026, 3, 9, 12, 35, tzinfo=timezone.utc))
+    with pytest.raises(LifecycleBlocked):
+        manifest.session_at(datetime(2026, 3, 10, 12, 35, tzinfo=timezone.utc))
+
+
+def test_slow_status_and_location_result_maintain_owner_lease_without_recursive_guest_calls(dispatcher):
+    d = dispatcher
+    d.invoke()
+    d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+    native = d.arm.begin
+    url = module.ARM_ROOT + "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Compute/locations/eastus/operations/" + "a" * 32 + "?api-version=2024-11-01"
+
+    def begin(action, request_id, script=None):
+        status, headers, result = native(action, request_id, script)
+        if script and "azure-stop-check" in script:
+            d.arm.polls.extend([(200, {}, {"status": "InProgress"})] * 40)
+            d.arm.polls.extend([(200, {}, {"status": "Succeeded"}), (200, {}, result)])
+            return 202, {"azure-asyncoperation": url, "location": url.replace("a" * 32, "b" * 32)}, {}
+        return status, headers, result
+
+    d.arm.begin = begin
+    assert d.invoke() == "deallocated"
+    assert d.cloud.renew_counts["owner.json"] >= 8
+    assert sum(script is not None and "azure-stop-check" in script for _, script in d.arm.actions) == 2
+    assert not d.cloud.locked
+
+
+def test_lost_deallocation_response_is_observed_without_retry_or_automatic_adoption(dispatcher):
+    d = dispatcher
+    d.invoke()
+    d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+    d.arm.lost = "deallocate"
+    with pytest.raises(LifecycleBlocked):
+        d.invoke()
+    prior = d.cloud.get("owner.json")["recovery"]
+    d.arm.power_state = "deallocated"
+    with pytest.raises(LifecycleBlocked, match="operator reconciliation"):
+        d.invoke()
+    state = d.cloud.get("dispatch.json")
+    assert state["sessions"]["2026-12-07"]["observed_power"] == "deallocated"
+    assert state["sessions"]["2026-12-07"]["pending"]["uncertain"]
+    assert d.cloud.get("owner.json")["recovery"] == prior
+    assert d.cloud.get("owner.json")["paused"]
+    assert sum(action == "deallocate" for action, _ in d.arm.actions) == 1
+
+
+@pytest.mark.parametrize("method,code,count", [("GET", 403, 1), ("GET", 429, 3), ("POST", 503, 1)])
+def test_actual_arm_client_bounded_retries_never_escalate_or_repeat_post(method, code, count):
+    import urllib.error
+
+    arm = module.ArmClient(VM, SimpleNamespace(get_token=lambda scope: SimpleNamespace(token="synthetic")),
+                           sleep=lambda seconds: None)
+    calls = []
+
+    class Opener:
+        def open(self, request, timeout):
+            calls.append(request.full_url)
+            raise urllib.error.HTTPError(request.full_url, code, "synthetic", {}, None)
+
+    arm.opener = Opener()
+    with pytest.raises(LifecycleBlocked):
+        if method == "GET":
+            arm.power()
+        else:
+            arm.begin("start", "a" * 32)
+    assert len(calls) == count
+    assert all(VM in url for url in calls)
+
+
+def test_token_retrieval_cannot_extend_expired_receipt_authority(dispatcher):
+    d = dispatcher
+    real_arm = module.ArmClient(VM, None)
+    sent = []
+    real_arm.opener = SimpleNamespace(open=lambda *args, **kwargs: sent.append(args))
+    real_arm.credential = SimpleNamespace(get_token=lambda scope: (
+        d.advance(301) or SimpleNamespace(token="synthetic")
+    ))
+    d.invoke()
+    d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+    native = d.arm.begin
+
+    def begin(action, request_id, script=None):
+        if action == "deallocate":
+            real_arm.check, real_arm.before_post = d.arm.check, d.arm.before_post
+            return real_arm.begin(action, request_id)
+        return native(action, request_id, script)
+
+    d.arm.begin = begin
+    with pytest.raises(LifecycleBlocked):
+        d.invoke()
+    assert not sent
+    assert d.cloud.get("dispatch.json")["blocked"]

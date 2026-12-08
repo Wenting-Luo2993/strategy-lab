@@ -6,19 +6,95 @@ on:
       - main
     paths:
       - "deploy/ibkr-docker/**"
+      - "deploy/azure-functions/**"
       - "vibe/trading_bot/Dockerfile"
       - ".dockerignore"
       - ".claude/skills/deploy-trading-bot/**"
       - "tests/deploy/**"
       - ".github/workflows/deploy-guardrails.yml"
+      - "vibe/trading_bot/core/**"
+      - "vibe/common/indicators/engine.py"
+      - "vibe/tests/common/test_indicators.py"
+      - "vibe/trading_bot/brokers/interactive_brokers.py"
+      - "vibe/trading_bot/data/**"
+      - "vibe/trading_bot/execution/order_manager.py"
+      - "vibe/trading_bot/execution/portfolio_risk.py"
+      - "vibe/trading_bot/publishing/**"
+      - "vibe/trading_bot/storage/dashboard_store.py"
+      - "vibe/trading_bot/storage/sqlite_store.py"
+      - "vibe/trading_bot/storage/sqlite_file_authority.c"
+      - "vibe/trading_bot/storage/trade_store.py"
+      - "vibe/trading_bot/storage/metrics_store.py"
+      - "vibe/trading_bot/storage/ib_execution_store.py"
+      - "vibe/trading_bot/main.py"
+      - "vibe/trading_bot/config/logging_config.py"
+      - "vibe/tests/trading_bot/test_config.py"
+      - "vibe/trading_bot/api/health.py"
+      - "vibe/tests/trading_bot/test_health.py"
+      - "vibe/tests/trading_bot/test_portfolio_risk.py"
+      - "vibe/tests/trading_bot/test_lifecycle_simulation.py"
+      - "vibe/tests/trading_bot/test_azure_session.py"
+      - "vibe/tests/trading_bot/test_azure_coordination.py"
+      - "vibe/tests/trading_bot/test_daily_lifecycle.py"
+      - "vibe/tests/trading_bot/test_warmup_phase.py"
+      - "vibe/tests/trading_bot/test_execution.py"
+      - "vibe/tests/trading_bot/test_resting_stop_entry.py"
+      - "vibe/tests/trading_bot/test_remote_data_publisher.py"
+      - "vibe/tests/trading_bot/test_dashboard_storage.py"
+      - "vibe/tests/trading_bot/test_storage.py"
+      - "vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py"
+      - "vibe/tests/trading_bot/test_interactive_brokers_api.py"
+      - "vibe/tests/trading_bot/test_ib_exchange.py"
+      - "vibe/tests/trading_bot/test_ib_shared_client.py"
+      - "vibe/tests/trading_bot/test_source_closure.py"
+      - "vibe/tests/trading_bot/test_sqlite_closure.py"
+      - "vibe/tests/trading_bot/test_data.py"
   pull_request:
     paths:
       - "deploy/ibkr-docker/**"
+      - "deploy/azure-functions/**"
       - "vibe/trading_bot/Dockerfile"
       - ".dockerignore"
       - ".claude/skills/deploy-trading-bot/**"
       - "tests/deploy/**"
       - ".github/workflows/deploy-guardrails.yml"
+      - "vibe/trading_bot/core/**"
+      - "vibe/common/indicators/engine.py"
+      - "vibe/tests/common/test_indicators.py"
+      - "vibe/trading_bot/brokers/interactive_brokers.py"
+      - "vibe/trading_bot/data/**"
+      - "vibe/trading_bot/execution/order_manager.py"
+      - "vibe/trading_bot/execution/portfolio_risk.py"
+      - "vibe/trading_bot/publishing/**"
+      - "vibe/trading_bot/storage/dashboard_store.py"
+      - "vibe/trading_bot/storage/sqlite_store.py"
+      - "vibe/trading_bot/storage/sqlite_file_authority.c"
+      - "vibe/trading_bot/storage/trade_store.py"
+      - "vibe/trading_bot/storage/metrics_store.py"
+      - "vibe/trading_bot/storage/ib_execution_store.py"
+      - "vibe/trading_bot/main.py"
+      - "vibe/trading_bot/config/logging_config.py"
+      - "vibe/tests/trading_bot/test_config.py"
+      - "vibe/trading_bot/api/health.py"
+      - "vibe/tests/trading_bot/test_health.py"
+      - "vibe/tests/trading_bot/test_portfolio_risk.py"
+      - "vibe/tests/trading_bot/test_lifecycle_simulation.py"
+      - "vibe/tests/trading_bot/test_azure_session.py"
+      - "vibe/tests/trading_bot/test_azure_coordination.py"
+      - "vibe/tests/trading_bot/test_daily_lifecycle.py"
+      - "vibe/tests/trading_bot/test_warmup_phase.py"
+      - "vibe/tests/trading_bot/test_execution.py"
+      - "vibe/tests/trading_bot/test_resting_stop_entry.py"
+      - "vibe/tests/trading_bot/test_remote_data_publisher.py"
+      - "vibe/tests/trading_bot/test_dashboard_storage.py"
+      - "vibe/tests/trading_bot/test_storage.py"
+      - "vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py"
+      - "vibe/tests/trading_bot/test_interactive_brokers_api.py"
+      - "vibe/tests/trading_bot/test_ib_exchange.py"
+      - "vibe/tests/trading_bot/test_ib_shared_client.py"
+      - "vibe/tests/trading_bot/test_source_closure.py"
+      - "vibe/tests/trading_bot/test_sqlite_closure.py"
+      - "vibe/tests/trading_bot/test_data.py"
   workflow_dispatch:
 
 permissions:
@@ -53,5 +129,142 @@ jobs:
 
       - name: Guardrail tests
         run: |
-          pip install pytest pyyaml
+          pip install pytest pyyaml azure-storage-blob==12.30.3 azure-functions==1.26.0
           python -m pytest tests/deploy -q -p no:cacheprovider
+
+  azure-host-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Supported Ubuntu host Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Prepare candidate host artifact (never install host or start services)
+        run: |
+          python -m pip download --only-binary=:all: \
+            -r deploy/azure-functions/requirements.txt \
+            --dest "$RUNNER_TEMP/host-wheels"
+          python -B deploy/ibkr-docker/prepare_azure_host.py \
+            --candidate --wheelhouse "$RUNNER_TEMP/host-wheels" \
+            --output "$RUNNER_TEMP/host-bundle"
+          python -m venv "$RUNNER_TEMP/host-import"
+          "$RUNNER_TEMP/host-import/bin/python" -m pip install \
+            --no-index --require-hashes --find-links "$RUNNER_TEMP/host-bundle/wheels" \
+            -r "$RUNNER_TEMP/host-bundle/requirements.lock"
+          "$RUNNER_TEMP/host-import/bin/python" -m pip check
+          python -m pip install --quiet pytest azure-functions==1.26.0 azure-storage-blob==12.30.3
+          python -B -m pytest tests/deploy/test_azure_functions.py \
+            -k function_package -q -p no:cacheprovider
+          mkdir "$RUNNER_TEMP/function-policy"
+          python -B -c "
+          import sys,pytest
+          from pathlib import Path
+          sys.path.insert(0,'tests/deploy')
+          from test_azure_functions import package
+          package.__wrapped__(Path('$RUNNER_TEMP/function-policy'),pytest.MonkeyPatch())
+          "
+          python -B deploy/ibkr-docker/prepare_azure_functions.py \
+            --candidate --wheelhouse "$RUNNER_TEMP/host-wheels" \
+            --output "$RUNNER_TEMP/function-bundle" \
+            --policy "$RUNNER_TEMP/function-policy/policy.json"
+          python -B -c "
+          import zipfile
+          from pathlib import Path
+          with zipfile.ZipFile(Path('$RUNNER_TEMP/released-package.zip')) as package:
+              names = package.namelist()
+              assert 'function_app.py' in names and 'host.json' in names
+              assert '.python_packages/lib/site-packages/azure/functions/__init__.py' in names
+              assert not any('__pycache__' in name or name.startswith('wheels/') for name in names)
+          print('Actual native released-package.zip has host source and dependencies, no wheelhouse/bytecode')
+          "
+
+      - name: Actual packaged host imports and negative candidate-install gate
+        run: |
+          "$RUNNER_TEMP/host-import/bin/python" -B -I -c "
+          import sys
+          from pathlib import Path
+          bundle = Path('$RUNNER_TEMP/host-bundle')
+          assert sys.version_info[:2] == (3, 12)
+          sys.path[:0] = [str(bundle/'source'), str(bundle/'source/deploy/ibkr-docker')]
+          import azure_resume, azure_stop, azure_controller
+          from azure.storage.blob import ContainerClient
+          from importlib.metadata import version
+          assert version('azure-storage-blob') == '12.30.3'
+          assert version('azure-functions') == '1.26.0'
+          assert str(azure_resume.DEPLOY) == '/opt/strategy-lab/deploy/ibkr-docker'
+          assert 'vibe.trading_bot.main' not in sys.modules
+          print('Ubuntu helper Python3.12 / Blob12.30.3 packaged imports OK; no service/cloud call')
+          "
+          python -B -c "
+          import sys,json
+          from pathlib import Path
+          sys.path.insert(0,'deploy/ibkr-docker')
+          from install_azure_host import verify_bundle
+          from prepare_azure_host import PreparationBlocked
+          bundle=Path('$RUNNER_TEMP/host-bundle')
+          try:
+              verify_bundle(bundle,json.loads((bundle/'manifest.json').read_bytes())['release_sha'])
+          except PreparationBlocked:
+              print('Candidate bundle is not installable')
+          else:
+              raise RuntimeError('Feature candidate unexpectedly earned host installation credit')
+          "
+
+  azure-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Existing runtime dependencies
+        run: python -m pip install --quiet -r vibe/trading_bot/requirements.txt
+
+      - name: Build actual runtime image (never start it)
+        run: |
+          docker build --quiet \
+            --build-arg SOURCE_REVISION="$GITHUB_SHA" \
+            -f vibe/trading_bot/Dockerfile \
+            -t strategy-lab-offline-guardrail .
+
+      - name: Offline actual runtime and broker guardrails
+        run: |
+          python -B -m pytest -q -p no:cacheprovider \
+            vibe/tests/trading_bot/test_azure_session.py \
+            vibe/tests/trading_bot/test_azure_coordination.py \
+            vibe/tests/trading_bot/test_daily_lifecycle.py \
+            vibe/tests/trading_bot/test_interactive_brokers_api.py \
+            vibe/tests/trading_bot/test_ib_exchange.py \
+            vibe/tests/trading_bot/test_ib_shared_client.py \
+            vibe/tests/trading_bot/test_warmup_phase.py \
+            vibe/tests/trading_bot/test_execution.py \
+            vibe/tests/trading_bot/test_resting_stop_entry.py \
+            vibe/tests/trading_bot/test_remote_data_publisher.py \
+            vibe/tests/trading_bot/test_dashboard_storage.py \
+            vibe/tests/trading_bot/test_storage.py \
+            vibe/tests/trading_bot/test_dashboard_orchestrator_integration.py \
+            vibe/tests/trading_bot/test_lifecycle_simulation.py \
+            vibe/tests/trading_bot/test_cooldown_dashboard_notifications.py \
+            vibe/tests/trading_bot/test_parity_report.py \
+            vibe/tests/trading_bot/test_source_closure.py \
+            vibe/tests/trading_bot/test_sqlite_closure.py \
+            vibe/tests/trading_bot/test_data.py \
+            vibe/tests/trading_bot/test_portfolio_risk.py \
+            vibe/tests/trading_bot/test_config.py::TestLoggingConfig \
+            vibe/tests/common/test_indicators.py::TestIncrementalIndicatorEngine \
+            vibe/tests/common/test_indicators.py::test_selected_indicator_backend_cannot_switch_to_legacy_file_io \
+            vibe/tests/common/test_indicators.py::test_selected_indicator_backend_owns_directory_creation \
+            vibe/tests/common/test_indicators.py::test_indicator_backend_failures_are_not_optional_state_fallbacks \
+            vibe/tests/trading_bot/test_health.py::test_managed_health_server_preserves_signals_and_joins_active_request \
+            vibe/tests/trading_bot/test_health.py::test_managed_health_server_failure_is_not_suppressed \
+            vibe/tests/trading_bot/test_health.py::test_managed_health_server_does_not_start_after_stop_request

@@ -13,6 +13,10 @@
 #   bash deploy/ibkr-docker/deploy.sh rollback-bot   restore the trading-bot image from before the last deploy
 #   bash deploy/ibkr-docker/deploy.sh recover-dashboard-metrics   queue reviewed metric-conflict retries
 #   bash deploy/ibkr-docker/deploy.sh stop           stop bot then gateway; preserve containers and all data
+#   bash deploy/ibkr-docker/deploy.sh azure-stop     guarded Azure stop, final backup and receipt; never deallocate
+#   bash deploy/ibkr-docker/deploy.sh azure-stop-check <session/nonce.json>  read-only receipt/guest barrier
+#   bash deploy/ibkr-docker/deploy.sh azure-resume   exact-set daily Azure restore/start; no pull/build
+#   bash deploy/ibkr-docker/deploy.sh azure-session-check  read-only initialization, not entry readiness
 #
 # Options:
 #   --yes                  skip the confirmation prompt
@@ -42,6 +46,7 @@ ASSUME_YES=false
 ALLOW_MARKET_HOURS=false
 WATCH_CONNECTIONS=false
 RECORD_CONNECTIONS=false
+STOP_RECEIPT=""
 ACTION=""
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -53,7 +58,8 @@ usage() { sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-
 
 for arg in "$@"; do
   case "$arg" in
-    status|check|bot|gateway|rollback-bot|recover-dashboard-metrics|stop) [[ -z "$ACTION" ]] || die "only one action allowed"; ACTION="$arg" ;;
+    status|check|bot|gateway|rollback-bot|recover-dashboard-metrics|stop|azure-stop|azure-stop-check|azure-resume|azure-session-check) [[ -z "$ACTION" ]] || die "only one action allowed"; ACTION="$arg" ;;
+    ????-??-??/????????????????????????????????.json) [[ "$ACTION" == azure-stop-check && -z "$STOP_RECEIPT" ]] || die "unexpected receipt"; STOP_RECEIPT="$arg" ;;
     --yes|-y) ASSUME_YES=true ;;
     --allow-market-hours) ALLOW_MARKET_HOURS=true ;;
     --watch-connections) WATCH_CONNECTIONS=true ;;
@@ -309,6 +315,35 @@ do_stop() {
   echo "Resume only with operator approval: bash $SCRIPT_DIR/deploy.sh gateway"
 }
 
+do_azure_stop() {
+  acquire_lock
+  preflight change
+  confirm "Perform the approved Azure guarded stop, final recovery backup and receipt (no deallocation)?"
+  record azure-stop requested
+  if ! PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_stop.py"; then
+    record azure-stop failed
+    die "guarded Azure stop failed; preserve history, alert, leave allocated and do not automatically resume"
+  fi
+  echo "Receipt publication includes its durable stop barrier; ARM remains separate."
+}
+
+do_azure_stop_check() {
+  [[ -n "$STOP_RECEIPT" ]] || die "exact receipt name required"
+  PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_stop.py" --verify-receipt "$STOP_RECEIPT"
+}
+do_azure_resume() {
+  acquire_lock
+  preflight change
+  confirm "Perform the explicitly admitted daily Azure exact-set restore/start (no pull/build)?"
+  record azure-resume requested
+  # The commissioned root helper writes the read-only root bootstrap binding;
+  # its recovery/hydration/container children run as the deployment UID.
+  sudo -n -- /usr/local/sbin/strategy-lab-azure-resume \
+    || die "Azure resume failed; retain original/staged history, alert and do not retry automatically"
+}
+do_azure_session_check() {
+  PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_resume.py" --check
+}
 do_bot() {
   acquire_lock
   preflight change
@@ -324,7 +359,7 @@ do_bot() {
     docker tag "$BOT_IMAGE:local" "$BOT_IMAGE:previous"
     ok "saved current image as $BOT_IMAGE:previous"
   fi
-  "${COMPOSE[@]}" build trading-bot || { record bot build-failed; die "build failed; production untouched"; }
+  "${COMPOSE[@]}" build --build-arg "SOURCE_REVISION=$(git rev-parse HEAD)" trading-bot || { record bot build-failed; die "build failed; production untouched"; }
 
   step "Recreating trading-bot (gateway session untouched)"
   "${COMPOSE[@]}" up -d --no-deps --no-build --force-recreate trading-bot
@@ -348,7 +383,7 @@ do_gateway() {
   "${COMPOSE[@]}" pull ib-gateway
   step "Building trading-bot image"
   docker image inspect "$BOT_IMAGE:local" >/dev/null 2>&1 && docker tag "$BOT_IMAGE:local" "$BOT_IMAGE:previous"
-  "${COMPOSE[@]}" build trading-bot || { record gateway build-failed; die "build failed; production untouched"; }
+  "${COMPOSE[@]}" build --build-arg "SOURCE_REVISION=$(git rev-parse HEAD)" trading-bot || { record gateway build-failed; die "build failed; production untouched"; }
 
   step "Recreating ib-gateway"
   "${COMPOSE[@]}" up -d --no-deps --force-recreate ib-gateway
@@ -419,4 +454,8 @@ case "$ACTION" in
   rollback-bot) do_rollback_bot ;;
   recover-dashboard-metrics) do_recover_dashboard_metrics ;;
   stop) do_stop ;;
+  azure-stop) do_azure_stop ;;
+  azure-stop-check) do_azure_stop_check ;;
+  azure-resume) do_azure_resume ;;
+  azure-session-check) do_azure_session_check ;;
 esac

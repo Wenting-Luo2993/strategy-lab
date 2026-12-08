@@ -24,6 +24,7 @@ from vibe.trading_bot.config.logging_config import (
     JSONFormatter,
     get_logging_config,
     configure_logging,
+    setup_owned_logging,
 )
 import logging
 
@@ -209,30 +210,35 @@ class TestJSONFormatter:
         assert data["meta"]["number"] == 42
 
 
+@pytest.fixture
+def restored_logging():
+    root = logging.getLogger()
+    vibe_logger = logging.getLogger("vibe")
+    root_state = (list(root.handlers), root.level)
+    vibe_state = (
+        list(vibe_logger.handlers),
+        vibe_logger.level,
+        vibe_logger.propagate,
+        vibe_logger.disabled,
+    )
+    yield
+    saved_handlers = set(root_state[0] + vibe_state[0])
+    for handler in set(root.handlers + vibe_logger.handlers) - saved_handlers:
+        handler.close()
+    root.handlers = root_state[0]
+    root.setLevel(root_state[1])
+    vibe_logger.handlers = vibe_state[0]
+    vibe_logger.setLevel(vibe_state[1])
+    vibe_logger.propagate = vibe_state[2]
+    vibe_logger.disabled = vibe_state[3]
+
+
 class TestLoggingConfig:
     """Tests for logging configuration."""
 
     @pytest.fixture(autouse=True)
-    def restore_logging_state(self):
-        root = logging.getLogger()
-        vibe_logger = logging.getLogger("vibe")
-        root_state = (list(root.handlers), root.level)
-        vibe_state = (
-            list(vibe_logger.handlers),
-            vibe_logger.level,
-            vibe_logger.propagate,
-            vibe_logger.disabled,
-        )
-        yield
-        saved_handlers = set(root_state[0] + vibe_state[0])
-        for handler in set(root.handlers + vibe_logger.handlers) - saved_handlers:
-            handler.close()
-        root.handlers = root_state[0]
-        root.setLevel(root_state[1])
-        vibe_logger.handlers = vibe_state[0]
-        vibe_logger.setLevel(vibe_state[1])
-        vibe_logger.propagate = vibe_state[2]
-        vibe_logger.disabled = vibe_state[3]
+    def restore_logging_state(self, restored_logging):
+        pass
 
     def test_get_logging_config(self, tmp_path):
         """Test getting logging configuration."""
@@ -278,3 +284,23 @@ class TestLoggingConfig:
                 data = json.loads(content.split('\n')[0])
                 assert "level" in data
                 assert "message" in data
+
+    @pytest.mark.asyncio
+    async def test_owned_logging_factory_keeps_json_and_seals_actual_shared_handler(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        source = setup_owned_logging(level="INFO", environment="paper-guardrail")
+        logger = logging.getLogger("vibe.test")
+        logger.info("owned structured record")
+        descriptor = source.handler.stream.fileno()
+        path = tmp_path / "logs" / "paper-guardrail" / "trading_bot.log"
+        record = json.loads(path.read_text().splitlines()[0])
+        assert record["message"] == "owned structured record" and record["level"] == "INFO"
+        assert source.handler in logging.getLogger().handlers
+        assert source.handler in logging.getLogger("vibe").handlers
+        await source.close(1)
+        source.assert_closed()
+        with pytest.raises(OSError):
+            os.fstat(descriptor)
+        raw = path.read_bytes()
+        logger.error("terminal console continuation")
+        assert path.read_bytes() == raw

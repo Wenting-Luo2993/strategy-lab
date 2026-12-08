@@ -21,6 +21,10 @@ Every host and every coding agent deploys the same way: merge to `main`, then ru
 | Gateway image/settings or IBKR password change | `bash deploy/ibkr-docker/deploy.sh gateway` |
 | Undo the last bot deploy | `bash deploy/ibkr-docker/deploy.sh rollback-bot` |
 | Pause this host without deleting containers/data | `bash deploy/ibkr-docker/deploy.sh stop` |
+| Guarded Azure stop/backup, separately approved prepared main only | `bash deploy/ibkr-docker/deploy.sh azure-stop` |
+| Read-only original guest/receipt confirmation | `bash deploy/ibkr-docker/deploy.sh azure-stop-check <session/nonce.json>` |
+| Commissioned Azure exact-set daily start (current explicit grant required) | `bash deploy/ibkr-docker/deploy.sh azure-resume` |
+| Read-only same-boot initialization checkpoint, not entry/broker readiness | `bash deploy/ibkr-docker/deploy.sh azure-session-check` |
 | Retry reviewed dashboard metric conflicts (approval required) | `bash deploy/ibkr-docker/deploy.sh recover-dashboard-metrics` |
 
 `deploy.sh` refuses to change anything Mon–Fri 09:25–16:05 ET unless `--allow-market-hours` is given, and prompts before changing production unless `--yes` is given.
@@ -28,13 +32,354 @@ Every host and every coding agent deploys the same way: merge to `main`, then ru
 For the proposed daily-start Azure destination, read the
 [scheduled VM design](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md).
 The user approved implementation/preflight in a fresh branch after the backtest
-squash. Daily resume, session admission, shutdown receipts and the Key Vault
-adapter are not implemented. Supabase persistence is retained; secrets/private
+squash. The experimental runtime now implements checkpoint/stop evidence and
+the guarded stopped-writer backup/receipt actions below. The bounded daily-host
+launcher/external dispatcher now have offline implementations; reviewed-main
+deployment, Automation packaging and operational commissioning remain unfinished.
+Supabase persistence is retained; secrets/private
 IDs, including the expected IB paper account, come from Key Vault and non-secret
 values from reviewed host configuration. Compose account precedence and explicit
-outbound IB account binding also require offline tests before host use.
+outbound IB account binding have focused offline coverage in this branch.
 Specific Azure creation, private credential import, Oracle cutover and scheduler
 arming remain separate approval gates.
+
+### Guarded Azure stop: implementation, not deployment
+
+The approved B3 v1.1 order is provisional bot checkpoint -> fresh flat/settled
+pre-disconnect reconciliation -> actual joined bot stop -> Gateway stop and
+both-stopped verification -> complete stopped-writer backup/readback -> expiring
+receipt. A recorded broker observation is never refreshed after disconnect.
+Failure/timeout does not force-kill the bot, assume Gateway stopped, issue a
+usable receipt or permit automatic resumption. History/disks remain allocated.
+The persistent `deployment/azure-stop-failed.json` requires operator
+reconciliation and blocks both startup and later receipt confirmation.
+
+Host prerequisites are Linux UID 1000, reviewed main, the verified data disk
+and Compose data/log/state links, `deploys.log` linked into
+`<data_root>/deployment/deploys.log`, restart policy `no`, pinned images and the
+explicit prepared `--azure-bootstrap` bot. The root-owned reviewed
+`/etc/strategy-lab/azure-stop.json` has exactly:
+`schema=1`, `binding` (absolute bootstrap policy path), `credentials_manifest`
+(absolute approved version-pinned Key Vault manifest), `data_root` (absolute
+verified disk root), `data_uuid`, `gateway_image_sha`,
+`gateway_nonsecret_files` (exact full `gateway/tws_settings/...` components),
+`gateway_restore_evidence_sha`, and `deadline_seconds` (30-900).
+No credentials belong in this policy or archives.
+
+The independently root-reviewed
+`/etc/strategy-lab/gateway-restore-evidence.json` must have exactly `schema=1`,
+the pinned `image_sha`, matching `files`, `cold_login_restored=true` and
+`credentials_excluded=true`; its canonical JSON digest must match the policy.
+This is a **trusted operator commissioning attestation**, not a universal
+secret scanner or proof supplied by offline tests. Every required Gateway file
+must be classified non-secret and restored with approved Key Vault cold login
+at the existing private/commissioning gate. Unknown/credential-bearing files
+or an unproven restore block this path; never whitelist them to make it pass.
+No private Gateway inspection or commissioning occurred in this implementation.
+Before upload, the runtime/host also refuse known literal credential bytes in
+database/files/Gateway/container logs, including values spanning read chunks.
+The host retrieves the complete approved active Key Vault versions without
+stale-file fallback; values are never printed. This check does not certify
+opaque/encoded files or replace pinned-image/operator secret classification.
+
+The snapshot preserves all seven actual databases (including the daily fence),
+committed WAL via online SQLite backup/integrity checks, risk/indicator/cache
+files, required file logs, deployment history and classified Gateway settings.
+Both stopped containers' bounded Docker logs are captured separately.
+Pending/failed publication passes only with the existing durable identity-bound
+outbox evidence; dead letters or unverified delivery refuse success and are
+retained. Provisional `checkpoints/` never become adoptable final `sets/`.
+Do not report local synthetic restore coverage as actual Gateway/Supabase
+commissioning or full CAD replay.
+
+A receipt lasts at most five minutes **and** the original stop deadline.
+Its local committed/no-failure barrier plus fresh original guest/backup
+confirmation **and successful completed stop-command result** are mandatory
+before any controller ARM call. A lost/ambiguous command response is not success,
+even if a receipt Blob exists. A failed data mount cannot be used to write a
+failure marker into an OS-disk shadow; preserve disks and reconcile the
+failed/unknown command rather than bypassing it. Immutable claims
+live in `control`, held under the owner lease; ambiguous/replayed claims require
+ARM reconciliation rather than another attempt. The helper requests no ARM
+operation. B4's controller and pause policy are implemented offline;
+**independent failure/heartbeat delivery remains uncommissioned**. The host's redacted failure output is not delivered
+email/Discord evidence. No unattended operation is allowed until those gates
+and the separate arming approval pass. Neither new action has been run on a host.
+
+**Account migration prerequisite:** `BROKER__IB_ACCOUNT_ID` is no longer an
+inline Compose override. Before deploying this change on any existing host,
+the operator must privately populate the intended account in
+`secrets/trading-bot.env` (approved Key Vault hydration on Azure).
+Do not copy/infer `DASHBOARD__ACCOUNT_ID`: it is the existing Supabase identity.
+Regular and bracket/OCA orders now explicitly bind the configured broker account;
+visibility/mismatch errors prevent transmission without printing identifiers.
+
+`azure_runtime.py` is host-only credential preparation, not a resume command.
+It requires Linux UID 1000, the exact filesystem UUID and existing UID-1000 data
+directories, a reviewed secrets symlink into the persistent runtime directory,
+and every explicitly approved secret version. It rejects partial/disabled/expired
+retrieval, redirects, extra configuration keys and mixed persistence endpoints.
+The independently reviewed broker base currency is preserved; SOFTWARE_USD
+valuation and its unresolved CAD admission/replay gates are described in the
+canonical design. The five dashboard symbols, existing timeframes/metrics table
+and remote publication remain fixed; invalid flags or unbounded account-data
+timeouts are rejected rather than silently accepted.
+One atomic symlink promotion publishes a complete `600`/`400` generation;
+credential generations are excluded from recovery archives and are never
+authoritative. No operator should run it against real credentials before the
+separate secret-import/bootstrap approval and complete lifecycle integration.
+
+Reviewed manifests use bounded, no-follow descriptor reads with root ownership,
+mode, hard-link, identity and modification checks. Hydration retains data/runtime/
+deployment directory descriptors, uses a nonblocking local lock, and checks the
+mount/layout before retrieval, after retrieval and around promotion/fsync.
+Credential writes and failure cleanup stay anchored to the original data disk;
+no recursive cleanup can follow a replacement path into an OS-disk shadow.
+Held symlink descriptors prevent unlink/recreate inode reuse from silently
+rebinding the active generation. The captured temporary pointer must target
+this operation's unique staged generation exactly; the active pointer must
+resolve to that same anchored directory after promotion/fsync. Cleanup checks
+retained pointer/file/directory identities first, preserving conflicting
+replacements and requiring reconciliation instead of deleting them.
+Nested runtime filesystems, changed mounts,
+replaced locks and concurrent generation changes block startup. A failure after
+promotion preserves the new generation for review and does not authorize start
+or fall back to older credentials. These are host-preparation checks, not boot,
+adoption, cloud ownership, shutdown or complete-session evidence.
+
+The Azure-only Compose overlay disables automatic container restarts, including
+unexpected guest/daemon reboot recovery. Only the reviewed Azure daily/stop
+actions select it; do not apply it manually. Commissioned daily mount, credential
+and admission checks remain mandatory.
+Its env files use Compose **2.30+ `format: raw`**, replacing the base env-file
+list, and contain literal single-line `KEY=value` bytes. Do not shell-source
+these files or add shell/dotenv quotes. Quotes, backslashes, dollars and leading
+spaces are credential data. Actual Compose-parser regression tests cover them;
+a Python dotenv roundtrip alone was not sufficient. Standard `compose config`
+rendering may escape dollars for re-import, which is not a changed runtime value.
+
+Image construction now bakes `/app/image-release.json` as root-owned `0444`
+metadata and sets the OCI source-revision label. Reviewed `deploy.sh` builds
+pass the full checked-out main SHA through `SOURCE_REVISION`; manual legacy
+builds without it are explicitly `unverified`. The strict
+`require_image_release(expected_sha)` API rejects missing/unverified/writable/
+wrong-owner/changed artifacts and ignores environment revision claims.
+The import-time `BUILD_INFO` timestamp is not build provenance. This source
+artifact does not prove an image digest, clean reviewed main, immutable running
+code or admission: actual cached-image inspection by the reviewed host launcher
+remains required. The experimental explicit bot bootstrap/admission selector is
+documented in `vibe/trading_bot/README.md`; it does not enable a host start action.
+The launcher must issue its root-owned/read-only, actual-boot/session/grant-bound
+binding only after verified UUID/image/private recovery and immediate credential
+activation checks. Do not create that binding manually or apply the overlay:
+the launcher's root installation, private Gateway-state commissioning, Functions
+packaging and operational commissioning remain incomplete. Daily actions never
+pull/build, restart intraday, create a competing login or arm schedules.
+
+### Azure daily controller: offline implementation, not deployment
+
+`azure_controller.py --policy <reviewed-local-policy>` retains the historical CLI
+adapter; the user-selected external host is now Functions/Python3.12.
+Its strict policy is `schema=1`, `storage`, `runtime_policy` (the existing exact
+bootstrap policy), and `job_seconds` (60-600 CLI;60-570 Functions). Functions uses only its
+system-assigned platform identity endpoint/API2019-08-01, existing Storage/ARM
+scopes and Compute2024-11-01; no developer-token or permission fallback exists.
+`prepare_azure_functions.py` builds a hash-locked native Linux3.12
+`released-package.zip`, not a remote build/publication. Candidates cannot run
+controller mode. Actual MI/private package activation, timer/diagnostics/alerts
+remain commissioning-gated. No command/function was run against Azure.
+
+The dispatcher leases `control/dispatch.json`, records each mutation intent
+before transmission and never retries POST. Calendar/DST, half-day skip and the
+08:30-09:15 ET boot window govern new starts. Existing explicit operator grants
+remain unarmed; scheduled grants require the existing armed owner. Controller
+and cost pauses block future starts, not necessary safe shutdown. It checks the
+actual initialization fence at 09:15, **not broker readiness**, and requests the
+guarded stop at 16:30. It requires the completed successful command output,
+single-use receipt, original guest/full-backup confirmation and maintained owner
+lease before the sole deallocation. After transmission, lease renewals track
+ownership without asking the deallocating guest to execute more commands.
+
+Bounded GET polling accepts only the same subscription's East US operation
+endpoint at the pinned API. When ARM returns both status and Location URLs,
+the actual completed guest result must be retrieved; status-only success is not
+a stop receipt. Uncertain mutations are not replayed. A lost deallocation
+response may record observed power read-only, but cannot automatically adopt
+the backup or resume. Known pending deallocation can finish by authenticated
+status plus actual deallocated state, without a second POST or extended receipt.
+Failures preserve disks/history and require operator reconciliation.
+
+On a **previously commissioned** UID-1000 Azure host, `deploy.sh azure-resume`
+calls the fixed root-reviewed `/usr/local/sbin/strategy-lab-azure-resume`
+wrapper, which reads `/etc/strategy-lab/azure-daily.json`. Its exact
+fields are `schema=1`, `runtime_policy`, `credentials_manifest`, `data_root`;
+it cross-checks the existing stop policy. The commissioned narrow sudoers/root
+installation must execute only this reviewed main helper, never arbitrary paths.
+The root wrapper publishes `/run/strategy-lab/bootstrap.json` as root-owned
+read-only data after verified preparation. No secret is in that binding.
+
+Preparation requires stopped existing containers, pinned local main images,
+the exact mount and current grant/original deadline. It stages and readbacks
+the adopted seven-database bot/Gateway/log set, refuses any current-day fence,
+and archives **all existing configured roots**, including post-backup receipts
+and deployment/control commits, under `<data_root>/history/<grant>`. It promotes
+the exact set without merging late writes into its checksum claims. Scheduled
+restore also reconciles the prior local receipt with that adopted manifest.
+Partial restore/start retains originals/staging plus a sticky failure marker;
+never delete these to force an automatic retry. Archive growth remains a
+cost/preflight item, not permission for automatic history deletion.
+
+Gateway starts before bot, with no pull/build and repeated owner, calendar and
+original deadline checks. Gateway health is API liveness, not account/data
+commissioning. `SL_RESUMED` and `SL_SESSION_INITIALIZED` mean only same-boot
+application initialization; the separate warmup/risk/broker admission contracts
+still govern entries. `SL_FAILURE`/`SL_HEARTBEAT` records are redacted evidence
+for the independent Monitor query, not proof of delivered alerts. Actual
+minimum-scope MI endpoint access, packages, root helper, diagnostics/query,
+alerts, private recovery/CAD replay and three sessions remain uncommissioned;
+no source stop, login, deployment or arming is authorized here.
+
+### Offline B5 host/Functions preparation
+
+`prepare_azure_host.py --wheelhouse <native-wheels> --output <bundle>`
+requires clean actual main==origin/main and compares its finite18 source bytes
+against Git. `--candidate` is explicitly noninstallable; it is used only in
+release CI, never to bypass reviewed-main promotion. Full transitive wheel
+hashes and native ABI tags are checked; actual Blob12.30.3/Functions1.26.0
+imports are verified in isolated Linux3.12 environments without application or broker startup.
+`azure-host-requirements.txt` and Functions requirements pin direct dependencies;
+the prepared bundle records full native-wheel/dependency hashes.
+
+`install_azure_host.py` is initial **operator-only**, not a daily command.
+After separate approval it requires root/Ubuntu24.04/Python3.12,
+python3.12-venv/visudo/runuser, a clean exact reviewed host main and restricted
+root parents. It installs `/opt/strategy-lab-host/releases/<sha>` offline,
+verifies source against actual Git, runs pipcheck/imports and prepares the
+fixed no-argument root wrapper with cleared environment/isolated interpreter.
+The sole sudoers grant is `ubuntu` invoking that wrapper with no arguments;
+it does not permit arbitrary root Python/env/paths. User-level preparation
+uses the same installed interpreter and restricted source paths, not system
+Python or inherited root credentials. Existing/partial installs are refused
+and preserved. This installer has **not** run on a real host; routine operations
+continue only through reviewed `deploy.sh`.
+
+`prepare_azure_functions.py` adds exact committed timer/host source and the
+reviewed non-secret policy to the bundle. It requires the committed
+`azure-functions` direct pin in the artifact lock before installation, verifies
+installed artifact metadata/module location and imports with `-I -S` plus only
+explicit artifact paths. Global SDK packages cannot satisfy a missing/wrong
+artifact. The host-only wheel contract is unchanged. The UTC monitored :15/:30 timer has
+no startup replay, a600s host timeout and the unchanged bounded controller
+deadline. IaC disables the timer and defaults heartbeat-only; no jobs/host
+commands occur in that mode. Native ZIP validation is not cloud execution.
+Direct private-container upload does not activate FC1 code; approved ARM
+`/onedeploy` with `remoteBuild=false` needs reachable source/container.
+The original private-OAuth source contract was not established. The scoped
+operator user-delegation SAS amendment below supersedes that source-only policy;
+it does not authorize public ingress, shared keys or extra networking.
+Actual policy/MI/access/timer/schema/email, private restoration/CAD replay,
+three complete sessions and explicit arming remain required.
+
+#### Scoped operator OneDeploy preparation (approved design only)
+
+The user selected offline preparation of a **single reviewed package** with a
+nonrenewing, at-most15-minute HTTPS/read-only **user-delegation SAS**. This is
+not authorization to obtain a real token, upload, publish, assign IAM, start a
+timer/job or change any resource now. The runtime controller, destination
+system-assigned MI, VM/RG roles, disabled app ingress and private container
+remain unchanged. No account/service SAS, storage key, public source or
+network fallback is supported.
+
+`publish_azure_functions.py` is an **operator-workstation** tool, never a VM
+root helper or runtime-controller dependency. Its default operation is offline:
+verify clean reviewed `main==origin/main`, exact release/independently reviewed
+ZIP SHA256, noncandidate manifest/policy, required `released-package.zip` name,
+selected app and matching dedicated `stslfunc` storage. It writes only a
+non-secret plan outside Git. Existing approved Blob12.30.3 dependencies are
+used; the prepared host/Functions wheel locks and IaC are not changed.
+
+Future operator procedure, **only after separate publication/IAM approvals**:
+
+1. Use a private, unrecorded operator terminal and existing private Azure CLI
+   login, not an agent terminal, CI or recorded shell. Disable debug/HTTP
+   tracing, transcripts, profilers and memory/core dumps. Review the exact main
+   release, independently hash/review its native ZIP, current selected-app
+   identity/destination storage and **disabled timer/heartbeat-only mode**.
+   The helper does not read app-setting secrets or enable/disable timers.
+2. Prepare the public plan, supplying non-secret reviewed values:
+
+   ```powershell
+   python -B deploy\ibkr-docker\publish_azure_functions.py --plan <outside-Git-plan.json> --package <released-package.zip> --package-sha <reviewed-ZIP-SHA256> --release-sha <reviewed-main-SHA> --app-id <selected-app-resource-ID> --storage <dedicated-stslfunc-name>
+   ```
+
+3. After the specific live approval, the operator alone may run
+   `python -B deploy\ibkr-docker\publish_azure_functions.py --publish-after-approval --plan <outside-Git-plan.json> --package <released-package.zip>`
+   and type the displayed non-secret confirmation. No SAS/credential argument,
+   clipboard input or secret output exists. Non-TTY publication is refused.
+   The tool verifies ingress disabled, original destination authentication,
+   private container and HTTPS/TLS/shared-key/anonymous settings. It creates a
+   nonoverwriting source blob, snapshots it and SHA256-reads that exact immutable
+   snapshot before signing. The URL grants only `r`, `https`, `sr=bs` to that
+   one reviewed snapshot; key/SAS expiry stays within the **original**15-minute
+   attempt, including upload time. A snapshot is another retained copy/reference
+   of this package, not approval for another package or automatic cleanup.
+4. The captured CLI OAuth result, delegation key and SAS stay in process memory;
+   the SAS goes only in the authenticated ARM `/extensions/onedeploy` request
+   body with `remoteBuild=false`. No SAS is written to chat, Git, files,
+   command lines, logs, status journals or error output. Redirects/retries of
+   the publication are refused. This does **not** prove ARM/resource-provider
+   history/log secrecy: the bearer URI is disclosed to that service, and
+   its private access/redaction/retention require commissioning. Python memory
+   cannot promise cryptographic erasure; do not inspect the eventual secret.
+5. Upload/HTTP200/`provisioningState=Succeeded`/build completion are not activation.
+   Only the exact returned deployment ID plus HTTP200 `RuntimeSuccessful`,
+   one successful/no failed/no pending instance and no errors can report
+   `activation_reported` within the original window. This is a platform report,
+   **not** commissioned timer/MI/alert behavior, healthy trading or arming.
+   If ARM does not return a usable exact ID, the tool intentionally stops at
+   unknown; actual Flex response-to-status correlation is a live gate.
+6. Preserve the plan, source snapshot and its non-secret `.attempt.jsonl`
+   journal on any failure/timeout/lost response; never rerun publication, create
+   a new plan to bypass the record, renew the SAS or switch routes. Read-only
+   `python -B deploy\ibkr-docker\publish_azure_functions.py --reconcile --plan <outside-Git-plan.json>`
+   uses only the recorded exact ID, never `latest`. Late runtime success is
+   labelled `late_activation_observed_not_authorized_success` and returns
+   nonzero; the original expiry is not changed. Missing ID needs private
+   operator correlation against the recorded request/publication identity,
+   not a fabricated success or automatic resubmission. No cleanup or job/start
+   command is performed.
+
+The **operator**, not controller MI, needs the dedicated Functions-storage
+`Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action`
+(e.g. Blob Delegator at that account), plus source-container
+`.../containers/blobs/read` and `.../containers/blobs/write` for upload/snapshot.
+Read preflight needs the selected account's `Microsoft.Storage/storageAccounts/read`.
+The selected app needs `Microsoft.Web/sites/read`, `sites/extensions/write`
+and the status operation's read permission (its exact minimum registered/
+accepted mapping remains commissioning-gated; do not invent a role action). No blanket
+Contributor/Reader, `listKeys`, role write, runtime publisher or additional
+VM/RG grant is prepared. Existing assignments are not assumed and none are
+created by this tool. No new fixed-charge service is added; source/snapshot
+retention, upload/read/copy and any egress incur actual byte/operation costs
+within the already conditional estimate, not a fresh unconditional quote.
+
+References: [ARM pull versus client push](https://learn.microsoft.com/en-us/azure/azure-functions/functions-deployment-technologies#secured-virtual-networks),
+[Flex package/OneDeploy](https://learn.microsoft.com/en-us/azure/azure-functions/deployment-zip-push#deploy-by-using-bicep-or-an-azure-resource-manager-template),
+[exact runtime status API](https://learn.microsoft.com/en-us/rest/api/appservice/web-apps/get-production-site-deployment-status?view=rest-appservice-2024-11-01),
+[delegation-key scope](https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-user-delegation-sas-create-cli),
+[shared-key-disabled SAS compatibility](https://learn.microsoft.com/en-us/azure/storage/common/shared-key-authorization-prevent#understand-how-disallowing-shared-key-affects-sas-tokens).
+
+Hydration now retains the latest version-response availability and earliest
+expiry across the complete credential set. It checks current aware time after
+each response, after complete retrieval, before promotion and after the final
+directory fsync; the initial retrieval timestamp cannot certify later activation.
+Clock rollback, missing activation evidence or an expired version blocks
+preparation. A failure after promotion preserves the new generation but returns
+failure, never an old-file fallback. The eventual start harness still must
+ensure active credentials immediately before starting containers; this adapter
+does not authorize startup or persist a reusable activation/shutdown receipt.
+Each successful preparation check advances the bundle's clock high-water mark:
+a later retreat is rejected even when it remains after version retrieval.
 
 ## Layout
 

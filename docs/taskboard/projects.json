@@ -3,29 +3,29 @@
     "id": "orb-research",
     "title": "ORB strategy research",
     "goal": "Determine whether a precisely defined ORB rule can deliver credible positive net returns with less drawdown, limited overnight exposure and returns that complement buy-and-hold; preserve what each experiment teaches us.",
-    "stage": "Exploration evidence review",
-    "next_action": "Resume from the November 15 handoff: review the recommended two-arm matched stack design, supported by payoff diagnostics, while paper-fill evidence accumulates. These are documented backlog proposals, not authorized runs. Close row 13 without retuning/enabling its gates; freeze any new protocol and keep confirmation/final holdout locked."
+    "stage": "Deferred during Azure launch",
+    "next_action": "No research/dashboard implementation, experiment reruns or runner optimization is active in the Azure launch plan. Preserve the November 15 handoff, recommended two-arm matched stack and payoff diagnostics as backlog, not authorization. Resume only on user direction; keep confirmation/final holdout locked and do not retune/enable row 13 gates."
   },
   {
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Azure implementation approved",
-    "next_action": "Land the approved December 5 design and backtest continuation by squash into main, then prepare Azure in a fresh branch: scheduled D2as_v5/two SSDs under the $50 estimate, existing Supabase, Key Vault secrets/private expected account ID and non-secret host configuration. Fault-test account binding/bootstrap, publication recovery, safe lifecycle and controller; run authorized current preflight. Creation/private import/Oracle cutover/arming retain specific approvals. Preserve five-symbol risk/history and require session evidence before ten-symbol review."
+    "stage": "Frozen Azure launch blockers",
+    "next_action": "Offline code/static/access/inputs/39createonlypreview/source-budgetplanning complete, not operationally commissioned. User approved ready Azure release PR/mainmerge after docs synchronization/normal checks only. Next exactcoldresource/IAM and unarmed commissioning retain approval; actual Flex quota is app-specific commissioning before controller reliance, not a support prerequisite. Conditional3session49.85510080USD forecast retains50USD policy;150credit separate. Preserve five-symbol rules/risk/history, CAD freshness/fullreplay, exclusivecutover/0of3sessions/explicitarming gates;research deferred."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Operational assurance",
-    "next_action": "Implement the approved Azure lifecycle in the fresh post-squash branch: explicit expected-account/outbound-order binding, Key Vault boot ordering/redaction, Supabase acknowledgements/outbox replay, session admission, durable entry fencing and broker/data-backed stop receipts. Cooldown markers are not shutdown proof. Keep Oracle unchanged until specific cutover approval; require three complete cold-start sessions before arming. Retain unresolved upstream/parity findings."
+    "stage": "Offline B4 accepted; commissioning pending",
+    "next_action": "B4 sourceb1f6a80/canonical643f745 accepted after one integrated review, exact47744353754 success367/1304/no skips/build-only and independent113 native controls. B3 remains accepted. User selected external-controller Functions/Python3.12; actual UID/mount/root/package/MI/independent alerts/private Gateway/backup/CAD freshness/fullreplay remain uncommissioned. ReleasePR/main authorization is not host/source/broker/cloud/job/arming permission. No B4 reaudit or automaticresumption."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Azure preparation approved",
-    "next_action": "Squash validated backtest/design work into main before fresh-branch Azure implementation. Require offline lifecycle/controller fault tests, secure additive IaC validation and current price/quota/network preflight, then specific creation/cutover/arming approvals. Existing HTTPX test-harness and required-regression-gate backlog remains separate and unresolved."
+    "stage": "Frozen Azure release gates",
+    "next_action": "Userrelease_to_main=true: synchronize parentc6df17b canonical/projects without discarding detailedc4budget/history, open readyAzurePR andmerge after normal checks/ordinaryrequirements;stopatverified releasehandoff. Accepted code/CI/security/IaC unchanged. Full accessregister/genuineinputs/39createonlypreview/staticdispositions/budgetplanning49.85510080USD complete, assumptions notcaps/commissioning. Quota correction:skip HelpSupport precreation;appDiagnoseandSolve FlexQuota during approvedUNARMEDcommissioning BEFOREcontrollerreliance;NoData not0/pass,Microsoftonlyconcreteerror,no automaticincrease/provider/hostingescalation.150USDcredit not50USDforecastincrease. Exactcoldresource/IAM/private/publication/job/host/source/broker/cutover/3sessions/armingapprovals remainopen;no sourcecollection/research/audit. This authorization permits PR/main only, not cloud operations."
   },
   {
     "id": "taskboard",

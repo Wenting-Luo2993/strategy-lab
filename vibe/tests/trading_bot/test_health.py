@@ -14,6 +14,103 @@ from vibe.trading_bot.api.health import (
 )
 
 
+@pytest.mark.asyncio
+async def test_managed_health_server_preserves_signals_and_joins_active_request(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import aiohttp
+    import uvicorn
+    from fastapi import FastAPI
+    from vibe.trading_bot.api import health
+
+    ready, entered, release, stopping = (asyncio.Event() for _ in range(4))
+    servers = []
+    real_server = uvicorn.Server
+
+    class ObservedServer(real_server):
+        def __init__(self, config):
+            super().__init__(config)
+            servers.append(self)
+
+        async def startup(self, sockets=None):
+            await super().startup(sockets)
+            ready.set()
+
+    application = FastAPI()
+
+    @application.get("/synthetic-work")
+    async def work():
+        entered.set()
+        await release.wait()
+        return {"joined": True}
+
+    signal_changes = Mock(side_effect=AssertionError("Embedded server must not take CLI signals"))
+    monkeypatch.setattr(uvicorn.server, "signal", SimpleNamespace(signal=signal_changes))
+    monkeypatch.setattr(uvicorn, "Server", ObservedServer)
+    monkeypatch.setattr(health, "app", application)
+    task = await health.start_health_server_task("127.0.0.1", 0, shutdown_event=stopping)
+    request = None
+    try:
+        await asyncio.wait_for(ready.wait(), 3)
+        port = servers[0].servers[0].sockets[0].getsockname()[1]
+        async with aiohttp.ClientSession() as client:
+            async def fetch():
+                async with client.get(f"http://127.0.0.1:{port}/synthetic-work") as response:
+                    assert response.status == 200
+                    return await response.json()
+
+            request = asyncio.create_task(fetch())
+            await asyncio.wait_for(entered.wait(), 3)
+            stopping.set()
+            await asyncio.sleep(0.2)
+            assert servers[0].should_exit
+            assert not task.done() and not request.done()
+            release.set()
+            assert await asyncio.wait_for(request, 3) == {"joined": True}
+            await asyncio.wait_for(task, 3)
+        assert not task.cancelled()
+        signal_changes.assert_not_called()
+    finally:
+        stopping.set()
+        release.set()
+        if request is not None:
+            await asyncio.gather(request, return_exceptions=True)
+        await asyncio.wait_for(task, 3)
+
+
+@pytest.mark.asyncio
+async def test_managed_health_server_failure_is_not_suppressed(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    import uvicorn
+    from vibe.trading_bot.api.health import start_health_server_task
+
+    monkeypatch.setattr(uvicorn.Server, "serve", AsyncMock(side_effect=RuntimeError("Synthetic server failure")))
+    task = await start_health_server_task("127.0.0.1", 0, shutdown_event=asyncio.Event())
+    with pytest.raises(RuntimeError, match="Synthetic server failure"):
+        await task
+
+
+@pytest.mark.asyncio
+async def test_managed_health_server_does_not_start_after_stop_request(monkeypatch):
+    import asyncio
+    from unittest.mock import Mock
+
+    import uvicorn
+    from vibe.trading_bot.api.health import start_health_server_task
+
+    stopping = asyncio.Event()
+    stopping.set()
+    config = Mock(side_effect=AssertionError("No server may start after stop"))
+    monkeypatch.setattr(uvicorn, "Config", config)
+    task = await start_health_server_task("127.0.0.1", 0, shutdown_event=stopping)
+    await task
+    config.assert_not_called()
+
+
 @pytest.fixture(autouse=True)
 def isolated_health_state(monkeypatch):
     monkeypatch.setattr("vibe.trading_bot.api.health._health_state", HealthState())

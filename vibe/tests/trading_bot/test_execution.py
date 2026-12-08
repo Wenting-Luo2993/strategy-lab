@@ -5,6 +5,8 @@ Unit tests for execution components: OrderManager and TradeExecutor.
 import asyncio
 import pytest
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from vibe.common.execution.base import OrderResponse
 from vibe.common.models import Order, OrderStatus, Position
@@ -248,6 +250,208 @@ class TestOrderManager:
         await manager.shutdown()
 
         # Should complete without errors
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("role", ["entry", "protective_stop"])
+    async def test_local_stop_joins_inflight_monitor_without_venue_cancellation(self, role):
+        entered, release = asyncio.Event(), asyncio.Event()
+        order = Order(
+            order_id="managed", symbol="QQQ", side="buy", quantity=1, price=100,
+            status=OrderStatus.SUBMITTED, order_role=role,
+            submitted_at=datetime.now(timezone.utc) - timedelta(seconds=120),
+        )
+
+        async def read_order(order_id):
+            entered.set()
+            await release.wait()
+            return order
+
+        exchange = SimpleNamespace(get_order=AsyncMock(side_effect=read_order), cancel_order=AsyncMock())
+        manager = OrderManager(exchange)
+        manager.track_orders([order], cancel_after_seconds=.01, persistent=role == "protective_stop")
+        await entered.wait()
+        stopping = asyncio.create_task(manager.stop_local_producers())
+        await asyncio.sleep(0)
+        assert not stopping.done()
+        with pytest.raises(RuntimeError, match="terminally closed"):
+            manager.track_orders([order])
+        with pytest.raises(RuntimeError, match="terminally closed"):
+            manager.restore_open_orders([order])
+        with pytest.raises(RuntimeError, match="terminally closed"):
+            await manager.cancel_order(order.order_id)
+        release.set()
+        await stopping
+        exchange.cancel_order.assert_not_awaited()
+        assert manager.get_order(order.order_id).terminal_status is None
+        forbidden_callback = AsyncMock()
+        with pytest.raises(RuntimeError, match="after local producer closure"):
+            manager._emit_callback(forbidden_callback, order.order_id)
+        forbidden_callback.assert_not_called()
+        await manager.stop_local_producers()
+
+    @pytest.mark.asyncio
+    async def test_local_stop_retains_accepted_submission_and_its_callbacks(self):
+        exchange = MockExchange(initial_capital=10000, partial_fill_probability=0)
+        await exchange.set_price("QQQ", 100)
+        entered, release = asyncio.Event(), asyncio.Event()
+        original = exchange.submit_order
+        written = []
+
+        async def submit(**kwargs):
+            entered.set()
+            await release.wait()
+            return await original(**kwargs)
+
+        async def created(order_id):
+            await asyncio.sleep(0)
+            written.append(order_id)
+
+        exchange.submit_order = AsyncMock(side_effect=submit)
+        manager = OrderManager(exchange, on_order_created=created)
+        submitting = asyncio.create_task(manager.submit_order("QQQ", "buy", 1))
+        await entered.wait()
+        stopping = asyncio.create_task(manager.stop_local_producers())
+        await asyncio.sleep(0)
+        assert not stopping.done()
+        with pytest.raises(RuntimeError, match="terminally closed"):
+            await manager.submit_order("QQQ", "buy", 1)
+        release.set()
+        response = await submitting
+        await stopping
+        assert written == [response.order_id]
+        exchange.submit_order.assert_awaited_once()
+        assert not manager._callback_tasks and not manager._operations
+
+    @pytest.mark.asyncio
+    async def test_cancelled_monitor_cannot_discard_ordered_fill_callback(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        order = Order(
+            order_id="fill", symbol="QQQ", side="buy", quantity=1, price=100,
+            status=OrderStatus.FILLED, filled_qty=1,
+        )
+        written = []
+
+        async def filled(order_id):
+            entered.set()
+            await release.wait()
+            written.append(order_id)
+
+        async def cancelled(order_id):
+            written.append("cancelled")
+
+        exchange = SimpleNamespace(get_order=AsyncMock(return_value=order), cancel_order=AsyncMock())
+        manager = OrderManager(exchange, on_order_filled=filled, on_order_cancelled=cancelled)
+        manager.track_orders([order])
+        await entered.wait()
+        monitor = manager._monitoring_tasks[order.order_id]
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+        assert manager._callback_tasks
+        cancelling = asyncio.create_task(manager._emit_callback_ordered(cancelled, order.order_id))
+        await asyncio.sleep(0)
+        assert written == []
+        stopping = asyncio.create_task(manager.stop_local_producers())
+        await asyncio.sleep(0)
+        assert not stopping.done()
+        release.set()
+        await cancelling
+        await stopping
+        assert written == [order.order_id, "cancelled"]
+        exchange.cancel_order.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_callback_failure_blocks_local_drain(self, caplog):
+        exchange = MockExchange(initial_capital=10000, partial_fill_probability=0)
+        await exchange.set_price("QQQ", 100)
+
+        async def failed(order_id):
+            raise OSError("synthetic outbox write failure")
+
+        manager = OrderManager(exchange, on_order_created=failed)
+        await manager.submit_order("QQQ", "buy", 1)
+        with pytest.raises(RuntimeError, match="producer/callback failed"):
+            await manager.stop_local_producers()
+        assert "local drain is blocked" in caplog.text
+        with pytest.raises(RuntimeError, match="producer/callback failed"):
+            await manager.stop_local_producers()
+
+    @pytest.mark.asyncio
+    async def test_cancelled_lifecycle_callback_blocks_local_drain(self):
+        entered = asyncio.Event()
+
+        async def created(order_id):
+            entered.set()
+            await asyncio.Event().wait()
+
+        manager = OrderManager(SimpleNamespace(), on_order_created=created)
+        callback = manager._emit_callback(created, "cancelled-callback")
+        await entered.wait()
+        callback.cancel()
+        with pytest.raises(RuntimeError, match="producer/callback failed"):
+            await manager.stop_local_producers()
+
+    @pytest.mark.asyncio
+    async def test_cancelled_submission_cannot_be_credited_as_a_completed_producer(self):
+        entered = asyncio.Event()
+
+        async def submit(**kwargs):
+            entered.set()
+            await asyncio.Event().wait()
+
+        manager = OrderManager(SimpleNamespace(submit_order=AsyncMock(side_effect=submit)))
+        submitting = asyncio.create_task(manager.submit_order("QQQ", "buy", 1))
+        await entered.wait()
+        submitting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await submitting
+        with pytest.raises(RuntimeError, match="producer/callback failed"):
+            await manager.stop_local_producers()
+
+    @pytest.mark.asyncio
+    async def test_callback_cannot_join_itself_and_report_success(self):
+        exchange = MockExchange(initial_capital=10000, partial_fill_probability=0)
+        await exchange.set_price("QQQ", 100)
+        entered = asyncio.Event()
+
+        async def created(order_id):
+            entered.set()
+            await manager.stop_local_producers()
+
+        manager = OrderManager(exchange, on_order_created=created)
+        await manager.submit_order("QQQ", "buy", 1)
+        await entered.wait()
+        with pytest.raises(RuntimeError, match="producer/callback failed"):
+            await manager.stop_local_producers()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cancel_caller", [True, False])
+    async def test_interrupted_drain_retains_callbacks_for_later_join(self, cancel_caller):
+        exchange = MockExchange(initial_capital=10000, partial_fill_probability=0)
+        await exchange.set_price("QQQ", 100)
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def created(order_id):
+            entered.set()
+            await release.wait()
+
+        manager = OrderManager(exchange, on_order_created=created)
+        manager.LOCAL_DRAIN_TIMEOUT_S = .05
+        await manager.submit_order("QQQ", "buy", 1)
+        await entered.wait()
+        stopping = asyncio.create_task(manager.stop_local_producers())
+        if cancel_caller:
+            await asyncio.sleep(0)
+            stopping.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await stopping
+        else:
+            with pytest.raises(RuntimeError, match="retained work"):
+                await stopping
+        assert manager._callback_tasks
+        assert not manager._drain_task.done()
+        release.set()
+        await manager.stop_local_producers()
+        assert not manager._callback_tasks
 
 
 class TestSimpleRiskManager:

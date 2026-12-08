@@ -6,13 +6,14 @@ and running health checks.
 """
 
 import asyncio
+import sqlite3
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Dict, Any
 
 from vibe.trading_bot.core.phases.base import BasePhase
 from vibe.trading_bot.data.providers.types import WebSocketDataProvider
-from vibe.trading_bot.api.health import set_health_state
-from vibe.trading_bot.notifications.discord import DiscordNotifier
+from vibe.trading_bot.api.health import set_health_state, set_readiness_blocker
 from vibe.trading_bot.notifications.helper import discord_notification_context
 from vibe.trading_bot.notifications.payloads import (
     RiskAlertPayload,
@@ -22,6 +23,17 @@ from vibe.trading_bot.notifications.payloads import (
 from vibe.trading_bot.utils.datetime_utils import get_market_now
 from vibe.trading_bot.version import BUILD_VERSION
 from vibe.common.models import OrderStatus, Position
+
+
+@dataclass(frozen=True)
+class WarmupOutcome:
+    prepared: bool
+    healthy: bool
+    equity_ready: bool
+    observed_at: datetime
+    entry_ready: bool
+    entry_blocked_reason: str | None
+    exit_management_ready: bool
 
 
 class WarmupPhaseManager(BasePhase):
@@ -46,6 +58,7 @@ class WarmupPhaseManager(BasePhase):
     def __init__(self, orchestrator) -> None:
         super().__init__(orchestrator)
         self._critical_broker_alert_sent = False
+        self.last_outcome: WarmupOutcome | None = None
 
     async def execute(self, send_notification: bool = True) -> bool:
         """Execute warm-up phase: prefetch data, connect provider, verify health.
@@ -57,6 +70,12 @@ class WarmupPhaseManager(BasePhase):
         Returns:
             True if warm-up successful, False if errors occurred
         """
+        self.last_outcome = None
+        azure_runtime = getattr(self.orchestrator, "azure_runtime", None)
+        recovering = (
+            azure_runtime.begin_warmup(self.orchestrator._shared_ib_broker)
+            if azure_runtime is not None else False
+        )
         self.logger.info("=" * 60)
         if send_notification:
             self.logger.info("PRE-MARKET WARM-UP PHASE")
@@ -89,12 +108,37 @@ class WarmupPhaseManager(BasePhase):
         # Step 3: Pre-calculate indicators (optional)
         await self._precalculate_indicators()
 
+        risk_manager = getattr(self.orchestrator, "portfolio_risk_manager", None)
+        equity_ready = False
         if broker_healthy:
-            warmup_success &= await self._apply_carryover_position_policy(
-                send_notification=send_notification
-            )
+            if recovering:
+                try:
+                    await azure_runtime.verify_management_broker(self.orchestrator._shared_ib_broker)
+                except (RuntimeError, OSError, ValueError, sqlite3.Error) as error:
+                    warmup_success = False
+                    self.logger.error("Azure management reconciliation failed: %s", error, exc_info=True)
+                if risk_manager is not None:
+                    try:
+                        now = get_market_now(self.market_scheduler)
+                        risk_manager.require_persisted_snapshot(
+                            now.date(), self.config.broker.ib_account_id,
+                            self.market_scheduler.get_open_time(now), now,
+                        )
+                        equity_ready = True
+                    except (RuntimeError, OSError, ValueError) as error:
+                        self.logger.error("Original Azure E0 is unavailable; no recovery rebasing: %s", error)
+            elif azure_runtime is None:
+                warmup_success &= await self._apply_carryover_position_policy(
+                    send_notification=send_notification
+                )
+            else:
+                # A new Azure owner must never inherit the legacy automatic
+                # carryover flatten path, even after an earlier flat response.
+                await azure_runtime.verify_startup_broker(self.orchestrator._shared_ib_broker)
             # A snapshot failure blocks entries, but not exit management.
-            await self._take_session_equity_snapshot()
+            if not recovering:
+                snapshot_ok = await self._take_session_equity_snapshot()
+                equity_ready = snapshot_ok and risk_manager is not None and risk_manager.snapshot is not None
         else:
             # A transient disconnect must not persist a session-long E0 failure.
             self.logger.error(
@@ -104,21 +148,55 @@ class WarmupPhaseManager(BasePhase):
 
         # Step 5: Run health checks
         health_status, all_healthy = await self._run_health_checks()
+        requires_equity = risk_manager is not None and risk_manager.require_durable_state
+        preparation_ready = warmup_success and (not requires_equity or equity_ready)
+        entry_blocked_reason = risk_manager.entries_blocked_reason() if risk_manager is not None else None
+        if recovering and entry_blocked_reason is None:
+            entry_blocked_reason = azure_runtime.recovery_entry_blocked_reason()
+        if entry_blocked_reason is None and not preparation_ready:
+            entry_blocked_reason = "Warm-up preparation/equity is not ready"
+        if entry_blocked_reason is None and not all_healthy:
+            entry_blocked_reason = "Warm-up health checks failed"
+        entry_ready = preparation_ready and all_healthy and entry_blocked_reason is None
+        self.last_outcome = WarmupOutcome(
+            prepared=warmup_success, healthy=all_healthy, equity_ready=equity_ready,
+            observed_at=get_market_now(self.market_scheduler), entry_ready=entry_ready,
+            entry_blocked_reason=entry_blocked_reason, exit_management_ready=warmup_success,
+        )
+        if azure_runtime is not None:
+            from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+            if not recovering:
+                try:
+                    await azure_runtime.admit(
+                        self.orchestrator._shared_ib_broker, risk_manager, self.last_outcome,
+                    )
+                except LifecycleBlocked as error:
+                    entry_ready = False
+                    entry_blocked_reason = str(error)
+                    self.last_outcome = replace(
+                        self.last_outcome, entry_ready=False, entry_blocked_reason=entry_blocked_reason,
+                    )
+            set_readiness_blocker("azure_admission", None if entry_ready else entry_blocked_reason)
 
         # Summary
         self.logger.info("=" * 60)
-        if warmup_success and all_healthy:
+        if entry_ready:
             if send_notification:
                 self.logger.info("WARM-UP COMPLETE - Ready for market open!")
             else:
                 self.logger.info("WARM-UP COMPLETE - Ready for trading!")
         else:
-            self.logger.warning("WARM-UP COMPLETE - Some checks failed")
+            self.logger.warning(
+                "WARM-UP COMPLETE - New entries blocked: %s "
+                "(prepared=%s, equity_ready=%s, healthy=%s, exit_management_ready=%s)",
+                entry_blocked_reason, preparation_ready, equity_ready, all_healthy, warmup_success,
+            )
         self.logger.info("=" * 60)
 
         # Step 5: Send Discord notification (only for pre-market)
         if send_notification:
-            await self._send_discord_notification(warmup_success, all_healthy, health_status)
+            await self._send_discord_notification(self.last_outcome, health_status)
 
         return warmup_success
 
@@ -402,19 +480,15 @@ class WarmupPhaseManager(BasePhase):
 
             account = await broker.get_account_info()
             if broker_config.ib_account_id and account.account_id != broker_config.ib_account_id:
-                raise RuntimeError(
-                    f"IB account mismatch: expected={broker_config.ib_account_id} "
-                    f"actual={account.account_id}"
-                )
+                raise RuntimeError("IB account does not match the configured expectation")
 
             quote_symbol = broker_config.health_check_symbol or self.orchestrator.active_symbols[0]
             quote = await broker.get_market_data(quote_symbol)
             positions = await broker.get_positions()
 
             self.logger.info(
-                "   [OK] IB execution client healthy: account=%s net_liq=%s positions=%s quote=%s market_price=%s",
-                account.account_id,
-                account.net_liquidation,
+                "   [OK] IB execution client healthy: expected_account_verified=%s positions=%s quote=%s market_price=%s",
+                bool(broker_config.ib_account_id and account.account_id == broker_config.ib_account_id),
                 len(positions),
                 quote.symbol,
                 quote.market_price,
@@ -445,7 +519,6 @@ class WarmupPhaseManager(BasePhase):
         if risk_manager is None:
             return True
 
-        from vibe.common.risk.portfolio_sizing import net_liquidation
         from vibe.trading_bot.execution.portfolio_risk import (
             SNAPSHOT_FAILED,
             SessionEquitySnapshot,
@@ -456,6 +529,11 @@ class WarmupPhaseManager(BasePhase):
         try:
             existing = risk_manager.begin_session(session_date)
             if existing is not None:
+                if risk_manager.require_durable_state:
+                    risk_manager.require_persisted_snapshot(
+                        session_date, self.config.broker.ib_account_id,
+                        self.market_scheduler.get_open_time(now), now,
+                    )
                 self.logger.info(
                     "Step 4.6/6: Reusing session equity snapshot E0=$%.2f taken at %s",
                     existing.equity,
@@ -476,6 +554,8 @@ class WarmupPhaseManager(BasePhase):
             market_open = self.market_scheduler.get_open_time(now)
             late = market_open is not None and now >= market_open
             if late:
+                if risk_manager.account_base_currency == "CAD":
+                    raise RuntimeError("Late USD E0 cannot be inferred from untouched CAD cash; FX can move")
                 # After the open, NLV equals session-start equity only if the
                 # account has not been touched today.
                 untouched, detail = await self._session_untouched(session_date)
@@ -491,23 +571,48 @@ class WarmupPhaseManager(BasePhase):
                 " (late: account flat with no fills today)" if late else "",
             )
             account = await self.orchestrator.exchange.get_account()
-            equity = net_liquidation(account)
+            account_available_at = get_market_now(self.market_scheduler)
+            valuation = await risk_manager.prepare_valuation(
+                account, self.orchestrator.exchange,
+                decision_at=(
+                    (lambda: get_market_now(self.market_scheduler))
+                    if risk_manager.account_currency(account) == "CAD"
+                    else (lambda: account_available_at)
+                ),
+            )
+            equity = risk_manager.current_equity(account, valuation)
             if equity is None:
                 raise ValueError(
                     f"NetLiquidation unavailable or non-positive: {account.broker_equity!r}"
                 )
+            captured_at = valuation.decision_at if valuation else account_available_at
+            if valuation is not None and valuation.account_base_currency == "CAD" and (
+                market_open is None or captured_at >= market_open
+            ):
+                raise RuntimeError("CAD-to-USD E0 became available after the pre-open deadline")
             snapshot = SessionEquitySnapshot(
                 session_date=session_date,
                 equity=equity,
-                taken_at=now,
+                taken_at=captured_at,
                 account_id=account.account_id,
-                late=late,
+                late=late or (risk_manager.require_durable_state and (
+                    market_open is None or captured_at >= market_open
+                )),
+                equity_currency="USD" if valuation else getattr(account, "equity_currency", None),
+                native_equity=risk_manager.native_equity(account) if valuation else None,
+                native_equity_currency=getattr(account, "equity_currency", None) if valuation else None,
+                risk_valuation=valuation.to_dict() if valuation else None,
+                account_available_at=account_available_at if valuation else None,
             )
             risk_manager.record_snapshot(snapshot)
+            if risk_manager.require_durable_state:
+                risk_manager.require_persisted_snapshot(
+                    session_date, self.config.broker.ib_account_id, market_open, captured_at,
+                )
             self.logger.info(
-                "   [OK] Session equity E0=$%.2f (account=%s, late=%s)",
+                "   [OK] Session equity E0=%.2f (currency=%s, late=%s)",
                 snapshot.equity,
-                snapshot.account_id,
+                snapshot.equity_currency or "unknown",
                 snapshot.late,
             )
         except Exception as e:
@@ -785,15 +890,13 @@ class WarmupPhaseManager(BasePhase):
 
     async def _send_discord_notification(
         self,
-        warmup_success: bool,
-        all_healthy: bool,
+        outcome: WarmupOutcome,
         health_status: Dict[str, Any]
     ) -> None:
         """Send warm-up status to Discord.
 
         Args:
-            warmup_success: Whether warmup completed successfully
-            all_healthy: Whether all health checks passed
+            outcome: Separate preparation/equity/entry/exit readiness evidence
             health_status: Health status details from health monitor
         """
         if (
@@ -804,12 +907,8 @@ class WarmupPhaseManager(BasePhase):
             return
 
         try:
-            # Create Discord notifier for system status
-            notifier = DiscordNotifier(webhook_url=self.config.notifications.discord_webhook_url)
-            await notifier.start()
-
             # Determine overall status
-            overall_status = "healthy" if warmup_success and all_healthy else "degraded"
+            overall_status = "healthy" if outcome.entry_ready else "degraded"
 
             # Get provider status and verify ping/pong
             primary_provider_status = None
@@ -826,9 +925,16 @@ class WarmupPhaseManager(BasePhase):
 
             payload = SystemStatusPayload(
                 event_type="MARKET_START",
-                timestamp=datetime.now(),
+                timestamp=get_market_now(self.market_scheduler),
                 overall_status=overall_status,
-                warmup_completed=warmup_success,
+                warmup_completed=outcome.prepared,
+                entry_ready=outcome.entry_ready,
+                entry_blocked_reason=outcome.entry_blocked_reason,
+                exit_management_ready=outcome.exit_management_ready,
+                equity_ready=(
+                    outcome.equity_ready
+                    if getattr(self.orchestrator, "portfolio_risk_manager", None) is not None else None
+                ),
                 primary_provider_status=primary_provider_status,
                 primary_provider_name=primary_provider_name,
                 websocket_ping_received=websocket_ping_received,
@@ -836,14 +942,14 @@ class WarmupPhaseManager(BasePhase):
                 version=BUILD_VERSION,
                 details={
                     "components": health_status,
-                    "all_healthy": all_healthy,
-                    "message": "Ready for market open!" if warmup_success and all_healthy
-                               else "Some issues detected (continuing anyway)"
+                    "all_healthy": outcome.healthy,
+                    "message": "Ready for market open!" if outcome.entry_ready
+                               else f"New entries blocked: {outcome.entry_blocked_reason}"
                 }
             )
-            await notifier.send_system_status(payload)
-            await notifier.stop()
+            async with discord_notification_context(self.config.notifications.discord_webhook_url) as notifier:
+                await notifier.send_system_status(payload)
             self.logger.debug("Warm-up status notification sent to Discord")
 
         except Exception as e:
-            self.logger.warning(f"Failed to send warm-up notification to Discord: {e}")
+            self.logger.warning("Failed to send warm-up notification to Discord (%s)", type(e).__name__)

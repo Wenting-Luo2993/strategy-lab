@@ -98,7 +98,9 @@ def orchestrator(tmp_path):
     exchange = MockExchange(initial_capital=E0, commission_pct=0.0, partial_fill_probability=0.0)
     manager = PortfolioRiskManager(ruleset.portfolio, PositionSizer(risk_pct=0.01))
     manager.record_snapshot(
-        SessionEquitySnapshot(SESSION, E0, datetime(2026, 7, 20, 9, 25, tzinfo=ET))
+        SessionEquitySnapshot(
+            SESSION, E0, datetime(2026, 7, 20, 9, 25, tzinfo=ET), equity_currency="USD"
+        )
     )
     orchestrator.exchange = exchange
     orchestrator.portfolio_risk_manager = manager

@@ -2,7 +2,6 @@
 Yahoo Finance data provider for historical OHLCV data.
 """
 
-import asyncio
 import logging
 from datetime import datetime
 from typing import Optional
@@ -11,6 +10,7 @@ import pandas as pd
 import yfinance as yf
 
 from .base import LiveDataProvider
+from vibe.trading_bot.data.owned_work import OwnedSourceWork, owned_source_operation
 from vibe.common.data import DataProvider
 from vibe.common.models import Bar
 
@@ -57,7 +57,9 @@ class YahooDataProvider(LiveDataProvider):
             retry_backoff_base=retry_backoff_base,
             retry_backoff_multiplier=retry_backoff_multiplier,
         )
+        self._source_work = OwnedSourceWork()
 
+    @owned_source_operation
     async def get_bars(
         self,
         symbol: str,
@@ -147,6 +149,7 @@ class YahooDataProvider(LiveDataProvider):
             logger.warning(f"yfinance fetch error for {symbol}: {str(e)}")
             raise
 
+    @owned_source_operation
     async def get_historical(
         self,
         symbol: str,
@@ -197,10 +200,7 @@ class YahooDataProvider(LiveDataProvider):
         async def fetch():
             try:
                 await self._apply_rate_limit()
-                # Use run_in_executor to avoid blocking the event loop
-                loop = asyncio.get_event_loop()
-                df = await loop.run_in_executor(
-                    None,
+                df = await self._source_work.run_thread(
                     self._fetch_historical_sync,
                     symbol,
                     period,
@@ -283,6 +283,16 @@ class YahooDataProvider(LiveDataProvider):
 
         return await self._retry_with_backoff(fetch)
 
+    def begin_close(self) -> None:
+        self._source_work.begin_close()
+
+    async def close(self, timeout_seconds: float) -> None:
+        await self._source_work.close(timeout_seconds)
+
+    def assert_closed(self) -> None:
+        self._source_work.assert_closed()
+
+    @owned_source_operation
     async def get_current_price(self, symbol: str) -> float:
         """
         Get current price for a symbol.
@@ -310,11 +320,11 @@ class YahooDataProvider(LiveDataProvider):
             return float(data["Close"].iloc[-1])
 
         async def fetch():
-            loop = asyncio.get_event_loop()
-            return await loop.run_in_executor(None, fetch_sync)
+            return await self._source_work.run_thread(fetch_sync)
 
         return await self._retry_with_backoff(fetch)  # Pass callable, not coroutine
 
+    @owned_source_operation
     async def get_bar(self, symbol: str, timeframe: str = "1m") -> Optional[Bar]:
         """
         Get the latest bar for a symbol.
@@ -341,5 +351,6 @@ class YahooDataProvider(LiveDataProvider):
                 volume=latest["volume"],
             )
         except Exception as e:
+            self._source_work.mark_failed()
             logger.error(f"Error getting latest bar for {symbol}: {str(e)}")
             return None

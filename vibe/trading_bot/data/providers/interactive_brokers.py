@@ -47,6 +47,10 @@ class InteractiveBrokersDataProvider(RESTDataProvider):
         return self._connected and self.broker.ib.isConnected()
 
     @property
+    def owns_broker_lifecycle(self) -> bool:
+        return self._owns_broker_lifecycle
+
+    @property
     def rate_limit_per_minute(self) -> int:
         return self._rate_limit_per_minute
 

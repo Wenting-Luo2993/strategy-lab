@@ -6,12 +6,11 @@ import json
 import hashlib
 import logging
 import sqlite3
-import threading
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
+from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding, SQLiteStore
 
 
 logger = logging.getLogger(__name__)
@@ -25,38 +24,6 @@ def _iso(value: datetime | str) -> str:
     if isinstance(value, datetime):
         return value.isoformat()
     return value
-
-
-class _SQLiteStore:
-    """Small local SQLite helper matching the existing storage pattern."""
-
-    def __init__(self, db_path: str, timeout: float = 30.0):
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.timeout = timeout
-        self._local = threading.local()
-        self._lock = threading.Lock()
-        self._init_schema()
-
-    def _get_connection(self) -> sqlite3.Connection:
-        if not hasattr(self._local, "connection") or self._local.connection is None:
-            self._local.connection = sqlite3.connect(
-                f"file:{self.db_path}?mode=rwc",
-                uri=True,
-                timeout=self.timeout,
-            )
-            self._local.connection.row_factory = sqlite3.Row
-            self._local.connection.execute("PRAGMA journal_mode=WAL")
-            self._local.connection.execute("PRAGMA busy_timeout=5000")
-        return self._local.connection
-
-    def _init_schema(self) -> None:
-        raise NotImplementedError
-
-    def close(self) -> None:
-        if hasattr(self._local, "connection") and self._local.connection:
-            self._local.connection.close()
-            self._local.connection = None
 
 
 @dataclass(frozen=True)
@@ -74,11 +41,11 @@ class PriceBar:
     is_complete: bool = True
 
 
-class PriceBarStore(_SQLiteStore):
+class PriceBarStore(SQLiteStore):
     """Local idempotent OHLCV bar store for dashboard charts."""
 
-    def __init__(self, db_path: str = "./data/market_data.db"):
-        super().__init__(db_path)
+    def __init__(self, db_path: str = "./data/market_data.db", *, file_binding: SQLiteFileBinding | None = None):
+        super().__init__(db_path, file_binding=file_binding)
 
     def _init_schema(self) -> None:
         conn = self._get_connection()
@@ -294,11 +261,11 @@ class StrategyAnnotation:
     enabled: bool = True
 
 
-class DashboardStore(_SQLiteStore):
+class DashboardStore(SQLiteStore):
     """Local account, position, equity, and order-event store."""
 
-    def __init__(self, db_path: str = "./data/dashboard.db"):
-        super().__init__(db_path)
+    def __init__(self, db_path: str = "./data/dashboard.db", *, file_binding: SQLiteFileBinding | None = None):
+        super().__init__(db_path, file_binding=file_binding)
 
     def _init_schema(self) -> None:
         conn = self._get_connection()
@@ -1260,12 +1227,129 @@ class PublishOutboxEvent:
     original_event_timestamp: datetime | str
     next_retry_at: Optional[datetime | str] = None
 
+    def require_source_contract(self) -> None:
+        """Validate a source envelope before allocation, without coercing legacy rows."""
+        for value in (
+            self.event_id, self.event_type, self.aggregate_type, self.aggregate_id, self.destination,
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("Source publication requires nonempty string identities/type/destination")
+        if self.event_type not in {"upsert", "delete"}:
+            raise ValueError("Source publication operation is unsupported")
+        if not isinstance(self.payload, dict):
+            raise ValueError("Source publication payload must be an object")
+        json.dumps(self.payload, sort_keys=True, default=_iso, allow_nan=False)
+        timestamps = [self.original_event_timestamp]
+        if self.next_retry_at is not None:
+            timestamps.append(self.next_retry_at)
+        for value in timestamps:
+            if not isinstance(value, (datetime, str)) or isinstance(value, str) and not value.strip():
+                raise ValueError("Source publication requires explicit timestamp representations")
 
-class PublishOutboxStore(_SQLiteStore):
+
+@dataclass(frozen=True)
+class PublicationAcknowledgement:
+    """Validated destination response bound to local data, not writer ownership."""
+
+    outcome: str
+    operation: str
+    publication_version: int
+    returned_version: Optional[int]
+    event_id_sha: str
+    event_sha: str
+    payload_sha: str
+    identity_sha: str
+    endpoint_sha: str
+    request_sha: str
+    code_revision: Optional[str]
+    validated_at: datetime
+
+    def __post_init__(self) -> None:
+        if self.outcome not in {"applied", "stale_rejected"} or self.operation not in {"upsert", "delete", "noop"}:
+            raise ValueError("Publication acknowledgement operation/outcome is invalid")
+        if type(self.publication_version) is not int or not 0 < self.publication_version <= 9223372036854775807:
+            raise ValueError("Publication acknowledgement submitted version is invalid")
+        if self.operation == "upsert":
+            if type(self.returned_version) is not int or not 0 < self.returned_version <= 9223372036854775807:
+                raise ValueError("Publication acknowledgement returned version is invalid")
+            if (
+                self.outcome == "applied" and self.returned_version != self.publication_version
+                or self.outcome == "stale_rejected" and self.returned_version <= self.publication_version
+            ):
+                raise ValueError("Publication acknowledgement version relationship is invalid")
+        elif self.outcome != "applied" or self.returned_version is not None:
+            raise ValueError("Deletion/no-op evidence cannot claim an upsert version")
+        for digest in (self.event_id_sha, self.event_sha, self.payload_sha, self.identity_sha, self.endpoint_sha, self.request_sha):
+            if not isinstance(digest, str) or len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+                raise ValueError("Publication acknowledgement digest is invalid")
+        if self.code_revision is not None and (not isinstance(self.code_revision, str) or not self.code_revision):
+            raise ValueError("Publication acknowledgement code revision is invalid")
+        if not isinstance(self.validated_at, datetime) or self.validated_at.tzinfo is None or self.validated_at.utcoffset() is None:
+            raise ValueError("Publication acknowledgement requires aware validation time")
+
+    @staticmethod
+    def digest(document: Any) -> str:
+        return hashlib.sha256(json.dumps(document, sort_keys=True, default=_iso).encode("utf-8")).hexdigest()
+
+    @classmethod
+    def event_digest(cls, event: Dict[str, Any]) -> str:
+        fields = ("event_id", "event_type", "aggregate_type", "aggregate_id", "destination", "publication_version", "payload")
+        if any(field not in event for field in fields):
+            raise ValueError("Publication acknowledgement requires a complete immutable event")
+        if (
+            type(event["publication_version"]) is not int
+            or not 0 < event["publication_version"] <= 9223372036854775807
+            or any(not isinstance(event[field], str) or not event[field] for field in fields[:-2])
+            or not isinstance(event["payload"], dict)
+        ):
+            raise ValueError("Publication acknowledgement immutable event is invalid")
+        return cls.digest({field: event[field] for field in fields})
+
+    @staticmethod
+    def operation_for_event(event: Dict[str, Any]) -> str:
+        return (
+            ("delete" if event["payload"].get("snapshot_ids") else "noop")
+            if event["aggregate_type"] == "equity_snapshot_delete" else "upsert"
+        )
+
+    def require_event(self, event: Dict[str, Any], outcome: str) -> None:
+        if (
+            self.event_id_sha != self.digest(event["event_id"])
+            or self.event_sha != self.event_digest(event)
+            or self.payload_sha != self.digest(event["payload"])
+            or self.publication_version != event["publication_version"]
+            or self.operation != self.operation_for_event(event) or self.outcome != outcome
+        ):
+            raise ValueError("Publication acknowledgement does not match the immutable event")
+
+    def as_document(self) -> Dict[str, Any]:
+        document = asdict(self)
+        document["schema"] = 1
+        document["validated_at"] = self.validated_at.isoformat()
+        return document
+
+    @classmethod
+    def from_document(cls, document: Dict[str, Any]) -> PublicationAcknowledgement:
+        fields = set(cls.__dataclass_fields__)
+        if (
+            not isinstance(document, dict) or set(document) != fields | {"schema"}
+            or type(document["schema"]) is not int or document["schema"] != 1
+            or not isinstance(document["validated_at"], str)
+        ):
+            raise ValueError("Publication acknowledgement document is invalid")
+        values = {field: document[field] for field in fields}
+        try:
+            values["validated_at"] = datetime.fromisoformat(values["validated_at"])
+        except ValueError:
+            raise ValueError("Publication acknowledgement validation time is invalid") from None
+        return cls(**values)
+
+
+class PublishOutboxStore(SQLiteStore):
     """Durable queue of dashboard remote-publication events."""
 
-    def __init__(self, db_path: str = "./data/local/publish_outbox.db"):
-        super().__init__(db_path, timeout=5.0)
+    def __init__(self, db_path: str = "./data/local/publish_outbox.db", *, file_binding: SQLiteFileBinding | None = None):
+        super().__init__(db_path, timeout=5.0, file_binding=file_binding)
 
     def _init_schema(self) -> None:
         conn = self._get_connection()
@@ -1282,6 +1366,7 @@ class PublishOutboxStore(_SQLiteStore):
                 publication_version INTEGER NOT NULL DEFAULT 1,
                 logical_event_id TEXT,
                 successor_version INTEGER NOT NULL DEFAULT 0,
+                immutable_lineage_sha TEXT,
                 predecessor_event_id TEXT,
                 status TEXT NOT NULL,
                 attempts INTEGER NOT NULL DEFAULT 0,
@@ -1291,6 +1376,7 @@ class PublishOutboxStore(_SQLiteStore):
                 claimed_by TEXT,
                 claimed_at TEXT,
                 claimed_payload_version INTEGER,
+                acknowledgement_json TEXT,
                 published_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
@@ -1314,6 +1400,10 @@ class PublishOutboxStore(_SQLiteStore):
                 "ALTER TABLE publish_outbox "
                 "ADD COLUMN claimed_payload_version INTEGER"
             )
+        if "acknowledgement_json" not in existing_outbox_columns:
+            cursor.execute("ALTER TABLE publish_outbox ADD COLUMN acknowledgement_json TEXT")
+        if "immutable_lineage_sha" not in existing_outbox_columns:
+            cursor.execute("ALTER TABLE publish_outbox ADD COLUMN immutable_lineage_sha TEXT")
         if "logical_event_id" not in existing_outbox_columns:
             cursor.execute(
                 "ALTER TABLE publish_outbox ADD COLUMN logical_event_id TEXT"
@@ -1356,6 +1446,11 @@ class PublishOutboxStore(_SQLiteStore):
                 logical_event_id TEXT,
                 successor_version INTEGER NOT NULL DEFAULT 0,
                 payload_hash TEXT NOT NULL,
+                publication_version INTEGER,
+                immutable_event_sha TEXT,
+                immutable_lineage_sha TEXT,
+                publication_operation TEXT,
+                acknowledgement_json TEXT,
                 published_at TEXT NOT NULL
             )
         """)
@@ -1399,26 +1494,40 @@ class PublishOutboxStore(_SQLiteStore):
                 "ALTER TABLE publication_ledger "
                 "ADD COLUMN successor_version INTEGER NOT NULL DEFAULT 0"
             )
+        if "acknowledgement_json" not in ledger_columns:
+            cursor.execute("ALTER TABLE publication_ledger ADD COLUMN acknowledgement_json TEXT")
+        if "publication_version" not in ledger_columns:
+            cursor.execute("ALTER TABLE publication_ledger ADD COLUMN publication_version INTEGER")
+        for column in ("immutable_event_sha", "immutable_lineage_sha", "publication_operation"):
+            if column not in ledger_columns:
+                cursor.execute(f"ALTER TABLE publication_ledger ADD COLUMN {column} TEXT")
         cursor.execute("""
             CREATE INDEX IF NOT EXISTS idx_publication_ledger_logical_event
             ON publication_ledger(logical_event_id, successor_version)
         """)
         published_rows = cursor.execute(
             """
-            SELECT event_id, logical_event_id, successor_version,
-                   payload_json, published_at
+            SELECT *
             FROM publish_outbox
             WHERE status = 'published' AND published_at IS NOT NULL
             """
         ).fetchall()
         for row in published_rows:
             payload_hash = hashlib.sha256(row["payload_json"].encode("utf-8")).hexdigest()
+            event_sha, operation = None, None
+            if row["acknowledgement_json"] is not None:
+                event = {**dict(row), "payload": json.loads(row["payload_json"])}
+                acknowledgement = PublicationAcknowledgement.from_document(json.loads(row["acknowledgement_json"]))
+                acknowledgement.require_event(event, "applied")
+                event_sha = PublicationAcknowledgement.event_digest(event)
+                operation = PublicationAcknowledgement.operation_for_event(event)
             cursor.execute(
                 """
                 INSERT OR IGNORE INTO publication_ledger (
                     event_id, logical_event_id, successor_version,
-                    payload_hash, published_at
-                ) VALUES (?, ?, ?, ?, ?)
+                    payload_hash, published_at, publication_version, acknowledgement_json,
+                    immutable_event_sha, publication_operation, immutable_lineage_sha
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     row["event_id"],
@@ -1426,6 +1535,11 @@ class PublishOutboxStore(_SQLiteStore):
                     row["successor_version"],
                     payload_hash,
                     row["published_at"],
+                    row["publication_version"] if row["acknowledgement_json"] is not None else None,
+                    row["acknowledgement_json"],
+                    event_sha,
+                    operation,
+                    row["immutable_lineage_sha"],
                 ),
             )
         cursor.execute("""
@@ -1446,8 +1560,19 @@ class PublishOutboxStore(_SQLiteStore):
         """)
         conn.commit()
 
+    @staticmethod
+    def _lineage_sha(
+        logical_event_id: str, successor_version: int, event_id: str,
+        publication_version: int, payload_hash: str,
+    ) -> str:
+        return PublicationAcknowledgement.digest({
+            "original_event_id": logical_event_id, "successor_version": successor_version,
+            "event_id": event_id, "publication_version": publication_version, "payload_hash": payload_hash,
+        })
+
     def enqueue_event(
         self, event: PublishOutboxEvent, *, expected_dead_letter_id: Optional[str] = None,
+        retry_unchanged_dead_letter: bool = True,
     ) -> bool:
         """Append an immutable payload version for a logical remote upsert."""
         now = _utc_now_iso()
@@ -1499,7 +1624,7 @@ class PublishOutboxStore(_SQLiteStore):
                 latest_is_outbox
                 and latest is not None
                 and latest["payload_json"] == payload_json
-                and latest["status"] != "dead_letter"
+                and (latest["status"] != "dead_letter" or not retry_unchanged_dead_letter)
             ) or (
                 not latest_is_outbox
                 and latest_ledger is not None
@@ -1556,9 +1681,9 @@ class PublishOutboxStore(_SQLiteStore):
                 INSERT INTO publish_outbox (
                     event_id, event_type, aggregate_type, aggregate_id, destination,
                     payload_json, publication_version, logical_event_id, successor_version,
-                    predecessor_event_id, status, attempts, next_retry_at,
+                    immutable_lineage_sha, predecessor_event_id, status, attempts, next_retry_at,
                     original_event_timestamp, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?)
             """, (
                 target_event_id,
                 event.event_type,
@@ -1569,6 +1694,9 @@ class PublishOutboxStore(_SQLiteStore):
                 publication_version,
                 logical_event_id,
                 successor_version,
+                self._lineage_sha(
+                    logical_event_id, successor_version, target_event_id, publication_version, payload_hash,
+                ),
                 predecessor_event_id,
                 next_retry_at,
                 _iso(event.original_event_timestamp),
@@ -1676,61 +1804,292 @@ class PublishOutboxStore(_SQLiteStore):
         event_id: str,
         published_at: Optional[datetime | str] = None,
         expected_payload_version: Optional[int] = None,
+        acknowledgement: Optional[PublicationAcknowledgement] = None,
     ) -> bool:
+        if acknowledgement is not None and expected_payload_version is None:
+            raise ValueError("Publication evidence requires an active version-checked claim")
         now = _iso(published_at) if published_at else _utc_now_iso()
         with self._lock:
             conn = self._get_connection()
-            row = conn.execute(
-                """
-                SELECT payload_json FROM publish_outbox
-                WHERE event_id = ?
-                  AND (? IS NULL OR payload_version = ?)
-                """,
-                (event_id, expected_payload_version, expected_payload_version),
-            ).fetchone()
-            if row is None:
-                return False
-            cursor = conn.execute("""
-                UPDATE publish_outbox
-                SET status = 'published', published_at = ?, claimed_by = NULL,
-                    claimed_at = NULL, claimed_payload_version = NULL, updated_at = ?
-                WHERE event_id = ?
-                  AND (? IS NULL OR (
-                      status = 'publishing'
-                      AND payload_version = ?
-                      AND claimed_payload_version = ?
-                  ))
-            """, (
-                now,
-                now,
-                event_id,
-                expected_payload_version,
-                expected_payload_version,
-                expected_payload_version,
-            ))
-            if cursor.rowcount == 0:
-                conn.commit()
-                return False
-            payload_hash = hashlib.sha256(row["payload_json"].encode("utf-8")).hexdigest()
-            conn.execute(
-                """
-                INSERT INTO publication_ledger (
-                    event_id, logical_event_id, successor_version,
-                    payload_hash, published_at
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    """
+                    SELECT * FROM publish_outbox WHERE event_id = ?
+                      AND (? IS NULL OR (
+                          status = 'publishing' AND payload_version = ?
+                          AND claimed_payload_version = ?
+                      ))
+                    """,
+                    (event_id, expected_payload_version, expected_payload_version, expected_payload_version),
+                ).fetchone()
+                if row is None:
+                    return False
+                evidence = self._acknowledgement_json(row, acknowledgement, "applied")
+                event = {**dict(row), "payload": json.loads(row["payload_json"])}
+                event_sha = PublicationAcknowledgement.event_digest(event)
+                operation = PublicationAcknowledgement.operation_for_event(event)
+                payload_hash = hashlib.sha256(row["payload_json"].encode("utf-8")).hexdigest()
+                prior = conn.execute(
+                    "SELECT payload_hash, publication_version, logical_event_id, successor_version, "
+                    "immutable_event_sha, publication_operation, immutable_lineage_sha "
+                    "FROM publication_ledger WHERE event_id = ?",
+                    (event_id,),
+                ).fetchone()
+                if prior is not None and (
+                    prior["payload_hash"] != payload_hash
+                    or prior["publication_version"] is not None and prior["publication_version"] != row["publication_version"]
+                    or prior["logical_event_id"] is not None and prior["logical_event_id"] != row["logical_event_id"]
+                    or prior["successor_version"] != row["successor_version"]
+                    or prior["immutable_event_sha"] is not None and prior["immutable_event_sha"] != event_sha
+                    or prior["publication_operation"] is not None and prior["publication_operation"] != operation
+                    or prior["immutable_lineage_sha"] is not None and prior["immutable_lineage_sha"] != row["immutable_lineage_sha"]
+                ):
+                    raise ValueError("Publication contradicts immutable retained ledger history")
+                conn.execute("""
+                    UPDATE publish_outbox
+                    SET status = 'published', published_at = ?, claimed_by = NULL,
+                        claimed_at = NULL, claimed_payload_version = NULL,
+                        acknowledgement_json = ?, updated_at = ?
+                    WHERE event_id = ?
+                """, (now, evidence, now, event_id))
+                conn.execute(
+                    """
+                    INSERT INTO publication_ledger (
+                        event_id, logical_event_id, successor_version,
+                        payload_hash, published_at, publication_version, acknowledgement_json,
+                        immutable_event_sha, publication_operation, immutable_lineage_sha
+                    )
+                    SELECT event_id, logical_event_id, successor_version, ?, ?, publication_version, ?, ?, ?, immutable_lineage_sha
+                    FROM publish_outbox WHERE event_id = ?
+                    ON CONFLICT(event_id) DO NOTHING
+                    """,
+                    (payload_hash, now, evidence, event_sha, operation, event_id),
                 )
-                SELECT event_id, logical_event_id, successor_version, ?, ?
-                FROM publish_outbox
-                WHERE event_id = ?
-                ON CONFLICT(event_id) DO UPDATE SET
-                    logical_event_id = excluded.logical_event_id,
-                    successor_version = excluded.successor_version,
-                    payload_hash = excluded.payload_hash,
-                    published_at = excluded.published_at
-                """,
-                (payload_hash, now, event_id),
+                return True
+
+    @staticmethod
+    def _acknowledgement_json(
+        row: sqlite3.Row, acknowledgement: Optional[PublicationAcknowledgement], outcome: str,
+    ) -> Optional[str]:
+        if acknowledgement is None:
+            return None
+        event = {**dict(row), "payload": json.loads(row["payload_json"])}
+        acknowledgement.require_event(event, outcome)
+        return json.dumps(acknowledgement.as_document(), sort_keys=True)
+
+    def get_publication_acknowledgement(self, event_id: str) -> Optional[PublicationAcknowledgement]:
+        """Return exact-event provenance; missing/legacy evidence stays unknown."""
+        conn = self._get_connection()
+        row = conn.execute(
+            "SELECT acknowledgement_json, payload_hash, publication_version, immutable_event_sha, publication_operation "
+            "FROM publication_ledger WHERE event_id = ?",
+            (event_id,),
+        ).fetchone()
+        expected_outcome = "applied"
+        outbox = None
+        if row is None:
+            outbox = conn.execute(
+                "SELECT * FROM publish_outbox WHERE event_id = ?",
+                (event_id,),
+            ).fetchone()
+            if outbox is None:
+                return None
+            expected_outcome = {"published": "applied", "superseded": "stale_rejected"}.get(outbox["status"])
+            row = {
+                "acknowledgement_json": outbox["acknowledgement_json"],
+                "payload_hash": hashlib.sha256(outbox["payload_json"].encode("utf-8")).hexdigest(),
+                "publication_version": outbox["publication_version"],
+                "immutable_event_sha": None,
+                "publication_operation": None,
+            }
+        if row["acknowledgement_json"] is None:
+            return None
+        acknowledgement = PublicationAcknowledgement.from_document(json.loads(row["acknowledgement_json"]))
+        if (
+            acknowledgement.event_id_sha != PublicationAcknowledgement.digest(event_id)
+            or acknowledgement.payload_sha != row["payload_hash"]
+            or acknowledgement.publication_version != row["publication_version"]
+            or acknowledgement.outcome != expected_outcome
+        ):
+            raise ValueError("Publication acknowledgement conflicts with retained history")
+        if row["immutable_event_sha"] is not None and row["publication_operation"] is not None:
+            if acknowledgement.event_sha != row["immutable_event_sha"] or acknowledgement.operation != row["publication_operation"]:
+                raise ValueError("Publication acknowledgement conflicts with retained immutable binding")
+        else:
+            if outbox is None:
+                outbox = conn.execute("SELECT * FROM publish_outbox WHERE event_id = ?", (event_id,)).fetchone()
+            if outbox is None:
+                return None
+            acknowledgement.require_event(
+                {**dict(outbox), "payload": json.loads(outbox["payload_json"])}, expected_outcome,
             )
-            conn.commit()
-            return cursor.rowcount > 0
+        return acknowledgement
+
+    def publication_evidence_report(
+        self, source_events: Optional[Sequence[PublishOutboxEvent]] = None,
+    ) -> Dict[str, Any]:
+        """Classify one retained snapshot, not source coverage or shutdown safety."""
+        if source_events is not None:
+            for event in source_events:
+                if not isinstance(event, PublishOutboxEvent):
+                    raise ValueError("Publication source evidence requires typed envelopes")
+                event.require_source_contract()
+        classifications = dict.fromkeys((
+            "applied_upsert", "applied_delete", "applied_noop", "published_unverified",
+            "superseded_remote_stale", "superseded_local_successor_present",
+            "superseded_unverified", "pending", "failed", "publishing", "dead_letter",
+        ), 0)
+        with self._lock:
+            conn = self._get_connection()
+            if conn.in_transaction:
+                raise RuntimeError("Publication evidence requires an independent read transaction")
+            with conn:
+                conn.execute("BEGIN")
+                rows = conn.execute("SELECT * FROM publish_outbox").fetchall()
+                ledger = conn.execute(
+                    "SELECT * FROM publication_ledger"
+                ).fetchall()
+                maximum_successors: Dict[str, int] = {}
+                for row in (*rows, *ledger):
+                    logical_id = row["logical_event_id"]
+                    if logical_id is not None:
+                        maximum_successors[logical_id] = max(
+                            maximum_successors.get(logical_id, 0), row["successor_version"],
+                        )
+                for row in rows:
+                    event = {**dict(row), "payload": json.loads(row["payload_json"])}
+                    acknowledgement = self.get_publication_acknowledgement(row["event_id"])
+                    status = row["status"]
+                    row_acknowledgement = None
+                    if row["acknowledgement_json"] is not None:
+                        row_acknowledgement = PublicationAcknowledgement.from_document(
+                            json.loads(row["acknowledgement_json"])
+                        )
+                        row_acknowledgement.require_event(
+                            event, {"published": "applied", "superseded": "stale_rejected"}.get(status),
+                        )
+                    if status in {"published", "superseded"}:
+                        outcome = "applied" if status == "published" else "stale_rejected"
+                        if acknowledgement is not None:
+                            acknowledgement.require_event(event, outcome)
+                            if row_acknowledgement != acknowledgement:
+                                raise ValueError("Publication evidence conflicts with the retained outbox acknowledgement")
+                            classification = (
+                                f"applied_{acknowledgement.operation}" if status == "published"
+                                else "superseded_remote_stale"
+                            )
+                        elif status == "published":
+                            classification = "published_unverified"
+                        elif row["logical_event_id"] is not None and (
+                            maximum_successors[row["logical_event_id"]] > row["successor_version"]
+                        ):
+                            classification = "superseded_local_successor_present"
+                        else:
+                            classification = "superseded_unverified"
+                    elif status in {"pending", "failed", "publishing", "dead_letter"}:
+                        if acknowledgement is not None:
+                            raise ValueError("Unpublished outbox status contradicts retained publication evidence")
+                        classification = status
+                    else:
+                        raise ValueError("Publication evidence encountered an unsupported outbox status")
+                    classifications[classification] += 1
+                retained_ids = {row["event_id"] for row in rows}
+                ledger_only_rows = 0
+                for row in ledger:
+                    if row["event_id"] in retained_ids:
+                        continue
+                    ledger_only_rows += 1
+                    acknowledgement = self.get_publication_acknowledgement(row["event_id"])
+                    classification = (
+                        f"applied_{acknowledgement.operation}" if acknowledgement is not None
+                        else "published_unverified"
+                    )
+                    classifications[classification] += 1
+                report: Dict[str, Any] = {
+                    "classifications": classifications, "outbox_rows": len(rows),
+                    "ledger_only_rows": ledger_only_rows,
+                    "failure_history_rows": conn.execute("SELECT COUNT(*) FROM publish_failures").fetchone()[0],
+                }
+                if source_events is not None:
+                    report["supplied_sources"] = self._source_evidence(source_events, rows, ledger)
+                return report
+
+    def _source_evidence(
+        self, sources: Sequence[PublishOutboxEvent], rows: Sequence[sqlite3.Row], ledger: Sequence[sqlite3.Row],
+    ) -> Dict[str, Any]:
+        """Bind supplied envelopes within the caller's retained read transaction."""
+        latest: Dict[str, tuple[sqlite3.Row, bool]] = {}
+        for records, is_outbox in ((ledger, False), (rows, True)):
+            for row in records:
+                identity = row["logical_event_id"]
+                if identity is not None and (
+                    identity not in latest or row["successor_version"] >= latest[identity][0]["successor_version"]
+                ):
+                    latest[identity] = row, is_outbox
+        counts: Dict[str, int] = {}
+        digests: List[str] = []
+        for source in sources:
+            source_fields = {
+                name: getattr(source, name)
+                for name in ("event_id", "event_type", "aggregate_type", "aggregate_id", "destination", "payload")
+            }
+            digests.append(PublicationAcknowledgement.digest(source_fields))
+            retained_record = latest.get(source.event_id)
+            classification = "missing_unverified"
+            if retained_record is not None:
+                row, is_outbox = retained_record
+                version = row["publication_version"]
+                successor = row["successor_version"]
+                if (
+                    type(version) is not int or not 0 < version <= 9223372036854775807
+                    or type(successor) is not int or successor < 0
+                    or row["immutable_lineage_sha"] is None
+                ):
+                    classification = "legacy_binding_unverified"
+                elif row["event_id"] != (
+                    source.event_id if successor == 0 else f"{source.event_id}::successor::{successor}"
+                ):
+                    classification = "source_mismatch_unverified"
+                else:
+                    expected = {**source_fields, "event_id": row["event_id"], "publication_version": version}
+                    payload_hash = hashlib.sha256(
+                        json.dumps(source.payload, sort_keys=True, default=_iso).encode("utf-8")
+                    ).hexdigest()
+                    if is_outbox:
+                        retained = {**dict(row), "payload": json.loads(row["payload_json"])}
+                        retained_sha = PublicationAcknowledgement.event_digest(retained)
+                    else:
+                        retained_sha = row["immutable_event_sha"]
+                    if retained_sha is None:
+                        classification = "legacy_binding_unverified"
+                    elif (
+                        PublicationAcknowledgement.event_digest(expected) != retained_sha
+                        or row["immutable_lineage_sha"] != self._lineage_sha(
+                            source.event_id, successor, row["event_id"], version, payload_hash,
+                        )
+                    ):
+                        classification = "source_mismatch_unverified"
+                    else:
+                        acknowledgement = self.get_publication_acknowledgement(row["event_id"])
+                        if acknowledgement is not None:
+                            acknowledgement.require_event(expected, acknowledgement.outcome)
+                            classification = (
+                                f"applied_{acknowledgement.operation}" if acknowledgement.outcome == "applied"
+                                else "remote_stale_unverified"
+                            )
+                        elif is_outbox:
+                            classification = {
+                                "pending": "pending", "failed": "failed", "publishing": "publishing",
+                                "dead_letter": "dead_letter",
+                            }.get(row["status"], "publication_unverified")
+                        else:
+                            classification = "publication_unverified"
+            counts[classification] = counts.get(classification, 0) + 1
+        return {
+            "envelopes": len(sources), "envelope_set_sha": PublicationAcknowledgement.digest(sorted(digests)),
+            "classifications": counts, "complete_source_coverage": "unverified",
+        }
 
     def is_published(self, event_id: str, payload: Optional[Dict[str, Any]] = None) -> bool:
         expected_hash = None
@@ -1812,37 +2171,40 @@ class PublishOutboxStore(_SQLiteStore):
         self,
         event_id: str,
         expected_payload_version: Optional[int] = None,
+        acknowledgement: Optional[PublicationAcknowledgement] = None,
     ) -> bool:
         """Finish a claimed write that the remote version fence rejected."""
+        if acknowledgement is not None and expected_payload_version is None:
+            raise ValueError("Publication evidence requires an active version-checked claim")
         now = _utc_now_iso()
         with self._lock:
             conn = self._get_connection()
-            cursor = conn.execute(
-                """
-                UPDATE publish_outbox
-                SET status = 'superseded',
-                    last_error = 'remote rejected stale publication_version',
-                    claimed_by = NULL,
-                    claimed_at = NULL,
-                    claimed_payload_version = NULL,
-                    updated_at = ?
-                WHERE event_id = ?
-                  AND (? IS NULL OR (
-                      status = 'publishing'
-                      AND payload_version = ?
-                      AND claimed_payload_version = ?
-                  ))
-                """,
-                (
-                    now,
-                    event_id,
-                    expected_payload_version,
-                    expected_payload_version,
-                    expected_payload_version,
-                ),
-            )
-            conn.commit()
-            return cursor.rowcount > 0
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    """
+                    SELECT * FROM publish_outbox WHERE event_id = ?
+                      AND (? IS NULL OR (
+                          status = 'publishing' AND payload_version = ?
+                          AND claimed_payload_version = ?
+                      ))
+                    """,
+                    (event_id, expected_payload_version, expected_payload_version, expected_payload_version),
+                ).fetchone()
+                if row is None:
+                    return False
+                evidence = self._acknowledgement_json(row, acknowledgement, "stale_rejected")
+                conn.execute(
+                    """
+                    UPDATE publish_outbox SET status = 'superseded',
+                        last_error = 'remote rejected stale publication_version',
+                        claimed_by = NULL, claimed_at = NULL, claimed_payload_version = NULL,
+                        acknowledgement_json = ?, updated_at = ?
+                    WHERE event_id = ?
+                    """,
+                    (evidence, now, event_id),
+                )
+                return True
 
     def mark_dead_letter(
         self,
@@ -1966,5 +2328,9 @@ class PublishOutboxStore(_SQLiteStore):
             conn.commit()
             return cursor.rowcount
 
-    def enqueue_many(self, events: Sequence[PublishOutboxEvent]) -> int:
-        return sum(1 for event in events if self.enqueue_event(event))
+    def enqueue_many(
+        self, events: Sequence[PublishOutboxEvent], *, retry_unchanged_dead_letter: bool = True,
+    ) -> int:
+        return sum(1 for event in events if self.enqueue_event(
+            event, retry_unchanged_dead_letter=retry_unchanged_dead_letter,
+        ))
