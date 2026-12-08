@@ -3079,6 +3079,138 @@ async def test_actual_initialization_rejects_inherited_exposure_before_restore_p
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("protection", ["journaled", "broker_only", "partial"])
+async def test_cold_owner_cannot_infer_position_origin_from_matching_journal_net(
+    fixture, monkeypatch, tmp_path, protection,
+):
+    """A missed prior exit/foreign purchase can leave exactly the same visible evidence."""
+    from vibe.trading_bot.brokers import interactive_brokers as broker_module
+    from vibe.trading_bot.brokers.base import BrokerOrder
+    from vibe.trading_bot.core.orchestrator import TradingOrchestrator
+    from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+
+    class BrokerClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz) if tz is not None else now.replace(tzinfo=None)
+
+    monkeypatch.setattr(broker_module, "datetime", BrokerClock)
+    broker, store = fixture.broker, fixture.broker.execution_store
+    prior = now - timedelta(days=2)
+    entry = BrokerOrder(
+        "QQQ", "buy", 10, broker_order_id="7", order_identity="sl:" + "1" * 32,
+        permanent_order_id="101", account_id=broker.account_id, client_id=broker.client_id,
+        submitted_at=prior, strategy_name="ORB", order_role="entry",
+    )
+    store.upsert_submitted_order(broker._submitted_order_payload(entry))
+    stock = SimpleNamespace(symbol="QQQ", secType="STK", currency="USD", conId=123)
+    broker._ingest_fill(None, SimpleNamespace(
+        contract=stock,
+        execution=SimpleNamespace(
+            execId="synthetic-entry", orderId=7, permId=101, acctNumber=broker.account_id,
+            orderRef=entry.order_identity, side="BOT", shares=10, price=100, time=prior,
+        ),
+        commissionReport=SimpleNamespace(
+            execId="synthetic-entry", commission=1, currency="USD",
+        ),
+    ))
+    stop_identity = "sl:" + "2" * 32
+    if protection != "broker_only":
+        stop = BrokerOrder(
+            "QQQ", "sell", 10, order_type="stop", stop_price=99,
+            broker_order_id="8", order_identity=stop_identity, permanent_order_id="102",
+            account_id=broker.account_id, client_id=broker.client_id,
+            submitted_at=prior, strategy_name="ORB", order_role="protective_stop",
+            parent_order_identity=entry.order_identity, exit_reason="protective_stop",
+        )
+        store.upsert_submitted_order(broker._submitted_order_payload(stop))
+    live_stop = SimpleNamespace(
+        contract=stock,
+        order=SimpleNamespace(
+            orderId=8, permId=102, account=broker.account_id, clientId=broker.client_id,
+            orderRef="" if protection == "broker_only" else stop_identity,
+            action="SELL", totalQuantity=10, orderType="STP", auxPrice=99,
+            lmtPrice=0, parentId=0, ocaGroup="",
+        ),
+        orderStatus=SimpleNamespace(
+            status="Submitted", filled=1 if protection == "partial" else 0, avgFillPrice=0,
+        ),
+    )
+    broker.ib.openTrades.return_value = [live_stop]
+    broker.ib.reqAllOpenOrdersAsync.return_value = [live_stop]
+    broker.ib.reqPositionsAsync.return_value = [
+        SimpleNamespace(account=broker.account_id, contract=stock, position=10),
+    ]
+    exchange = InteractiveBrokersExecutionEngine(broker)
+    orchestrator = TradingOrchestrator.__new__(TradingOrchestrator)
+    orchestrator.config = settings_for(tmp_path)
+    orchestrator.logger = Mock()
+    orchestrator._bar_interval = "5m"
+    orchestrator.azure_runtime, orchestrator._shared_ib_broker = runtime, broker
+    orchestrator.exchange = exchange
+    orchestrator._recover_durable_execution_projections = Mock()
+    original_e0, original_risk = fixture.risk.snapshot, fixture.risk.state_path.read_bytes()
+    monkeypatch.chdir(tmp_path)
+
+    try:
+        with pytest.raises(LifecycleBlocked, match="operator reconciliation"):
+            await orchestrator.initialize()
+        orchestrator._recover_durable_execution_projections.assert_not_called()
+        durable = exchange.list_durable_executions()
+        assert len(durable) == 1
+        assert durable[0]["order_metadata"]["order_identity"] == entry.order_identity
+        restored_stop, = exchange.list_open_orders()
+        assert restored_stop.order_role == (
+            None if protection == "broker_only" else "protective_stop"
+        )
+        assert restored_stop.filled_qty == (1 if protection == "partial" else 0)
+
+        # These are hypothetical position histories, not extra evidence available
+        # to the runtime. Neither prior-day history is returned by this request.
+        histories = (
+            [(prior, "bot", 10)],
+            [(prior, "bot", 10), (prior + timedelta(hours=1), "bot", -10),
+             (prior + timedelta(hours=2), "other", 10)],
+        )
+        observations = []
+        for history in histories:
+            assert all(at.date() < now.date() for at, _, _ in history)
+            quantity = sum(change for _, _, change in history)
+            assert quantity == sum(row["quantity"] for row in durable) == 10
+            broker.ib.reqPositionsAsync.return_value = [
+                SimpleNamespace(account=broker.account_id, contract=stock, position=quantity),
+            ]
+            observation = await broker.get_fresh_shutdown_observation()
+            observations.append(observation)
+            broker.assert_management_observation_current(observation)
+            with pytest.raises(RuntimeError, match="unsafe"):
+                broker.assert_observation_generation_current(observation)
+            for verify in (runtime.verify_initialization_broker, runtime.verify_startup_broker):
+                with pytest.raises(LifecycleBlocked, match="operator reconciliation"):
+                    await verify(broker)
+        assert sum(change for _, who, change in histories[0] if who == "bot") == 10
+        assert sum(change for _, who, change in histories[1] if who == "bot") == 0
+        assert observations[0] == observations[1]
+        assert observations[0].journal_sha == store.durable_fingerprint()
+        broker.ib.reqExecutionsAsync.assert_awaited()
+        assert broker.ib.reqExecutionsAsync.return_value == []
+        assert runtime._startup_broker is None
+        with pytest.raises(LifecycleBlocked, match="not completed"):
+            await broker.submit_order(
+                BrokerOrder("QQQ", "buy", 1, order_role="entry"),
+                qualified_contract=stock,
+            )
+        broker.ib.placeOrder.assert_not_called()
+        broker.ib.cancelOrder.assert_not_called()
+        assert fixture.risk.snapshot is original_e0
+        assert fixture.risk.state_path.read_bytes() == original_risk
+    finally:
+        await runtime.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("recovery", ["bound", "missing"])
 async def test_flat_azure_initialization_never_starts_legacy_restore_or_expiry_cancellation(
     fixture, monkeypatch, tmp_path, recovery,

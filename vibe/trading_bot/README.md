@@ -304,6 +304,30 @@ path is excluded for Azure cold starts. This initial check does not adopt the
 session or seed E0: the first warmup still performs fresh cold admission checks,
 while later same-runtime recovery remains management-only.
 
+**First-owner carryover limitation (offline source review, December 8, 2026).**
+This is the same existing bot, not a replacement bot. The excluded "legacy"
+carryover path above means the existing non-Azure warmup function. The selected
+behavior is automatic regular-market-open closure of proven bot-owned
+carryovers within the unchanged five-symbol scope, not manual liquidation.
+That first-owner Azure integration is **not implemented**.
+
+The current journal proves individual submitted order/execution identities,
+not a complete opening inventory and execution-coverage interval across an
+offline gap. A recorded bot purchase of ten QQQ shares and a fresh broker
+position of ten shares fit both a retained bot position and an unrecorded prior
+bot exit followed by someone else's purchase. Even a journaled protective stop
+does not distinguish those histories. Broker-derived permanent IDs and migrated
+legacy submissions provide still less ownership evidence. Successful journal
+readback, matching net quantities and current management visibility cannot
+authorize closing that position.
+
+The [reliability contract](../../docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#first-owner-azure-carryover-attribution-boundary)
+records the synthetic counterexample and minimum additional trusted boundary.
+Until that boundary is agreed and supported, cold-start automation remains
+blocked without cancelling protection or weakening entry/stop requirements.
+No actual private history, source transfer, broker state, release, deployment
+or commissioning was verified by this offline review.
+
 `await order_manager.stop_local_producers()` terminally rejects new manager
 submissions, tracking/restoration and cancellations, wakes/joins monitoring
 without cancelling venue orders, and joins accepted in-flight operations and

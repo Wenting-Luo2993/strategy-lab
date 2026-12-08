@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"reliability-spec","title":"Reliability and CI/CD acceptance gates","projects":["live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-11-14"}
+{"id":"reliability-spec","title":"Reliability and CI/CD acceptance gates","projects":["live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-08"}
 -->
 # IBKR Operational Reliability and Testing Product Specification
 
@@ -233,3 +233,67 @@ The early Monday re-login, Tuesday/Wednesday upstream failures, `10197` origin,
 P&L/subscription symptoms and Wednesday's confirmed open exposure without observed
 working protection remain
 separate follow-ups until the incident guide records evidence resolving them.
+
+## First-owner Azure carryover attribution boundary
+
+**December 8, 2026, offline code-contract finding at released base
+`053ce752f1a0ef21d15436724a46e71013ab3ce0`.** This addendum is not an
+operational status refresh of the historical observations above. It changes no
+deployment, cutover, endpoint or project-stage record. The selected behavior
+remains the same bot automatically closing only its proven prior-session stock
+carryovers and coordinating associated orders at regular market open, within
+the unchanged configured five-symbol scope. It does not require the user to
+liquidate positions manually.
+
+The first-owner startup integration remains blocked by an unsupported
+attribution boundary, not by a need for a new bot:
+
+- `IBExecutionStore` retains UUID/orderRef and permanent-ID order lifetimes.
+  Migration archives unlinked old submissions as `legacy-submission:*`.
+  Neither its schema nor `durable_fingerprint()` attests an authoritative
+  starting stock inventory or complete execution coverage through downtime.
+- `InteractiveBrokersAPI.reconcile_executions(strict=True)` rejects missing
+  responses/disconnections, but a completed `reqExecutionsAsync()` response is
+  not an attestation of the entire offline interval. The supported response has
+  no coverage boundary. Fresh shutdown observations retain current account net
+  quantities, working-order count and unresolved commissions, not position
+  origin. Recovery-set checksums establish retained bytes, not missing trades.
+- A journaled bot buy of ten shares plus a current ten-share broker position
+  fits two histories: the original bot carryover, or an earlier unrecorded bot
+  sale followed by an unrelated ten-share acquisition outside the returned
+  history. A still-working bot protective stop can exist in either history.
+  Symbol membership, equal net quantities, a valid order identity and a verified
+  journal hash therefore cannot resolve the current position's ownership.
+
+The synthetic integration regression
+`test_cold_owner_cannot_infer_position_origin_from_matching_journal_net` in
+`vibe/tests/trading_bot/test_azure_session.py` exercises real execution ingestion,
+order restoration and the orchestrator initialization boundary, with a journaled,
+broker-only or unreconciled partially filled stop. The two hypothetical histories
+produce identical fresh observations/journal hashes despite different bot-owned
+remainders. The regression requires explicit refusal before lifecycle producers,
+no SDK placement/cancellation, blocked entries, preserved E0 bytes/object and
+unchanged nonflat shutdown refusal. It does not demonstrate a successful
+carryover exit; there is no newly authorized management path.
+
+**Minimum next boundary decision:** supply either an authoritative account- and
+stock-contract-scoped opening inventory with explicit ownership plus complete
+subsequent execution coverage through fresh reconciliation, or independently
+confirmed exact current position and associated-order attribution at exclusive
+cutover. The latter must bind actual quantities/contracts/order lifetimes to the
+account and current broker generation; a symbol list, stale assertion or naked
+quantity match is insufficient. Neither option has been supplied or implemented.
+Do not fabricate an adoption/grant/admission state or obtain private inputs as
+part of this offline work.
+
+After an explicitly approved boundary is representable, a bounded first-owner
+exit-only integration still needs implementation and synthetic close/settlement,
+partial-fill, reconnect and retry acceptance before release. It must preserve
+protection on uncertainty, exclude same-day recovery positions, retain original
+E0/decision-time FX/risk/account semantics and keep existing cold entry admission,
+flat-and-settled stop/backup/deallocation and full-session validation gates.
+Actual source-history and broker acceptance remain separate from local tests.
+
+```taskboard-task
+{"id":"reliability-azure-carryover-attribution-boundary","title":"Resolve the trusted first-owner carryover attribution boundary","project":"live-reliability","status":"waiting","milestone":"Safe exit recovery","note":"Offline source/counterexample only at released base 053ce752f1a0ef21d15436724a46e71013ab3ce0. Existing order identities and fresh matching net quantities do not establish complete position origin across downtime. No first-owner exit path was authorized or implemented, and no private history or broker state was inspected. Waiting for the narrow trusted-boundary decision, not manual liquidation.","acceptance":"Agree a supported authoritative opening inventory plus complete subsequent execution coverage, or independently confirmed exact current position/order attribution bound to exclusive cutover and fresh account/contract/generation evidence. Record the boundary and its limitations before implementing automatic exits; preserve unrelated holdings and FX cash.","reviewed":"2026-12-08","depends_on":[],"refs":["reliability-spec"]}
+```
