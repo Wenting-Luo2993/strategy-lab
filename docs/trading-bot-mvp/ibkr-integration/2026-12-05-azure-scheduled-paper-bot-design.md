@@ -1,9 +1,9 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-07"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-08"}
 -->
 # Scheduled Azure paper-trading design
 
-## Current execution plan (2026-12-07)
+## Current execution plan (2026-12-08)
 
 The user requested an execution-focused plan rather than an accumulated
 research queue. Research/dashboard expansion, experiment reruns and runner
@@ -15,7 +15,7 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
 | 3 | Close the finite offline release gates | Access, inputs, 39-create-only preview, static dispositions and source-backed budget planning complete. Three-session forecast $49.85510080 is conditional, not a billing cap. User approved skipping support and moving actual Flex quota verification into unarmed commissioning before controller reliance; no quota pass claimed. |
-| 4 | Obtain approval and commission an unarmed Azure destination | Release PR #4 is merged to main053ce752; exact released tree and successful PR/main CI identities verified. Next: exact additive cold-resource/IAM approval, then unarmed commissioning. No cloud creation or actual control proof yet; private/host/publication/job operations stay separate. |
+| 4 | Obtain approval and commission an unarmed Azure destination | Specifically approved cold deployment from main053ce752 succeeded; all 39 preview objects have successful deployment-operation evidence. Actual 10 runtime role assignments/two custom definitions and selected settings read back. New unconfigured VM is deallocated; disks/IP retained. Guest, private, publication, quota and operational commissioning remain separately gated. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
 
@@ -31,8 +31,9 @@ evidence, not current guaranteed admissions under the selected $50 envelope.
 An overall completion percentage would conflate code, approvals and unobserved
 operation; report these concrete milestones instead.
 
-This update adds no implementation scope, research run, audit campaign or live
-authorization. Preserve the existing task IDs, accepted evidence and B1-B6
+This update records the separately approved cold operation below, not new
+implementation scope, research, an audit campaign or live authorization.
+Preserve the existing task IDs, accepted evidence and B1-B6
 exit criteria below. Necessary mixed-currency replay is an existing engineering
 acceptance gate, not permission for new strategy research or data acquisition.
 
@@ -497,6 +498,13 @@ Both system-assigned identities are distinct. Network reachability, Azure
 control-plane roles, data-plane roles and guest/root access are different
 boundaries; inherited roles and actual endpoint behavior remain unverified.
 
+**Cold-deployment observation, 2026-12-08:** the approved operation below
+created these resources and read back all 10 declared runtime assignments,
+both custom-role permission sets/assignable scopes and selected network,
+storage, VM and Functions settings. This updates the earlier no-creation
+snapshot; it is not an inherited-access audit or successful identity/guest/
+endpoint/alert commissioning. No new permission follows from this register.
+
 #### Resource and network boundaries
 
 | Resource(s) | Intended access and restrictions |
@@ -679,7 +687,7 @@ artifact checks/runtime tests and build-only images; the coordinator separately
 verified live run identities/conclusions. No manual audit/scan/CI rerun, bypass,
 branch deletion, application start or automatic production deployment occurred.
 
-**Next approval:** one cold additive deployment from this pinned main into the
+**Then-next approval, now completed below:** one cold additive deployment from this pinned main into the
 dedicated group, with documented identities/roles/network trust unchanged.
 Revalidate genuine inputs and fresh create-only what-if without displaying
 private values; any unexpected scope/change stops. Actual VM creation boots
@@ -688,6 +696,72 @@ stack. A separate exact-action approval will specify whether to deallocate
 only that new, still-unconfigured VM after read-only verification, retaining
 disks/IP and their charges. Controller publication/jobs, host/private imports,
 Oracle changes, broker login, cutover and arming remain excluded.
+
+### Approved cold Azure deployment completed (2026-12-08 UTC)
+
+The user explicitly selected `approve_cold_creation=true`: one reviewed
+39-object deployment from released main
+`053ce752f1a0ef21d15436724a46e71013ab3ce0` into
+`rg-strategylab-paper-eus`, including the documented MI/RBAC, budget/email
+configuration, new VM boot/charges and deallocation of only that new,
+verified still-unconfigured VM. This was not application, private-import,
+controller-job, Oracle, broker or arming permission.
+
+The exact released IaC was exported into session staging, not deployed from
+the feature branch. Private parameters were validated and snapshotted without
+displaying their values. Bicep compiled to the previously accepted SHA256
+`1bc9d2732d1c2da97f6ca0c7938215c096386914f7d0e94ca6accd4c151fec4e`;
+live main and template/input identities were rechecked before submission.
+The expected enabled subscription and initially absent dedicated group were
+confirmed. Required providers were registered; storage/vault names were
+available at observation. ARM validation succeeded. Both fresh previews,
+including the final immutable-input preview, succeeded with **39 Create,
+0 Modify/Delete/other and 0 outside the dedicated group**.
+
+Subscription deployment **`sl-paper-cold-20261208t030103z`** was submitted
+at **03:05:16 UTC** and returned **Succeeded at 03:07:29 UTC**.
+Subscription/nested-group operation records provide successful evidence for
+all 39 preview objects. No fallback SKU, region, hosting, template, quota
+increase or provider registration was used. **Microsoft.App remained
+NotRegistered after the successful non-VNet ARM deployment.** This is evidence
+for this actual route, not a promise about other creation tools or VNet routes.
+
+| Cold readback | Observed result |
+| --- | --- |
+| New VM identity/image | Created 03:06:22 UTC from pinned Canonical Ubuntu 24.04 server `24.04.202612030`, D2as_v5; no VM extensions/gallery applications and no guest bootstrap/Run Command in the deployed template. No guest command or application installation was performed. |
+| VM security and retained disks | Encryption at host, Trusted Launch, Secure Boot and vTPM enabled; two 64-GiB StandardSSD_LRS disks retained. Mount/filesystem/UID/free-space/restore behavior is not commissioned. |
+| Approved VM end state | Only this verified new, unconfigured VM was deallocated. `PowerState/deallocated` observed at 03:09:36 UTC and reconfirmed at 03:16:23 UTC. This was not a trading safe-stop/receipt exercise. |
+| Runtime identities and grants | Distinct VM/Functions system identities; all 10 declared assignments match the intended principals, exact resource/container scopes and roles. Both custom definitions' complete action sets and sole dedicated-group assignable scope read back. No inherited-access or actual MI execution proof claimed. |
+| Custom-role ARM identifiers | Azure canonicalizes the two custom-role definition references into the subscription's `roleDefinitions` namespace, retaining the same GUIDs. Actual assignable scope remains only the dedicated group; the lifecycle assignment remains VM-only and async-status assignment group-only. This is not a subscription-wide assignment or added permission. |
+| Functions hosting/configuration | Actual Linux FC1, Python 3.12, 512 MB, max one, zero always-ready. Exact `AzureWebJobs.PaperLifecycle.Disabled=true`, mode `heartbeat-only`, managed-identity host storage. No controller package uploaded/published or job invoked. |
+| Ingress/publishing/TLS | App ingress disabled; HTTPS required; actual site/SCM TLS minimum 1.2; SCM and FTP basic-publishing policies both `allow=false`. Actual endpoint-denial/activation behavior remains uncommissioned. |
+| Storage/vault/network | Both accounts reject Shared Key/anonymous Blob access and require HTTPS/TLS 1.2. Vault uses RBAC, default-deny/no-bypass firewall, one approved subnet and no IP rules. NSG has zero custom inbound allow rules; no SSH or application ingress was added. |
+| Monitoring/budget | Planned monitoring, action group and budget have successful deployment-operation evidence. No independent notification, diagnostic table/query, missing-heartbeat alert or billing-cap proof follows. Conditional heartbeat query rule remains absent. |
+
+Two local readback guards initially stopped on tooling representation, not
+cloud control failures: PowerShell's wrapped JSON array, then native CLI
+quoting of a dotted settings key. Saved responses/exact-key selection resolved
+them without a configuration change. Comparing custom-role IDs also required
+the documented canonical-ID distinction above; GUIDs, actual scopes, complete
+permissions and principals were then checked, not ignored.
+
+**Cold infrastructure is created; the trading migration is not complete.**
+The VM incurs no allocated-compute charge while deallocated, but retained
+disks/public IPv4 and other used services remain billable. The conditional
+**$49.85510080** launch-month forecast is unchanged, not an actual bill or cap.
+No destructive cleanup/pruning, private Key Vault import, bot/Gateway install,
+package/token/publication, controller invocation, Oracle/source transfer,
+broker login, trading or arming occurred. Raw CLI/private-input evidence
+remains operator-private outside Git/Library; only sanitized observations are
+recorded here. Accepted source and CI evidence were not rerun or changed.
+
+**Next boundary:** separately authorize the existing unarmed commissioning
+scope before any VM restart/guest work, private import or publication/job.
+Actual Flex memory quota/configuration before controller reliance, inherited
+access/MI positive-and-denied operations, mount/root/UID, complete restoration,
+activation/privacy and independently delivered failure/absence alerts remain
+open. CAD/native-total freshness/full mixed-currency replay, exclusive cutover,
+**0/3 complete Azure sessions** and explicit unattended arming remain unchanged.
 
 ### User-approved quota gate correction (2026-12-08 UTC)
 
@@ -1602,15 +1676,15 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"B4 sourceb1f6a80/canonical643f745 remains accepted offline with exact47744353754 and independent113 controls. User-selected Functions/Python3.12 hosting and corrected B5 source38e100ef/finalab2b163 are accepted offline after one integrated review/sole correction; exact47922852254 and independent14 native Functions controls recorded separately. VM-only execution/dedicated-RG status read, no POST replay and exact stop/receipt/guest evidence remain unchanged. Await actual minimum-scope MI/private package activation, diagnostics/query/heartbeat-only and delivered-alert commissioning, not another code audit. Reported sourceCheckov67/9/6 and rawARM63/15/0 remain unpassed security evidence. Preserve B3 and B1-B6/CAD/private/operational gates; no live roles/resources/jobs/main/source/broker/host/start/arming action.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Accepted B4/B5 implementation and prior exact CI/native controls remain closed. Approved main053ce752 cold deployment succeeded; actual FC1/Python3.12/512MB/max1/zeroAlwaysReady, disabled timer, heartbeat-only mode, ingress/TLS/basic-publishing settings and exact runtime role definitions/assignments read back. New VM deallocated. No package published or controller job invoked. Await separately approved actual quota, minimum-scope MI/denial, package activation/privacy, diagnostics/query/absence/failure and delivered-alert commissioning, not another code audit. Role creation/readback is not runtime execution proof. Preserve accepted B3/B4 receipt/guest/no-replay boundaries, raw scanner history, CAD and all operational gates.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-08","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"Authorized releasePR4 squashmerged main053ce752 at02:49:05Z; GitHubstate/liveSHA/equalfulltree and exactsuccessfulPR/mainCI identities independentlyverified. Prior source/CI/static/access/inputs/39Createonlypreview/budgetplanning49.85510080USD retained. Support prerequisite removed by user; actual Flex quota remains unarmedcommissioning before controller reliance, no quotapass. Next exact additive coldresource/IAM approval from pinnedmain, including explicit newVMboot/cost/endstate. No cloud/provider/IAM/private/Oracle/broker/job/arming action; all actual MI/activation/host/restore/alerts/CAD/cutover/3sessions gates preserved.","acceptance":"Retain accepted build/security/input/additive-preview evidence and below-$50 planning basis. Obtain reviewed-main and exact cold-resource/IAM approval; verify actual Flex quota during unarmed commissioning before controller reliance. No secret artifacts or unrelated modifications. Preserve all remaining operational gates.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"Specifically approved pinned-main053ce752 cold deployment sl-paper-cold-20261208t030103z succeeded after exact compiled/input identity, ARM validation and fresh39Create/0other/0outside preview. All39 objects have successful operation evidence; actual10 runtime assignments/two custom definitions and selected settings read back. Only new unconfigured VM deallocated and final state verified; disks/IP retained/billable. Microsoft.App remains NotRegistered; no quota/provider escalation. Conditional49.85510080USD forecast unchanged. Cold action complete, but this record still awaits actual Flex quota before controller reliance and separately approved operational commissioning. No package/private import/Oracle/broker/job/trading/arming action; remaining MI/host/restore/alerts/CAD/cutover/3sessions gates preserved.","acceptance":"Retain accepted build/security/input/additive-preview evidence and below-$50 planning basis. Obtain reviewed-main and exact cold-resource/IAM approval; verify actual Flex quota during unarmed commissioning before controller reliance. No secret artifacts or unrelated modifications. Preserve all remaining operational gates.","reviewed":"2026-12-08","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Await offline gates and separate creation/secret-import approvals. Preserve Oracle and existing Supabase; no paper login/private source transfer during preparation.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-05","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Approved main053ce752 cold resources now exist; new pinned-image VM was verified unconfigured and deallocated, retaining both64GiB disks/IP. No guest command, application, secret import or source transfer. Await separate unarmed-commissioning/VM-restart/private/publication approvals and actual mount/root/UID/capacity/MI/restore/alerts evidence. Preserve Oracle/Supabase/all history; no broker login, trading or automatic start authority.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-08","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

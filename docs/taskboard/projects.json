@@ -10,22 +10,22 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Frozen Azure launch blockers",
-    "next_action": "Authorized releasePR4 merged main053ce752; exactGitHub/main/tree/PR+mainCI identities verified. Accepted offline/access/inputs/preview/source-budget49.85510080USD retained, not actualcommissioning/cap. Next exact coldresource/IAM approval, not more implementation/audit/support. Verify actual Flex quota in unarmedcommissioning before controller reliance. No resources/Oracle/broker changes; MI/activation/host/restore/alerts/CAD/cutover/3sessions/arming remain separate."
+    "stage": "Cold Azure created; commissioning pending",
+    "next_action": "Approved exact-main053ce752 cold deployment sl-paper-cold-20261208t030103z succeeded; all39 preview objects have successful operation evidence, exact10 runtime assignments/two custom roles and selected settings read back. New unconfigured VM deallocated; disks/IP retained and billable. Next separately approve unarmed commissioning, not more implementation/audit/support. Actual quota/MI/activation/host/restore/alerts/CAD/cutover/0of3sessions/arming remain open; no application, private import, Oracle or broker action."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Offline B4 accepted; commissioning pending",
-    "next_action": "B4 sourceb1f6a80/canonical643f745 accepted after one integrated review, exact47744353754 success367/1304/no skips/build-only and independent113 native controls. B3 remains accepted. User selected external-controller Functions/Python3.12 design/code/IaC only. Actual UID/mount/root/Functions package, minimum-scope MI endpoint, independent alerts, private Gateway/backup and CAD freshness/full replay remain uncommissioned. Continue B5 offline readiness only; no new B4 audit, main/resource/private/source/host/login/arming action."
+    "stage": "Cold Azure created; runtime controls uncommissioned",
+    "next_action": "Accepted B3/B4/B5 implementation remains closed. Approved cold main053ce752 resources/roles exist; actual timer disabled/heartbeat-only and new VM deallocated. Role/settings readback is not runtime access or safe-stop proof. Separately approve existing unarmed commissioning before VM restart/guest/private/publication/job work. UID/mount/root/capacity, MI endpoints/denials, package activation, independent alerts, complete restore and CAD freshness/full replay remain open; Oracle/broker/cutover/arming untouched."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Frozen Azure release gates",
-    "next_action": "Release-to-main complete:docs-sync233f913b/PR4 squash053ce752/equalfulltree; actual normalPR47973237976 and main47973873520 successful on exactSHAs, independently verified metadata. No deployment triggered. Next approve one pinnedmain additive coldresource/IAM deployment and newVMboot/billing/endstate, revalidate genuineinputs/freshcreateonlypreview. Support not prerequisite; actual Flex quota before controller reliance. Conditional49.85510080USD/50policy unchanged,150credit separate. No cloud/provider/IAM/private/source/broker/job/arming actions; later commissioning/CAD/cutover/3sessions gates preserved."
+    "stage": "Cold Azure deployed; controller uncommissioned",
+    "next_action": "Release PR4/main053ce752 and normal CI retained. Specifically approved cold deployment succeeded after private input/hash/ARM validation and fresh39Create/0other/0outside preview; actual roles/settings read back, only new unconfigured VM deallocated. Microsoft.App remains NotRegistered; no hosting/quota escalation. Timer disabled, no package/publication/job. Conditional49.85510080USD forecast is not billing cap; retained disks/IP billable. Next separately approved quota/MI/activation/monitoring/guest commissioning; private/Oracle/broker/CAD/cutover/3sessions/arming gates preserved."
   },
   {
     "id": "taskboard",
