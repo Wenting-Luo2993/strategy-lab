@@ -11,7 +11,7 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "Offline code/static/access/inputs/preview/source-budgetplanning complete. User approved skipping support; verify actual Flex quota during approved unarmed commissioning before controller reliance, not a precreation ticket gate. Available150USDcredit does not change50USDforecast policy;3session49.85510080USD remains conditional. Freshmain dfaca74d lacks Azure release/no openAzurePR: next authorize release PR/main promotion, then exactcoldresource/IAM creation. No resources/source/broker changes; commissioning/CAD/cutover/3sessions/arming separate."
+    "next_action": "Authorized releasePR4 merged main053ce752; exactGitHub/main/tree/PR+mainCI identities verified. Accepted offline/access/inputs/preview/source-budget49.85510080USD retained, not actualcommissioning/cap. Next exact coldresource/IAM approval, not more implementation/audit/support. Verify actual Flex quota in unarmedcommissioning before controller reliance. No resources/Oracle/broker changes; MI/activation/host/restore/alerts/CAD/cutover/3sessions/arming remain separate."
   },
   {
     "id": "live-reliability",
@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "User approved dropping support-ticket prerequisite; actual Flex quota/configuration is an unarmed commissioning check before controller reliance, escalate only concrete error. No support submitted. Budgetplanning49.85510080USD underretained50, explicit finite assumptions/no caps;150USDcredit separate. Accepted implementation/CI/security/access/39createonlypreview retained, no new audit. Freshmain dfaca74d lacks acceptedAzure source; latestreviewedbranchc4bdb191/no openPR. Next approve existing release PR/main promotion, then exact additive coldresource/IAM actions. No main/cloud/private/source/broker/job/arming mutation; all later gates preserved."
+    "next_action": "Release-to-main complete:docs-sync233f913b/PR4 squash053ce752/equalfulltree; actual normalPR47973237976 and main47973873520 successful on exactSHAs, independently verified metadata. No deployment triggered. Next approve one pinnedmain additive coldresource/IAM deployment and newVMboot/billing/endstate, revalidate genuineinputs/freshcreateonlypreview. Support not prerequisite; actual Flex quota before controller reliance. Conditional49.85510080USD/50policy unchanged,150credit separate. No cloud/provider/IAM/private/source/broker/job/arming actions; later commissioning/CAD/cutover/3sessions gates preserved."
   },
   {
     "id": "taskboard",

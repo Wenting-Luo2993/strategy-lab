@@ -15,7 +15,7 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
 | 3 | Close the finite offline release gates | Access, inputs, 39-create-only preview, static dispositions and source-backed budget planning complete. Three-session forecast $49.85510080 is conditional, not a billing cap. User approved skipping support and moving actual Flex quota verification into unarmed commissioning before controller reliance; no quota pass claimed. |
-| 4 | Obtain approval and commission an unarmed Azure destination | Next: authorize the existing Azure release's PR/main promotion, then specifically approved cold resources/IAM. Fresh origin/main is dfaca74d, without accepted Azure source, and no open Azure release PR exists. Generic go-ahead for the quota correction is not a main merge or detailed cloud-action approval. No new code audit; later private/host/publication/job operations stay separate. |
+| 4 | Obtain approval and commission an unarmed Azure destination | Release PR #4 is merged to main053ce752; exact released tree and successful PR/main CI identities verified. Next: exact additive cold-resource/IAM approval, then unarmed commissioning. No cloud creation or actual control proof yet; private/host/publication/job operations stay separate. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
 
@@ -654,6 +654,41 @@ under-$50 forecast remain precreation gates. Resource creation and each later
 operational action still require specific approvals; do not keep treating
 genuine inputs/additive preview as missing or reopen accepted code reviews.
 
+### Authorized release promotion completed (2026-12-08 UTC)
+
+The user explicitly approved the existing Azure release PR **and merge** after
+documentation synchronization and normal release checks, not cloud operations.
+The existing implementer's docs-only `233f913b7d1117fc644b81ad3b5d8dc29c0f338a`
+synchronized the per-resource access register, genuine-input/actual-preview
+evidence and quota correction while retaining the detailed budget/acceptance
+history; no accepted implementation/IaC/builders/wheels changed.
+
+[Release PR #4](https://github.com/Wenting-Luo2993/strategy-lab/pull/4)
+was squash-merged at **2026-12-08 02:49:05 UTC** to
+**`053ce752f1a0ef21d15436724a46e71013ab3ce0`**, parent `dfaca74d`.
+The coordinator independently fetched live main, checked GitHub's MERGED
+state/exact head and merge SHA, and verified the released PR head and main
+have the identical full tree `df4bc4ee0bd91f98000dde65ef0a550f49f02511`.
+Original source-commit ancestry is not expected after squash.
+
+Actual [PR CI47973237976](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47973237976)
+and [main CI47973873520](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47973873520)
+both completed successfully on their exact respective head SHAs.
+The implementer inspected all3jobs/27steps and relevant logs, including native
+artifact checks/runtime tests and build-only images; the coordinator separately
+verified live run identities/conclusions. No manual audit/scan/CI rerun, bypass,
+branch deletion, application start or automatic production deployment occurred.
+
+**Next approval:** one cold additive deployment from this pinned main into the
+dedicated group, with documented identities/roles/network trust unchanged.
+Revalidate genuine inputs and fresh create-only what-if without displaying
+private values; any unexpected scope/change stops. Actual VM creation boots
+Ubuntu and incurs charges; it is not permission to install/start the paper
+stack. A separate exact-action approval will specify whether to deallocate
+only that new, still-unconfigured VM after read-only verification, retaining
+disks/IP and their charges. Controller publication/jobs, host/private imports,
+Oracle changes, broker login, cutover and arming remain excluded.
+
 ### User-approved quota gate correction (2026-12-08 UTC)
 
 The user accepted skipping Help + support rather than treating an empty
@@ -678,12 +713,14 @@ compute quota and does not silently replace the selected **$50 forecast**
 policy. Retain the $49.85510080 conditional three-session scenario, explicit
 growth/copy assumptions, preserve-history priority and admission reforecast.
 
-A fresh GitHub fetch confirmed `origin/main` remains
+A GitHub fetch **before the separately authorized release promotion above**
+confirmed `origin/main` was
 `dfaca74d6b75db7c92d1fbe68d4703d81e55ac81`: accepted Azure packaging/publication
 commits are not ancestors. There is no open PR from
 `wenting-luo2993-azure-paper-deployment`; its latest reviewed documentation head
 is `c4bdb191eb04b3f186fbd9977465ac1b10a71d7a`.
-**Next finite permission is release PR/main promotion**, followed by exact
+At that observation, the **next permission was release PR/main promotion**,
+now completed above, followed by exact
 additive cold-resource/IAM approval. No feature-branch deployment, main update,
 resource/provider/IAM mutation, private import, publication/job, Oracle stop,
 broker login or arming has occurred. Prior code/CI/security acceptances remain
@@ -1569,7 +1606,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"Accepted code/CI/static/access/inputs/39Createonlypreview and source-budgetplanning retained49.85510080USD withfinite assumptions, not caps/commissioning. User approved skipping support; actual Flex quota verification moves into separately approved unarmed commissioning before controller reliance. No genericNoData-as-pass, automatic increase/provider/hosting escalation or support submission. Available150USDcredit does not change50USDforecast policy. Freshmain dfaca74d lacks acceptedAzure commits; no openAzurePR. Next explicit permission: release PR/main promotion, then exact coldresource/IAM approval. No new code/audit/research/source collection or operational action; MI/activation/restore/alerts/CAD/cutover/3sessions/arming gates preserved.","acceptance":"Retain accepted build/security/input/additive-preview evidence and below-$50 planning basis. Obtain reviewed-main and exact cold-resource/IAM approval; verify actual Flex quota during unarmed commissioning before controller reliance. No secret artifacts or unrelated modifications. Preserve all remaining operational gates.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"Authorized releasePR4 squashmerged main053ce752 at02:49:05Z; GitHubstate/liveSHA/equalfulltree and exactsuccessfulPR/mainCI identities independentlyverified. Prior source/CI/static/access/inputs/39Createonlypreview/budgetplanning49.85510080USD retained. Support prerequisite removed by user; actual Flex quota remains unarmedcommissioning before controller reliance, no quotapass. Next exact additive coldresource/IAM approval from pinnedmain, including explicit newVMboot/cost/endstate. No cloud/provider/IAM/private/Oracle/broker/job/arming action; all actual MI/activation/host/restore/alerts/CAD/cutover/3sessions gates preserved.","acceptance":"Retain accepted build/security/input/additive-preview evidence and below-$50 planning basis. Obtain reviewed-main and exact cold-resource/IAM approval; verify actual Flex quota during unarmed commissioning before controller reliance. No secret artifacts or unrelated modifications. Preserve all remaining operational gates.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
