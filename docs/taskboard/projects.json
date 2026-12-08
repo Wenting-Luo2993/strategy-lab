@@ -11,7 +11,7 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "B3/B4/correctedB5/publication accepted offline; resource access documented. Genuineinputs validated and actual additive whatif succeeded39Create/0Modify/0Delete/0outside dedicatedRG; storage2/vaultnames currentlyavailable. No resources created. Close actualFC1quota/finalscopedsecurity/completeunder50USDforecast gates, then separately approve unarmed commissioning/exclusive cutover. Preserve five-symbol rules/risk/history and CAD freshness/fullreplay. Azure sessions0/3; arming separate; research deferred."
+    "next_action": "B3/B4/correctedB5/publication accepted offline; resource access and genuine-input39-create-only preview complete. B5 static security dispositions now closed, not live security acceptance. Await one specifically approved operator source aggregate metadata report for retained-data/growth/local-headroom budgeting and actual EastUSFC1memory confirmation. Conditional three-session launch-month forecast48.97478080USD is not yet source-backed or approved. No resources created; unarmed commissioning/exclusive cutover/CAD freshness/fullreplay remain separately gated. Azure sessions0/3; arming separate; research deferred."
   },
   {
     "id": "live-reliability",
@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "Accessregister complete; genuineoperatorinputs validated and exact83f Azurewhatifsl-paper-preflight-20261207t234705z succeeded39Create/0Modify/0Delete/0outside dedicatedRG/noothertypes. Storage2/vaultnamesavailablepointintime, groupexistsfalse/AppNotRegistered; no cloud mutation. ActualFC1capacity (not genericNoLimit), finalscopedsecurity and completeunder50USDforecast remain; conditional requiredAppregistration only. No new audit or source/IAM change, resource/main/publication/job/private/cutover/start/arming approval; actual MI/restore/alerts/CAD commissioning staysgated."
+    "next_action": "Bounded B5 handoff78fa5f3 reviewed: ten accepted risks plus five static applicability dispositions complete; raw scans unchanged, actual controls uncommissioned. Accessregister and genuine-input39-create-only whatif complete. Two external inputs remain: specifically approved source aggregate metadata report to substantiate256GB-month retention/local staging/growth, and authoritative subscription-specific EastUSFC1memory/configuration/provider confirmation. Conditional48.97478080USD launch month includes three sessions/56VMhours/all1552Functions invocations priced600s; no guaranteed allowance or hard spending cap. Retain50USD/reduce-admissions/pause policy. No further code/audit batch or cloud/private/source/resource authority; reviewed-main/unarmed commissioning/MI/activation/restore/alerts and later cutover/CAD/fullreplay/arming stay gated."
   },
   {
     "id": "taskboard",

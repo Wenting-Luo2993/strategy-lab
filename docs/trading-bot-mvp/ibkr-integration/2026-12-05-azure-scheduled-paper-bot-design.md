@@ -14,16 +14,19 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | --- | --- | --- |
 | 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
-| 3 | Close the finite offline release gates | User accepted the ten scoped design risks and explained storage model, retained the $50 forecast ceiling and conditionally approved required Microsoft.App registration. Access register, genuine-input checks and actual additive what-if complete: 39 planned creates, no existing modifications/deletions or out-of-group changes. Storage/vault names currently available. Actual FC1 capacity, final scoped security dispositions and a complete under-ceiling forecast remain; live controls stay commissioning-gated. No blanket creation approval. |
+| 3 | Close the finite offline release gates | Access register, genuine inputs and actual 39-create-only preview complete. Ten risks accepted and the remaining five static security applicability dispositions now closed. Two external inputs remain: a specifically approved source aggregate metadata report to substantiate retained-data/growth/headroom allowances, and authoritative actual FC1 memory/configuration/provider confirmation. Conditional launch-month arithmetic is $48.97478080 for three sessions, not a source-backed forecast yet. No creation approval or live-control pass. |
 | 4 | Obtain approval and commission an unarmed Azure destination | Not begun. Reviewed-main promotion, resource/IAM actions and private operations retain specific approval gates. Verify host, exact MI/package endpoints, restore and independent delivered alerts before relying on them. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
 
 B3, B4 and corrected B5 code are **accepted offline**, not three passed
 operational launch buckets. The publication policy and offline preparation are
-accepted; actual activation remains uncommissioned. The conditional
-estimate is $49.08 for 22 eight-hour sessions and $50.28 for 23, with archive/
-allocated-hour uncertainty still unresolved against the selected $50 envelope.
+accepted; actual activation remains uncommissioned. The current conservative
+launch-month scenario below is **$48.97478080 for three eligible sessions**,
+including commissioning/failure allowances and worst-duration scheduled
+Functions runs. Its retained-data/growth basis is unverified. Earlier
+$49.08/22-session and $50.28/23-session estimates remain historical pricing
+evidence, not current guaranteed admissions under the selected $50 envelope.
 An overall completion percentage would conflate code, approvals and unobserved
 operation; report these concrete milestones instead.
 
@@ -57,7 +60,7 @@ acceptance.
 | B2 | Correct software-USD risk on the CAD account | Unchanged five-symbol risk caps use authoritative whole-account totals and valid decision-time FX, preserving native CAD/USD labels and history. Missing/stale/ambiguous inputs block entries. Complete the existing freshness commissioning and mixed-currency replay acceptance at their recorded gates; neither is waived by USD-only tests or this freeze. No FX trade, base change, new historical download or research run. Existing record: `reliability-azure-lifecycle`; session tracking: `azure-currency-risk-contract`. |
 | B3 | Recoverable state and truthful ordered shutdown | Finish a practical inventory of the configured bot/Gateway stores and actual write sources needed for restore. Preserve journals, risk/indicator state, logs and Supabase identities/outbox history. Create a verified provisional pre-stop bot checkpoint; freshly reconcile flat/settled exposure, actually drain/join and stop bot before Gateway, and verify both stopped. Then capture, verify and upload the complete stopped-writer bot/Gateway recovery set before any successful receipt/deallocation. Any failed or uncertain step preserves history, alerts, leaves allocated and prevents automatic resumption. Existing record: `reliability-azure-lifecycle`. |
 | B4 | Safe external scheduling and deallocation | The existing controller handles calendar/DST, duplicate or late jobs, ownership loss, exact-session/boot/revision receipt expiry/replay, and ambiguous ARM results. Deallocate only from verified safe-stop evidence; otherwise alert and leave allocated. Independent failure/heartbeat alerts and pause work. A budget is not authority for unsafe shutdown. Existing record: `cicd-azure-controller`. |
-| B5 | Bounded, secure and cost-reviewed Azure preparation | Finish the selected non-zonal D2as_v5/two-SSD IaC, resolve or explicitly review the existing scanner findings under the existing security gate, verify remaining quote/quota/network/image inputs, additive what-if and real alert commissioning. Retain existing Supabase and least-privilege Key Vault/Blob access. Show an honest estimate against the selected $50 envelope, not a spending-cap claim. Provision only after specific approval and keep the destination unarmed. Existing records: `cicd-azure-infrastructure`, `execution-azure-prepare`. |
+| B5 | Bounded, secure and cost-reviewed Azure preparation | Accepted IaC/code is unchanged. Ten risks accepted and five static applicability dispositions closed; genuine-input additive what-if complete. Obtain actual FC1 memory confirmation and source-backed retained-growth/headroom allowances within $50, then specific reviewed-main/resource/unarmed-commissioning approval and actual MI/activation/monitoring proof. Preserve documented Key Vault/Blob trust boundaries and existing Supabase. No hard spending cap or armed destination. Existing records: `cicd-azure-infrastructure`, `execution-azure-prepare`. |
 | B6 | Approved exclusive cutover and observed operation | Obtain the existing separate private-import, fresh source/broker inspection, Oracle stop/consistent transfer and destination-start approvals. Preserve protective orders and newest history; never run both hosts or automatically fail back. Retain three complete eligible cold-start sessions with reconciliation, persistence, EOD/backup/stop/deallocation evidence, then obtain explicit unattended-arming approval. Existing records: `execution-azure-cutover`, `execution-azure-shakedown`, `reliability-azure-arming`. |
 
 These are six acceptance buckets, **not six new duplicated task records**.
@@ -644,10 +647,130 @@ host start, main promotion or arming operation occurred.
 Successful what-if does **not** prove FC1 regional-memory capacity or allocation,
 future managed-identity endpoint authorization, package activation, restored
 history, diagnostic/independent-email delivery or CAD/replay acceptance.
-The existing final scoped security dispositions and honest complete forecast
-under $50 remain release gates. Resource creation and each later operational
-action still require their specific approvals; do not keep treating genuine
-inputs/additive preview as missing or reopen accepted code reviews.
+The subsequent bounded result below closes static security applicability,
+not actual operating controls. Actual FC1 memory and the source-backed
+under-$50 forecast remain precreation gates. Resource creation and each later
+operational action still require specific approvals; do not keep treating
+genuine inputs/additive preview as missing or reopen accepted code reviews.
+
+### B5 bounded readiness: two external inputs (2026-12-07)
+
+Reviewed the implementer's documentation-only
+[handoff `78fa5f3`](https://github.com/Wenting-Luo2993/strategy-lab/blob/78fa5f3c5eb84453038781a25fbe4a6245cbba74/docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#b5-bounded-readiness-result-2026-12-07)
+from fetched committed objects, not its live checkout. Only its canonical
+document and projects registry changed. The coordinator independently
+recomputed the cost components and sensitivities below using decimal
+arithmetic. Accepted code/IaC, scans and exact-source CI were reused, not rerun
+or reopened. The worker has stopped at this handoff; no further code/research
+batch is active.
+
+**Static applicability is complete; operational security is not.** Together
+with the ten user-accepted risks, these five retained raw instances now have
+specific static dispositions:
+
+| Instance | Static disposition | Later actual evidence still required |
+| --- | --- | --- |
+| Recovery storage `CKV_AZURE_43` | Computed-name false positive: `stslpaper` plus eight lowercase-alphanumeric characters gives 17 valid characters; actual name was available in the recorded preview preflight. | Availability is not reservation; creation still separately approved. |
+| Functions storage `CKV_AZURE_43` | Same false positive: `stslfunc` plus eight characters gives 16 valid characters; actual name was available. | Same point-in-time boundary. |
+| Controller `CKV_AZURE_17` | Incoming HTTP mTLS predicate is inapplicable to the sole timer binding with disabled app ingress, HTTPS-only and TLS 1.2. | Actual app/SCM denial and deployed trigger/configuration before reliance. |
+| Controller `CKV_AZURE_78` | Legacy `ftpsState` predicate mismatches Flex; native FTP/SCM basic-publishing policies both set `allow=false`, and Flex does not support FTP. | Deployed policies/expected denials; package activation is separate. |
+| Controller `CKV_AZURE_213` | Unsupported App Service health-path mechanism is replaced by the selected independent timer absence/failure monitoring, not a fictional HTTP health URL. | Actual ingestion/table/query and empty/absent/failed/late/paused-unarmed cases with independently delivered alerts remain OPEN. |
+
+This is not five new risk waivers or a scanner suppression. Retained raw
+Checkov 3.4.14 results remain 63 pass / 15 fail / 0 skip, source 67 / 9 / 6,
+both exit 1 with null failed-severity metadata. No new passing scan, invented
+severity or completed Phase-6 operating-security pass is claimed. Preserve
+the resource access register, including Functions Owner delegation-key/package
+writes and indirect root-controller access to VM secrets/history.
+
+**Conditional launch-month envelope, not yet source-backed or approved.**
+Use retained USD East US price rows, no refreshed quote or free grants.
+Plan only three eligible eight-hour sessions, plus 16 hours unarmed
+commissioning/boot/restore and 16 extra allocated hours for failure
+reconciliation: **56 VM hours total**, not a runtime guarantee.
+Charge both disks and IPv4 for all 31 days. Price every one of 1,488 scheduled
+plus 64 manual/commissioning Functions invocations at 600 seconds/512 MB;
+this does not extend the controller's existing <=570-second authority.
+
+| Category and planning allowance | USD |
+| --- | ---: |
+| Both E6 disks, 2 x 4.80; IPv4, 744 h x 0.005 | 13.32000000 |
+| VM, 56 h x 0.086 | 4.81600000 |
+| Both disk transaction caps, 56 h x 2 x 162,400 ops/h x 0.002/10,000 | 3.63776000 |
+| FC1, 1,552 x 600 s x 0.5 GB x 0.000026/GB-s, plus 0.40/million invocations | 12.10622080 |
+| 15-minute log alert plus one resource | 0.55000000 |
+| Combined diagnostics ingestion, 2 GB x 2.30 | 4.60000000 |
+| Combined cloud storage, 256 GB-month x 0.0208; 100K writes/list x 0.05/10K and 500K reads/other x 0.004/10K | 6.02480000 |
+| Key Vault 10K operations/email 1K, 0.05; egress 10 GB x 0.087 | 0.92000000 |
+| Additional ancillary growth/usage contingency, included once | 3.00000000 |
+| **Conditional total** | **48.97478080** |
+
+Headroom is **$1.02521920**, not another $3 plus another 16 hours: both reserves
+are already included. Another eight allocated hours including disk-operation
+caps gives $50.18246080; an extra 1 GB of logs alone gives $51.27478080;
+another 100 GB-month of storage alone gives $51.05478080.
+These are sensitivities, not approved overruns.
+
+The 256 GB-month must bound all retained adopted/final/provisional/partial/
+unknown recovery objects, restore/test copies, package snapshots, Functions
+host storage and soft-delete residuals, not just three new backups. Local
+active data, full archives and staging must fit the existing 64-GiB data disk.
+The older 182,547,698-byte observation does not establish current totals,
+growth or restoration headroom. Unknown growth/copies are not zero. Supabase
+stays separate. Reduce future admissions or pause if the complete bound cannot
+fit; do not delete required history, change retention or force unsafe shutdown.
+This is an initial launch-month scenario, not a 22-session operating promise.
+
+**External input 1 - source budget basis; operator, after specific approval.**
+One operator-run read-only aggregate metadata report in the existing Oracle
+terminal over the configured B3 bot data/required-log and Gateway settings/log
+roots, plus existing backup manifests only. Return a timestamp and:
+
+- Aggregate bytes/file count including present DB/WAL/SHM files; the whole
+  configured Gateway tree can conservatively bound its size without reading
+  secrets. Note absent target stores rather than assuming all seven exist.
+- Total retained archive/checkpoint/partial/unknown history bytes.
+- Largest daily increase from existing available metadata, with dates and
+  coverage; otherwise explicitly unknown, without starting a new study.
+- Available filesystem bytes for active data, local staging and archives.
+
+No file contents, credentials, account IDs/raw listings, new backup/checkpoint,
+broker request/login, source stop or private-file inspection by the agent.
+Live sizes are budgeting evidence, not a consistent backup. Combine the
+aggregates with the existing recovery-copy/retention procedure and package
+sizes. If even fixed required history cannot fit, report that finite
+incompatibility with the $50 policy; no pruning/disk/ceiling amendment is
+authorized. Reconcile actual cloud consumption during later approved unarmed
+commissioning before paper admission; safe-stop failures may exceed reserves.
+
+**External input 2 - actual FC1 capacity; subscription operator/Microsoft.**
+Obtain one authoritative portal memory-quota record or Microsoft confirmation
+for the existing subscription, privately:
+
+> Confirm East US Functions Flex regional subscription-memory quota name/unit,
+> limit, current consumed/reserved amount, remaining headroom and observation
+> time/reference. Does it admit one Linux FC1/Python 3.12 app, 512 MB, max 1,
+> zero always-ready instances using non-VNet ARM/Bicep? State its actual
+> quota/reservation requirement, not an assumed 512-MB increment. Is
+> Microsoft.App registration required for this exact route? Confirmation only:
+> no quota increase, probe resource or provider registration is requested.
+
+If no actual portal memory record is available, obtain that same Microsoft
+answer rather than repeating generic counts or researching undocumented
+endpoints. Region listings, generic Web "No Limit" and successful what-if do
+not prove memory headroom; quota confirmation is not a capacity reservation.
+Conditional App permission applies only after necessity is confirmed and a
+fresh status still shows unregistered. No registration has occurred.
+
+**Creation remains NO-GO pending these inputs and the existing separate
+approvals.** Actual destination MI, ingress/publishing denials, package
+activation, mount/root/restore and delivered cloud monitoring cannot be
+proved against nonexistent resources. Static disposition precedes specifically
+approved unarmed creation; actual control commissioning precedes reliance/
+paper admission/arming. This is not a live pass or silent gate move.
+CAD/native-total freshness/full mixed replay, private imports, exclusive
+source stop/consistent transfer, destination paper login, three complete
+eligible sessions (currently 0/3) and explicit arming remain unchanged.
 
 ### Review and stopping rule
 
@@ -1108,6 +1231,11 @@ retention on VM deletion and review any resource-group deletion separately.
 
 ## Budget: estimate, not a hard cloud cap
 
+The current conditional three-session launch-month arithmetic is
+$48.97478080 in **B5 bounded readiness: two external inputs** above.
+Its source-backed retention/growth/headroom validation is still missing.
+The following baseline is historical, not a competing current forecast.
+
 **Historical Automation baseline:** the table and job-minute calculations below
 predate the approved Functions amendment. They preserve prior pricing evidence,
 not a complete current quote. The $28.39 compute/disk/IP subtotal is unchanged;
@@ -1255,7 +1383,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"B3/B4/correctedB5/publicationdbc12f6e accepted OFFLINE; prior exactCI/independent evidence retained, no new code audit. User accepted10scopeddesignrisks/authenticatedpublicstorage, retained50USD and conditionally approved required/stillunregisteredApp registration. Accessregister7a959b2 covers all38sourcebindings. Genuineinputs validated; actual83f whatifsl-paper-preflight-20261207t234705z succeeded39Create/0Modify/0Delete/0outside dedicatedRG, no othertypes. Storage2/vaultnamescurrentlyavailable; rawresponse staysprivate. Postcheck groupexistsfalse/AppNotRegistered, no resources/IAM/provider mutation. ActualFC1capacity, finalscopedsecuritydispositions and complete forecast/growth remain; no scanner/security pass. Appplatformcontrols and minimumoperatorrights/privacy/activation/hostMI/restore/independentalerts/CAD remain commissioning gates. No resource/publication/job/main/private/source/broker/host/start/arming approval.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"B3/B4/correctedB5/publication accepted OFFLINE; retained exactCI/independent evidence reused, no new audit/scan/CI. Reviewed docs-only78fa5f3:10user-accepted risks plus5static applicability dispositions complete; raw63/15/0 and source67/9/6/nullseverity unchanged, actual controls not commissioned. Accessregister7a959b2 and genuine-input15a55f2 actual39Create/0Modify/0Delete/0outside/0other preview complete; storage2/vaultavailability pointintime, groupexistsfalse/AppNotRegistered. Exactly2externalinputs: specifically approved operator source aggregate metadata report to substantiate retained-growth/local-staging/headroom basis; authoritative subscription-specific EastUSFC1memory/configuration/provider confirmation, not genericNoLimit. Coordinator recomputed conditional48.97478080USD three-session launch month with56VMhours,1552Functions runs at600s,2GBlogs,256GB-month cloudstorage/ops/egress/3USDcontingency, but source basis unverified. Retain50USD/reduce-admissions/pause/no-pruning policy; no guaranteed sessions or hardcap. No further implementation batch; no creation authority. Later specifically approved reviewed-main/unarmed resources and actual MI/activation/root/mount/restore/independentalerts precede reliance; CAD/fullreplay/privatecutover/3sessions/arming gates unchanged.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
