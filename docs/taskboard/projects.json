@@ -10,22 +10,22 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Cold Azure created; commissioning pending",
-    "next_action": "Approved exact-main053ce752 cold deployment sl-paper-cold-20261208t030103z succeeded; all39 preview objects have successful operation evidence, exact10 runtime assignments/two custom roles and selected settings read back. New unconfigured VM deallocated; disks/IP retained and billable. Next separately approve unarmed commissioning, not more implementation/audit/support. Actual quota/MI/activation/host/restore/alerts/CAD/cutover/0of3sessions/arming remain open; no application, private import, Oracle or broker action."
+    "stage": "Unarmed commissioning; first inspection complete",
+    "next_action": "Cold main053ce752 resources/roles/settings verified. User approved unarmed commissioning and one metadata-only guest batch, completed03:35:06UTC: Ubuntu24.04/Python3.12.3, UID/GID1000, OS free bytes and blank/unmounted64GiB data disk; selected application paths absent. New VM again deallocated; disks/IP billable. Next obtain specific non-trading host-foundation approval, not more code/audit/support. Quota/MI/installation/restore/alerts/CAD/cutover/0of3sessions/arming remain open; no private, Oracle, broker or controller action."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Cold Azure created; runtime controls uncommissioned",
-    "next_action": "Accepted B3/B4/B5 implementation remains closed. Approved cold main053ce752 resources/roles exist; actual timer disabled/heartbeat-only and new VM deallocated. Role/settings readback is not runtime access or safe-stop proof. Separately approve existing unarmed commissioning before VM restart/guest/private/publication/job work. UID/mount/root/capacity, MI endpoints/denials, package activation, independent alerts, complete restore and CAD freshness/full replay remain open; Oracle/broker/cutover/arming untouched."
+    "stage": "Guest inspected; runtime controls uncommissioned",
+    "next_action": "Accepted B3/B4/B5 implementation remains closed. Cold main053ce752 resources exist; timer disabled/heartbeat-only. Specifically approved operator/root guest inspection observed UID1000, OS capacity, blank data disk and missing Docker/venv prerequisites; new VM again deallocated03:35:06UTC. This is not Functions-MI, root-helper, mounted capacity, restore or safe-stop proof. Next scoped non-trading host setup requires approval. MI/activation/alerts/private recovery/CAD freshness/full replay remain open; Oracle/broker/cutover/arming untouched."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Cold Azure deployed; controller uncommissioned",
-    "next_action": "Release PR4/main053ce752 and normal CI retained. Specifically approved cold deployment succeeded after private input/hash/ARM validation and fresh39Create/0other/0outside preview; actual roles/settings read back, only new unconfigured VM deallocated. Microsoft.App remains NotRegistered; no hosting/quota escalation. Timer disabled, no package/publication/job. Conditional49.85510080USD forecast is not billing cap; retained disks/IP billable. Next separately approved quota/MI/activation/monitoring/guest commissioning; private/Oracle/broker/CAD/cutover/3sessions/arming gates preserved."
+    "next_action": "Release PR4/main053ce752 and normal CI retained. Cold deployment/roles/settings verified; specifically approved first guest-metadata batch completed and new VM again deallocated03:35:06UTC. Microsoft.App remains NotRegistered; no hosting/quota escalation. Timer disabled, no package/publication/job; operator Run Command is not runtime-MI proof. Actual app-specific quota remains unobserved before controller reliance; no generic support loop. Conditional49.85510080USD forecast is not billing cap; disks/IP billable. Scoped host-setup approval and MI/activation/monitoring/private/Oracle/broker/CAD/cutover/3sessions/arming gates remain."
   },
   {
     "id": "taskboard",

@@ -15,7 +15,7 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
 | 3 | Close the finite offline release gates | Access, inputs, 39-create-only preview, static dispositions and source-backed budget planning complete. Three-session forecast $49.85510080 is conditional, not a billing cap. User approved skipping support and moving actual Flex quota verification into unarmed commissioning before controller reliance; no quota pass claimed. |
-| 4 | Obtain approval and commission an unarmed Azure destination | Specifically approved cold deployment from main053ce752 succeeded; all 39 preview objects have successful deployment-operation evidence. Actual 10 runtime role assignments/two custom definitions and selected settings read back. New unconfigured VM is deallocated; disks/IP retained. Guest, private, publication, quota and operational commissioning remain separately gated. |
+| 4 | Obtain approval and commission an unarmed Azure destination | Cold main053ce752 deployment/roles/settings verified. User approved beginning unarmed commissioning, then one specific start/metadata-only guest inspection/deallocate batch. That batch completed at 03:35:06 UTC: Ubuntu 24.04/Python 3.12.3, UID/GID 1000, OS free bytes and blank unmounted 64-GiB data disk observed; new VM again deallocated. Host setup, actual quota/MI, private restore, publication and monitoring remain gated/uncommissioned. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
 
@@ -31,8 +31,9 @@ evidence, not current guaranteed admissions under the selected $50 envelope.
 An overall completion percentage would conflate code, approvals and unobserved
 operation; report these concrete milestones instead.
 
-This update records the separately approved cold operation below, not new
-implementation scope, research, an audit campaign or live authorization.
+This update records the separately approved cold operation and bounded initial
+guest inspection below, not new implementation scope, research, an audit
+campaign or permission for further live actions.
 Preserve the existing task IDs, accepted evidence and B1-B6
 exit criteria below. Necessary mixed-currency replay is an existing engineering
 acceptance gate, not permission for new strategy research or data acquisition.
@@ -755,13 +756,70 @@ broker login, trading or arming occurred. Raw CLI/private-input evidence
 remains operator-private outside Git/Library; only sanitized observations are
 recorded here. Accepted source and CI evidence were not rerun or changed.
 
-**Next boundary:** separately authorize the existing unarmed commissioning
+**Boundary at this cold handoff (subsequent approval below):** separately authorize the existing unarmed commissioning
 scope before any VM restart/guest work, private import or publication/job.
 Actual Flex memory quota/configuration before controller reliance, inherited
 access/MI positive-and-denied operations, mount/root/UID, complete restoration,
 activation/privacy and independently delivered failure/absence alerts remain
 open. CAD/native-total freshness/full mixed-currency replay, exclusive cutover,
 **0/3 complete Azure sessions** and explicit unattended arming remain unchanged.
+
+### Approved unarmed guest inspection completed (2026-12-08 UTC)
+
+After the user approved beginning unarmed commissioning, the separate
+`approve_guest_inspection=true` decision authorized exactly one start of
+`vm-strategylab-paper-eus`, bounded metadata-only guest inventory through
+operator Azure Run Command, and deallocation after confirming the destination
+was still unconfigured. Compute charges while allocated were explicit.
+Installation, disk formatting, credential access, role changes, controller
+invocation and Oracle/broker activity were excluded.
+
+The local metadata script passed syntax checks without execution. Fresh
+preflight confirmed the expected deallocated VM/data-disk attachment outside
+the restricted market window. The start intent was recorded at **03:33:46 UTC**;
+one operator/root `RunShellScript` invocation returned successful platform
+status and its complete bounded JSON markers. Guest observation was
+**03:34:17 UTC**:
+
+| Guest metadata | Actual observation |
+| --- | --- |
+| OS and interpreter | Ubuntu 24.04; Python 3.12.3. No application/prerequisite installation was performed. |
+| Deploy user | `ubuntu` UID 1000/GID 1000; this is identity metadata, not an installed runtime/permissions pass. |
+| OS filesystem | Root ext4; 65,445,814,272 total filesystem bytes and **63,465,099,264 available bytes** (about 59.11 GiB free). This is a point-in-time destination observation, not a future usage bound. |
+| New data disk | Azure SCSI LUN 0 resolves to a distinct 68,719,476,736-byte block device (64 GiB), with no reported partition, filesystem or mount. No formatting/mounting occurred; usable data-filesystem capacity remains unmeasured. The transient `/dev/sd*` name is not a persistent device identity. |
+| Existing prerequisites | Git, sudo, Python 3.12, `visudo` and `runuser` present. Python venv/pip, Docker Engine/Compose and Java not installed/detected by the selected package/tool checks. |
+| Application markers | All six selected bot/host/config/root-wrapper/Docker/runtime paths absent. No checkout, Docker daemon/container or trading application was installed/started by this batch. These bounded checks are not a complete filesystem/process audit. |
+
+With the expected unconfigured guard and blank/unmounted data-disk checks
+satisfied, the same approved VM was deallocated. Fresh instance-view readback
+confirmed **`PowerState/deallocated` at 03:35:06 UTC**. Retained disks/IP remain
+billable. This was an operator action against an unconfigured destination,
+**not** a Functions managed-identity test, trading safe-stop/receipt exercise,
+restore, controller invocation or completed unarmed commissioning. Azure
+guest-agent Run Command handling can leave platform cache/execution records;
+it is not application installation.
+
+The compact script/hash, timestamps and sanitized inventory are retained in
+session artifacts; raw Azure responses remain operator-private outside
+Git/Library. Released main, accepted application/IaC/builders and CI were not
+changed or rerun. No credentials/file contents from runtime stores, private
+import, token/upload/publication, source stop/transfer, broker login/order or
+arming occurred.
+
+**Current next boundary:** obtain specific approval for non-trading host
+foundation work before another start: initialize only the reverified blank
+data disk, UUID-mount it and install the missing prerequisites. That approval
+must describe persistent guest changes and any guest privilege grant; it does
+not follow from this consumed inspection approval. The released host bundle/
+root-wrapper/sudoers installation, private configuration/restore and controller
+publication/invocations retain their own exact scope/approval requirements.
+App-specific Flex quota remains unobserved, not zero/pass; the portal
+diagnostic navigation did not expose a quota record. It is still required
+before controller reliance, not a reason to repeat generic quota/support
+queries or block independent host work. Actual mounted capacity/ownership,
+MI positive-and-denied operations, activation/privacy, delivered independent
+alerts, CAD/full replay, exclusive cutover, **0/3 sessions** and explicit arming
+remain open.
 
 ### User-approved quota gate correction (2026-12-08 UTC)
 
@@ -1672,11 +1730,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"waiting","milestone":"Safe daily lifecycle","note":"Prior initial-log57bc810 and approved-v1.1 B3 source28325a2/canonical655f542 acceptance remain intact: exact47737004660 success325/1304/no skips/build-only and independent71 native cases; SDK read/CI-only scope remains separate. B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14/canonical643f745 accepted after one integrated18-file/caller review, independently inspected exact47744353754 success367/1304/no skips/build-only and independently reran113 native controls including retained71 B3. Runner Windows-wheel/native-crypto mismatch corrected without source/test changes or install. Daily exact-set restore preserves late receipt/control history; initialization is not entry readiness. Await actual UID/mount/root/package/MI/alerts, private Gateway/backup and CAD freshness/full replay commissioning. Next selected batch is B5 offline readiness, not another B4 ownership audit. All main/resource/private/source/broker/host/session/arming approvals remain open.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh pre-disconnect broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, provisional checkpoint and verified complete stopped-writer recovery backup after actual ordered stop but before successful receipt/deallocation, and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"waiting","milestone":"Safe daily lifecycle","note":"Prior initial-log57bc810 and approved-v1.1 B3 source28325a2/canonical655f542 acceptance remain intact: exact47737004660 success325/1304/no skips/build-only and independent71 native cases; SDK read/CI-only scope remains separate. B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14/canonical643f745 accepted after one integrated18-file/caller review, independently inspected exact47744353754 success367/1304/no skips/build-only and independently reran113 native controls including retained71 B3. Runner Windows-wheel/native-crypto mismatch corrected without source/test changes or install. Daily exact-set restore preserves late receipt/control history; initialization is not entry readiness. Main release/cold resources and specifically approved first guest inspection are now complete. Ubuntu24.04/Python3.12.3, UID/GID1000, root free bytes and blank unmounted data disk observed; new VM again deallocated03:35:06UTC. This is not a root-helper/mount/package/MI/alerts or safe-stop pass. Await approved host setup, exact installation, private Gateway/complete backup and CAD freshness/full replay commissioning; no renewed code/ownership audit or implicit private/source/broker/session/arming permission.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, durable admission fencing, fresh pre-disconnect broker reconciliation, Supabase acknowledgements/outbox replay/dead-letter handling, provisional checkpoint and verified complete stopped-writer recovery backup after actual ordered stop but before successful receipt/deallocation, and receipt expiry/replay rejection without touching a broker or VM.","reviewed":"2026-12-08","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Accepted B4/B5 implementation and prior exact CI/native controls remain closed. Approved main053ce752 cold deployment succeeded; actual FC1/Python3.12/512MB/max1/zeroAlwaysReady, disabled timer, heartbeat-only mode, ingress/TLS/basic-publishing settings and exact runtime role definitions/assignments read back. New VM deallocated. No package published or controller job invoked. Await separately approved actual quota, minimum-scope MI/denial, package activation/privacy, diagnostics/query/absence/failure and delivered-alert commissioning, not another code audit. Role creation/readback is not runtime execution proof. Preserve accepted B3/B4 receipt/guest/no-replay boundaries, raw scanner history, CAD and all operational gates.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-08","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Accepted B4/B5 implementation and prior exact CI/native controls remain closed. Approved main053ce752 cold deployment succeeded; actual FC1/Python3.12/512MB/max1/zeroAlwaysReady, disabled timer, heartbeat-only mode, ingress/TLS/basic-publishing settings and exact runtime role definitions/assignments read back. Single specifically approved operator/root metadata Run Command completed; new unconfigured VM again deallocated03:35:06UTC. This is not a Functions-MI endpoint test. No package published or controller job invoked. Await separately approved actual quota, minimum-scope MI/denial, package activation/privacy, diagnostics/query/absence/failure and delivered-alert commissioning, not another code audit. Role creation/readback is not runtime execution proof. Preserve accepted B3/B4 receipt/guest/no-replay boundaries, raw scanner history, CAD and all operational gates.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-08","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
@@ -1684,7 +1742,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Approved main053ce752 cold resources now exist; new pinned-image VM was verified unconfigured and deallocated, retaining both64GiB disks/IP. No guest command, application, secret import or source transfer. Await separate unarmed-commissioning/VM-restart/private/publication approvals and actual mount/root/UID/capacity/MI/restore/alerts evidence. Preserve Oracle/Supabase/all history; no broker login, trading or automatic start authority.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-08","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Approved main053ce752 cold resources exist. User approved beginning unarmed commissioning plus one exact metadata-only guest batch, now complete: Ubuntu24.04/Python3.12.3, UID/GID1000, root63465099264available bytes, blank/unmounted64GiB LUN0, selected application markers absent. VM again verified deallocated03:35:06UTC; disks/IP retained/billable. Python venv/pip and Docker/Compose prerequisites missing. No installation/format/private/source/broker/controller action. Await specific non-trading host-foundation approval, then exact released host installation, real UUID-mount/capacity/ownership, MI/private-restore/alerts and other commissioning evidence. Inspection approval is consumed, not standing VM/guest authority. Preserve Oracle/Supabase/all history; no broker login, trading or automatic start authority.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-08","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
