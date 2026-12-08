@@ -14,7 +14,7 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | --- | --- | --- |
 | 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
-| 3 | Close the finite offline release gates | Access register, genuine inputs and actual 39-create-only preview complete. Ten risks accepted and the remaining five static security applicability dispositions now closed. Two external inputs remain: a specifically approved source aggregate metadata report to substantiate retained-data/growth/headroom allowances, and authoritative actual FC1 memory/configuration/provider confirmation. Conditional launch-month arithmetic is $48.97478080 for three sessions, not a source-backed forecast yet. No creation approval or live-control pass. |
+| 3 | Close the finite offline release gates | Access, genuine inputs, 39-create-only preview and static security dispositions complete. Approved source aggregate collection is now complete for the listed roots; the existing worker is finishing the retained-copy/growth planning bound, not requesting another source study. Portal App Service quota searches exposed no Flex memory record; Microsoft confirmation is the next external action. Conditional three-session launch-month arithmetic remains $48.97478080 pending final basis review. No creation approval or live-control pass. |
 | 4 | Obtain approval and commission an unarmed Azure destination | Not begun. Reviewed-main promotion, resource/IAM actions and private operations retain specific approval gates. Verify host, exact MI/package endpoints, restore and independent delivered alerts before relying on them. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
@@ -722,6 +722,10 @@ fit; do not delete required history, change retention or force unsafe shutdown.
 This is an initial launch-month scenario, not a 22-session operating promise.
 
 **External input 1 - source budget basis; operator, after specific approval.**
+The specifically approved collection has now been performed; see the dated
+observation below. The following scope is retained as its authorization record,
+not another request to collect source data.
+
 One operator-run read-only aggregate metadata report in the existing Oracle
 terminal over the configured B3 bot data/required-log and Gateway settings/log
 roots, plus existing backup manifests only. Return a timestamp and:
@@ -744,6 +748,10 @@ authorized. Reconcile actual cloud consumption during later approved unarmed
 commissioning before paper admission; safe-stop failures may exceed reserves.
 
 **External input 2 - actual FC1 capacity; subscription operator/Microsoft.**
+The authorized portal fallback has now been inspected without finding a Flex
+memory record; see below. Microsoft confirmation, not another generic quota
+query or sign-in, is the remaining external route.
+
 Obtain one authoritative portal memory-quota record or Microsoft confirmation
 for the existing subscription, privately:
 
@@ -771,6 +779,63 @@ paper admission/arming. This is not a live pass or silent gate move.
 CAD/native-total freshness/full mixed replay, private imports, exclusive
 source stop/consistent transfer, destination paper login, three complete
 eligible sessions (currently 0/3) and explicit arming remain unchanged.
+
+### Operator metadata and portal observations (2026-12-07)
+
+The user approved one operator-run source metadata report, then separately
+approved `sudo -n` solely to complete metadata traversal of the already
+verified bot-data directory after a permission error. The operator established
+SSH as the existing deploy user. Commands ran through that terminal, not an
+agent-owned SSH key. No source file contents, credentials, broker requests,
+new backup/checkpoint, ownership/permission changes or stop/restart occurred.
+
+The report first verified the three expected public Compose mount bindings.
+At **2026-12-08 01:44:19 UTC**, logs/Gateway/legacy history were measured;
+bot data returned one `EACCES` and the report correctly exited 1.
+The narrowly approved bot-data-only completion at **01:47:02 UTC** exited 0,
+with no metadata errors, skipped symlinks or special files:
+
+| Observed source | Logical bytes | Regular files | Qualification |
+| --- | ---: | ---: | --- |
+| Bot data | 164,840,037 | 96 | Completion replaces only the earlier incomplete subtotal; 9 DB and 16 WAL/SHM files by filename extension, not seven-target-store identity proof. |
+| Bot logs | 60,657,018 | 6 | First observation. |
+| Whole configured Gateway settings tree | 18,409,706 | 46 | Conservative size only; no non-secret classification or restore proof. |
+| Known legacy backup location | 9,494,869 | 1 | One existing archive. |
+| Compose `backups` candidate | N/A | N/A | Absent at observation; not proof that no other external history exists. |
+
+The active three roots total **243,906,761 bytes**; including known legacy
+history gives **253,401,630 bytes (241.66 MiB)**. The shared source filesystem
+had 15,437,115,392 available bytes out of 48,274,628,608 at the first
+observation. This is source headroom, not commissioned destination headroom.
+The observations are not simultaneous or a consistent backup.
+The increase from the incomplete bot subtotal is **not a growth measurement**.
+Historical daily growth and other external history remain explicitly
+unverified, not zero; no new monitoring/research stage or further source
+collection is selected. Aggregate-only evidence is retained in the session.
+The existing budget owner has the totals to finish the same planning
+copy/growth/local-staging bound under the unchanged $50/reduced-admission/
+preserve-history policy; no additional implementation batch is authorized.
+
+The user initially authenticated only Azure CLI, then opened and authorized
+checks in the signed-in shared portal. The actual **My quotas** UI was inspected
+under its displayed existing-subscription filter, **App Service (Public
+Preview)** provider, **All regions / Show all usage**. Searches for **`Flex`**
+and **`memory`** each displayed **"No data to display for the selected filters."**
+The informational **Total Regional VMs** banner is not a Functions memory
+capacity confirmation. No memory limit, usage, headroom or exact-configuration
+quota requirement was exposed; this does **not** mean zero quota or no quota
+requirement. Browser inspection required the rendered cross-origin view;
+no token/cookie inspection, hidden API, generic CLI quota rerun, quota request,
+provider registration, resource/IAM change or support-ticket submission was
+performed. Native interruptions were respected before continuing read-only
+filtering. Authentication is complete; do not request sign-in again.
+
+**Next external action:** the precise Microsoft confirmation request above,
+for the selected subscription and East US FC1 memory/configuration/provider
+requirements. Drafting is not submission permission. No paid support purchase,
+quota increase, probe resource or broader diagnostics/private attachments are
+authorized. Resource creation remains NO-GO; the separate reviewed-main,
+unarmed-commissioning and later source/broker/arming gates are unchanged.
 
 ### Review and stopping rule
 
@@ -1383,7 +1448,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"B3/B4/correctedB5/publication accepted OFFLINE; retained exactCI/independent evidence reused, no new audit/scan/CI. Reviewed docs-only78fa5f3:10user-accepted risks plus5static applicability dispositions complete; raw63/15/0 and source67/9/6/nullseverity unchanged, actual controls not commissioned. Accessregister7a959b2 and genuine-input15a55f2 actual39Create/0Modify/0Delete/0outside/0other preview complete; storage2/vaultavailability pointintime, groupexistsfalse/AppNotRegistered. Exactly2externalinputs: specifically approved operator source aggregate metadata report to substantiate retained-growth/local-staging/headroom basis; authoritative subscription-specific EastUSFC1memory/configuration/provider confirmation, not genericNoLimit. Coordinator recomputed conditional48.97478080USD three-session launch month with56VMhours,1552Functions runs at600s,2GBlogs,256GB-month cloudstorage/ops/egress/3USDcontingency, but source basis unverified. Retain50USD/reduce-admissions/pause/no-pruning policy; no guaranteed sessions or hardcap. No further implementation batch; no creation authority. Later specifically approved reviewed-main/unarmed resources and actual MI/activation/root/mount/restore/independentalerts precede reliance; CAD/fullreplay/privatecutover/3sessions/arming gates unchanged.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"Accepted B3/B4/correctedB5/publication/CI evidence retained, no new code/audit/scan/CI.10acceptedrisks+5staticdispositions complete, not operational security/scan pass. Accessregister/genuine-input39Createonlywhatif/nameobservations complete. Approved source aggregate report plus narrowly approved sudo-n bot-data completion collected253401630logicalbytes knownroots/history; no contents or bot changes. Growth/otherhistory unknown, notzero; existing owner finishes same copy/growth/staging budget basis, no additional source study. Conditional48.97478080USD three-session56VMh/1552x600sFunctions envelope under final basis review, no hardcap/guarantee. Actual signed-in MyQuotas/AppService(PublicPreview)/Allregions/Showall searches Flex and memory each NoData, not quota0/pass. Microsoft actualEastUSFC1memory/configuration/nonVNetARM-App confirmation is next external action, no more sign-in/genericqueries. Supportsubmission/payment/increase/resource/main/IAM/provider/publication/private/source/broker/start/arming not authorized. Actual MI/activation/root/mount/restore/independentalerts follow specifically approved unarmed creation and precede reliance; CAD/fullreplay/privatecutover/3sessions/arming unchanged.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
