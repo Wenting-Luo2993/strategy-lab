@@ -14,17 +14,18 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | --- | --- | --- |
 | 1 | Finish the approved private-publication preparation | Complete offline at `dbc12f6e`; no real token or publication is authorized. |
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
-| 3 | Close the finite offline release gates | Access, inputs, 39-create-only preview, static dispositions and source-backed budget planning complete. Reduced three-session forecast is $49.85510080 with explicit copy/growth assumptions, not billing or commissioning proof. Actual portal searches exposed no Flex memory record; Microsoft confirmation is the next external action. Support draft preparation only is approved, not submission. No creation approval or live-control pass. |
-| 4 | Obtain approval and commission an unarmed Azure destination | Not begun. Reviewed-main promotion, resource/IAM actions and private operations retain specific approval gates. Verify host, exact MI/package endpoints, restore and independent delivered alerts before relying on them. |
+| 3 | Close the finite offline release gates | Access, inputs, 39-create-only preview, static dispositions and source-backed budget planning complete. Three-session forecast $49.85510080 is conditional, not a billing cap. User approved skipping support and moving actual Flex quota verification into unarmed commissioning before controller reliance; no quota pass claimed. |
+| 4 | Obtain approval and commission an unarmed Azure destination | Next: authorize the existing Azure release's PR/main promotion, then specifically approved cold resources/IAM. Fresh origin/main is dfaca74d, without accepted Azure source, and no open Azure release PR exists. Generic go-ahead for the quota correction is not a main merge or detailed cloud-action approval. No new code audit; later private/host/publication/job operations stay separate. |
 | 5 | Perform approved exclusive cutover and required account/risk commissioning | Not begun. Fresh source/broker checks, stop/consistent private transfer and destination login/start are separately gated; retain CAD/software-USD freshness/full replay and entry fencing. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
 
 B3, B4 and corrected B5 code are **accepted offline**, not three passed
 operational launch buckets. The publication policy and offline preparation are
 accepted; actual activation remains uncommissioned. The current conservative
-launch-month scenario below is **$48.97478080 for three eligible sessions**,
+launch-month scenario below is **$49.85510080 for three eligible sessions**,
 including commissioning/failure allowances and worst-duration scheduled
-Functions runs. Its retained-data/growth basis is unverified. Earlier
+Functions runs. Its measured seed and explicit growth/copy assumptions are
+documented; future bounds and actual commissioning remain unverified. Earlier
 $49.08/22-session and $50.28/23-session estimates remain historical pricing
 evidence, not current guaranteed admissions under the selected $50 envelope.
 An overall completion percentage would conflate code, approvals and unobserved
@@ -60,7 +61,7 @@ acceptance.
 | B2 | Correct software-USD risk on the CAD account | Unchanged five-symbol risk caps use authoritative whole-account totals and valid decision-time FX, preserving native CAD/USD labels and history. Missing/stale/ambiguous inputs block entries. Complete the existing freshness commissioning and mixed-currency replay acceptance at their recorded gates; neither is waived by USD-only tests or this freeze. No FX trade, base change, new historical download or research run. Existing record: `reliability-azure-lifecycle`; session tracking: `azure-currency-risk-contract`. |
 | B3 | Recoverable state and truthful ordered shutdown | Finish a practical inventory of the configured bot/Gateway stores and actual write sources needed for restore. Preserve journals, risk/indicator state, logs and Supabase identities/outbox history. Create a verified provisional pre-stop bot checkpoint; freshly reconcile flat/settled exposure, actually drain/join and stop bot before Gateway, and verify both stopped. Then capture, verify and upload the complete stopped-writer bot/Gateway recovery set before any successful receipt/deallocation. Any failed or uncertain step preserves history, alerts, leaves allocated and prevents automatic resumption. Existing record: `reliability-azure-lifecycle`. |
 | B4 | Safe external scheduling and deallocation | The existing controller handles calendar/DST, duplicate or late jobs, ownership loss, exact-session/boot/revision receipt expiry/replay, and ambiguous ARM results. Deallocate only from verified safe-stop evidence; otherwise alert and leave allocated. Independent failure/heartbeat alerts and pause work. A budget is not authority for unsafe shutdown. Existing record: `cicd-azure-controller`. |
-| B5 | Bounded, secure and cost-reviewed Azure preparation | Accepted IaC/code unchanged; ten risks/five static dispositions, genuine-input what-if and source-backed budget planning complete. Three-session $49.85510080 forecast uses explicit finite growth/copy assumptions, not measured maxima or a spending cap. Obtain actual FC1 confirmation, then specific reviewed-main/resource/unarmed-commissioning approvals and actual MI/activation/restore/monitoring proof. Preserve trust boundaries, Supabase, all history and safe-stop priority. Existing records: `cicd-azure-infrastructure`, `execution-azure-prepare`. |
+| B5 | Bounded, secure and cost-reviewed Azure preparation | Accepted IaC/code unchanged; static/access/input/preview/budget planning complete. User approved no support prerequisite: verify actual Flex quota during specifically approved unarmed commissioning, before controller reliance. Reviewed-main/resource/IAM approvals and actual MI/activation/restore/monitoring proof remain. Three-session $49.85510080 is conditional, not a cap. Preserve trust boundaries, Supabase, all history and safe-stop priority. Existing records: `cicd-azure-infrastructure`, `execution-azure-prepare`. |
 | B6 | Approved exclusive cutover and observed operation | Obtain the existing separate private-import, fresh source/broker inspection, Oracle stop/consistent transfer and destination-start approvals. Preserve protective orders and newest history; never run both hosts or automatically fail back. Retain three complete eligible cold-start sessions with reconciliation, persistence, EOD/backup/stop/deallocation evidence, then obtain explicit unattended-arming approval. Existing records: `execution-azure-cutover`, `execution-azure-shakedown`, `reliability-azure-arming`. |
 
 These are six acceptance buckets, **not six new duplicated task records**.
@@ -653,6 +654,41 @@ under-$50 forecast remain precreation gates. Resource creation and each later
 operational action still require specific approvals; do not keep treating
 genuine inputs/additive preview as missing or reopen accepted code reviews.
 
+### User-approved quota gate correction (2026-12-08 UTC)
+
+The user accepted skipping Help + support rather than treating an empty
+generic My quotas search as a mandatory support-ticket prerequisite.
+[Microsoft's Flex quota documentation](https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan#regional-subscription-memory-quotas)
+states that memory quota constrains execution/scaling/deployments but new apps
+can still be created, and identifies the app's **Diagnose and solve problems ->
+Flex Consumption Quota** tool. Published defaults are not this subscription's
+measured entitlement or a capacity reservation.
+
+**Selected gate:** after specifically approved cold creation, verify actual
+regional quota/configuration in the existing unarmed commissioning batch
+**before controller reliance**. Stop on concrete quota, offer/eligibility or
+provider errors; escalate only that actual problem. No automatic quota increase,
+registration, broader hosting, paid support or probe deployment. The existing
+conditional Microsoft.App permission is unchanged. No support question/ticket
+was sent; the initial question remains unsent. This is a gate correction,
+not new research, a quota pass or waiver of operational proof.
+
+The user's available **$150 monthly credit** pays eligible charges; it is not
+compute quota and does not silently replace the selected **$50 forecast**
+policy. Retain the $49.85510080 conditional three-session scenario, explicit
+growth/copy assumptions, preserve-history priority and admission reforecast.
+
+A fresh GitHub fetch confirmed `origin/main` remains
+`dfaca74d6b75db7c92d1fbe68d4703d81e55ac81`: accepted Azure packaging/publication
+commits are not ancestors. There is no open PR from
+`wenting-luo2993-azure-paper-deployment`; its latest reviewed documentation head
+is `c4bdb191eb04b3f186fbd9977465ac1b10a71d7a`.
+**Next finite permission is release PR/main promotion**, followed by exact
+additive cold-resource/IAM approval. No feature-branch deployment, main update,
+resource/provider/IAM mutation, private import, publication/job, Oracle stop,
+broker login or arming has occurred. Prior code/CI/security acceptances remain
+closed; no new implementation/audit stage is selected.
+
 ### Source-backed budget planning closure (2026-12-08 UTC)
 
 Reviewed the existing implementer's documentation-only
@@ -718,7 +754,8 @@ growth or failure allocation exceeds the assumption, the forecast fails:
 report the finite overrun and pause future work, never prune history, force
 unsafe deallocation, extend controller deadlines or automatically resume.
 
-**Remaining external lane:** actual FC1 memory/configuration/provider
+**Historical support-draft lane, superseded by the user-approved gate correction:**
+actual FC1 memory/configuration/provider
 confirmation. The user authorized preparation of a Microsoft portal request
 **for review only**; no submission, support purchase, quota increase or
 registration. Initial permitted background navigation did not open support
@@ -912,7 +949,8 @@ provider registration, resource/IAM change or support-ticket submission was
 performed. Native interruptions were respected before continuing read-only
 filtering. Authentication is complete; do not request sign-in again.
 
-**Next external action:** the precise Microsoft confirmation request above,
+**Historical next action, superseded by the quota gate correction above:**
+the precise Microsoft confirmation request above,
 for the selected subscription and East US FC1 memory/configuration/provider
 requirements. Drafting is not submission permission. No paid support purchase,
 quota increase, probe resource or broader diagnostics/private attachments are
@@ -1531,7 +1569,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"Accepted code/CI/static/access/inputs/39Createonlywhatif retained. Approved source253401630bytes and c4bdb191 budget planning closure complete49.85510080USD/headroom.14489920:3sessions48VMh,1552x600sFunctions,2GBlogs,256decimalGBmonth/ops,34GBegress,3USDincludedcontingency. Explicit finite growth/copy/local48/OS42GiB assumptions, not measuredfuturecaps/guarantee/pruning; commissioning/admission reforecast preserved, no further source study. Portal Flex/memory NoData!=0/pass; Microsoft actualFC1memory/configuration/nonVNetARM-App confirmation external. User opened Help+support after initial UI navigation issue; exact confirmation question entered/verified in Support+troubleshooting panel. Go NOTclicked: initial draft text only, not inquiry/savedcase/ticket. No submission/payment/increase/provider/resource authority. Reviewedmain/unarmedMI/activation/root/mount/restore/deliveredalerts/CAD/fullreplay/privatecutover/3sessions/arming remain separate.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"Accepted code/CI/static/access/inputs/39Createonlypreview and source-budgetplanning retained49.85510080USD withfinite assumptions, not caps/commissioning. User approved skipping support; actual Flex quota verification moves into separately approved unarmed commissioning before controller reliance. No genericNoData-as-pass, automatic increase/provider/hosting escalation or support submission. Available150USDcredit does not change50USDforecast policy. Freshmain dfaca74d lacks acceptedAzure commits; no openAzurePR. Next explicit permission: release PR/main promotion, then exact coldresource/IAM approval. No new code/audit/research/source collection or operational action; MI/activation/restore/alerts/CAD/cutover/3sessions/arming gates preserved.","acceptance":"Retain accepted build/security/input/additive-preview evidence and below-$50 planning basis. Obtain reviewed-main and exact cold-resource/IAM approval; verify actual Flex quota during unarmed commissioning before controller reliance. No secret artifacts or unrelated modifications. Preserve all remaining operational gates.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

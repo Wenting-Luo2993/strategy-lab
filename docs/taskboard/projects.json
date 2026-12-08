@@ -11,7 +11,7 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Frozen Azure launch blockers",
-    "next_action": "Offline code/access/inputs/39-create-only preview/static dispositions and budget planning complete. Source253401630bytes plus explicit finite assumptions support3session49.85510080USD, not guaranteed billing/capacity. No further source study. Portal exposed no Flex memory row; exact Microsoft confirmation text now entered/verified in user-opened Support+troubleshooting panel for review only. Go NOTclicked, no inquiry/ticket submitted. No resources created; commissioning/cutover/CAD/fullreplay/3sessions/arming separately gated."
+    "next_action": "Offline code/static/access/inputs/preview/source-budgetplanning complete. User approved skipping support; verify actual Flex quota during approved unarmed commissioning before controller reliance, not a precreation ticket gate. Available150USDcredit does not change50USDforecast policy;3session49.85510080USD remains conditional. Freshmain dfaca74d lacks Azure release/no openAzurePR: next authorize release PR/main promotion, then exactcoldresource/IAM creation. No resources/source/broker changes; commissioning/CAD/cutover/3sessions/arming separate."
   },
   {
     "id": "live-reliability",
@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Frozen Azure release gates",
-    "next_action": "Budget-only c4bdb191 reviewed: planning complete49.85510080USD/headroom.14489920 under50 for3sessions/48VMh/1552x600sFunctions/34GBegress/3USDincludedcontingency. Seed253401630bytes, explicit40x5GiBcopies+16GiBhostpackage and local48/OS42GiB assumptions, not enforcedcaps/pruning/guarantee; actual commissioning/admission rechecks remain, no further source study. Static/access/inputs/39createonly complete. Portal Flex/memory no data!=quota0/pass. User-opened Help+support ->Support+troubleshooting: exact Microsoft memory/configuration/nonVNetARM-App question entered/verified, Go NOTclicked. Draft text only, no inquiry/savedcase/ticket/submission/purchase/increase/provider/resource authority. Existing reviewedmain/IAM/operational/CAD/cutover/3sessions/arming gates preserved."
+    "next_action": "User approved dropping support-ticket prerequisite; actual Flex quota/configuration is an unarmed commissioning check before controller reliance, escalate only concrete error. No support submitted. Budgetplanning49.85510080USD underretained50, explicit finite assumptions/no caps;150USDcredit separate. Accepted implementation/CI/security/access/39createonlypreview retained, no new audit. Freshmain dfaca74d lacks acceptedAzure source; latestreviewedbranchc4bdb191/no openPR. Next approve existing release PR/main promotion, then exact additive coldresource/IAM actions. No main/cloud/private/source/broker/job/arming mutation; all later gates preserved."
   },
   {
     "id": "taskboard",
