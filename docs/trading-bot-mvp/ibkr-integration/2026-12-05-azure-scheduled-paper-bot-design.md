@@ -266,11 +266,60 @@ connection** enables. The agent downloaded/read no key, submitted no creation,
 and changed no permission, guest setting or VM power state. Do not interpret
 the disabled Cloud Shell button as proof of a particular IAM/region/state cause.
 
-Next establish a single supported diagnostic console connection with the
+The next step at that checkpoint was a supported diagnostic console with the
 operator handling its private key privately. This is separate from changing the
 VM's ordinary SSH keys, authorizing a recovery boot or proving that application
-autostart is prevented. If local console creation is refused, preserve its real
-error rather than starting the VM to obtain SSH.
+autostart is prevented. That attempt failed as recorded below.
+
+**Actual local-console refusal, December 9 UTC:** the operator attempted
+creation and reported the API error, independently confirmed in the native UI:
+
+> Cannot create an instance console connection for a stopped instance detached
+> from a hypervisor
+
+The remainder directs starting the instance to reconnect it to a hypervisor,
+then restarting for debugging, and explains that long-stopped instances may be
+detached. **Do not follow that normal-start suggestion:** preventing the old
+bot/Gateway from autostarting is precisely the unresolved prerequisite.
+This rules out the proposed pre-boot-console route for this actual state.
+The agent did not retry creation through another tool, download/read a key or
+start the VM. After closing the failed preparation panel, the console table
+explicitly showed **no console connection**. Any key downloaded privately by
+the operator is not an established console credential and must stay out of Git.
+
+Further read-only inspection found the original **47 GB boot volume Attached**
+and **no attached data/block volumes**. The selected root compartment's San Jose
+instance list contained **one instance total**, the stopped Always Free source;
+there is no existing helper in that inspected list. This does not inventory
+other compartments/regions or establish total unused storage/capacity.
+
+**Proposed fallback, not yet approved or executed:** keep the original VM off,
+use one clean stock-image helper in the **same availability domain**, and attach
+a **clone** of the original boot volume as a data disk, never as the helper's
+boot disk. No bot/Gateway installation or broker credentials are needed on the
+helper. Never boot the copied bot disk or reboot a helper with unresolved
+source/clone filesystem-identity ambiguity.
+
+Oracle documents [boot-volume cloning](https://docs.oracle.com/en-us/iaas/Content/Block/Tasks/create-clone-bv-boot-volume.htm)
+as a same-region/availability-domain/tenant point-in-time deep copy and
+[boot-volume data attachment](https://docs.oracle.com/en-us/iaas/Content/Block/Tasks/attach-compute-boot-volume-attachment.htm)
+for offline recovery. Preserve the original and account for crash consistency:
+do not assume that mounting an unclean filesystem without journal recovery
+shows every durable record. Any required filesystem recovery belongs on the
+copy, never the original, before validating/copying the complete durable trees
+and SQLite WAL/SHM evidence. Do not execute code or export credentials from the
+copied filesystem.
+
+This fallback needs approval for the helper/copy and private operator SSH
+handling. Check the actual **Always Free eligibility, home region, existing
+boot/block allocations and available capacity** before any creation.
+[Oracle's published allowance](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+includes up to two E2.1.Micro instances and 200 GB combined boot/block storage
+in the home region; that is not proof this account can allocate them now or
+that a generic cost estimate is zero. No paid upgrade/resource, new IAM,
+deletion or normal source boot is authorized by this proposal. Once a clean
+helper is available, make the source copy rather than allocating a stranded
+copy first; retain explicit cleanup/restore evidence for any actual resources.
 
 ### What Git does not transfer
 
