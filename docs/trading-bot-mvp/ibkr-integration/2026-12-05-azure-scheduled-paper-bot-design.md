@@ -1,9 +1,168 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-08"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-09"}
 -->
 # Scheduled Azure paper-trading design
 
-## Current execution plan (2026-12-08)
+## Cross-device continuation: start here
+
+**Handoff updated December 9 UTC / December 8 North America.** The user is
+moving from the PC to a laptop while travelling. The laptop is an operator and
+development workstation, **not a new trading host**. Azure remains the selected
+destination; do not revive the historical PC/WSL deployment plan.
+
+### Remote sources of truth
+
+| Purpose | Branch or source | How to continue |
+| --- | --- | --- |
+| Current decisions, actual operations and this handoff | `origin/wenting-luo2993-backtest-continuation` | Read this file from its latest remote revision. This coordination branch contains older application files; do not implement or deploy Azure runtime changes from its working tree. |
+| Active carryover integration in the existing bot | `origin/wenting-luo2993-azure-carryover-recovery` | Use a separate worktree/session based on this branch for code. Read its current `vibe/trading_bot/README.md` and the additive carryover section in `reliability-testing-product-spec.md`. |
+| Released and installed source | `main` at `053ce752f1a0ef21d15436724a46e71013ab3ce0` | This is the verified released baseline, not a claim that the carryover correction is deployed. Recheck live main before any later release. |
+| Mandatory operational/documentation rules | `.claude/skills/deploy-trading-bot/SKILL.md`, `.claude/skills/document-project-work/SKILL.md`, `docs/taskboard/README.md` | Keep normal deployment, private-input, market-time and taskboard boundaries. Historical approvals in this document do not certify new runtime state. |
+
+Both feature branches are remote, not PC-only. The first verified carryover
+checkpoint is **`10b34dfbbf3bfbdb5ecef84ef1fa32c94abf8968`**, based on released
+main. It contains three synthetic refusal regressions and two documentation
+updates, **no production Python behavior change**. The parent inspected that
+three-file diff; the implementer reported **58 selected checks passed, 294
+deselected, no skips**, including the three new cases. Its initial test-fixture
+clock error was corrected without changing runtime guards. That result proves
+retained refusal behavior, not a working automatic-close path.
+
+Recorded commands for that checkpoint, run in the **carryover worktree**, not
+the older coordination worktree:
+
+```powershell
+python -B -m pytest -q -p no:cacheprovider vibe\tests\trading_bot\test_azure_session.py -k cold_owner_cannot_infer_position_origin --tb=short
+```
+
+Result: **3 passed, 197 deselected, 22 warnings**. The wider selected command was:
+
+```powershell
+python -B -m pytest -q -p no:cacheprovider vibe\tests\trading_bot\test_azure_session.py vibe\tests\trading_bot\test_interactive_brokers_api.py vibe\tests\trading_bot\test_daily_lifecycle.py -k 'cold_owner_cannot_infer or initialization_reconciliation_does_not or actual_initialization_rejects or inherited_working_entry_is_not or owned_intraday_exposure_recovers or recovery_faults_never_restore or connection_loss_revokes or final_sdk_recheck or unsafe_preflight or first_stop_preserves_original_management or fresh_shutdown_blocks or shutdown_queries_fail_closed or own_completed_request or nonflat_terminal_request or admission_requires_own_fresh' --tb=short
+```
+
+Result: **58 passed, 294 deselected, 69 warnings, no skips**. These are the
+implementer's recorded results, not a second run by the coordinator. The first
+new-fixture attempt had two failures/one pass from a mocked datetime type; the
+test-only frozen subclass correction preceded these passing results. The
+checkpoint's taskboard check/build reported **5 projects, 52 tasks, 18
+documents**, versus **51 tasks** on the coordination branch before importing
+its additive attribution task. Regeneration is branch-specific.
+
+Resolve the latest remote heads before continuing; `10b34df` is an evidence
+checkpoint, not a promise that it remains the newest implementation. Treat later
+WIP commits according to their recorded validation status, never as release
+approval. Local uncommitted edits and running agent processes do not travel
+through Git. Do not merge this older coordination branch wholesale into the
+runtime branch; transfer only reviewed, relevant documentation changes when
+needed.
+
+### Latest decision and implementation frontier
+
+The user wants the **same bot**, unchanged strategy, five-symbol scope, risk
+limits and history. Only bot-owned stock carryovers and associated orders may
+be closed automatically at regular market open; unknown ownership blocks and
+unrelated holdings/FX cash remain untouched. Requiring manual liquidation is
+not the selected solution.
+
+The bounded source check found that retained order identities/current net
+quantities alone do not certify position origin through downtime. This is a
+supported-contract limitation, **not evidence that actual Oracle history is
+incomplete**. After that finding, the user explicitly selected **initial private
+exact-cutover confirmation**, rather than reconstructing an authoritative
+opening inventory and complete execution coverage.
+
+Implement that narrow trusted confirmation and first-owner exit-only flow.
+The eventual operator must privately review the **actual** account, stock
+contracts, quantities and associated order lifetimes; confirmation must bind to
+fresh state and the intended owner/broker generation. The choice of approach is
+**not** an actual position review, a generated approval or authority to submit
+orders now. Changed/stale/foreign state blocks; do not invent ownership, reuse a
+stale confirmation or quietly weaken the entry fence.
+
+The implementation session on the PC was instructed to continue on its existing
+branch and publish meaningful checkpoints. At the first published checkpoint,
+the new runtime path remains **unimplemented**; consult later branch notes for
+its actual frontier. Preserve original E0/decision-time FX/risk/calendar,
+same-session recovery, protective orders, idempotent partial-fill/retry handling
+and shared flat-and-settled shutdown/backup/deallocation checks. Offline
+implementation, reviewed-main release, installation and observed operation
+remain separate milestones.
+
+### Actual operational checkpoint
+
+| Area | Latest recorded evidence and limitation |
+| --- | --- |
+| Azure VM | Fresh **2026-12-09 00:09:14 UTC** read-only instance view: `vm-strategylab-paper-eus` in `rg-strategylab-paper-eus` is **deallocated**. The first top-level-status projection was rejected; the corrected CLI `instanceView.statuses` projection succeeded. No VM mutation occurred. |
+| Controller | Last recorded settings remain timer disabled / `heartbeat-only`; they were **not refreshed** by that VM read. No Functions package/publication/activation or trading job has been performed. |
+| Destination preparation | Cold resources/IAM, data mount, native reviewed-source host helper, seven vault entries, actual bot image and pinned Gateway image, and scoped VM-MI positive/negative checks completed as recorded below. No destination bot/Gateway container or broker start has occurred. |
+| Oracle and account | User reports Oracle still stopped and positions/orders remain. SSH is disconnected; no complete stopped-writer recovery copy is available off source. No current broker inventory/attribution/closure has been inspected. A normal Oracle boot can autostart containers: establish a genuinely nonproducing recovery path first. |
+| Private input | Existing Supabase HTTPS endpoint saved and shape-validated **December 8 23:05:26 UTC** without displaying it. Root private policy/configuration/hydration is not installed. Do not request the seven vault values again. |
+| Remaining operational gates | Complete history restoration; actual exact private cutover attribution; corrected reviewed-main release as needed; final host settings/ruleset/calendar/hydration/mount/failure checks; operator-private Functions publication, actual quota/MI/activation and delivered alerts; CAD/full mixed-currency replay and eligible-session admission. |
+| Observation and budget | **0/3 complete eligible Azure sessions**; permanent unattended arming separate. Conditional **$49.85510080** launch forecast is not a cap or a guaranteed schedule. Preserve history and unsafe-stop priority; disks/IP remain billable. |
+
+Task-scoped commissioning/cutover and controlled Oracle recovery are already
+user-authorized; do not restart generic permission, quota/support, installation
+or accepted-code audit loops. Private operator publication, possible IBKR
+verification and actual alert receipt still require the human when reached.
+No late ORB catch-up, fabricated clocks/grants, new symbols or real-money trading.
+
+### What Git does not transfer
+
+- **Authentication:** sign into Azure privately on the laptop and verify the
+  approved subscription. Do not copy token caches or put credentials in Git/chat.
+  Oracle access must use the operator's own securely available key or supported
+  private console access; agents do not acquire/read the private key.
+- **PC-private inputs:** the protected operation directory under the PC's
+  `%LOCALAPPDATA%\StrategyLab\AzureInputs` contains local private input/metadata,
+  including `host-endpoint-input.json`. The operator may transfer needed files
+  through their own encrypted device-to-device channel, not this public
+  repository. Otherwise reconstruct metadata from fresh approved Azure reads
+  and collect only missing nontransferable input privately. Adapt local pointers
+  to the new device; do not assume PC absolute paths work on the laptop.
+- **Session artifacts:** local SQL, `plan.md`, terminal/browser tabs, raw logs,
+  private ARM exports and one-off completed scripts are not the handoff source
+  of truth. Sanitized outcomes, hashes, dates and canonical source locations are
+  recorded here. Cloud disks/root intent journals persist independently of the
+  PC; missing required proof must be re-established, not guessed from prose.
+  Never blindly replay a consumed installation/preparation intent or reset it.
+- **Runtime/package inputs:** rebuild or inspect from the actual reviewed Git
+  revision and existing native tooling. Do not substitute Windows-built wheels,
+  placeholder settings, a candidate ZIP, empty journals or fake history.
+  Actual position snapshots, confirmations, SAS URLs and private publication
+  material stay private and are never checkpointed into Git.
+
+Before handing control to the laptop, stop PC work cleanly after its latest
+checkpoint is pushed. Do not let two agents concurrently commission the same
+cloud/account state. Stopping the PC does **not** stop cloud resources; refresh
+actual state before acting. Recreate local tools as needed, not cloud resources
+or the seven vault entries merely because the operator changed devices.
+
+### Checkpoint rule for the rest of this work
+
+At each meaningful implementation/operation/decision checkpoint, record the
+exact source revision, nonsecret procedure, observed result including failures
+and corrections, validation performed, remaining blockers and next action.
+Keep planned, locally implemented, released, installed and operationally observed
+states distinct. Commit focused changes, push the appropriate feature branch
+and verify its actual remote SHA. Label incomplete/untested WIP explicitly;
+never force-push, include unrelated dirty files or publish sensitive artifacts.
+The carryover branch maintains its implementation frontier; this coordination
+branch maintains operational decisions and the device handoff.
+
+Suggested laptop kickoff:
+
+```text
+Continue the existing Azure paper-bot work. Fetch the latest
+wenting-luo2993-backtest-continuation and wenting-luo2993-azure-carryover-recovery
+branches. First read "Cross-device continuation: start here" in
+docs\trading-bot-mvp\ibkr-integration\2026-12-05-azure-scheduled-paper-bot-design.md
+on the coordination branch, then use the carryover branch for runtime work.
+Preserve the recorded approvals, private-input and trading safety boundaries.
+Refresh actual state and keep meaningful checkpoints documented and pushed.
+```
+
+## Current execution plan (updated 2026-12-09 UTC)
 
 The user requested an execution-focused plan rather than an accumulated
 research queue. Research/dashboard expansion, experiment reruns and runner
