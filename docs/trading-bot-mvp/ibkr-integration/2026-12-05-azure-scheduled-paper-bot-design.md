@@ -16,8 +16,11 @@ recovery and automatic inherited-carryover closure are **no longer launch
 prerequisites**. Preserve the stopped source/disk and published Supabase history;
 do not retry Oracle or erase old history. A supported explicit first-install
 path is now being implemented offline in a separate runtime session.
-The offered paper-balance reset is optional, **not performed or requested of
-the agent**; it does not close positions or prove a clean broker boundary.
+**Update December 9 02:11 UTC:** the operator reports the paper-balance reset
+request was received but remains **pending execution**, expected next day.
+Request acceptance is not completion, flatness or a new equity baseline.
+Offline implementation can continue; actual admission must wait for the chosen
+reset to post and fresh broker/account checks. No account action by the agent.
 Actual account reconciliation, reviewed release and commissioning remain open.
 Prior carryover `297dbe7`/native acceptance below is preserved evidence,
 **not acceptance of the new clean-install path**.
@@ -27,7 +30,7 @@ Prior carryover `297dbe7`/native acceptance below is preserved evidence,
 | Purpose | Branch or source | How to continue |
 | --- | --- | --- |
 | Current decisions, actual operations and this handoff | `origin/wenting-luo2993-backtest-continuation` | Read this file from its latest remote revision. This coordination branch contains older application files; do not implement or deploy Azure runtime changes from its working tree. |
-| Active clean-first-install runtime work | Session **Azure clean first start**, created from the project default main; initially assigned `wenting-luo2993-redesigned-system` | Its branch is not yet a verified published checkpoint. Read its eventual verified branch/code SHA before laptop continuation; do not assume the initial app-generated name is final. No new code is accepted/released yet. |
+| Active clean-first-install runtime work | Session **Azure clean first start**, created from project main; current app-reported branch `wenting-luo2993-azure-clean-first-start` | Renamed from initial `wenting-luo2993-redesigned-system`; no verified published code checkpoint has been reported yet. Read its eventual exact remote/code SHA before laptop continuation. No new code is accepted/released yet. |
 | Prior carryover integration, deferred | `origin/wenting-luo2993-azure-carryover-recovery` | Preserve tested code `297dbe7` and docs `8441e429`; automatic adoption is not required for the selected stock-flat clean-start route. Do not merge this whole feature merely to seed blank stores. |
 | Released and installed source | `main` at `053ce752f1a0ef21d15436724a46e71013ab3ce0` | This is the verified released baseline, not a claim that the carryover correction is deployed. Recheck live main before any later release. |
 | Mandatory operational/documentation rules | `.claude/skills/deploy-trading-bot/SKILL.md`, `.claude/skills/document-project-work/SKILL.md`, `docs/taskboard/README.md` | Keep normal deployment, private-input, market-time and taskboard boundaries. Historical approvals in this document do not certify new runtime state. |
@@ -235,7 +238,7 @@ remain separate milestones.
 | Azure VM | Fresh **2026-12-09 01:28:05 UTC** read-only instance view: `vm-strategylab-paper-eus` in `rg-strategylab-paper-eus` is **PowerState/deallocated**; no VM mutation occurred. The earlier 00:09:14 read also succeeded after correcting the initial rejected top-level-status projection to CLI `instanceView.statuses`. |
 | Controller | Last recorded settings remain timer disabled / `heartbeat-only`; they were **not refreshed** by that VM read. No Functions package/publication/activation or trading job has been performed. |
 | Destination preparation | Cold resources/IAM, data mount, native reviewed-source host helper, seven vault entries, actual bot image and pinned Gateway image, and scoped VM-MI positive/negative checks completed as recorded below. No destination bot/Gateway container or broker start has occurred. |
-| Oracle and account | After the operator's Start attempt returned reported HTTP 500 **InternalError / Out of host capacity**, fresh native UI showed **Stopped**. No guest/broker start or export verified; no automatic retry. The user subsequently **accepted fresh Azure history**; optional cash reset has not occurred/been verified and does not clear positions. Current broker inventory/orders remain unknown; no account reset, liquidation, order adoption/cancellation or trading action is authorized by the history decision. |
+| Oracle and account | After the operator's Start attempt returned reported HTTP 500 **InternalError / Out of host capacity**, fresh native UI showed **Stopped**. No guest/broker start/export or automatic retry. User accepted fresh Azure history and now reports a cash-reset request received but **pending execution**; completed amount/currency/effective time and current positions/orders remain unverified. No pre-reset E0/admission; no agent account reset, liquidation, cancellation/adoption or trading action. |
 | Private input | Existing Supabase HTTPS endpoint saved and shape-validated **December 8 23:05:26 UTC** without displaying it. Root private policy/configuration/hydration is not installed. Do not request the seven vault values again. |
 | Remaining operational gates | Complete history restoration; actual exact private cutover attribution; corrected reviewed-main release as needed; final host settings/ruleset/calendar/hydration/mount/failure checks; operator-private Functions publication, actual quota/MI/activation and delivered alerts; CAD/full mixed-currency replay and eligible-session admission. |
 | Observation and budget | **0/3 complete eligible Azure sessions**; permanent unattended arming separate. Conditional **$49.85510080** launch forecast is not a cap or a guaranteed schedule. Preserve history and unsafe-stop priority; disks/IP remain billable. |
@@ -479,6 +482,23 @@ and flat-settled ordered stop/deallocation rules remain unchanged.
 No new cloud service/IAM/resource, live private input, reset, broker/cloud start
 or release is part of this offline assignment. Actual commissioning and
 **0/3 full eligible sessions** remain separate.
+
+**Operator reset request pending, December 9 02:11 UTC:** the operator now
+reports having submitted the paper-balance reset; the request was received but
+will execute next day. This supersedes the earlier "not submitted" observation,
+not the clean-history choice. The exact broker-effective time, chosen amount/
+currency and completion have **not** been independently verified.
+
+Continue the bounded offline first-install implementation; do not wait on the
+reset to write/test code. Before any real first-session admission, verify that
+the chosen reset has actually posted, then reconcile the actual account,
+positions, working orders and executions and establish the new period's normal
+warm-up equity/FX baseline. Do not initialize trading against the old balance,
+assume request acceptance is completion, promise a particular market open,
+or later rebase an already-admitted session to accommodate the reset.
+No need to re-request or retry the reset or the failed Oracle start.
+The coordinator queued this new pending-reset fact to the implementation
+worker; that is not proof the worker has already processed the message.
 
 ### What Git does not transfer
 
@@ -2606,7 +2626,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"At Dec9 01:43UTC user accepted a new Azure history boundary and offered optional operator balance reset. Oracle import/automatic old-carryover closure no longer launch prerequisites; preserve original disk/published Supabase history. Prior approved Oracle Start failed reported HTTP500 Out of host capacity, native UI still Stopped; no auto retry/helper/copy/deletion. Official IBKR guide says cash reset does not close positions; none submitted/verified, current positions/orders unknown. Separate main-based Azure clean first start worker1946f268 is implementing explicit genesis offline; initial app branch wenting-luo2993-redesigned-system not yet verified pushed/accepted. Normal restore default; no missing/corrupt-store fallback, overwrite/reseed/E0/fence reset or old-order adoption. Need fresh actual stock-flat/no-working-orders/reconciled correct paper boundary, reviewed clean-start release and existing host/controller/currency/0of3session gates. Prior297/native48198955436 remains preserved carryover evidence, not new-path acceptance. Azure last read01:28:05Z deallocated, flags not refreshed. No account/reset/broker/cloud/trading operation performed.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-09","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
+{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"User accepted clean Azure history; Oracle import/automatic carryover closure deferred, original disk/published history preserved. Failed Oracle Start reported Out of host capacity, nativeStopped; no retry/helper/deletion. At Dec9 02:11UTC operator reports cash-reset request received but execution pending next day; amount/currency/effective time and current positions/orders unverified. Reset does not close positions. Continue offline code, but no real admission/E0 until reset actually posted then fresh stock-flat/no-orders/execution/account/FX/risk checks; no pre-reset baseline or intraday rebase. Main-based worker1946f268 current app branch wenting-luo2993-azure-clean-first-start, no verified code checkpoint/acceptance reported. Normal recovery remains default; no missing-store fresh fallback, overwrite/reseed/E0/fence reset or old-order adoption. Existing reviewed release/host/controller/currency and0of3session gates remain. Prior297/native48198955436 preserved, not new-path acceptance. Azure last metadata01:28:05Z deallocated, flags not refreshed. No agent account/reset/broker/cloud/trading operation.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Confirm the operator-requested balance reset has actually posted before first-session equity/FX admission. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-09","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
 ```
 
 ```taskboard-task
