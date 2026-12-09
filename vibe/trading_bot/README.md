@@ -304,12 +304,13 @@ path is excluded for Azure cold starts. This initial check does not adopt the
 session or seed E0: the first warmup still performs fresh cold admission checks,
 while later same-runtime recovery remains management-only.
 
-**First-owner carryover limitation (offline source review, December 8, 2026).**
+**First-owner carryover evidence (offline source review, December 8, 2026).**
 This is the same existing bot, not a replacement bot. The excluded "legacy"
 carryover path above means the existing non-Azure warmup function. The selected
 behavior is automatic regular-market-open closure of proven bot-owned
 carryovers within the unchanged five-symbol scope, not manual liquidation.
-That first-owner Azure integration is **not implemented**.
+The original evidence checkpoint `10b34dfbbf3bfbdb5ecef84ef1fa32c94abf8968`
+established why journal matching alone cannot implement that integration.
 
 The current journal proves individual submitted order/execution identities,
 not a complete opening inventory and execution-coverage interval across an
@@ -323,8 +324,21 @@ authorize closing that position.
 
 The [reliability contract](../../docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#first-owner-azure-carryover-attribution-boundary)
 records the synthetic counterexample and minimum additional trusted boundary.
-Until that boundary is agreed and supported, cold-start automation remains
-blocked without cancelling protection or weakening entry/stop requirements.
+The user subsequently selected a private exact-cutover operator confirmation.
+The feature branch now contains an **incomplete, non-release implementation**
+of finite first-owner exit-only recovery. A process-specific review is generated
+in the existing container `/tmp` tmpfs; only a root-owned, read-only private
+confirmation of its exact account/contracts/quantities/order lifetimes can
+consume the durable exit-only fence. This adds no public service, credential,
+IAM role or retained recovery-tree file. The same confirmation is reread at
+order boundaries, and cannot survive another process, owner, broker generation
+or expiry. It never grants entry admission or changes global shutdown flatness.
+
+Checkpoint frontier: 14 synthetic confirmation/close/refusal tests pass,
+alongside 32 selected pre-existing cold/recovery invariants. Remaining work
+includes partial/pending cancellation and restart coverage, final SDK permission
+hardening, complete private-review instructions and broader coupled regression
+checks. Do not deploy or treat this checkpoint as release-ready.
 No actual private history, source transfer, broker state, release, deployment
 or commissioning was verified by this offline review.
 

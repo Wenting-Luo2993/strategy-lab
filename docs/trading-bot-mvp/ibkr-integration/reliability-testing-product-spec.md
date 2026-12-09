@@ -245,8 +245,9 @@ carryovers and coordinating associated orders at regular market open, within
 the unchanged configured five-symbol scope. It does not require the user to
 liquidate positions manually.
 
-The first-owner startup integration remains blocked by an unsupported
-attribution boundary, not by a need for a new bot:
+The initial evidence checkpoint `10b34dfbbf3bfbdb5ecef84ef1fa32c94abf8968`
+found the first-owner startup integration blocked by an unsupported attribution
+boundary, not by a need for a new bot:
 
 - `IBExecutionStore` retains UUID/orderRef and permanent-ID order lifetimes.
   Migration archives unlinked old submissions as `legacy-submission:*`.
@@ -294,6 +295,36 @@ E0/decision-time FX/risk/account semantics and keep existing cold entry admissio
 flat-and-settled stop/backup/deallocation and full-session validation gates.
 Actual source-history and broker acceptance remain separate from local tests.
 
+### Private-confirmation implementation checkpoint (not release-ready)
+
+The user selected exact private cutover confirmation after the preceding
+counterexample. This approves the approach, not any unseen position/order
+attribution or real order action. Current feature work implements a finite
+process/owner/session/broker-generation-bound review in the existing container
+tmpfs, a root-owned read-only confirmation, durable confirmation consumption
+and an entry-fenced controller reusing existing protective cancellation and
+market-close execution. No new service, IAM role, secret or recovery-tree
+approval file is introduced. Proof loss/change explicitly blocks.
+
+The initial synthetic group now passes **14 tests** through the real broker
+adapter/exchange/executor and orchestrator cycle: valid close/settlement without
+entry admission; wrong account/identity/review/scope; changed quantities/order
+terms; unreconciled fills; generation/foreign-order changes; lost connection,
+expiry, changed confirmation and changed cloud owner. The prior selected
+cold/recovery baseline passes **32 tests**. Commands:
+
+```powershell
+python -B -m pytest -q -p no:cacheprovider vibe\tests\trading_bot\test_azure_session.py -k 'private_cutover or private_exact_cutover' --tb=short
+python -B -m pytest -q -p no:cacheprovider vibe\tests\trading_bot\test_azure_session.py vibe\tests\trading_bot\test_daily_lifecycle.py vibe\tests\trading_bot\test_interactive_brokers_api.py -k 'cold_owner_cannot_infer or actual_initialization_rejects or owned_intraday_exposure_recovers or recovery_faults_never_restore or initialization_reconciliation_does_not or fresh_shutdown_blocks or shutdown_queries_fail_closed or own_completed_request or nonflat_terminal_request' --tb=short
+```
+
+**Incomplete:** partial/pending-cancel/retry/restart and related execution
+coverage, final SDK permission hardening and complete real private-review
+procedure. This checkpoint is deliberately portable but **not release-ready**.
+No actual private inputs, confirmation, source transfer, broker/cloud operation
+or commissioning occurred. Operational records and project stages are managed
+separately and are not refreshed here.
+
 ```taskboard-task
-{"id":"reliability-azure-carryover-attribution-boundary","title":"Resolve the trusted first-owner carryover attribution boundary","project":"live-reliability","status":"waiting","milestone":"Safe exit recovery","note":"Offline source/counterexample only at released base 053ce752f1a0ef21d15436724a46e71013ab3ce0. Existing order identities and fresh matching net quantities do not establish complete position origin across downtime. No first-owner exit path was authorized or implemented, and no private history or broker state was inspected. Waiting for the narrow trusted-boundary decision, not manual liquidation.","acceptance":"Agree a supported authoritative opening inventory plus complete subsequent execution coverage, or independently confirmed exact current position/order attribution bound to exclusive cutover and fresh account/contract/generation evidence. Record the boundary and its limitations before implementing automatic exits; preserve unrelated holdings and FX cash.","reviewed":"2026-12-08","depends_on":[],"refs":["reliability-spec"]}
+{"id":"reliability-azure-carryover-attribution-boundary","title":"Implement the selected exact-cutover confirmation and validate exit-only recovery","project":"live-reliability","status":"in_progress","milestone":"Safe exit recovery","note":"Preserve initial 10b34df counterexample evidence. User selected private exact-cutover confirmation, not manual liquidation. Feature-only WIP has 14 passing synthetic integration cases plus 32 selected existing invariant cases; incomplete partial/retry/restart coverage and private-review procedure, not release-ready. No real attribution, inputs or commissioning.","acceptance":"Complete finite private exact account/contract/quantity/order-lifetime confirmation and synthetic close/settlement/refusal/retry/restart coverage. Retain original E0/FX, unrelated holdings, entry fencing and global flat-and-settled stop requirements. Document the minimal real private review and separate absent confirmation/operational acceptance.","reviewed":"2026-12-08","depends_on":[],"refs":["reliability-spec"]}
 ```

@@ -2171,7 +2171,7 @@ class TradingOrchestrator:
                 await self.exchange.initialize()
                 if self.azure_runtime is not None:
                     await self.azure_runtime.verify_initialization_broker(self._shared_ib_broker)
-                self._recover_durable_execution_projections()
+                self._recover_durable_execution_projections(strict=self.azure_runtime is not None)
                 self.logger.info("Exchange initialized")
             except Exception as e:
                 self.logger.error(f"Failed to initialize exchange: {e}")
@@ -3911,6 +3911,10 @@ class TradingOrchestrator:
         """
         successful_fetches = 0
         try:
+            if self.azure_runtime is not None and self.azure_runtime._carryover is not None:
+                # The exact-cutover path owns all actions; never run strategy,
+                # account-wide risk flattening or ordinary exit producers here.
+                return await self.azure_runtime._carryover.manage(self)
             # Start REST polling if needed and market is open
             if isinstance(self.active_provider, RESTDataProvider):
                 market_open = self.market_scheduler.is_market_open()

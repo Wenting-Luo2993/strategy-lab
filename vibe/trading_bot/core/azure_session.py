@@ -202,6 +202,7 @@ class AzureSessionRuntime:
         self._prepared_settings: AppSettings | None = None
         self._checkpoint_task: asyncio.Task | None = None
         self._checkpoint_evidence: dict | None = None
+        self._carryover = None
 
     async def _off_loop(self, operation, *args, state_source: PortfolioRiskManager | None = None):
         if self._stopping:
@@ -529,7 +530,7 @@ class AzureSessionRuntime:
             raise LifecycleBlocked("Application stop record completed after its original deadline")
 
     def require_admission(self) -> None:
-        if self._stopping or self._entry_close_requested or self._admitted_identity != self.identity.sha:
+        if self._carryover is not None or self._stopping or self._entry_close_requested or self._admitted_identity != self.identity.sha:
             raise LifecycleBlocked("This actual Azure runtime has not completed entry admission")
         broker = self._admitted_broker
         if (
@@ -553,6 +554,11 @@ class AzureSessionRuntime:
         """Cold adoption runs once; an owned session can recover management only."""
         from vibe.trading_bot.api.health import set_readiness_blocker
 
+        if self._carryover is not None:
+            self.invalidate_admission("Confirmed carryover recovery remains exit-only")
+            if broker is not self._carryover.broker or self._stopping:
+                raise LifecycleBlocked("Carryover recovery cannot replace its owning broker")
+            return True
         if self._startup_broker is not None:
             self.invalidate_admission("Azure same-session recovery is management-only; entry readmission is not approved")
         else:
@@ -589,13 +595,41 @@ class AzureSessionRuntime:
 
     async def verify_initialization_broker(self, broker) -> None:
         """Reject inherited exposure before legacy restoration can start producers."""
-        await self._verify_cold_broker(broker)
+        from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+        from vibe.trading_bot.core.carryover_recovery import CarryoverRecovery, REASON
+
+        if self._prepared_settings is None:
+            await self._verify_cold_broker(broker)
+            return
+        if (
+            self._stopping or self._entry_close_requested or self._startup_broker is not None
+            or self._carryover is not None or not isinstance(broker, InteractiveBrokersAPI)
+            or broker.entry_guard is not self.entry_guard
+            or self._prepared_settings is None or self._prepared_settings.broker.mode != "paper"
+        ):
+            raise LifecycleBlocked("First-owner carryover review requires the original prepared paper runtime")
+        observation = await broker.get_fresh_shutdown_observation()
+        broker.assert_management_observation_current(observation)
+        if observation.flat_and_settled:
+            broker.assert_observation_generation_current(observation)
+            return
+        self.invalidate_admission(REASON)
+        self._carryover = CarryoverRecovery(
+            self, broker, Path("/tmp/carryover-confirmation.json"), Path("/tmp/carryover-review.json"),
+        )
+        broker.carryover_guard = self._carryover
+        await self._carryover.confirm()
 
     async def verify_startup_broker(self, broker) -> None:
         await self._verify_cold_broker(broker)
         self._startup_broker = broker
 
     async def verify_management_broker(self, broker: InteractiveBrokersAPI) -> None:
+        if self._carryover is not None:
+            if broker is not self._carryover.broker:
+                raise LifecycleBlocked("Carryover recovery cannot replace its broker")
+            await self._carryover.refresh()
+            return
         if self._stopping or self._startup_broker is not broker:
             raise LifecycleBlocked("Management recovery requires the original cold-adopted session broker")
         observation = await broker.get_fresh_shutdown_observation()
@@ -607,6 +641,8 @@ class AzureSessionRuntime:
         from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
 
         self._admitted_identity = None
+        if self._carryover is not None:
+            raise LifecycleBlocked("Carryover recovery cannot earn new-entry/full-session admission")
         if (
             not isinstance(broker, InteractiveBrokersAPI)
             or not isinstance(risk_manager, PortfolioRiskManager)

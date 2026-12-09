@@ -383,6 +383,7 @@ class OrderManager:
                 order=await self.exchange.get_order(response.order_id),
                 filled_qty=float(response.filled_qty or 0.0),
                 cancel_after_seconds=cancel_after_seconds,
+                persistent=(lifecycle_metadata or {}).get("exit_reason") == "carryover_recovery",
             )
             self._orders[response.order_id] = managed
             self._emit_callback(self._on_order_created, response.order_id)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import logging
 import math
 import uuid
@@ -175,6 +176,7 @@ class InteractiveBrokersAPI:
         self.model_code = model_code
         self.readonly = readonly
         self.entry_guard = entry_guard
+        self.carryover_guard = None
         self.execution_store = IBExecutionStore(execution_db_path, file_binding=execution_file_binding)
         self.ib = IB()
         self._fx_lock = asyncio.Lock()
@@ -739,6 +741,8 @@ class InteractiveBrokersAPI:
         if self.entry_guard is not None:
             await self.entry_guard(order)
         contract = qualified_contract or await self.qualify_contract(order.symbol)
+        if self.carryover_guard is not None:
+            await self.carryover_guard.prepare_submission(order, contract)
         self.validate_expected_account()
         self.validate_risk_valuation(order)
         async with self._submission_scope([order]) as recheck:
@@ -749,6 +753,8 @@ class InteractiveBrokersAPI:
                 recheck()
             self.validate_risk_valuation(order)
             self._require_live_producer()
+            if self.carryover_guard is not None:
+                self.carryover_guard.assert_submission_current(order, contract)
             self._transmitting_tasks.add(asyncio.current_task())
             trade = self.ib.placeOrder(contract, ib_order)
             broker_order_id = str(trade.order.orderId)
@@ -767,6 +773,8 @@ class InteractiveBrokersAPI:
                     permanent_order_id=getattr(trade.order, "permId", None),
                 )
             )
+            if self.carryover_guard is not None:
+                self.carryover_guard.record_submission(submitted_order, contract)
         logger.info("Submitted IB order %s %s %s %s", broker_order_id, order.side, order.quantity, order.symbol)
         return broker_order_id
 
@@ -1249,10 +1257,14 @@ class InteractiveBrokersAPI:
         while cancellation is in flight are durably ingested before returning.
         """
         trade = self._require_trade(broker_order_id)
+        if self.carryover_guard is not None:
+            await self.carryover_guard.prepare_cancel(broker_order_id)
         terminal_statuses = {"Filled", "Cancelled", "ApiCancelled", "Inactive"}
         status = self.order_status_snapshot(broker_order_id)
         if status not in terminal_statuses and status != "PendingCancel":
             self._require_live_producer()
+            if self.carryover_guard is not None:
+                self.carryover_guard.assert_cancel_current(broker_order_id)
             self._transmitting_tasks.add(asyncio.current_task())
             self.ib.cancelOrder(trade.order)
         deadline = asyncio.get_running_loop().time() + max(timeout_seconds, 0.1)
@@ -1471,7 +1483,13 @@ class InteractiveBrokersAPI:
         async with self._shutdown_observation_lock:
             return await self._get_fresh_shutdown_observation()
 
-    async def _get_fresh_shutdown_observation(self) -> BrokerShutdownObservation:
+    @_retained_operation
+    async def get_fresh_carryover_observation(self) -> BrokerShutdownObservation:
+        """Same all-client reconciliation, retaining exact inventory for private review."""
+        async with self._shutdown_observation_lock:
+            return await self._get_fresh_shutdown_observation(include_inventory=True)
+
+    async def _get_fresh_shutdown_observation(self, *, include_inventory=False) -> BrokerShutdownObservation:
         self._require_live_producer()
         with self._observation_clock_lock:
             self._last_shutdown_observation = None
@@ -1554,12 +1572,32 @@ class InteractiveBrokersAPI:
             journal_sha=journal_sha,
             positions_available_at=positions_available_at, orders_available_at=orders_available_at,
             executions_available_at=executions_available_at, journal_verified_at=journal_verified_at,
+            inventory_json=(
+                self._carryover_inventory(positions, trades) if include_inventory else None
+            ),
         )
         with self._observation_clock_lock:
             self._last_shutdown_observation = observation
             self._observation_available_monotonic = positions_available_monotonic
             self._observation_last_check = journal_verified_at
         return observation
+
+    def _carryover_inventory(self, positions, trades) -> str:
+        from vibe.trading_bot.core.carryover_recovery import contract_identity, order_inventory
+
+        inventory = {"positions": [], "orders": []}
+        for position in positions:
+            if position.account == self.account_id and float(position.position) != 0:
+                inventory["positions"].append({
+                    "contract": contract_identity(position.contract),
+                    "quantity": float(position.position),
+                })
+        for trade in trades:
+            if trade.order.account == self.account_id:
+                inventory["orders"].append(order_inventory(trade))
+        for rows in inventory.values():
+            rows.sort(key=lambda row: json.dumps(row, sort_keys=True))
+        return json.dumps(inventory, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
     async def _verify_journal_off_loop(self) -> str:
         self._require_live_producer()

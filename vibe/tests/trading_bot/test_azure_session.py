@@ -3329,6 +3329,277 @@ async def test_inherited_working_entry_is_not_cancelled_or_flattened_at_startup(
     await runtime.close()
 
 
+@pytest.fixture
+async def confirmed_cutover(fixture, monkeypatch, tmp_path):
+    """Real adapter/executor, synthetic venue and private root review only."""
+    from vibe.common.risk import PositionSizer
+    from vibe.trading_bot.brokers import interactive_brokers as broker_module
+    from vibe.trading_bot.brokers.base import BrokerOrder, BrokerQuote
+    from vibe.trading_bot.core import carryover_recovery as recovery_module
+    from vibe.trading_bot.core.orchestrator import TradingOrchestrator
+    from vibe.trading_bot.exchange import ib_exchange
+    from vibe.trading_bot.execution.order_manager import OrderManager
+    from vibe.trading_bot.execution.trade_executor import TradeExecutor
+
+    runtime, now = runtime_for(fixture, monkeypatch)
+    runtime._prepared_settings = settings_for(tmp_path)
+    state = SimpleNamespace(
+        now=now, review=None, proof=None, change=None, fills=[], trades=[], events=[],
+        fill_size=10, commission=1, cancel_ack=True, confirmation_reads=0,
+    )
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return state.now.astimezone(tz) if tz is not None else state.now.replace(tzinfo=None)
+
+    for selected in (module, broker_module, recovery_module, ib_exchange):
+        monkeypatch.setattr(selected, "datetime", Clock)
+    runtime.entry_guard.clock = lambda: state.now
+    broker = fixture.broker
+    broker.commission_report_timeout_seconds = 0
+    stock = SimpleNamespace(symbol="QQQ", secType="STK", currency="USD", conId=123)
+    position = SimpleNamespace(
+        account=broker.account_id, contract=stock, position=10, avgCost=100, marketPrice=100,
+    )
+    prior = now - timedelta(days=2)
+    entry = BrokerOrder(
+        "QQQ", "buy", 10, broker_order_id="7", order_identity="sl:" + "1" * 32,
+        permanent_order_id="101", account_id=broker.account_id, client_id=broker.client_id,
+        submitted_at=prior, strategy_name="ORB", order_role="entry",
+    )
+    stop = BrokerOrder(
+        "QQQ", "sell", 10, order_type="stop", stop_price=99, broker_order_id="8",
+        order_identity="sl:" + "2" * 32, permanent_order_id="102",
+        account_id=broker.account_id, client_id=broker.client_id,
+        submitted_at=prior, strategy_name="ORB", order_role="protective_stop",
+        exit_reason="protective_stop",
+    )
+    for order in (entry, stop):
+        broker.execution_store.upsert_submitted_order(broker._submitted_order_payload(order))
+    protective = SimpleNamespace(
+        contract=stock, fills=[],
+        order=SimpleNamespace(
+            orderId=8, permId=102, account=broker.account_id, clientId=broker.client_id,
+            orderRef=stop.order_identity, action="SELL", totalQuantity=10, orderType="STP",
+            auxPrice=99, lmtPrice=0, parentId=0, ocaGroup="", ocaType=0, tif="GTC", outsideRth=False,
+        ),
+        orderStatus=SimpleNamespace(status="Submitted", filled=0, remaining=10, avgFillPrice=0),
+    )
+    state.trades.append(protective)
+    state.positions = [position]
+
+    def fill(trade, quantity, execution_id, filled_at=None, commission=1):
+        raw = SimpleNamespace(
+            contract=trade.contract,
+            execution=SimpleNamespace(
+                execId=execution_id, orderId=trade.order.orderId, permId=trade.order.permId,
+                acctNumber=broker.account_id, orderRef=trade.order.orderRef,
+                side="BOT" if trade.order.action == "BUY" else "SLD",
+                shares=quantity, price=100, time=Clock.fromisoformat((filled_at or state.now).isoformat()),
+            ),
+            commissionReport=(
+                SimpleNamespace(execId=execution_id, commission=commission, currency="USD")
+                if commission is not None else None
+            ),
+        )
+        state.fills.append(raw)
+        trade.fills.append(raw)
+        broker._handle_execution_details(trade, raw)
+        return raw
+
+    entry_trade = SimpleNamespace(
+        contract=stock, fills=[], order=SimpleNamespace(
+            orderId=7, permId=101, account=broker.account_id,
+            orderRef=entry.order_identity, action="BUY",
+        ),
+    )
+    fill(entry_trade, 10, "synthetic-entry", prior)
+
+    def working():
+        return [trade for trade in state.trades if trade.orderStatus.status not in recovery_module.TERMINAL]
+
+    broker.ib.reqPositionsAsync.side_effect = lambda: [row for row in state.positions if row.position]
+    broker.ib.positions.side_effect = lambda: [row for row in state.positions if row.position]
+    broker.ib.portfolio.side_effect = lambda: [row for row in state.positions if row.position]
+    broker.ib.reqAllOpenOrdersAsync.side_effect = working
+    broker.ib.openTrades.side_effect = working
+    broker.ib.reqExecutionsAsync.side_effect = lambda: state.fills
+    broker.ib.fills.side_effect = lambda: state.fills
+    monkeypatch.setattr(broker, "qualify_contract", AsyncMock(return_value=stock))
+
+    async def quote(*args, **kwargs):
+        return BrokerQuote("QQQ", 99.99, 100.01, 100, 100, timestamp=state.now)
+
+    monkeypatch.setattr(broker, "get_market_data", quote)
+
+    def cancel(order):
+        state.events.append(("cancel", order.orderId))
+        trade = next(row for row in state.trades if row.order is order)
+        trade.orderStatus.status = "Cancelled" if state.cancel_ack else "PendingCancel"
+        broker._handle_order_status(trade)
+
+    def place(contract, order):
+        state.events.append(("place", order.orderType))
+        order.orderId, order.permId, order.clientId = 20 + len(state.trades), 200 + len(state.trades), broker.client_id
+        trade = SimpleNamespace(
+            contract=contract, order=order, fills=[],
+            orderStatus=SimpleNamespace(
+                status="Submitted", filled=0, remaining=order.totalQuantity, avgFillPrice=0,
+            ),
+        )
+        state.trades.append(trade)
+        if order.orderType == "MKT" and state.fill_size:
+            trade.orderStatus.filled = state.fill_size
+            trade.orderStatus.remaining = order.totalQuantity - state.fill_size
+            trade.orderStatus.avgFillPrice = 100
+            trade.orderStatus.status = "Filled" if state.fill_size == order.totalQuantity else "Submitted"
+            position.position += state.fill_size * (1 if order.action == "BUY" else -1)
+            fill(trade, state.fill_size, "synthetic-close", commission=state.commission)
+        return trade
+
+    broker.ib.cancelOrder.side_effect, broker.ib.placeOrder.side_effect = cancel, place
+    exchange = ib_exchange.InteractiveBrokersExecutionEngine(broker, fill_timeout_seconds=0.01)
+    await exchange.initialize()
+    filled = AsyncMock()
+    manager = OrderManager(exchange, on_order_filled=filled)
+    executor = TradeExecutor(exchange, manager, PositionSizer(risk_pct=0.01), risk_manager=fixture.risk)
+    driver = TradingOrchestrator.__new__(TradingOrchestrator)
+    driver.azure_runtime, driver.exchange, driver.trade_executor = runtime, exchange, executor
+    driver.logger = Mock()
+    driver._send_operator_alert = AsyncMock()
+    driver._enforce_account_risk_limits = AsyncMock(side_effect=AssertionError("ordinary risk path ran"))
+    driver._place_due_resting_entries = AsyncMock(side_effect=AssertionError("entry path ran"))
+
+    def write_review(path, raw):
+        state.review = json.loads(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    def private_confirmation(path):
+        state.confirmation_reads += 1
+        if state.review is None:
+            return None
+        if state.proof is None:
+            state.proof = {
+                **{key: state.review[key] for key in
+                   ("schema", "identity_sha", "grant_id", "account_id")},
+                "intent": "confirm", "review_sha": digest(state.review),
+                "bot_positions": [123], "bot_orders": ["102"],
+                "prior_session": prior.date().isoformat(),
+            }
+            if state.change is not None:
+                state.change(state)
+        return copy.deepcopy(state.proof)
+
+    monkeypatch.setattr(recovery_module, "atomic_write_durable", write_review)
+    monkeypatch.setattr(recovery_module, "read_confirmation", private_confirmation)
+
+    def advance(offset=0):
+        state.now = fixture.session.opens + timedelta(seconds=offset)
+        fixture.owner["observed_at"] = state.now.isoformat()
+
+    state.advance, state.fill = advance, fill
+    state.driver, state.runtime, state.broker = driver, runtime, broker
+    state.position, state.protective, state.filled = position, protective, filled
+    state.original_risk = fixture.risk.state_path.read_bytes()
+    state.original_e0 = fixture.risk.snapshot
+    try:
+        yield state
+    finally:
+        await manager.stop_local_producers()
+        await runtime.close()
+
+
+@pytest.mark.asyncio
+async def test_private_exact_cutover_closes_through_real_executor_without_entry_admission(confirmed_cutover, fixture):
+    state = confirmed_cutover
+    await state.runtime.verify_initialization_broker(state.broker)
+    assert state.runtime._startup_broker is None
+    assert state.events == []
+    assert state.runtime.begin_warmup(state.broker)
+    with pytest.raises(LifecycleBlocked, match="not completed"):
+        state.runtime.require_admission()
+    state.advance()
+    assert await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8), ("place", "MKT")]
+    assert state.position.position == 0
+    assert await state.driver._trading_cycle()
+    assert len(state.events) == 2
+    assert state.runtime._carryover.settled
+    observation = await state.broker.get_fresh_shutdown_observation()
+    state.broker.assert_observation_generation_current(observation)
+    with pytest.raises(LifecycleBlocked, match="not completed"):
+        state.runtime.require_admission()
+    assert fixture.risk.snapshot is state.original_e0
+    assert fixture.risk.state_path.read_bytes() == state.original_risk
+    state.driver._enforce_account_risk_limits.assert_not_awaited()
+    state.driver._place_due_resting_entries.assert_not_awaited()
+    state.filled.assert_awaited()
+    with state.runtime.fence.transaction() as connection:
+        row = connection.execute("SELECT * FROM daily_lifecycle").fetchone()
+    assert row["phase"] == "fenced" and row["reason"] == "carryover_exit_only"
+    assert len(json.loads(row["evidence_json"])["carryover_confirmations"]) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", [
+    "account", "identity", "review", "scope", "quantity", "order_terms", "partial",
+    "generation", "foreign_order",
+])
+async def test_private_cutover_refuses_unconfirmed_or_changed_state_before_actions(confirmed_cutover, fault):
+    state = confirmed_cutover
+
+    def change(selected):
+        if fault == "account":
+            selected.proof["account_id"] = "DU-FOREIGN"
+        elif fault == "identity":
+            selected.proof["identity_sha"] = "f" * 64
+        elif fault == "review":
+            selected.proof["review_sha"] = "f" * 64
+        elif fault == "scope":
+            selected.proof["bot_positions"] = [999]
+        elif fault == "quantity":
+            selected.position.position = 11
+        elif fault == "order_terms":
+            selected.protective.order.auxPrice = 98
+        elif fault == "partial":
+            selected.protective.orderStatus.filled = 1
+        elif fault == "generation":
+            selected.broker._connection_generation += 1
+        else:
+            foreign = copy.deepcopy(selected.protective)
+            foreign.order.orderId, foreign.order.permId, foreign.order.orderRef = 9, 999, ""
+            selected.trades.append(foreign)
+
+    state.change = change
+    with pytest.raises(LifecycleBlocked):
+        await state.runtime.verify_initialization_broker(state.broker)
+    assert state.events == []
+    with pytest.raises(LifecycleBlocked):
+        state.runtime.require_admission()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["disconnect", "expire", "proof", "owner"])
+async def test_private_cutover_lost_authority_preserves_protection_and_refuses_actions(confirmed_cutover, fixture, fault):
+    state = confirmed_cutover
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    if fault == "disconnect":
+        state.broker._handle_ib_disconnect()
+    elif fault == "expire":
+        state.advance(601)
+    elif fault == "proof":
+        state.proof["review_sha"] = "f" * 64
+    else:
+        fixture.owner["generation"] += 1
+    assert not await state.driver._trading_cycle()
+    assert state.events == []
+    assert state.protective.orderStatus.status == "Submitted"
+    state.driver._send_operator_alert.assert_awaited()
+    assert fixture.risk.snapshot is state.original_e0
+
+
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native recovered logging factory authority")
 @pytest.mark.parametrize("change", [

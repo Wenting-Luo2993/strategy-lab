@@ -293,13 +293,20 @@ class DailyFence:
         return row.st_dev, row.st_ino
 
     def resume(self, identity: Identity, session: Session, now: datetime) -> None:
-        session.check_resume_window(now)
         if identity.session != session.day:
             raise LifecycleBlocked("Resume session identity mismatch")
         with self.transaction() as connection:
             row = connection.execute(
                 "SELECT * FROM daily_lifecycle WHERE session=?", (identity.session,),
             ).fetchone()
+            if (
+                row is not None and row["identity_sha"] == identity.sha
+                and row["phase"] == "fenced" and row["reason"] == "carryover_exit_only"
+                and session.eligible and session.opens - timedelta(hours=1) <= aware(now) < session.closes
+            ):
+                # Restart can request new private proof, never reopen admission.
+                return
+            session.check_resume_window(now)
             if row is not None:
                 if row["identity_sha"] == identity.sha and row["phase"] == "resumed":
                     return
@@ -308,6 +315,28 @@ class DailyFence:
                 "INSERT INTO daily_lifecycle VALUES (?,?,?,?,?,?,?)",
                 (identity.session, identity.sha, json.dumps(asdict(identity)), "resumed",
                  aware(now).isoformat(), "default_closed", "{}"),
+            )
+
+    def consume_carryover(self, identity: Identity, now: datetime, review_sha: str, confirmation_sha: str) -> None:
+        """One reviewed confirmation per nonce; retain an exit-only audit, never admission."""
+        with self.transaction() as connection:
+            row = connection.execute(
+                "SELECT * FROM daily_lifecycle WHERE session=?", (identity.session,),
+            ).fetchone()
+            if row is None or row["identity_sha"] != identity.sha or not (
+                row["phase"] == "resumed"
+                or (row["phase"] == "fenced" and row["reason"] == "carryover_exit_only")
+            ):
+                raise LifecycleBlocked("Carryover confirmation cannot replace existing daily authority")
+            evidence = json.loads(row["evidence_json"])
+            attempts = evidence.setdefault("carryover_confirmations", [])
+            if len(attempts) >= 16 or any(item["confirmation_sha"] == confirmation_sha for item in attempts):
+                raise LifecycleBlocked("Carryover confirmation was consumed or its bounded attempts are exhausted")
+            attempts.append({"review_sha": review_sha, "confirmation_sha": confirmation_sha})
+            connection.execute(
+                """UPDATE daily_lifecycle SET phase='fenced',reason='carryover_exit_only',
+                   changed_at=?,evidence_json=? WHERE session=? AND identity_sha=?""",
+                (aware(now).isoformat(), json.dumps(evidence, sort_keys=True), identity.session, identity.sha),
             )
 
     def admit(
