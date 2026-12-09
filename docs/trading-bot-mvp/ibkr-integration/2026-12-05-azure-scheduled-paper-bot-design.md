@@ -228,6 +228,26 @@ or accepted-code audit loops. Private operator publication, possible IBKR
 verification and actual alert receipt still require the human when reached.
 No late ORB catch-up, fabricated clocks/grants, new symbols or real-money trading.
 
+**Oracle access clarification, December 9 UTC:** after initially selecting
+SSH-only access, the user confirmed that Oracle Cloud Console can also be
+opened on the PC. The coordinator opened its public sign-in page; private
+operator sign-in and an actual source console connection are still pending.
+No Oracle power, connection-resource, key, network or guest change occurred.
+SSH remains disconnected and does not itself provide pre-boot control.
+
+The next operator action is to sign in privately and open the stopped source
+instance's details, **without Start/Reboot**. Inspect its actual image/platform
+and console options before selecting a recovery method. Oracle's supported
+[Cloud Shell serial-console procedure](https://docs.oracle.com/en-us/iaas/Content/Compute/References/serialconsole.htm#creating-instance-connection-cloud-shell)
+is under **OS Management / Resources -> Console connection -> Launch Cloud
+Shell connection**. It automatically creates a console connection and
+temporary key; the agent does not need the operator's VM private key.
+This procedure has not yet been executed or shown available for this instance.
+Do not delete an existing console connection, grant permissions, create keys
+or boot the VM merely to bypass an unavailable option. An attached console
+alone does not prove that the next boot cannot autostart application services;
+establish the actual nonproducing recovery path before starting it.
+
 ### What Git does not transfer
 
 - **Authentication:** sign into Azure privately on the laptop and verify the
