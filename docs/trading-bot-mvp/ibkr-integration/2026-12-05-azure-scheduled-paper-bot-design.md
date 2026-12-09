@@ -10,6 +10,10 @@ moving from the PC to a laptop while travelling. The laptop is an operator and
 development workstation, **not a new trading host**. Azure remains the selected
 destination; do not revive the historical PC/WSL deployment plan.
 
+**Current frontier:** carryover implementation `297dbe7` passed the native
+offline workflow below. It is **not released, deployed or commissioned**.
+Actual source recovery and private ownership confirmation remain open.
+
 ### Remote sources of truth
 
 | Purpose | Branch or source | How to continue |
@@ -66,10 +70,11 @@ root-owned read-only confirmation and finite process/owner/session/broker
 generation binding; it adds no service/IAM/secret/mount. This is the recorded
 WIP contract, not final security or operational acceptance.
 
-**Still incomplete:** partial fills, pending cancellation, retries/restarts,
+**Incomplete at `251e1fa`:** partial fills, pending cancellation, retries/restarts,
 final SDK permission hardening, the complete operator-private review procedure
-and coupled regression acceptance. Continue those tasks on the carryover
-branch. No real review/confirmation/input, source transfer, broker/cloud action,
+and coupled regression acceptance. Those were the carryover branch's remaining
+tasks at that checkpoint; see the completed implementation below.
+No real review/confirmation/input, source transfer, broker/cloud action,
 PR, main change, release or deployment was performed. The next agent must not
 deploy this checkpoint, create a real confirmation from synthetic fixtures or
 treat a changed process/generation as authorized by an old confirmation.
@@ -81,7 +86,8 @@ The implementer reports the bounded **offline implementation complete**, with
 the initial evidence and incomplete WIP retained in history. This does **not**
 mean release-ready, deployed or commissioned. The coordinator read the bounded
 production delta, its existing replay/task scopes and the private-review
-procedure; no blocking finding has been established from that review so far.
+procedure; that bounded review established no blocking finding. Native
+offline acceptance subsequently completed as recorded below.
 
 The final local combined command is recorded in the code branch's existing
 [private-review procedure and evidence](https://github.com/Wenting-Luo2993/strategy-lab/blob/297dbe720367c3f96a87cf6dab774a19608d9ee4/docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#private-confirmation-implementation-and-real-review-procedure).
@@ -112,7 +118,8 @@ Important supported-contract limits for continuation:
   or expiry. Normal boot/history/identity gates still apply to a new review.
   Original E0/FX/risk and whole-account flat/settled shutdown remain required.
 
-**Native acceptance in progress:** the coordinator dispatched the unchanged
+**Native offline acceptance completed, 2026-12-09 00:49:41 UTC:** the coordinator
+dispatched the unchanged
 existing **Deploy Guardrails** workflow on this exact feature head:
 [run 48198955436](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48198955436),
 event `workflow_dispatch`, head `297dbe720367c3f96a87cf6dab774a19608d9ee4`.
@@ -124,21 +131,45 @@ The first run-list query was empty during indexing, but dispatch returned the
 run URL and subsequent metadata confirmed the exact run; it was not dispatched
 twice.
 
-At the last inspected metadata, `guardrails` and `azure-host-package` succeeded,
-while `azure-runtime` was building/testing. The final conclusion/logs have
-**not yet been inspected**. The bounded watcher only waits for this run;
-on a device switch, inspect this run ID rather than dispatching a replacement
-or assuming success. Native CI cannot establish actual mounted/private file
-controls, supported real source history, actual approval or market-open closure.
-No PR, main promotion, Azure/Oracle/broker action, real private confirmation or
-deployment has occurred.
+Initial metadata showed the first two jobs passing while the runtime job was
+still building/testing. The bounded watcher subsequently exited successfully;
+the coordinator inspected the completed exact-head metadata, all step
+conclusions, real log summaries and the workflow source at `297dbe7` (not the
+older workflow in the coordination checkout). **All three jobs succeeded:**
+
+| Job | Actual native evidence |
+| --- | --- |
+| `azure-runtime`, Python 3.11 | **1346 passed, no skips, 34 warnings**. Includes all five files in the Windows command above, with native POSIX cases executed rather than credited as skips. Actual Docker runtime image built, never started. |
+| `guardrails` | **438 passed, 4 skipped, 1 warning**; shell/ShellCheck/dummy-secret Compose checks passed. The four skips explicitly delegate Linux Python 3.12 package controls to the separate packaging job. |
+| `azure-host-package`, Ubuntu 24.04 / Python 3.12 | **4 passed, 10 deselected, 1 warning**, plus locked packaged imports, actual candidate artifact construction and the negative candidate-install gate. No host install or service/cloud call. |
+
+This closes the recorded **offline native test/package acceptance**, not
+actual mounted/private file controls, supported real source history, actual
+approval or market-open closure. Do not repeat the same accepted code review
+or dispatch another run merely because work moves to the laptop. Later code
+changes need appropriately scoped fresh acceptance; a documentation-only
+descendant does not change the tested implementation SHA.
+No PR, main promotion, Azure/Oracle/broker action, real private confirmation
+or deployment occurred during this stage.
+
+**Portable code-branch documentation checkpoint:**
+`8441e4299a6e87e2b1e60df2c031dcf4e7876d94`, independently matched to the
+remote carryover branch. Its direct parent is tested implementation `297dbe7`;
+the coordinator verified the complete intervening diff changes only the bot
+README and reliability product spec. Both record this native outcome and the
+remaining real gates; their existing attribution task remains waiting.
+The child reported its worktree clean and taskboard check/build successful
+(5 projects, 52 tasks, 18 documents), then stopped at this checkpoint.
+The tested code remains **`297dbe720367c3f96a87cf6dab774a19608d9ee4`**;
+do not relabel CI as having tested the newer docs-only commit.
+Released remote main was rechecked unchanged at `053ce752`.
 
 Resolve the latest remote heads before continuing; `10b34df` is an evidence
-checkpoint, `251e1fa` is incomplete WIP and `297dbe7` is local implementation
-awaiting native/operational acceptance, not a promise any remains the newest
-revision. Treat later commits according to their recorded
-validation status, never as release
-approval. Local uncommitted edits and running agent processes do not travel
+checkpoint, `251e1fa` is incomplete WIP and `297dbe7` is native offline-accepted
+implementation awaiting release/operational acceptance, not a promise any
+remains the newest revision. Treat later commits according to their recorded
+validation status, never as release approval. Local uncommitted edits and
+running agent processes do not travel
 through Git. Do not merge this older coordination branch wholesale into the
 runtime branch; transfer only reviewed, relevant documentation changes when
 needed.
@@ -158,7 +189,10 @@ incomplete**. After that finding, the user explicitly selected **initial private
 exact-cutover confirmation**, rather than reconstructing an authoritative
 opening inventory and complete execution coverage.
 
-Implement that narrow trusted confirmation and first-owner exit-only flow.
+That narrow trusted confirmation and first-owner exit-only flow is implemented
+and native offline-accepted at the revision above. The next steps are actual
+supported source recovery, private attribution, reviewed-main release and
+operational acceptance, not another speculative implementation cycle.
 The eventual operator must privately review the **actual** account, stock
 contracts, quantities and associated order lifetimes; confirmation must bind to
 fresh state and the intended owner/broker generation. The choice of approach is
@@ -168,8 +202,8 @@ stale confirmation or quietly weaken the entry fence.
 
 The implementation session on the PC was instructed to continue on its existing
 branch and publish meaningful checkpoints. At `10b34df` the new runtime path
-was **unimplemented**; `251e1fa` was partial WIP and `297dbe7` is the completed
-local implementation awaiting native/operational acceptance above. Consult
+was **unimplemented**; `251e1fa` was partial WIP and `297dbe7` is the completed,
+native offline-accepted implementation awaiting release/operational acceptance. Consult
 later branch notes for current state. Preserve original E0/decision-time FX/risk/calendar,
 same-session recovery, protective orders, idempotent partial-fill/retry handling
 and shared flat-and-settled shutdown/backup/deallocation checks. Offline
