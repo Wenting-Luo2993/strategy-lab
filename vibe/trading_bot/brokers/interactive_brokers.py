@@ -2275,10 +2275,17 @@ class InteractiveBrokersAPI:
             if commission_report is not None
             else self._commission_report_for_fill(fill)
         )
-        execution_time = getattr(execution, "time", None) or fallback_filled_at
+        execution_time = getattr(execution, "time", None)
+        if self.execution_history_start is not None and (
+            execution_time is None or not getattr(execution, "acctNumber", None)
+        ):
+            raise RuntimeError("New-period execution requires explicit broker account/time evidence")
+        execution_time = execution_time or fallback_filled_at
         if isinstance(execution_time, str):
             execution_time = datetime.fromisoformat(execution_time)
         if execution_time.tzinfo is None:
+            if self.execution_history_start is not None:
+                raise RuntimeError("New-period execution requires an unambiguous broker timestamp")
             execution_time = execution_time.replace(tzinfo=timezone.utc)
 
         raw_side = str(getattr(execution, "side", "") or "").upper()

@@ -81,7 +81,7 @@ def restore_exact(
     """Stage verified files, archive all old roots (including late receipts), then promote."""
     if (data_root / "runtime" / "resume-failed.json").exists():
         raise LifecycleBlocked("Interrupted resume requires operator reconciliation")
-    if set(recovery) != {"manifest", "sha256"}:
+    if not isinstance(recovery, dict) or set(recovery) != {"manifest", "sha256"}:
         raise LifecycleBlocked("Exact adopted recovery manifest required")
     selected = roots(data_root)
     archive = data_root / "history" / grant_id

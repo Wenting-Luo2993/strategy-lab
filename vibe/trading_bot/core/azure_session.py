@@ -489,10 +489,7 @@ class AzureSessionRuntime:
         create_once(fence_path, b"", parent_descriptor=local_descriptor)
         self._files[fence_path] = file_signature(fence_path.lstat())
         fence = DailyFence(fence_path, file_binding=self.bind_store(str(fence_path)))
-        try:
-            fence.resume(self.identity, self.session, datetime.now(timezone.utc))
-        finally:
-            fence.seal_and_close(TERMINAL_CLOSE_TIMEOUT_SECONDS)
+        fence.seal_and_close(TERMINAL_CLOSE_TIMEOUT_SECONDS)
         self._store_bindings.pop(fence_path)
         os.fsync(local_descriptor)
         check()

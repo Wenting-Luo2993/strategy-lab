@@ -236,6 +236,27 @@ async def test_new_execution_period_preserves_prior_broker_settlement_without_re
     api.execution_store.close()
 
 
+@pytest.mark.parametrize("missing", ["account", "time", "timezone"])
+def test_new_execution_period_never_infers_missing_broker_provenance(account_bound_api, missing):
+    api = account_bound_api
+    api.execution_history_start = datetime.now(timezone.utc)
+    execution = SimpleNamespace(
+        execId="ambiguous", orderId=101, permId=201, acctNumber=api.account_id,
+        time=datetime.now(timezone.utc), side="BOT", shares=1, price=100,
+    )
+    if missing == "account":
+        execution.acctNumber = ""
+    elif missing == "time":
+        execution.time = None
+    else:
+        execution.time = execution.time.replace(tzinfo=None)
+    fill = SimpleNamespace(execution=execution, contract=SimpleNamespace(symbol="QQQ", currency="USD"))
+    with pytest.raises(RuntimeError, match="requires"):
+        api._ingest_fill(None, fill)
+    assert api.list_durable_executions(include_prior_history=True) == []
+    assert api.ib.placed == []
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["market", "limit", "stop"])
 async def test_regular_orders_bind_actual_account(account_bound_api, kind):

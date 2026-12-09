@@ -222,6 +222,15 @@ def genesis(bootstrap, monkeypatch):
                 shutil.rmtree(path)
             else:
                 path.unlink()
+    disk = b.path.parent / "genesis-disk"
+    b.roots.update({
+        "data/trading-bot": disk / "data" / "trading-bot",
+        "logs/trading-bot": disk / "logs" / "trading-bot",
+        "deployment": disk / "deployment",
+    })
+    for root in b.roots.values():
+        root.mkdir(parents=True, mode=0o750)
+    b.settings = settings_for(b.roots["data/trading-bot"])
     b.settings.database_path = str(b.roots["data/trading-bot"] / "local" / "trades.db")
     policy = b.binding["policy"]
     policy["settings_sha"] = module._settings_sha(b.settings)
@@ -232,7 +241,7 @@ def genesis(bootstrap, monkeypatch):
     b.owner.update(config_sha=digest(policy), calendar_sha=digest(policy["calendar"]))
     authorization = {
         "schema": 1, "history_boundary": "new_history_no_oracle_import",
-        "lineage_id": "1" * 32, "data_root": "/mnt/synthetic-new-lineage",
+        "lineage_id": "1" * 32, "data_root": str(disk),
         "account_id": b.settings.broker.ib_account_id, "dashboard_account_id": b.settings.dashboard.account_id,
         "client_id": 201, "policy_sha": digest(policy), "owner_generation": 2,
         "session": b.binding["session"], "grant_id": b.binding["grant_id"],
@@ -266,6 +275,10 @@ def genesis(bootstrap, monkeypatch):
             raw = objects.get(name)
             return raw is not None and len(raw) == size and hashlib.sha256(raw).hexdigest() == sha256
 
+        def materialize(self, name, target, size, sha256):
+            assert self.verify(name, size, sha256)
+            module.create_once(target, objects[name])
+
         def maintain_lease(self):
             pass
 
@@ -295,8 +308,10 @@ def genesis(bootstrap, monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Native first-install and SQLite authority")
 async def test_virgin_genesis_uses_actual_schemas_closed_fence_and_recovers_its_own_history(genesis, monkeypatch, tmp_path):
+    import runpy
     from vibe.trading_bot.core.recovery_sets import VerifiedRecoverySets
     from vibe.trading_bot.core.shutdown_snapshot import snapshot
+    from vibe.trading_bot.storage.sqlite_store import retained_sqlite_inventory
 
     g = genesis
     runtime = await module.AzureSessionRuntime.prepare(g.path, g.settings)
@@ -324,18 +339,26 @@ async def test_virgin_genesis_uses_actual_schemas_closed_fence_and_recovers_its_
         assert all(path.read_bytes() == raw for path, raw in history.items())
         await runtime.close()
         databases = {*module._required_stores(g.settings), runtime.fence.path}
+        for path in databases:
+            retained_sqlite_inventory(path, runtime._store_bindings[path])
+        disk = Path(g.authorization["data_root"])
+        host_roots = {
+            **g.roots, "gateway/tws_settings": disk / "state" / "tws_settings",
+            "logs/containers": disk / "logs" / "containers",
+        }
+        gateway_files = {"gateway/tws_settings/jts.ini"}
+        for prefix in ("gateway/tws_settings", "logs/containers"):
+            host_roots[prefix].mkdir(parents=True, mode=0o750)
+        (host_roots["gateway/tws_settings"] / "jts.ini").write_bytes(b"synthetic-new-gateway")
+        for name in ("trading-bot", "ib-gateway"):
+            (host_roots["logs/containers"] / f"{name}.jsonl").write_bytes(b"synthetic-container-history")
         staging = tmp_path / "consistent"
         staging.mkdir()
-        files = snapshot(g.roots, databases, staging, lambda: None)
+        files = snapshot(host_roots, databases, staging, lambda: None, gateway_files=gateway_files)
         backup = VerifiedRecoverySets(g.storage).commit(files, runtime.identity, g.now + timedelta(hours=9))
         document = VerifiedRecoverySets(g.storage).verify(backup)
         assert len([name for name in document["files"] if name.endswith(".db")]) == 7
         assert f"deployment/{module.COMMITTED}" in document["files"]
-        for name, source in files.items():
-            prefix = next(prefix for prefix in g.roots if name.startswith(prefix + "/"))
-            target = g.roots[prefix] / name.removeprefix(prefix + "/")
-            target.write_bytes(source.read_bytes())
-            target.chmod(0o600)
         g.binding.pop("first_install")
         g.owner.pop("first_install")
         adopted = {"manifest": backup, "sha256": hashlib.sha256(g.objects[backup]).hexdigest()}
@@ -345,6 +368,14 @@ async def test_virgin_genesis_uses_actual_schemas_closed_fence_and_recovers_its_
         g.binding["grant_id"] = g.owner["admission"]["grant_id"] = "2" * 32
         # A normal restore uses the seven databases plus the authentic genesis records.
         later = g.now + timedelta(days=3)
+        deploy = Path(__file__).resolve().parents[3] / "deploy" / "ibkr-docker"
+        monkeypatch.syspath_prepend(str(deploy))
+        restore = runpy.run_path(str(deploy / "azure_resume.py"))["restore_exact"]
+        gateway_sha = restore(
+            disk, adopted, g.storage, g.binding["grant_id"], gateway_files, lambda: None,
+            operator_session=True, runtime_policy=g.binding["policy"], clock=lambda: later,
+        )
+        g.binding["gateway_sha"] = g.owner["gateway_sha"] = gateway_sha
         monkeypatch.setattr(module.datetime, "now", Mock(return_value=later))
         runtime2 = await module.AzureSessionRuntime.prepare(g.path, g.settings)
         try:
@@ -1767,7 +1798,6 @@ def test_runtime_risk_binding_uses_actual_original_parent_and_recovery_signature
     metadata = os.fstat(descriptor)
     runtime._roots[root] = (descriptor, metadata.st_dev, metadata.st_ino)
     runtime._files[path] = durable_files._signature(path.stat())
-    runtime._binding = {"synthetic": True}
     monkeypatch.setitem(module.ROOTS, "data/trading-bot", root)
     native_binding = module.DurableFileBinding
 

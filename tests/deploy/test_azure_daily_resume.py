@@ -182,6 +182,39 @@ def test_exact_restore_retains_late_receipt_controls_and_actual_database_history
         restore(r)
 
 
+@pytest.mark.parametrize("fault", [None, "missing_in_backup", "changed_lineage", "partial_genesis", "missing_recovery"])
+def test_normal_restore_retains_genesis_and_never_uses_it_as_repair_authority(recovery, tmp_path, fault):
+    r = recovery
+    for name in (resume.INTENT, resume.STARTED, resume.COMMITTED):
+        (r.roots["deployment"] / name).write_text(json.dumps({"schema": 1, "lineage_id": "8" * 32, "kind": name}))
+    staging = tmp_path / "genesis-backup"
+    staging.mkdir()
+    files = snapshot(
+        r.roots, {path for root in r.roots.values() for path in root.rglob("*.db")},
+        staging, lambda: None, gateway_files={"gateway/tws_settings/jts.ini"},
+    )
+    if fault == "missing_in_backup":
+        files.pop("deployment/" + resume.COMMITTED)
+    name = VerifiedRecoverySets(r.storage).commit(files, r.identity, datetime(2026, 12, 7, 22, tzinfo=timezone.utc))
+    r.adopted = {"manifest": name, "sha256": hashlib.sha256(r.storage.objects[name]).hexdigest()}
+    if fault == "changed_lineage":
+        (r.roots["deployment"] / resume.COMMITTED).write_bytes(b"another-lineage")
+    elif fault == "partial_genesis":
+        (r.roots["deployment"] / resume.STARTED).unlink()
+    elif fault == "missing_recovery":
+        r.adopted = None
+    retained = {path: path.read_bytes() for root in r.roots.values() for path in root.rglob("*") if path.is_file()}
+    if fault is None:
+        restore(r)
+        assert all(path.read_bytes() == raw for path, raw in retained.items() if path.name in {
+            resume.INTENT, resume.STARTED, resume.COMMITTED,
+        })
+    else:
+        with pytest.raises(LifecycleBlocked):
+            restore(r)
+        assert all(path.read_bytes() == raw for path, raw in retained.items())
+
+
 @pytest.mark.parametrize("fault", ["current_attempt", "corrupt_object", "missing_gateway", "deadline", "prior_failure"])
 def test_restore_failure_preserves_originals_and_never_normalizes_candidates(recovery, fault):
     r = recovery
