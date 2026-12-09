@@ -13,6 +13,11 @@ destination; do not revive the historical PC/WSL deployment plan.
 **Current frontier:** carryover implementation `297dbe7` passed the native
 offline workflow below. It is **not released, deployed or commissioned**.
 Actual source recovery and private ownership confirmation remain open.
+The operator's controlled Oracle start failed with reported **Out of host
+capacity**; fresh native UI still shows **Stopped**. The user has asked whether
+Azure can start fresh instead. That is a proposed change from history-preserving
+migration, **not an approved reset or trading start**; see the capacity/clean-start
+checkpoint below before retrying Oracle or changing runtime state.
 
 ### Remote sources of truth
 
@@ -214,10 +219,10 @@ remain separate milestones.
 
 | Area | Latest recorded evidence and limitation |
 | --- | --- |
-| Azure VM | Fresh **2026-12-09 00:09:14 UTC** read-only instance view: `vm-strategylab-paper-eus` in `rg-strategylab-paper-eus` is **deallocated**. The first top-level-status projection was rejected; the corrected CLI `instanceView.statuses` projection succeeded. No VM mutation occurred. |
+| Azure VM | Fresh **2026-12-09 01:28:05 UTC** read-only instance view: `vm-strategylab-paper-eus` in `rg-strategylab-paper-eus` is **PowerState/deallocated**; no VM mutation occurred. The earlier 00:09:14 read also succeeded after correcting the initial rejected top-level-status projection to CLI `instanceView.statuses`. |
 | Controller | Last recorded settings remain timer disabled / `heartbeat-only`; they were **not refreshed** by that VM read. No Functions package/publication/activation or trading job has been performed. |
 | Destination preparation | Cold resources/IAM, data mount, native reviewed-source host helper, seven vault entries, actual bot image and pinned Gateway image, and scoped VM-MI positive/negative checks completed as recorded below. No destination bot/Gateway container or broker start has occurred. |
-| Oracle and account | Fresh December 9 UTC Oracle Console inspection confirms the source VM **Stopped**. Positions/orders remain user-reported, not broker-verified. SSH is disconnected; no complete stopped-writer recovery copy is available off source. A normal Oracle boot can autostart containers: establish a genuinely nonproducing recovery path first. See the console-access checkpoint below; no boot occurred. |
+| Oracle and account | After the operator's approved Start attempt returned reported HTTP 500 **InternalError / Out of host capacity**, fresh native UI still shows **Stopped**. No guest/broker start or export verified. The one authorized attempt has been taken; do not treat the earlier pending Start as unused permission or retry automatically. The user is considering a fresh Azure history instead; no reset/adoption/trading authorization was given. Current broker inventory/attribution remains unknown. |
 | Private input | Existing Supabase HTTPS endpoint saved and shape-validated **December 8 23:05:26 UTC** without displaying it. Root private policy/configuration/hydration is not installed. Do not request the seven vault values again. |
 | Remaining operational gates | Complete history restoration; actual exact private cutover attribution; corrected reviewed-main release as needed; final host settings/ruleset/calendar/hydration/mount/failure checks; operator-private Functions publication, actual quota/MI/activation and delivered alerts; CAD/full mixed-currency replay and eligible-session admission. |
 | Observation and budget | **0/3 complete eligible Azure sessions**; permanent unattended arming separate. Conditional **$49.85510080** launch forecast is not a cap or a guaranteed schedule. Preserve history and unsafe-stop priority; disks/IP remain billable. |
@@ -320,6 +325,97 @@ that a generic cost estimate is zero. No paid upgrade/resource, new IAM,
 deletion or normal source boot is authorized by this proposal. Once a clean
 helper is available, make the source copy rather than allocating a stranded
 copy first; retain explicit cleanup/restore evidence for any actual resources.
+
+**Superseding operational decision, 2026-12-09 01:28 UTC:** the user cancelled
+the helper/copy approval form and proposed starting the original VM, connecting
+over SSH and exporting. The coordinator acknowledged that requiring a
+zero-autostart helper was more restrictive than a controlled recovery requires.
+Market closure reduces ordinary strategy activity but does not guarantee no
+broker connection, order cancellation/queuing or local journal writes.
+
+After that explanation, the user explicitly approved **one controlled
+off-hours start of the original Oracle VM**, accepting that existing containers
+may autostart and connect to IBKR. This approval is not permission to bypass
+ownership, risk or shutdown guards, force-stop an unsafe process, change code
+or submit orders against an unseen inventory. The helper/copy proposal is
+**not selected or authorized**, and no such resource was created.
+
+The earlier blanket no-normal-boot instructions describe the abandoned
+zero-autostart route, **not the newly approved controlled-start mode**.
+Never describe this new mode as read-only or guaranteed nonproducing.
+At **2026-12-09 01:28:05 UTC / December 8 20:28:05 ET**, a fresh read-only check
+verified Azure `vm-strategylab-paper-eus` **PowerState/deallocated** and confirmed
+the clock was outside weekday 09:25-16:05 ET. Controller flags were not read;
+no Azure start/activation occurred.
+
+Native Chrome navigation reached the correct source detail page and freshly
+confirmed **Stopped** with **Start** available. The committing Start clicks
+were interrupted by physical user input. Fresh observation after the attempts
+still showed **Stopped**; **no completed agent Start or Running state was
+observed**. Yield to the operator rather than competing for Chrome: the next
+step **at that checkpoint** was for the operator to complete the approved Start once, wait for
+**Running**, then connect their own SSH terminal as `ubuntu` and
+`cd /opt/strategy-lab`. Reuse terminal canvas `oracle-storage-metadata`;
+the agent has not acquired/read an SSH key. Do not infer guest or broker
+readiness from the cloud Running label.
+
+Use read-only stack/source/broker checks first; obtain the required fresh
+broker review and action approval before stopping writers through the supported
+harness. Export complete durable state consistently, not live-copy individual
+SQLite files while writers continue. Record the actual power/stack result next;
+an interrupted or uncertain Start must be inspected, never blindly repeated.
+
+**Subsequent operator start failure and clean-start question, December 9
+01:36 UTC:** the operator attempted Start and reported HTTP 500:
+
+```json
+{"code":"InternalError","message":"Out of host capacity."}
+```
+
+Fresh read-only native inspection after the report still showed the correct
+Oracle instance **Stopped** with Start available. The error concerns host
+allocation, not evidence that the original disk/data was deleted or corrupted.
+No SSH, export, guest/broker activity or successful start is verified.
+The one approved attempt has now been taken by the operator; **do not retry
+automatically**, create the unselected helper/copy or delete any source resource.
+
+The user asked whether Oracle data recovery can be skipped and Azure run fresh.
+**This is a scope question, not a selected clean-start decision.** A new
+execution/performance history can be designed independently of Oracle recovery,
+while leaving the original instance/disk untouched for later recovery. It is
+not the same as continuing the old journal and cannot claim uninterrupted
+execution, risk-state or unpublished-outbox/reporting continuity. Existing
+published Supabase history must remain intact and distinguishable from the new
+period; do not overwrite it or manufacture missing history.
+
+The clean boundary must include a fresh complete broker reconciliation:
+**no open stock positions, no working orders and no unresolved executions**
+in the selected paper account, with Oracle still inactive. Existing FX cash
+need not be erased, but normal currency/equity/risk checks still apply.
+Starting with empty local files does not remove IBKR-held positions/orders.
+If carryovers remain, the blank bot must not infer ownership, cancel/adopt them,
+or open overlapping exposure. Their resolution needs a separately agreed
+supported route; the previous automatic-close requirement is not silently
+waived and no manual liquidation/account reset is authorized by this question.
+
+Source inspection, not a runtime experiment, confirms this is **not currently
+a turn-on-with-empty-directories option**. Released `053ce752` and tested
+`297dbe7` retain authenticated recovery adoption and inherited-store checks:
+`deploy/ibkr-docker/azure_resume.py` restores an exact adopted set;
+`vibe/trading_bot/core/azure_session.py` verifies it and
+`assert_pre_store_current()` refuses a missing inherited durable store with
+**"a fresh journal is forbidden"**. A clean installation therefore needs an
+explicit supported initialization/identity boundary and appropriate acceptance,
+not disabled checks, a fabricated recovery set or deleting fences/journals/E0.
+No such implementation or deployment was performed.
+
+Even if a clean start is selected, existing host-policy/private hydration,
+controller publication/quota/MI/alert, currency/risk and eligible-session
+commissioning gates remain. No claim is made that choosing this route makes
+Azure ready for the next open. **0/3 complete validation sessions** still stands.
+Next agree whether to retain migration/automatic carryover continuity or begin
+a genuinely new period from a verified clean broker boundary; leave both
+trading hosts unchanged while that direction is unresolved.
 
 ### What Git does not transfer
 
@@ -2438,7 +2534,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"User authorized task-scoped commissioning/cutover/firsteligiblepaper validation and controlled Oracle recovery; no repeat routineapproval. Oracleuserconfirmsstillstopped after directpoweroff, no completeoffsource recovery or establishedoperatorconnection. Normalbootmayautostartcontainers; establishcontrollednonproducingrecoveryfirst. User selected SAME bot automaticallyclosing only bot-owned five-symbol stockcarryovers/associatedorders atmarketopen; unknownownershipblocks/unrelatedholdings/FXcash untouched. This isnot awaitingmanualflattening. ExactreleasedmainAzurecoldstart skips existingnonAzurecarryoverpolicy/requiresflatness; boundedofflineintegration correction underway, not released/deployed. Actualsourcejournal restoration, brokerownership/protection/fill-settlement proof and normalentry/risk/time checks remain. Endpoint nowprivatelysaved/shapevalidated; hostconfiguration/fullhistory/Functions/CADfullreplay incomplete. No sourcetransfer/brokerstart or blanketordercancellation; old flat/liveness evidence notcurrent, no lateadmission bypass.","acceptance":"Fresh source/account checks, verified approved Oracle stop, integrity-checked complete journals/identity restoration and approved Azure paper start establish one active owner without deleting Oracle or losing execution history. Bot-owned-only carryover management must retain unknown/foreign exposure safeguards and new-entry fencing; no blanket liquidation, reset or fabricated ownership.","reviewed":"2026-12-08","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
+{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"User authorized commissioning/cutover/first eligible paper validation and one controlled Oracle start, accepting autostart. Agent clicks interrupted by physical input; operator then attempted Start and reported HTTP500 InternalError/Out of host capacity at Dec9 01:36UTC. Fresh native source UI still Stopped; no successful start/export verified. Attempt consumed, no automatic retry/helper/copy/deletion. Azure last read01:28:05Z deallocated, controller flags not refreshed. User now asks about skipping Oracle recovery and starting Azure fresh; direction NOT selected, acceptance/history-preservation requirement not silently changed. A new period needs a verified flat/no-working-orders/reconciled paper boundary and supported explicit first-install initialization: current053/297 require authenticated adopted recovery and refuse missing inherited journals. Existing carryovers cannot be guessed/adopted by a blank bot; no manual liquidation/account reset authorized. Preserve Oracle disk and published Supabase history. Carryover297dbe7/native48198955436 accepted offline, not release/deploy. Real history/private attribution or a separately approved clean-start contract, reviewed release, host/controller/currency gates and0of3fullsessions remain. No broker verification, transfer or trading start.","acceptance":"Fresh source/account checks, verified approved Oracle stop, integrity-checked complete journals/identity restoration and approved Azure paper start establish one active owner without deleting Oracle or losing execution history. Bot-owned-only carryover management must retain unknown/foreign exposure safeguards and new-entry fencing; no blanket liquidation, reset or fabricated ownership.","reviewed":"2026-12-09","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
 ```
 
 ```taskboard-task
