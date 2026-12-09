@@ -238,6 +238,88 @@ conflicting ownership fail closed rather than constructing a fresh journal.
 The approved five symbols, paper endpoint/client and separate Supabase identity
 remain required; legacy cloud-sync backup is not selected.
 
+### Explicit new-history first install
+
+Normal complete recovery remains the default. The separately authorized
+`first_install` contract is the only exception to inherited-store requirements:
+it starts a **new execution/performance period**, not an Oracle migration or
+continuous history. Empty paths, missing/corrupt backups and an account cash
+reset never select it. Oracle disks and existing Supabase rows/identities are
+untouched. An optional paper cash reset belongs to the operator; IBKR explicitly
+states that [resetting cash does not close positions](https://www.ibkrguides.com/clientportal/accountmanagementforpapertradingaccount.htm#reset).
+If a reset is chosen, first-session approval/E0 must wait until it has actually
+posted with verified effective time/amount/currency. Request acceptance or an
+expected next-day completion is not completion, flatness or next-open readiness.
+
+Before any separately approved destination start, an operator reviews identical
+`first_install` objects in the root-owned `/etc/strategy-lab/azure-daily.json`
+and authenticated `control/owner.json`. The exact authorization fields are:
+
+| Field | Required meaning |
+| --- | --- |
+| `schema`, `history_boundary` | Integer `1`, literal `new_history_no_oracle_import` |
+| `lineage_id`, `data_root` | New 32-lowercase-hex lineage and exact absolute, unaliased reviewed persistent namespace |
+| `account_id`, `dashboard_account_id`, `client_id` | Explicit selected paper account, unchanged independent reporting identity, integer `201` |
+| `policy_sha` | Existing canonical `daily_lifecycle.digest(runtime_policy)`, binding storage, VM, data UUID, release/image, settings, ruleset and calendar |
+| `owner_generation`, `session`, `grant_id` | Exact owner generation and eligible operator session/32-hex grant |
+
+The owner must remain unarmed, unpaused and exclusively assigned to that VM;
+its admission mode is `operator_session`, `recovery` is `null`, and
+`gateway_sha` is `daily_lifecycle.digest({})` (no inherited Gateway files).
+This authorization does not waive reviewed-main release, credentials, actual
+mount/UID, root-helper, pinned local images, calendar/08:30-09:15 ET boot window,
+original operation deadline or exclusive broker-login commissioning.
+No new `--fresh` flag or alternate startup service exists. The existing
+controller and reviewed `bash deploy/ibkr-docker/deploy.sh azure-resume`
+procedure consume the authorization only after separate operational approval;
+do not manufacture an application bootstrap binding or run internal helpers.
+
+The controller creates `control/first-installs/<lineage_id>.json` once before
+starting the VM. Host preparation permits absent containers only on this explicit
+route; any present configured containers must be stopped. All configured bot,
+Gateway, deployment and log history roots must be virgin, with no prior
+archive/restore/start/failure attempt. It durably creates
+`deployment/first-install-intent.json` before startup. The immutable application
+verifies that same boot/grant/authorization, creates a local
+`genesis-started.json` and one-use `backups/genesis/<lineage_id>/started.json`,
+then initializes the six **actual existing store schemas**, the existing daily
+fence, and the portfolio manager's empty risk-state schema. Risk equity is
+`null`, not a fabricated E0. `genesis-committed.json` records genuine provenance
+and `stores_initialized_entries_closed`, not broker readiness or trade authority.
+
+Before management/entry producers are allowed, the actual owning adapter must
+freshly reconcile the selected account's positions, all-client working orders
+and execution/commission settlement, then recheck owner, connection generation,
+events and freshness. Nonflat/unknown/disconnected/foreign/stale evidence blocks
+without cancelling, adopting or flattening anything. FX cash may remain;
+native CAD totals, decision-time FX/software-USD risk, warmup E0 and current
+five-symbol rules/caps are unchanged. CAD admission commissioning remains blocked.
+
+The committed genesis timestamp is the durable period boundary. Actual
+pre-boundary executions returned by IBKR are retained only as broker-journal
+settlement evidence: they do not replay into the new trade/metric projections or
+listeners, but unresolved commissions still block admission/stop. A period-bound
+execution requires explicit broker account and timezone-aware execution time.
+Existing reporting identities, order lifetime IDs and publication mechanisms
+are retained; no dashboard scope/schema or old remote rows are changed.
+
+Any interruption/repetition preserves its intent, cloud claims, partial stores,
+E0 and fences and refuses reseeding. Never clear those artifacts to retry.
+After the first successful **complete stopped-writer backup and safe
+deallocation**, the controller consumes the first-install authority and adopts
+the normal exact seven-database/Gateway/log recovery set. A retained root
+authorization is then only matched against committed provenance, not reused.
+Subsequent recovery preserves all three genesis records and the original period
+boundary; it cannot erase/replace the existing lineage or restore over a partial
+genesis. Ordinary missing/corrupt recovery still blocks.
+SQLite backup copies are sealed in standalone DELETE journal mode before
+manifest publication, so read-only restore verification does not create
+unmanifested WAL/SHM files; the source databases are not converted or reset.
+
+Offline acceptance and remaining real commissioning gates are recorded in the
+[reliability contract](../../docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#new-history-first-install-contract-december-9).
+This feature branch is not a reviewed-main release or evidence of any live start.
+
 Recovery traversal/readback uses the original native root descriptors and
 parent-relative directory/file opens, not a pathname-only tree walk. Actual
 opened candidates must match their original named identities; directory/file

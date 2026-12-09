@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"reliability-spec","title":"Reliability and CI/CD acceptance gates","projects":["live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-11-14"}
+{"id":"reliability-spec","title":"Reliability and CI/CD acceptance gates","projects":["live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-09"}
 -->
 # IBKR Operational Reliability and Testing Product Specification
 
@@ -233,3 +233,120 @@ The early Monday re-login, Tuesday/Wednesday upstream failures, `10197` origin,
 P&L/subscription symptoms and Wednesday's confirmed open exposure without observed
 working protection remain
 separate follow-ups until the incident guide records evidence resolving them.
+
+## New-history first-install contract (December 9)
+
+This is a bounded **offline implementation**, separate from the historical
+November observations and from the coordinator-owned Azure operational design.
+The user accepted a new execution/performance-history boundary after the Oracle
+instance could not start (`HTTP500 InternalError`, out of host capacity).
+No Oracle history was exported. The user's optional paper cash-reset suggestion
+is not evidence that a reset occurred or the selected account is flat:
+[IBKR says cash resets do not close positions](https://www.ibkrguides.com/clientportal/accountmanagementforpapertradingaccount.htm#reset).
+There is no permission here to inspect secrets/private inputs, start services,
+reset cash, cancel/adopt orders, flatten positions, deploy/promote main, change
+risk/currency/symbols or arm scheduling. Oracle disks and published Supabase
+history remain untouched; local unexported history is not called continuous.
+
+**Later operator report:** the paper-balance reset was submitted and its request
+received, but it remains unexecuted and is expected next day. Effective
+time/amount/currency and broker completion are not verified. First-session
+approval/E0 must wait for the chosen reset to post, then fresh stock-flat,
+no-orders/settled reconciliation and normal currency/risk checks. Request
+acceptance does not establish completion or promise next-open readiness.
+
+The [supported procedure and exact authorization fields](../../../vibe/trading_bot/README.md#explicit-new-history-first-install)
+use the existing controller, root daily policy, binding, storage factories and
+lifecycle infrastructure. Normal complete restoration remains the default.
+Only identical operator-reviewed root/cloud `first_install` authority may
+initialize a virgin configured namespace. It binds a new lineage, namespace,
+paper/reporting account, client, policy/release/image and owner generation plus
+one eligible operator-session grant. Persistent controller/runtime cloud claims
+and local intent/start/commit records make interrupted/repeated attempts
+non-reseedable. The six actual store factories, existing fence and existing
+portfolio state schema initialize without a fabricated recovery manifest or E0.
+
+Required behavior and acceptance:
+
+| Boundary | Required outcome |
+| --- | --- |
+| No authority / normal restoration | Empty paths or missing/corrupt recovery cannot choose genesis. Existing restore checks remain in force. |
+| Existing/partial namespace and interrupted/replayed attempt | Preserve every prior file, journal, risk baseline and fence; no overwrite, cleanup, silent repair or success-shaped fallback. |
+| Broker ownership / start of producers | Fresh complete expected-account positions, all-client orders and execution settlement; actual owning client/connection generation, current exclusive owner and fresh unchanged observations. Nonflat, unknown, foreign, stale, disconnected or changed-generation input blocks before management/entry producers, with no trading/cancellation/adoption. |
+| Risk / reporting | FX cash may remain. Native CAD totals and causal software-USD risk/FX, warmup E0, QQQ/AMZN/GOOGL/MSFT/TSLA and current rules/caps remain unchanged. Preserve Supabase identities/rows. Genesis timestamp distinguishes the new period; earlier genuine broker executions are settlement-only journal evidence, never new-period performance replay. |
+| Recovery after genesis | Normal seven-database and complete Gateway/log stopped-writer backup includes genuine genesis records. The existing bot-before-Gateway, fresh flat/settled, receipt/claim/deallocation controls remain. Only successful complete backup/deallocation consumes genesis authority; subsequent normal restores retain lineage, E0, fences and the period boundary. |
+
+Source starts from clean default main and actual remote main
+`053ce752f1a0ef21d15436724a46e71013ab3ce0`, not the deferred carryover branch.
+The portable feature branch is `wenting-luo2993-azure-clean-first-start`.
+Initial implementation was pushed at
+`754fff77f78a2c4b26acd227078710ef65bc6bd5`; the hardened code checkpoint is
+`f861baf196b5f17ded696424abc9b17e8752ba50`. Documentation is a separate
+successor, not a claim that either revision is released or commissioned.
+
+### Offline evidence and corrections
+
+The [actual genesis/normal-restore and broker-boundary tests](../../../vibe/tests/trading_bot/test_azure_session.py)
+exercise actual store factories, native file authority, a complete seven-database
+snapshot/manifest, actual host archive/promotion and a later normal runtime.
+Broker SDK responses and Azure/Docker are synthetic; none is a private review.
+[Host/controller failures](../../../tests/deploy/test_azure_daily_resume.py),
+[period-bound execution provenance](../../../vibe/tests/trading_bot/test_interactive_brokers_api.py)
+and the existing stop, ownership, risk/FX and recovery suites remain exercised.
+
+| Exact revision / native run | Recorded result |
+| --- | --- |
+| `754fff77f78a2c4b26acd227078710ef65bc6bd5` / [48209647294](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48209647294) | Not acceptance: runtime **2 failed, 1325 passed**; host package passed; deployment **452 passed, 4 skipped**. |
+| `3b3c815f6410937ccefb1fc8c4149b3843d4921e` / [48210559814](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48210559814) | Not acceptance: runtime **5 failed, 1325 passed**; host package passed; deployment **457 passed, 4 skipped**. |
+| `f861baf196b5f17ded696424abc9b17e8752ba50` / [48211727098](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48211727098) | **All three jobs succeeded.** Runtime **1330 passed, no skips** (34 warnings); deployment **457 passed, 4 skipped** (1 warning); host-package selector **4 passed, 10 deselected** (1 warning), plus actual packaged imports and candidate-install refusal. |
+
+The failed runs retained real failures rather than accepting Windows skips.
+Fixtures were corrected to run the normal retained SQLite inventory before
+snapshot, include the required bot-log root and retain a complete owner binding;
+a mistakenly edited neighboring risk-binding fixture was restored. Extending
+the test through actual host promotion also identified a real SQLite boundary:
+backup copied WAL mode, so read-only verification could create WAL/SHM files
+outside the authenticated set. Only the backup copy is now sealed in standalone
+DELETE journal mode **before** hashing/publication. No source journal is reset,
+and no namespace/readback guard is weakened. The existing stopped-writer test
+now checks read-only restore, original committed rows and byte-identical
+verification with no sidecars.
+
+Commands used from this isolated checkout:
+
+```powershell
+git ls-remote origin refs/heads/main
+python -B -m pytest vibe\tests\trading_bot\test_azure_session.py vibe\tests\trading_bot\test_interactive_brokers_api.py tests\deploy\test_azure_daily_resume.py tests\deploy\test_azure_guarded_stop.py -q -p no:cacheprovider --disable-warnings -r f
+gh workflow run deploy-guardrails.yml --ref wenting-luo2993-azure-clean-first-start
+gh run view 48211727098 --json headSha,status,conclusion,jobs
+```
+
+The final local Windows selector returned **190 passed, 179 skipped** (175
+warnings); those native-filesystem skips are not first-install acceptance.
+The broader local deployment collection was blocked by missing
+`azure.functions`; native deployment CI supplies that environment. A WSL
+stdlib-only invocation (`wsl --cd (Get-Location).Path --exec python3 -`) also
+exercised the actual snapshot helper against a WAL source: source bytes and
+retained rows/schema were unchanged, the backup passed read-only integrity and
+created no sidecars. It is narrow supporting evidence, not the full runtime
+suite. Native CI builds the actual image but never starts it; the host candidate
+package remains explicitly noninstallable. The final build-only image digest is
+`sha256:9aa7ca3b3c486a7fcd7c5513fe75836f3412adb0cd3c53012046b8c472ca3f9f`;
+this is not a released/commissioned image. Taskboard validation and generation
+pass with **5 projects, 52 tasks, 18 documents**, and `git diff --check` passes.
+
+```taskboard-task
+{"id":"reliability-azure-clean-genesis","title":"Implement authorized Azure new-history genesis and offline acceptance","project":"live-reliability","status":"done","milestone":"Azure first-install safety","note":"Code f861baf on the isolated default-main feature branch passed exact-head native run 48211727098: runtime 1330/no skips, deployment 457/4 skips, actual packaged imports and build-only image. Separate README/reliability documentation preserves failed-run evidence and pending-reset/commissioning gates. No release, live start, reset completion or session observation is claimed.","acceptance":"Verified pushed code and separate documentation checkpoints; exact-head native host/deployment/runtime gates pass, covering virgin initialization, refusal/replay/interruption, fresh owning-broker flat/settled checks, provenance and subsequent complete normal recovery without weakening existing controls.","reviewed":"2026-12-09","depends_on":[],"refs":["reliability-spec"]}
+```
+
+**Remaining commissioning gates:** ordinary review and reviewed-main release;
+separately approved actual root-helper/package/UID/mount/image and independent
+alert/managed-identity checks; genuine private configuration, verified posting
+of the chosen paper reset, and fresh
+expected-account/client/exclusive-owner flat-and-settled verification under the
+intended generation; CAD observed-total freshness and full mixed-currency replay;
+classified new Gateway settings and complete restore/backup/stop evidence;
+separately approved destination start and three complete eligible observed
+sessions, then explicit unattended arming. New history replaces Oracle recovery,
+not any of those gates. No live private review is available or claimed, no image
+has been started, and this work establishes no new Azure session observation.
