@@ -15,28 +15,33 @@ the new-history boundary** and selected a clean Azure installation. Oracle
 recovery and automatic inherited-carryover closure are **no longer launch
 prerequisites**. Preserve the stopped source/disk and published Supabase history;
 do not retry Oracle or erase old history. A supported explicit first-install
-path is now being implemented offline in a separate runtime session.
+path is now **implemented and accepted offline**, as pinned below; it is
+**not released, deployed or commissioned**.
 **Update December 9 02:11 UTC:** the operator reports the paper-balance reset
 request was received but remains **pending execution**, expected next day.
 Request acceptance is not completion, flatness or a new equity baseline.
 Offline implementation can continue; actual admission must wait for the chosen
 reset to post and fresh broker/account checks. No account action by the agent.
 Actual account reconciliation, reviewed release and commissioning remain open.
-Prior carryover `297dbe7`/native acceptance below is preserved evidence,
-**not acceptance of the new clean-install path**.
+Clean-install code **`f861baf196b5f17ded696424abc9b17e8752ba50`** passed
+[native run 48211727098](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48211727098).
+Its docs-only successor **`2f667fc2a07301b2e9ac9cbc8e342be546fc556b`**
+is the verified remote feature head. Prior carryover `297dbe7` acceptance is
+preserved separately, not reused as clean-install credit.
 
 ### Remote sources of truth
 
 | Purpose | Branch or source | How to continue |
 | --- | --- | --- |
 | Current decisions, actual operations and this handoff | `origin/wenting-luo2993-backtest-continuation` | Read this file from its latest remote revision. This coordination branch contains older application files; do not implement or deploy Azure runtime changes from its working tree. |
-| Active clean-first-install runtime work | Session **Azure clean first start**, created from project main; current app-reported branch `wenting-luo2993-azure-clean-first-start` | Renamed from initial `wenting-luo2993-redesigned-system`; no verified published code checkpoint has been reported yet. Read its eventual exact remote/code SHA before laptop continuation. No new code is accepted/released yet. |
+| Clean-first-install runtime and operator contract | `origin/wenting-luo2993-azure-clean-first-start`, verified remote head `2f667fc2a07301b2e9ac9cbc8e342be546fc556b` | Accepted offline code is its parent `f861baf196b5f17ded696424abc9b17e8752ba50`; the successor changes only both READMEs and the reliability spec. Use this branch, not the older coordination checkout, for runtime/release work. Read its first-install README/procedure and evidence. No main promotion or deployment. |
 | Prior carryover integration, deferred | `origin/wenting-luo2993-azure-carryover-recovery` | Preserve tested code `297dbe7` and docs `8441e429`; automatic adoption is not required for the selected stock-flat clean-start route. Do not merge this whole feature merely to seed blank stores. |
 | Released and installed source | `main` at `053ce752f1a0ef21d15436724a46e71013ab3ce0` | This is the verified released baseline, not a claim that the carryover correction is deployed. Recheck live main before any later release. |
 | Mandatory operational/documentation rules | `.claude/skills/deploy-trading-bot/SKILL.md`, `.claude/skills/document-project-work/SKILL.md`, `docs/taskboard/README.md` | Keep normal deployment, private-input, market-time and taskboard boundaries. Historical approvals in this document do not certify new runtime state. |
 
-The coordination and prior carryover branches are remote, not PC-only; this
-does not claim the new clean-first-install branch has been pushed.
+The coordination, prior carryover and clean-first-install branches are remote,
+not PC-only. Resolve current heads before continuation; exact tested code and
+docs-only successors remain different evidence.
 The first verified carryover
 checkpoint is **`10b34dfbbf3bfbdb5ecef84ef1fa32c94abf8968`**, based on released
 main. It contains three synthetic refusal regressions and two documentation
@@ -497,8 +502,75 @@ warm-up equity/FX baseline. Do not initialize trading against the old balance,
 assume request acceptance is completion, promise a particular market open,
 or later rebase an already-admitted session to accommodate the reset.
 No need to re-request or retry the reset or the failed Oracle start.
-The coordinator queued this new pending-reset fact to the implementation
-worker; that is not proof the worker has already processed the message.
+The worker's published operator contract now incorporates this pending-reset
+gate. That is documentation acceptance, not proof the reset has posted.
+
+**Clean-first-install offline acceptance, December 9 UTC:** the coordinator
+verified actual remote main is still
+`053ce752f1a0ef21d15436724a46e71013ab3ce0` and the clean-install feature head is
+**`2f667fc2a07301b2e9ac9cbc8e342be546fc556b`**. Its direct parent is accepted
+code **`f861baf196b5f17ded696424abc9b17e8752ba50`**; the complete intervening
+diff changes only the bot README, deployment README and reliability spec.
+The new branch is **`origin/wenting-luo2993-azure-clean-first-start`**, not its
+initial app-generated name. The worker reports its worktree clean and has
+stopped at this pushed checkpoint; no background trading/service was started.
+
+The coordinator read the bounded integrated production delta, the actual
+first-install/normal-restore and broker refusal tests, and the
+[operator procedure](https://github.com/Wenting-Luo2993/strategy-lab/blob/2f667fc2a07301b2e9ac9cbc8e342be546fc556b/vibe/trading_bot/README.md#explicit-new-history-first-install).
+That review established no blocking finding. Identical reviewed root/cloud
+authorization binds the new lineage/namespace, selected account, unchanged
+reporting identity, client201, policy/release/image and owner generation/session/
+grant. Create-only cloud claims and durable local intent/start/commit records
+initialize the real six stores, existing fence and risk schema default-closed,
+without fabricated recovery or E0. Existing actual-account flat/settled,
+generation, owner and entry guards remain before management/entry producers.
+Prior-period fills remain settlement evidence, not new performance replay.
+Normal complete recovery retains genesis and is still the default; missing
+recovery never selects fresh initialization.
+
+The full first-install-to-normal-restore test exposed a coupled SQLite backup
+issue: a copied WAL-mode header caused read-only restore to create unmanifested
+sidecars. Only **backup copies** are now sealed in standalone DELETE mode before
+hashing; source databases/rows and exact-set guards are not reset or weakened.
+The native test goes through actual seven-database/Gateway/log snapshot,
+manifest, host archive/promotion and subsequent normal runtime.
+
+The coordinator independently inspected the exact-head metadata, all job/step
+outcomes, actual log summaries and source workflow for
+[Deploy Guardrails run 48211727098](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48211727098),
+completed **2026-12-09 02:20:38 UTC**, event `workflow_dispatch`, code `f861baf`:
+
+| Job | Verified native outcome |
+| --- | --- |
+| `azure-runtime` | **1330 passed, no skips, 34 warnings**. Actual image built, never started: `sha256:9aa7ca3b3c486a7fcd7c5513fe75836f3412adb0cd3c53012046b8c472ca3f9f`. |
+| `guardrails` | **457 passed, 4 skipped, 1 warning**, with successful shell, ShellCheck and dummy-secret Compose checks. Packaging controls run separately. |
+| `azure-host-package` | **4 passed, 10 deselected, 1 warning**, plus real Python3.12 packaged imports and candidate-install refusal; no host install or service/cloud call. |
+
+Earlier code/run `754fff7`/`48209647294` had two runtime failures;
+`3b3c815`/`48210559814` had five. Neither is acceptance. Their fixture corrections,
+the real backup-copy fix, exact commands and supporting Windows/WSL results
+remain in the
+[published reliability contract](https://github.com/Wenting-Luo2993/strategy-lab/blob/2f667fc2a07301b2e9ac9cbc8e342be546fc556b/docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#new-history-first-install-contract-december-9).
+Windows **190 passed / 179 native skips** and the narrow WSL backup reproduction
+are supporting evidence, not native substitutes. The worker's broader local
+deployment collection lacked `azure.functions`; native deployment CI supplied
+that environment. Its taskboard check/build reports **5 projects/52 tasks/18
+documents**, versus this coordination branch's **51 tasks**; do not confuse
+branch-specific task records or credit the docs successor with code CI.
+
+**Next frontier:** reviewed-main release of the accepted clean-install code,
+then genuine root/package/UID/mount/image/private configuration, independent
+alert/MI and controller/Functions commissioning. Verify the selected reset has
+actually posted before first-session equity/FX and fresh correct-account/client/
+generation/exclusive-owner stock-flat/no-orders/settled proof. CAD observed-total
+freshness/full mixed-currency replay remains uncommissioned; choosing genesis
+does not bypass it. Classify new Gateway settings and verify complete stopped-
+writer backup and bot-before-Gateway stop before trusting daily recovery.
+No new PR/main promotion, installation, reset, private/cloud/Oracle/IBKR action,
+container/service start or eligible Azure session occurred in this work.
+**0/3 full eligible sessions** and separate permanent-arming approval remain.
+Do not restart the accepted offline review merely because devices change.
 
 ### What Git does not transfer
 
@@ -571,7 +643,7 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
 | 3 | Close the finite offline release gates | Access, inputs, 39-create-only preview, static dispositions and source-backed budget planning complete. Three-session forecast $49.85510080 is conditional, not a billing cap. User approved skipping support and moving actual Flex quota verification into unarmed commissioning before controller reliance; no quota pass claimed. |
 | 4 | Obtain approval and commission an unarmed Azure destination | Cold/foundation/native host installation and private seven-target vault entry complete. After-close batch built the actual main053ce752 bot image, prefetched the exact pinned Gateway and passed scoped VM-MI Blob allow/deny and vault-metadata checks at 21:24:51 UTC. VM deallocated21:25:38, freshly reconfirmed21:27:11; zero containers, timer disabled/heartbeat-only. No secret values requested. Pinned private host configuration/hydration, actual Functions quota/MI/activation, complete private restore and delivered monitoring remain open. |
-| 5 | Implement accepted clean installation, then exclusive cutover and account/risk commissioning | The user accepted a new history period; Oracle import/automatic inherited closure are no longer launch prerequisites. Separate main-based worker is implementing the explicit genesis path offline; no new code acceptance or deployment yet. Verify actual stock-flat/no-working-orders/reconciled paper boundary and normal account/CAD/software-USD freshness/full replay before admission. Optional operator cash reset neither clears positions nor proves completion. Preserve Oracle/published history; no late/session-fence bypass. |
+| 5 | Release accepted clean installation, then exclusive cutover and account/risk commissioning | New-history code `f861baf` and docs head `2f667fc` are pushed; bounded review and exact-head native run `48211727098` accepted. No reviewed-main release/install/start yet; main remains `053ce752`. Oracle import/automatic inherited closure are deferred. Chosen cash reset is submitted but pending; verify posting before real stock-flat/no-orders/reconciled paper-account/E0/FX admission. Existing host/controller/CAD/full replay and stop/backup gates remain. Preserve Oracle/published history; no late/session-fence bypass. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
 
 B3, B4 and corrected B5 code are **accepted offline**, not three passed
@@ -2626,7 +2698,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"User accepted clean Azure history; Oracle import/automatic carryover closure deferred, original disk/published history preserved. Failed Oracle Start reported Out of host capacity, nativeStopped; no retry/helper/deletion. At Dec9 02:11UTC operator reports cash-reset request received but execution pending next day; amount/currency/effective time and current positions/orders unverified. Reset does not close positions. Continue offline code, but no real admission/E0 until reset actually posted then fresh stock-flat/no-orders/execution/account/FX/risk checks; no pre-reset baseline or intraday rebase. Main-based worker1946f268 current app branch wenting-luo2993-azure-clean-first-start, no verified code checkpoint/acceptance reported. Normal recovery remains default; no missing-store fresh fallback, overwrite/reseed/E0/fence reset or old-order adoption. Existing reviewed release/host/controller/currency and0of3session gates remain. Prior297/native48198955436 preserved, not new-path acceptance. Azure last metadata01:28:05Z deallocated, flags not refreshed. No agent account/reset/broker/cloud/trading operation.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Confirm the operator-requested balance reset has actually posted before first-session equity/FX admission. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-09","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
+{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"Clean history selected; Oracle import/old-carryover closure deferred, source disk/published history preserved. Clean-install codef861baf/docs2f667fc on remote wenting-luo2993-azure-clean-first-start independently verified; bounded production/procedure review no blocking finding, native48211727098 success/runtime1330no skips/deployment457/4package skips/packaged imports. No main promotion/install/start; main053ce752. Operator cash-reset request received but execution pending, amount/currency/effective time and positions/orders unverified. No actual first-session E0/admission until reset posted then fresh correct-account/client/generation/exclusive-owner stock-flat/no-orders/settled/FX/risk proof. No pre-reset baseline, intraday rebase, missing-recovery fresh fallback or old-order adoption. Existing host/private/controller/MI/alerts/CAD/full replay/backup/stop gates and0of3sessions remain. Oracle last nativeStopped after capacity refusal, no retry; Azure last metadata01:28:05Z deallocated, flags not refreshed. Prior297/native48198955436 separate evidence. No agent account/reset/broker/cloud/trading operation.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Confirm the operator-requested balance reset has actually posted before first-session equity/FX admission. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-09","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
 ```
 
 ```taskboard-task
