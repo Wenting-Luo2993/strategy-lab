@@ -49,9 +49,35 @@ checkpoint's taskboard check/build reported **5 projects, 52 tasks, 18
 documents**, versus **51 tasks** on the coordination branch before importing
 its additive attribution task. Regeneration is branch-specific.
 
+**Latest published implementation checkpoint (2026-12-09 00:19 UTC):**
+`251e1fa6e7166bd1b3da8abce863902ab5244594` on the carryover branch, independently
+matched to its actual remote head by the coordinator. This retains `10b34df`
+and adds **incomplete, non-release WIP**, not a reviewed or deployed correction.
+The ten-file checkpoint includes the private-confirmation/exit-only integration,
+synthetic tests and its existing
+[code-contract frontier and commands](https://github.com/Wenting-Luo2993/strategy-lab/blob/251e1fa6e7166bd1b3da8abce863902ab5244594/docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#private-confirmation-implementation-checkpoint-not-release-ready).
+
+The implementer reports **14 synthetic confirmation/real-adapter/executor
+close/refusal cases** and **32 selected existing invariant cases** passing.
+The coordinator verified publication and read the checkpoint documentation,
+not the unfinished runtime implementation or an independent test rerun. Its
+private review/confirmation uses the existing container `/tmp` tmpfs,
+root-owned read-only confirmation and finite process/owner/session/broker
+generation binding; it adds no service/IAM/secret/mount. This is the recorded
+WIP contract, not final security or operational acceptance.
+
+**Still incomplete:** partial fills, pending cancellation, retries/restarts,
+final SDK permission hardening, the complete operator-private review procedure
+and coupled regression acceptance. Continue those tasks on the carryover
+branch. No real review/confirmation/input, source transfer, broker/cloud action,
+PR, main change, release or deployment was performed. The next agent must not
+deploy this checkpoint, create a real confirmation from synthetic fixtures or
+treat a changed process/generation as authorized by an old confirmation.
+
 Resolve the latest remote heads before continuing; `10b34df` is an evidence
-checkpoint, not a promise that it remains the newest implementation. Treat later
-WIP commits according to their recorded validation status, never as release
+checkpoint and `251e1fa` is a WIP checkpoint, not a promise that either remains
+the newest implementation. Treat later commits according to their recorded
+validation status, never as release
 approval. Local uncommitted edits and running agent processes do not travel
 through Git. Do not merge this older coordination branch wholesale into the
 runtime branch; transfer only reviewed, relevant documentation changes when
@@ -81,9 +107,10 @@ orders now. Changed/stale/foreign state blocks; do not invent ownership, reuse a
 stale confirmation or quietly weaken the entry fence.
 
 The implementation session on the PC was instructed to continue on its existing
-branch and publish meaningful checkpoints. At the first published checkpoint,
-the new runtime path remains **unimplemented**; consult later branch notes for
-its actual frontier. Preserve original E0/decision-time FX/risk/calendar,
+branch and publish meaningful checkpoints. At `10b34df` the new runtime path
+was **unimplemented**; `251e1fa` now contains partial implementation with the
+explicit incomplete frontier above. Consult later branch notes for current
+state. Preserve original E0/decision-time FX/risk/calendar,
 same-session recovery, protective orders, idempotent partial-fill/retry handling
 and shared flat-and-settled shutdown/backup/deallocation checks. Offline
 implementation, reviewed-main release, installation and observed operation
