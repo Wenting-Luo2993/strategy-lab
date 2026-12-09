@@ -217,7 +217,7 @@ remain separate milestones.
 | Azure VM | Fresh **2026-12-09 00:09:14 UTC** read-only instance view: `vm-strategylab-paper-eus` in `rg-strategylab-paper-eus` is **deallocated**. The first top-level-status projection was rejected; the corrected CLI `instanceView.statuses` projection succeeded. No VM mutation occurred. |
 | Controller | Last recorded settings remain timer disabled / `heartbeat-only`; they were **not refreshed** by that VM read. No Functions package/publication/activation or trading job has been performed. |
 | Destination preparation | Cold resources/IAM, data mount, native reviewed-source host helper, seven vault entries, actual bot image and pinned Gateway image, and scoped VM-MI positive/negative checks completed as recorded below. No destination bot/Gateway container or broker start has occurred. |
-| Oracle and account | User reports Oracle still stopped and positions/orders remain. SSH is disconnected; no complete stopped-writer recovery copy is available off source. No current broker inventory/attribution/closure has been inspected. A normal Oracle boot can autostart containers: establish a genuinely nonproducing recovery path first. |
+| Oracle and account | Fresh December 9 UTC Oracle Console inspection confirms the source VM **Stopped**. Positions/orders remain user-reported, not broker-verified. SSH is disconnected; no complete stopped-writer recovery copy is available off source. A normal Oracle boot can autostart containers: establish a genuinely nonproducing recovery path first. See the console-access checkpoint below; no boot occurred. |
 | Private input | Existing Supabase HTTPS endpoint saved and shape-validated **December 8 23:05:26 UTC** without displaying it. Root private policy/configuration/hydration is not installed. Do not request the seven vault values again. |
 | Remaining operational gates | Complete history restoration; actual exact private cutover attribution; corrected reviewed-main release as needed; final host settings/ruleset/calendar/hydration/mount/failure checks; operator-private Functions publication, actual quota/MI/activation and delivered alerts; CAD/full mixed-currency replay and eligible-session admission. |
 | Observation and budget | **0/3 complete eligible Azure sessions**; permanent unattended arming separate. Conditional **$49.85510080** launch forecast is not a cap or a guaranteed schedule. Preserve history and unsafe-stop priority; disks/IP remain billable. |
@@ -228,7 +228,7 @@ or accepted-code audit loops. Private operator publication, possible IBKR
 verification and actual alert receipt still require the human when reached.
 No late ORB catch-up, fabricated clocks/grants, new symbols or real-money trading.
 
-**Oracle access clarification, December 9 UTC:** after initially selecting
+**Earlier Oracle access clarification, December 9 UTC:** after initially selecting
 SSH-only access, the user confirmed that Oracle Cloud Console can also be
 opened on the PC. The coordinator opened its public sign-in page; private
 operator sign-in and an actual source console connection are still pending.
@@ -243,10 +243,34 @@ is under **OS Management / Resources -> Console connection -> Launch Cloud
 Shell connection**. It automatically creates a console connection and
 temporary key; the agent does not need the operator's VM private key.
 This procedure has not yet been executed or shown available for this instance.
-Do not delete an existing console connection, grant permissions, create keys
-or boot the VM merely to bypass an unavailable option. An attached console
+Do not delete an existing console connection, grant permissions, change the
+VM's SSH credentials or boot it merely to force an unavailable option.
+A separately supported local-console connection requires operator-owned private
+key handling and specific approval before any agent creates access.
+An attached console
 alone does not prove that the next boot cannot autostart application services;
 establish the actual nonproducing recovery path before starting it.
+
+**Subsequent actual console inspection, December 9 UTC:** the operator signed
+in privately and opened the source instance. Read-only inspection confirmed
+**Stopped**, shape `VM.Standard.E2.1.Micro`, 1 OCPU / 1 GB, UEFI64,
+paravirtualized boot/data volumes and Secure Boot disabled. The actual
+distribution/bootloader and guest startup coverage remain unverified.
+
+Under **OS Management -> Console connection**, **Launch Cloud Shell connection**
+is disabled; its cause has not been established. **Create local connection**
+is enabled. The coordinator opened that preparation panel only, following the
+supported local alternative in the Oracle reference. It defaults to generating
+a console key pair and requires private-key download before **Create console
+connection** enables. The agent downloaded/read no key, submitted no creation,
+and changed no permission, guest setting or VM power state. Do not interpret
+the disabled Cloud Shell button as proof of a particular IAM/region/state cause.
+
+Next establish a single supported diagnostic console connection with the
+operator handling its private key privately. This is separate from changing the
+VM's ordinary SSH keys, authorizing a recovery boot or proving that application
+autostart is prevented. If local console creation is refused, preserve its real
+error rather than starting the VM to obtain SSH.
 
 ### What Git does not transfer
 
