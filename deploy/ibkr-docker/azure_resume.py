@@ -24,6 +24,7 @@ from vibe.trading_bot.core.azure_coordination import AzureOwnerReader, read_json
 from vibe.trading_bot.core.daily_lifecycle import Identity, LifecycleBlocked, SessionManifest, digest, verify_owner
 from vibe.trading_bot.core.daily_lifecycle import aware
 from vibe.trading_bot.core.durable_files import atomic_write_durable, read_regular_file
+from vibe.trading_bot.core.first_install import COMMITTED, INTENT, STARTED, create_once, validate_first_install
 from vibe.trading_bot.core.recovery_sets import MAX_MANIFEST_BYTES, VerifiedRecoverySets, file_digest, parse_manifest
 from vibe.trading_bot.core.shutdown_receipt import strict_document
 from vibe.trading_bot.core.shutdown_snapshot import tree_files
@@ -48,6 +49,30 @@ def roots(data_root):
     }
 
 
+def prepare_first_install(data_root, authorization, runtime, owner, identity, check, *, clock=lambda: datetime.now(timezone.utc)):
+    validate_first_install(authorization, runtime, owner, identity, clock())
+    if str(data_root) != authorization["data_root"]:
+        raise LifecycleBlocked("First-install namespace differs from the root-reviewed authorization")
+    check()
+    if any((data_root / name).exists() for name in (
+        "history", "runtime/recovery", "runtime/resume-failed.json",
+    )) or any((data_root / "runtime").glob("start-*.json")):
+        raise LifecycleBlocked("First-install namespace contains an earlier runtime/recovery attempt")
+    for path in roots(data_root).values():
+        if path.exists() and (
+            path.is_symlink() or not path.is_dir() or any(path.iterdir())
+        ):
+            raise LifecycleBlocked("First install requires a virgin bot/Gateway/log/deployment namespace")
+    deployment = roots(data_root)["deployment"]
+    deployment.mkdir(mode=0o750, exist_ok=True)
+    fsync_directory(deployment.parent)
+    create_once(deployment / INTENT, json.dumps({
+        "schema": 1, "authorization": authorization, "identity": asdict(identity),
+    }, sort_keys=True).encode())
+    check()
+    return digest({})
+
+
 def restore_exact(
     data_root, recovery, storage, grant_id, gateway_files, check,
     *, operator_session=False, runtime_policy=None,
@@ -69,6 +94,14 @@ def restore_exact(
         if hashlib.sha256(raw).hexdigest() != recovery["sha256"]:
             raise LifecycleBlocked("Adopted manifest failed authenticated checksum verification")
         document = parse_manifest(raw, recovery["manifest"])
+        genesis_paths = {name: selected["deployment"] / name for name in (INTENT, STARTED, COMMITTED)}
+        if any(path.exists() for path in genesis_paths.values()):
+            if not all(path.exists() for path in genesis_paths.values()):
+                raise LifecycleBlocked("Interrupted genesis requires reconciliation, not restoration over its intent")
+            for name, path in genesis_paths.items():
+                size, checksum = file_digest(path, check)
+                if document["files"].get("deployment/" + name) != {"size": size, "sha256": checksum}:
+                    raise LifecycleBlocked("Normal recovery cannot erase or replace the existing genesis lineage")
         target_session = SessionManifest(
             runtime_policy["calendar"], digest(runtime_policy["calendar"]),
         ).session_at(clock())
@@ -163,7 +196,10 @@ def restore_exact(
 
 def load_context():
     policy = read_reviewed_manifest(DAILY_POLICY)
-    if set(policy) != {"schema", "runtime_policy", "credentials_manifest", "data_root"} or policy["schema"] != 1:
+    if set(policy) not in (
+        {"schema", "runtime_policy", "credentials_manifest", "data_root"},
+        {"schema", "runtime_policy", "credentials_manifest", "data_root", "first_install"},
+    ) or policy["schema"] != 1:
         raise LifecycleBlocked("Reviewed daily-host policy required")
     runtime = policy["runtime_policy"]
     validate_policy({"schema": 1, "storage": runtime["storage"], "runtime_policy": runtime, "job_seconds": 600})
@@ -213,12 +249,20 @@ def prepare_user():
             raise LifecycleBlocked("Failed stop requires reconciliation before daily restore")
         verify_owner(reader._read(), identity, datetime.now(timezone.utc))
         current = reader._read()
-        if current.get("recovery") != owner.get("recovery") or current["admission"] != owner["admission"]:
+        if (
+            current.get("recovery") != owner.get("recovery") or current["admission"] != owner["admission"]
+            or current.get("first_install") != owner.get("first_install")
+        ):
             raise LifecycleBlocked("Recovery adoption/grant changed during preparation")
         if datetime.now(timezone.utc) >= aware(datetime.fromisoformat(current["operation_deadline"])):
             raise LifecycleBlocked("Original daily operation deadline expired during recovery")
         session.check_resume_window(datetime.now(timezone.utc))
+        existing = None
+        if owner.get("first_install") is not None:
+            existing = set(host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines())
         for name in (BOT, GATEWAY):
+            if existing is not None and name not in existing:
+                continue
             state = host.inspect(name)["state"]
             if state["Running"] or state.get("Restarting") or state.get("OOMKilled") or state.get("Dead"):
                 raise LifecycleBlocked("Both previous configured containers must actually be stopped")
@@ -240,24 +284,40 @@ def prepare_user():
                  "strategy-lab-trading-bot:local"]).strip() != identity.release_sha:
         raise LifecycleBlocked("Local bot image differs from the reviewed main revision")
     manifest = read_reviewed_manifest(Path(policy["credentials_manifest"]))
+    reviewed_authorization = policy.get("first_install")
+    authorization = owner.get("first_install")
+    if authorization is not None and authorization != reviewed_authorization:
+        raise LifecycleBlocked("Root-reviewed first-install authority differs from cloud ownership")
+    if authorization is None and reviewed_authorization is not None:
+        committed = strict_document(read_regular_file(
+            data_root / "deployment" / COMMITTED, expected_uid=1000, forbidden_write_bits=0o077,
+        ))
+        if committed.get("authorization") != reviewed_authorization or not isinstance(owner.get("recovery"), dict):
+            raise LifecycleBlocked("Consumed root genesis authority requires its retained lineage and normal recovery")
+    if authorization is not None:
+        gateway_sha = prepare_first_install(data_root, authorization, runtime, owner, identity, check)
     hydrate(manifest, deploy, data_root, runtime["data_uuid"])
-    storage = AzureRecoveryStorage(runtime["storage"], check=check)
-    try:
-        gateway_sha = restore_exact(
-            data_root, owner["recovery"], storage, owner["admission"]["grant_id"],
-            set(stop_policy["gateway_nonsecret_files"]), check,
-            operator_session=owner["admission"]["mode"] == "operator_session", runtime_policy=runtime,
-        )
-    finally:
-        storage.close()
+    if authorization is None:
+        storage = AzureRecoveryStorage(runtime["storage"], check=check)
+        try:
+            gateway_sha = restore_exact(
+                data_root, owner["recovery"], storage, owner["admission"]["grant_id"],
+                set(stop_policy["gateway_nonsecret_files"]), check,
+                operator_session=owner["admission"]["mode"] == "operator_session", runtime_policy=runtime,
+            )
+        finally:
+            storage.close()
     if gateway_sha != owner["gateway_sha"]:
         raise LifecycleBlocked("Restored Gateway differs from the cloud-adopted exact set")
     metadata = data_root.stat()
-    return {
+    binding = {
         "schema": 1, "policy": runtime, "session": session.day, "boot_id": identity.boot_id,
         "grant_id": owner["admission"]["grant_id"], "recovery": owner["recovery"],
         "gateway_sha": gateway_sha, "data_device": [os.major(metadata.st_dev), os.minor(metadata.st_dev)],
     }
+    if authorization is not None:
+        binding["first_install"] = authorization
+    return binding
 
 
 def session_initialized(deploy, data_root, binding, reader, host):
@@ -283,6 +343,17 @@ def session_initialized(deploy, data_root, binding, reader, host):
         raise InitializationPending("Application has not inserted its default-closed bootstrap row")
     if len(rows) != 1 or rows[0][0] != identity.sha or rows[0][1] not in {"resumed", "admitted"}:
         raise LifecycleBlocked("Actual application bootstrap/default-closed fence is missing")
+    if binding.get("first_install") is not None:
+        commit_path = data_root / "deployment" / COMMITTED
+        if not commit_path.exists():
+            raise InitializationPending("Application has not committed its default-closed genesis")
+        committed = strict_document(read_regular_file(commit_path, expected_uid=1000, forbidden_write_bits=0o077))
+        if (
+            committed.get("identity") != asdict(identity)
+            or committed.get("authorization") != binding["first_install"]
+            or committed.get("status") != "stores_initialized_entries_closed"
+        ):
+            raise LifecycleBlocked("Application genesis differs from the authorized first install")
     return identity
 
 

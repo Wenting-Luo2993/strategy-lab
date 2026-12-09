@@ -155,6 +155,7 @@ class InteractiveBrokersAPI:
         readonly: bool = False,
         entry_guard: Optional[BrokerEntryGuard] = None,
         execution_file_binding: SQLiteFileBinding | None = None,
+        execution_history_start: datetime | None = None,
     ):
         if IB is None:
             raise ImportError("ib_insync is required for InteractiveBrokersAPI")
@@ -175,6 +176,11 @@ class InteractiveBrokersAPI:
         self.model_code = model_code
         self.readonly = readonly
         self.entry_guard = entry_guard
+        if execution_history_start is not None and (
+            execution_history_start.tzinfo is None or execution_history_start.utcoffset() is None
+        ):
+            raise ValueError("An execution-period boundary must be timezone-aware")
+        self.execution_history_start = execution_history_start
         self.execution_store = IBExecutionStore(execution_db_path, file_binding=execution_file_binding)
         self.ib = IB()
         self._fx_lock = asyncio.Lock()
@@ -923,17 +929,27 @@ class InteractiveBrokersAPI:
         self._require_live_producer()
         self._execution_listeners.append(listener)
 
-    def list_durable_executions(self) -> List[Dict[str, Any]]:
+    def list_durable_executions(self, *, include_prior_history: bool = False) -> List[Dict[str, Any]]:
         """Return executions belonging to the configured broker account."""
         executions = self.execution_store.list_executions()
-        if not self.account_id:
-            return executions
         return [
             execution
             for execution in executions
-            if not execution.get("account_id")
-            or str(execution["account_id"]) == str(self.account_id)
+            if (
+                not self.account_id or not execution.get("account_id")
+                or str(execution["account_id"]) == str(self.account_id)
+            ) and (include_prior_history or self._in_execution_period(execution))
         ]
+
+    def _in_execution_period(self, execution: Dict[str, Any]) -> bool:
+        if self.execution_history_start is None:
+            return True
+        filled_at = execution["filled_at"]
+        if isinstance(filled_at, str):
+            filled_at = datetime.fromisoformat(filled_at)
+        if filled_at.tzinfo is None or filled_at.utcoffset() is None:
+            raise RuntimeError("Execution has no unambiguous period timestamp")
+        return filled_at >= self.execution_history_start
 
     def list_open_orders(self) -> List[Dict[str, Any]]:
         """Return synchronized non-terminal orders restored from TWS/Gateway."""
@@ -1158,7 +1174,7 @@ class InteractiveBrokersAPI:
             commission_report=commission_report,
         )
         changed = self.execution_store.upsert_execution(payload)
-        if changed:
+        if changed and self._in_execution_period(payload):
             durable = self.execution_store.get_execution(payload["execution_id"]) or payload
             for listener in list(self._execution_listeners):
                 try:
@@ -1522,7 +1538,11 @@ class InteractiveBrokersAPI:
                 # reqAllOpenOrders is a completed open-order request. Do not
                 # discard PendingCancel/other-client rows based on local caches.
                 working += 1
-        executions = self.list_durable_executions()
+        # Prior-period broker observations remain settlement evidence, not new performance.
+        executions = (
+            self.list_durable_executions(include_prior_history=True)
+            if self.execution_history_start is not None else self.list_durable_executions()
+        )
         if any(not execution.get("account_id") for execution in executions):
             raise RuntimeError("Execution journal account visibility is incomplete")
         unresolved = sum(

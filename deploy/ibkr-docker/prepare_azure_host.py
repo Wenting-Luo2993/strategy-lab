@@ -20,6 +20,7 @@ SOURCES = (
     "vibe/trading_bot/core/__init__.py",
     "vibe/trading_bot/core/azure_coordination.py",
     "vibe/trading_bot/core/daily_lifecycle.py",
+    "vibe/trading_bot/core/first_install.py",
     "vibe/trading_bot/core/durable_files.py",
     "vibe/trading_bot/core/recovery_sets.py",
     "vibe/trading_bot/core/shutdown_receipt.py",

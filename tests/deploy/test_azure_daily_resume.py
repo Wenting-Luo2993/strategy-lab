@@ -112,6 +112,55 @@ def restore(fixture, check=lambda: None):
     )
 
 
+@pytest.mark.parametrize("fault", [None, "no_authorization", "nonempty", "namespace", "generation", "interrupted"])
+def test_first_host_preparation_is_explicit_virgin_and_create_once(recovery, tmp_path, monkeypatch, fault):
+    r = recovery
+    data = tmp_path / "virgin-disk"
+    for path in resume.roots(data).values():
+        path.mkdir(parents=True)
+    identity = Identity("2026-12-08", r.policy["vm_id"], "new-boot", r.policy["release_sha"],
+                        digest(r.policy), digest(r.policy["calendar"]), 1, r.policy["image_sha"])
+    auth = {
+        "schema": 1, "history_boundary": "new_history_no_oracle_import",
+        "lineage_id": "6" * 32, "data_root": str(data),
+        "account_id": "DU-SYNTHETIC", "dashboard_account_id": "dashboard-synthetic",
+        "client_id": 201, "policy_sha": digest(r.policy), "owner_generation": 1,
+        "session": identity.session, "grant_id": "7" * 32,
+    }
+    owner = {
+        "schema": 1, "armed": False, "paused": False, "owner_vm": identity.vm_id,
+        "generation": 1, "release_sha": identity.release_sha, "config_sha": identity.config_sha,
+        "calendar_sha": identity.calendar_sha, "image_sha": identity.image_sha,
+        "observed_at": r.target.isoformat(),
+        "admission": {"session": identity.session, "mode": "operator_session", "grant_id": auth["grant_id"]},
+        "first_install": auth, "recovery": None, "gateway_sha": digest({}),
+    }
+    old_history = r.commit.read_bytes()
+    sentinel = data / "data" / "trading-bot" / "old-journal.db"
+    if fault == "nonempty":
+        sentinel.write_bytes(b"must-not-be-overwritten")
+    elif fault == "namespace":
+        auth["data_root"] = "/mnt/another-lineage"
+    elif fault == "generation":
+        auth["owner_generation"] = 2
+    elif fault == "interrupted":
+        (data / "deployment" / resume.INTENT).write_bytes(b"partial-intent")
+    selected = None if fault == "no_authorization" else auth
+    if fault is None:
+        result = resume.prepare_first_install(data, selected, r.policy, owner, identity, lambda: None, clock=lambda: r.target)
+        assert result == digest({})
+        intent = json.loads((data / "deployment" / resume.INTENT).read_bytes())
+        assert intent["authorization"] == auth and intent["identity"] == asdict(identity)
+        with pytest.raises(LifecycleBlocked, match="virgin"):
+            resume.prepare_first_install(data, selected, r.policy, owner, identity, lambda: None, clock=lambda: r.target)
+    else:
+        with pytest.raises(LifecycleBlocked):
+            resume.prepare_first_install(data, selected, r.policy, owner, identity, lambda: None, clock=lambda: r.target)
+    assert r.commit.read_bytes() == old_history
+    if sentinel.exists():
+        assert sentinel.read_bytes() == b"must-not-be-overwritten"
+
+
 def test_exact_restore_retains_late_receipt_controls_and_actual_database_history(recovery):
     r = recovery
     prior = r.commit.read_bytes()

@@ -452,6 +452,9 @@ class TradingOrchestrator:
                 execution_db_path=broker_config.ib_execution_db_path,
                 entry_guard=self.azure_runtime.entry_guard if self.azure_runtime is not None else None,
                 execution_file_binding=self._store_binding(broker_config.ib_execution_db_path),
+                execution_history_start=(
+                    self.azure_runtime.execution_history_start if self.azure_runtime is not None else None
+                ),
             )
             self._shared_ib_broker.ib.errorEvent += self._on_ib_connectivity_error
             if hasattr(self._shared_ib_broker.ib, "disconnectedEvent"):
