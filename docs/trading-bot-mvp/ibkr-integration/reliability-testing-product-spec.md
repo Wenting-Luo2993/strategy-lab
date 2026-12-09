@@ -309,10 +309,11 @@ approval file is introduced. The application writes facts, never approval.
 **Portable checkpoints:** initial counterexample/evidence
 `10b34dfbbf3bfbdb5ecef84ef1fa32c94abf8968`; explicitly incomplete WIP
 `251e1fa6e7166bd1b3da8abce863902ab5244594` (14 new synthetic tests and 32
-selected baseline tests passed at that checkpoint). The subsequent implementation
-and complete offline procedure are on the same
-`wenting-luo2993-azure-carryover-recovery` branch. Neither checkpoint is an
-installed release. The released source base for this work remains
+selected baseline tests passed at that checkpoint). The completed implementation
+head is `297dbe720367c3f96a87cf6dab774a19608d9ee4`, on the same
+`wenting-luo2993-azure-carryover-recovery` branch. Subsequent documentation-only
+descendants preserve that code revision and its CI attribution. None of these
+checkpoints is an installed release. The released source base for this work remains
 `053ce752f1a0ef21d15436724a46e71013ab3ce0`; operational status/registry records
 are managed separately.
 
@@ -436,10 +437,12 @@ speculative replacement order or success-shaped fallback is sent. Retain the
 venue orders, durable evidence and fenced process for urgent private
 reconciliation. Expiry/reconnect does not magically resolve residual exposure.
 
-**Final local evidence:** **420 passed, 93 skipped, 236 warnings**, no failures,
+**Historical final local evidence:** **420 passed, 93 skipped, 236 warnings**, no failures,
 for the combined offline runtime/daily-lifecycle/broker/executor/resting-stop
-groups on Windows. The 93 existing native-POSIX cases are skipped, not passed;
-Linux UID/mount/native file-control verification remains an external gate.
+groups on Windows. The 93 existing native-POSIX cases were skipped, not passed
+locally. Native CI acceptance was still pending at that local checkpoint; the
+subsequent verified acceptance below closes that offline/native gate, not the
+separate actual mounted-runtime controls.
 The synthetic tests exercise actual broker/exchange/executor and orchestrator
 boundaries, including close/settlement, entries fenced, proof/identity/snapshot
 refusals, original working-order cleanup, unrelated holdings/orders, pending
@@ -454,16 +457,37 @@ python -B tools\taskboard\build.py --check
 python -B tools\taskboard\build.py
 ```
 
+**Verified native CI acceptance, completed 2026-12-09T00:49:41Z:**
+[Deploy Guardrails workflow_dispatch run 48198955436](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48198955436)
+completed **success** on exact implementation head
+`297dbe720367c3f96a87cf6dab774a19608d9ee4`.
+
+| Job | Verified result and scope |
+| --- | --- |
+| `azure-runtime` | **1346 passed, no skips, 34 warnings**; all five locally selected runtime/daily-lifecycle/broker/executor/resting-stop files included. Actual image built, never started. |
+| `guardrails` | **438 passed, 4 skipped, 1 warning**; all four skips explicitly delegate Linux/Python 3.12 package controls to native packaging, not an unaccepted test gap. |
+| `azure-host-package` | **Success**, including **4 passed, 10 deselected, 1 warning** under Python 3.12; actual locked imports and candidate-install refusal verified. |
+
+The coordinating session inspected final run metadata, every step, the actual
+workflow at that head and real logs. This documentation checkpoint independently
+rechecked the completed-success/head/completion metadata; it did not rerun
+tests, rebuild/start an image or change code. **Native CI acceptance is no
+longer pending.** Keep this run attributed to `297dbe720367c3f96a87cf6dab774a19608d9ee4`,
+not to a later docs-only head.
+
 The initial counterexample remains in history and still refuses journal-only
 inference without real private proof. Its initialization expectations now allow
 strict non-trading history replay before refusal; no SDK action is thereby
 authorized. No actual private inputs/attribution/confirmation, source transfer,
 broker/cloud operation, container start, PR, merge, release or commissioning
 occurred. This is a completed bounded local implementation, **not operational
-acceptance or release readiness**. Real supported-lifetime/history verification,
-private approval, native controls and actual market-open/settlement/stop
-acceptance remain outstanding under separate authorizations.
+acceptance or release readiness**. Real source/history and supported old `sl:`
+lifetimes/roles, operator-private review/approval, actual mounted controls,
+reviewed-main release and operational commissioning remain unaccepted under
+separate authorizations. Native CI does not certify unseen private attribution,
+real mounted controls or actual market-open/settlement/stop behavior. The
+initial carryover day remains exit-only, not a full validation session.
 
 ```taskboard-task
-{"id":"reliability-azure-carryover-attribution-boundary","title":"Accept the implemented private cutover boundary against real supported history and native controls","project":"live-reliability","status":"waiting","milestone":"Safe exit recovery","note":"Initial 10b34df evidence retained; user-selected exact private confirmation and bounded first-owner exit recovery implemented locally, with procedure and 420 passing coupled offline tests (93 native-POSIX cases skipped on Windows). No real private attribution/confirmation, native Linux acceptance, deployment or commissioning. Unsupported broker-only/role-less lifetimes remain blocked; this is not manual-liquidation scope or an operational status refresh.","acceptance":"Under separate operational authorization, establish supported real durable order/history prerequisites and exact operator-private account/contract/quantity/order attribution; verify native UID/mount/file controls, actual first-owner market-open close/settlement and unchanged global stop/backup gates. Preserve E0/FX, unrelated holdings and whole-day entry fencing; do not count an exit-only day as full validation.","reviewed":"2026-12-08","depends_on":[],"refs":["reliability-spec"]}
+{"id":"reliability-azure-carryover-attribution-boundary","title":"Accept the private cutover boundary against real supported history and mounted controls","project":"live-reliability","status":"waiting","milestone":"Safe exit recovery","note":"Initial 10b34df and Windows 420-pass/93-skip evidence retained. Native acceptance is verified on exact code 297dbe720367c3f96a87cf6dab774a19608d9ee4 by successful run 48198955436, completed 2026-12-09T00:49:41Z: azure-runtime 1346 passed/no skips, guardrails 438 passed/4 explicitly delegated package skips, azure-host-package success including 4 passed under Python3.12 plus locked imports/candidate-install refusal. Image built, never started. Real source/private review, supported old sl: lifetimes/roles, actual mounted controls, reviewed-main release and operational commissioning remain unaccepted; initial carryover day remains exit-only, not full validation.","acceptance":"Under separate authorization, establish real supported durable source/history and exact operator-private account/contract/quantity/order attribution; verify actual mounted UID/file controls, reviewed-main release, first-owner market-open close/settlement and unchanged global stop/backup gates. Native CI is accepted, not pending or a substitute for these real gates. Preserve E0/FX, unrelated holdings and whole-day entry fencing; do not count the initial exit-only carryover day as full validation.","reviewed":"2026-12-08","depends_on":[],"refs":["reliability-spec"]}
 ```

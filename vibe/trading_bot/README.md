@@ -355,12 +355,23 @@ incident requiring private reconciliation, not a successful/protected fallback.
 Fresh proof cannot silently cross a reconnect or restart; there is no intraday
 re-confirmation/adoption service. Normal boot/recovery verification still applies.
 
-Offline regression outcome: **420 passed, 93 native-POSIX tests skipped on
-Windows** across runtime, daily lifecycle, broker, executor and resting-stop
-groups. Native Linux ownership/mount/control verification and real private
-confirmation/commissioning remain external gates. This is local implementation,
-**not a released/deployed or fully validated operational session**; exit-only
-management never earns full-session/new-entry admission, even after settlement.
+Historical local regression outcome: **420 passed, 93 native-POSIX tests skipped
+on Windows** across runtime, daily lifecycle, broker, executor and resting-stop
+groups. Subsequent [Deploy Guardrails native acceptance](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48198955436)
+completed successfully at **2026-12-09T00:49:41Z** on exact implementation head
+`297dbe720367c3f96a87cf6dab774a19608d9ee4`: `azure-runtime` **1346 passed,
+no skips, 34 warnings**, including all five locally selected files; `guardrails`
+**438 passed, 4 skipped, 1 warning**, with those skips explicitly delegated to
+native Linux/Python 3.12 packaging; `azure-host-package` succeeded, including
+**4 passed, 10 deselected, 1 warning**, actual locked imports and candidate-install
+refusal. The image was built, never started. Native CI acceptance is no longer
+pending; a docs-only descendant does not change the tested implementation SHA.
+
+Real source/history and supported old `sl:` lifetimes/roles, private review,
+actual mounted runtime controls, reviewed-main release and operational
+commissioning remain unaccepted. This is **not a released/deployed or fully
+validated operational session**; the initial carryover day stays exit-only and
+never earns full-session/new-entry admission, even after settlement.
 No actual private history, source transfer, broker state, release, deployment
 or commissioning was verified by this offline review.
 
