@@ -296,6 +296,8 @@ class InteractiveBrokersAPI:
         self._invalidate_entry_admission("IB execution connection lost")
 
     def _invalidate_entry_admission(self, reason: str) -> None:
+        if self.carryover_guard is not None:
+            self.carryover_guard.revoke(reason)
         invalidate = getattr(self.entry_guard, "invalidate_admission", None)
         if invalidate is not None:
             invalidate(reason)
@@ -1960,6 +1962,8 @@ class InteractiveBrokersAPI:
             raise RuntimeError("IB adapter is in readonly mode; order submission is disabled")
         if not brackets:
             return []
+        if self.carryover_guard is not None:
+            raise RuntimeError("Exact-cutover recovery cannot place new bracket groups")
         if self.entry_guard is not None:
             for entry, _ in brackets:
                 await self.entry_guard(entry)

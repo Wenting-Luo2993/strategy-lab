@@ -3071,7 +3071,7 @@ async def test_actual_initialization_rejects_inherited_exposure_before_restore_p
     orchestrator._recover_durable_execution_projections = projections
     with pytest.raises(LifecycleBlocked, match="operator reconciliation"):
         await orchestrator.initialize()
-    projections.assert_not_called()
+    projections.assert_called_once_with(strict=True)
     fixture.broker.ib.placeOrder.assert_not_called()
     fixture.broker.ib.cancelOrder.assert_not_called()
     assert runtime._startup_broker is None
@@ -3157,7 +3157,7 @@ async def test_cold_owner_cannot_infer_position_origin_from_matching_journal_net
     try:
         with pytest.raises(LifecycleBlocked, match="operator reconciliation"):
             await orchestrator.initialize()
-        orchestrator._recover_durable_execution_projections.assert_not_called()
+        orchestrator._recover_durable_execution_projections.assert_called_once_with(strict=True)
         durable = exchange.list_durable_executions()
         assert len(durable) == 1
         assert durable[0]["order_metadata"]["order_identity"] == entry.order_identity
@@ -3346,6 +3346,7 @@ async def confirmed_cutover(fixture, monkeypatch, tmp_path):
     state = SimpleNamespace(
         now=now, review=None, proof=None, change=None, fills=[], trades=[], events=[],
         fill_size=10, commission=1, cancel_ack=True, confirmation_reads=0,
+        confirmation_options={}, proof_missing=False, acknowledgement=True, ambiguous=False,
     )
 
     class Clock(datetime):
@@ -3449,6 +3450,8 @@ async def confirmed_cutover(fixture, monkeypatch, tmp_path):
             ),
         )
         state.trades.append(trade)
+        if not state.acknowledgement:
+            order.permId = 0
         if order.orderType == "MKT" and state.fill_size:
             trade.orderStatus.filled = state.fill_size
             trade.orderStatus.remaining = order.totalQuantity - state.fill_size
@@ -3456,6 +3459,8 @@ async def confirmed_cutover(fixture, monkeypatch, tmp_path):
             trade.orderStatus.status = "Filled" if state.fill_size == order.totalQuantity else "Submitted"
             position.position += state.fill_size * (1 if order.action == "BUY" else -1)
             fill(trade, state.fill_size, "synthetic-close", commission=state.commission)
+        if state.ambiguous:
+            raise TimeoutError("synthetic transport lost the response after transmission")
         return trade
 
     broker.ib.cancelOrder.side_effect, broker.ib.placeOrder.side_effect = cancel, place
@@ -3479,13 +3484,17 @@ async def confirmed_cutover(fixture, monkeypatch, tmp_path):
         state.confirmation_reads += 1
         if state.review is None:
             return None
+        if state.proof_missing:
+            return None
         if state.proof is None:
             state.proof = {
                 **{key: state.review[key] for key in
                    ("schema", "identity_sha", "grant_id", "account_id")},
                 "intent": "confirm", "review_sha": digest(state.review),
                 "bot_positions": [123], "bot_orders": ["102"],
+                "unrelated_positions": [], "unrelated_orders": [],
                 "prior_session": prior.date().isoformat(),
+                **state.confirmation_options,
             }
             if state.change is not None:
                 state.change(state)
@@ -3506,7 +3515,11 @@ async def confirmed_cutover(fixture, monkeypatch, tmp_path):
     try:
         yield state
     finally:
-        await manager.stop_local_producers()
+        if state.ambiguous:
+            with pytest.raises(RuntimeError, match="producer/callback failed"):
+                await manager.stop_local_producers()
+        else:
+            await manager.stop_local_producers()
         await runtime.close()
 
 
@@ -3580,17 +3593,26 @@ async def test_private_cutover_refuses_unconfirmed_or_changed_state_before_actio
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fault", ["disconnect", "expire", "proof", "owner"])
+@pytest.mark.parametrize("fault", ["disconnect", "upstream", "expire", "proof", "owner", "account", "currency", "stop"])
 async def test_private_cutover_lost_authority_preserves_protection_and_refuses_actions(confirmed_cutover, fixture, fault):
     state = confirmed_cutover
     await state.runtime.verify_initialization_broker(state.broker)
     state.advance()
     if fault == "disconnect":
         state.broker._handle_ib_disconnect()
+    elif fault == "upstream":
+        state.broker._handle_ib_error(-1, 1100, "synthetic upstream loss")
+        state.broker._handle_ib_error(-1, 1102, "synthetic upstream restoration")
     elif fault == "expire":
         state.advance(601)
     elif fault == "proof":
         state.proof["review_sha"] = "f" * 64
+    elif fault == "account":
+        state.broker.account_id = "DU-FOREIGN"
+    elif fault == "currency":
+        state.broker.account_base_currency = "CAD"
+    elif fault == "stop":
+        state.runtime._entry_close_requested = True
     else:
         fixture.owner["generation"] += 1
     assert not await state.driver._trading_cycle()
@@ -3598,6 +3620,316 @@ async def test_private_cutover_lost_authority_preserves_protection_and_refuses_a
     assert state.protective.orderStatus.status == "Submitted"
     state.driver._send_operator_alert.assert_awaited()
     assert fixture.risk.snapshot is state.original_e0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("filled", [0, 4])
+async def test_private_cutover_working_close_never_cancels_or_resubmits_on_retry(confirmed_cutover, filled):
+    state = confirmed_cutover
+    state.fill_size = filled
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    assert not await state.driver._trading_cycle()
+    assert state.position.position == 10 - filled
+    for _ in range(2):
+        assert not await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8), ("place", "MKT")]
+    close = state.trades[-1]
+    assert close.orderStatus.status == "Submitted"
+    managed = next(iter(state.driver.trade_executor.order_manager._orders.values()))
+    assert managed.persistent and managed.retry_count == 0
+    close.orderStatus.filled, close.orderStatus.remaining, close.orderStatus.status = 10, 0, "Filled"
+    state.position.position = 0
+    state.fill(close, 10 - filled, "synthetic-remainder")
+    assert await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8), ("place", "MKT")]
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_terminal_partial_reprotects_once_but_does_not_repeat_close(confirmed_cutover):
+    state = confirmed_cutover
+    state.fill_size = 4
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    assert not await state.driver._trading_cycle()
+    close = state.trades[-1]
+    close.orderStatus.status = "Cancelled"
+    state.broker._handle_order_status(close)
+    assert not await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8), ("place", "MKT"), ("place", "STP")]
+    protection = state.trades[-1]
+    assert protection.order.action == "SELL" and protection.order.totalQuantity == 6
+    assert protection.order.auxPrice == 99 and protection.orderStatus.status == "Submitted"
+    assert not await state.driver._trading_cycle()
+    assert len(state.events) == 3
+    protection.orderStatus.status = "Inactive"
+    state.broker._handle_order_status(protection)
+    assert not await state.driver._trading_cycle()
+    assert len(state.events) == 3
+    state.driver._send_operator_alert.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_pending_cancel_retains_stop_without_sending_close(confirmed_cutover, monkeypatch):
+    state = confirmed_cutover
+    state.cancel_ack = False
+    # Synthetic venue holds PendingCancel; shorten only the venue wait.
+    original = state.broker.cancel_order
+
+    async def cancel(order_id, **kwargs):
+        return await original(order_id, timeout_seconds=0.01)
+
+    monkeypatch.setattr(state.broker, "cancel_order", cancel)
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    assert not await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8)]
+    assert state.protective.orderStatus.status == "PendingCancel"
+    assert not state.runtime._carryover.settled
+    state.driver._send_operator_alert.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_stop_fill_wins_cancel_race_without_duplicate_market_exit(confirmed_cutover):
+    state = confirmed_cutover
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+
+    def filled_before_cancel_ack(order):
+        state.events.append(("cancel", order.orderId))
+        trade = state.protective
+        trade.orderStatus.filled, trade.orderStatus.remaining, trade.orderStatus.status = 10, 0, "Filled"
+        state.position.position = 0
+        state.fill(trade, 10, "synthetic-stop-won")
+        state.broker._handle_order_status(trade)
+
+    state.broker.ib.cancelOrder.side_effect = filled_before_cancel_ack
+    assert not await state.driver._trading_cycle()
+    assert await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8)]
+    assert state.position.position == 0
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_late_permanent_ack_does_not_duplicate_close(confirmed_cutover):
+    state = confirmed_cutover
+    state.acknowledgement, state.fill_size = False, 0
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    assert not await state.driver._trading_cycle()
+    assert not await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8), ("place", "MKT")]
+    close = state.trades[-1]
+    close.order.permId = 202
+    state.broker._handle_order_status(close)
+    close.orderStatus.filled, close.orderStatus.remaining, close.orderStatus.status = 10, 0, "Filled"
+    state.position.position = 0
+    state.fill(close, 10, "synthetic-late-ack-close")
+    assert await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8), ("place", "MKT")]
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_ambiguous_transmission_blocks_retries_and_false_settlement(confirmed_cutover):
+    state = confirmed_cutover
+    state.ambiguous, state.fill_size = True, 0
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    assert not await state.driver._trading_cycle()
+    assert not await state.driver._trading_cycle()
+    assert state.runtime._carryover.uncertain_send
+    assert state.events == [("cancel", 8), ("place", "MKT")]
+    assert not state.runtime._carryover.settled
+    assert state.position.position == 10
+    state.driver._send_operator_alert.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_order_only_cleanup_never_opens_or_closes_stock(confirmed_cutover):
+    state = confirmed_cutover
+    state.position.position = 0
+    state.confirmation_options["bot_positions"] = []
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    assert await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8)]
+    assert await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["entry", "exit", "eod"])
+async def test_private_cutover_cancels_specific_original_working_order_before_market_close(confirmed_cutover, role):
+    state = confirmed_cutover
+    store = state.broker.execution_store
+    stored = store.get_submitted_order(account_id=state.broker.account_id, permanent_order_id="102")
+    store.upsert_submitted_order({**stored, "order_role": role})
+    # Cached exchange metadata is the actual restored role for this synthetic case.
+    state.driver.exchange._orders[stored["order_identity"]].order_role = role
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    assert await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8), ("place", "MKT")]
+    assert state.position.position == 0
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_preserves_explicit_unrelated_holdings_and_global_stop_refusal(confirmed_cutover):
+    state = confirmed_cutover
+    unrelated = SimpleNamespace(
+        account=state.broker.account_id, position=5,
+        contract=SimpleNamespace(conId=999, symbol="SPY", secType="STK", currency="USD"),
+    )
+    state.positions.append(unrelated)
+    state.confirmation_options["unrelated_positions"] = [999]
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    assert await state.driver._trading_cycle()
+    assert unrelated.position == 5
+    assert state.events == [("cancel", 8), ("place", "MKT")]
+    observation = await state.broker.get_fresh_shutdown_observation()
+    with pytest.raises(RuntimeError, match="unsafe"):
+        state.broker.assert_observation_generation_current(observation)
+    with pytest.raises(LifecycleBlocked):
+        state.runtime.require_admission()
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_unclassified_holding_is_not_implicitly_adopted_or_ignored(confirmed_cutover):
+    state = confirmed_cutover
+    state.positions.append(SimpleNamespace(
+        account=state.broker.account_id, position=5,
+        contract=SimpleNamespace(conId=999, symbol="SPY", secType="STK", currency="USD"),
+    ))
+    with pytest.raises(LifecycleBlocked, match="explicitly classified"):
+        await state.runtime.verify_initialization_broker(state.broker)
+    assert state.events == []
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_missing_commission_prevents_settlement_and_stop(confirmed_cutover):
+    state = confirmed_cutover
+    state.commission = None
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    assert not await state.driver._trading_cycle()
+    assert state.position.position == 0
+    assert not await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8), ("place", "MKT")]
+    observation = await state.broker.get_fresh_shutdown_observation()
+    assert observation.unresolved_commissions == 1
+    with pytest.raises(RuntimeError, match="unsafe"):
+        state.broker.assert_observation_generation_current(observation)
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_same_process_warmup_and_new_process_proof_never_readmit(confirmed_cutover, fixture):
+    state = confirmed_cutover
+    state.now = fixture.session.opens - timedelta(minutes=20)
+    fixture.owner["observed_at"] = state.now.isoformat()
+    await state.runtime.verify_initialization_broker(state.broker)
+    original = state.runtime._carryover
+    assert state.runtime.begin_warmup(state.broker)
+    await state.runtime.verify_management_broker(state.broker)
+    assert state.runtime._carryover is original
+    fixture.fence.resume(fixture.identity, fixture.session, state.now)
+    from vibe.trading_bot.core.carryover_recovery import CarryoverRecovery
+    replacement = CarryoverRecovery(
+        state.runtime, state.broker, original.confirmation_path, original.review_path,
+    )
+    with pytest.raises(LifecycleBlocked, match="previous private confirmation"):
+        await replacement.confirm()
+    state.advance()
+    with pytest.raises(LifecycleBlocked):
+        fixture.fence.resume(fixture.identity, fixture.session, state.now)
+    assert state.events == []
+    assert fixture.risk.snapshot is state.original_e0
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_warmup_preserves_e0_without_legacy_flatten_or_admission(
+    confirmed_cutover, fixture, monkeypatch,
+):
+    state = confirmed_cutover
+    await state.runtime.verify_initialization_broker(state.broker)
+    manager, _ = management_warmup(fixture, state.runtime, state.now, monkeypatch)
+    assert await manager.execute(send_notification=False)
+    assert manager.last_outcome.exit_management_ready
+    assert not manager.last_outcome.entry_ready
+    manager._take_session_equity_snapshot.assert_not_awaited()
+    manager._apply_carryover_position_policy.assert_not_awaited()
+    assert fixture.risk.snapshot is state.original_e0
+    assert fixture.risk.state_path.read_bytes() == state.original_risk
+    assert state.events == []
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_final_sdk_cancel_rechecks_private_proof(confirmed_cutover, monkeypatch):
+    state = confirmed_cutover
+    await state.runtime.verify_initialization_broker(state.broker)
+    carryover = state.runtime._carryover
+    prepare = carryover.prepare_cancel
+
+    async def lose_proof(order_id):
+        await prepare(order_id)
+        state.proof_missing = True
+
+    monkeypatch.setattr(carryover, "prepare_cancel", lose_proof)
+    state.advance()
+    assert not await state.driver._trading_cycle()
+    assert state.events == []
+    assert state.protective.orderStatus.status == "Submitted"
+    state.driver._send_operator_alert.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_preserves_explicit_foreign_order_without_cancel_all(confirmed_cutover):
+    state = confirmed_cutover
+    foreign = copy.deepcopy(state.protective)
+    foreign.contract = SimpleNamespace(symbol="SPY", conId=999, secType="STK", currency="USD")
+    foreign.order.orderId, foreign.order.permId, foreign.order.clientId = 9, 999, 999
+    foreign.order.orderRef = ""
+    state.trades.append(foreign)
+    state.confirmation_options["unrelated_orders"] = ["999"]
+    await state.runtime.verify_initialization_broker(state.broker)
+    state.advance()
+    assert await state.driver._trading_cycle()
+    assert state.events == [("cancel", 8), ("place", "MKT")]
+    assert foreign.orderStatus.status == "Submitted"
+    observation = await state.broker.get_fresh_shutdown_observation()
+    assert observation.working_orders == 1
+    with pytest.raises(RuntimeError, match="unsafe"):
+        state.broker.assert_observation_generation_current(observation)
+
+
+@pytest.mark.asyncio
+async def test_private_cutover_does_not_replace_already_adopted_same_day_session(confirmed_cutover):
+    state = confirmed_cutover
+    state.position.position, state.protective.orderStatus.status = 0, "Cancelled"
+    await state.runtime.verify_startup_broker(state.broker)
+    await state.runtime.admit(state.broker, state.driver.trade_executor.risk_manager, ready_warmup(state.now))
+    state.position.position, state.protective.orderStatus.status = 10, "Submitted"
+    assert state.runtime.begin_warmup(state.broker)
+    await state.runtime.verify_management_broker(state.broker)
+    with pytest.raises(LifecycleBlocked, match="original prepared paper runtime"):
+        await state.runtime.verify_initialization_broker(state.broker)
+    assert state.runtime._carryover is None and state.review is None
+    assert state.events == []
+
+
+@pytest.mark.parametrize("raw", [
+    b'{"intent":"confirm","intent":"review"}', b'{"quantity":NaN}',
+])
+def test_private_cutover_reader_uses_existing_root_file_contract_and_strict_json(tmp_path, monkeypatch, raw):
+    from vibe.trading_bot.core import carryover_recovery
+
+    path = tmp_path / "synthetic-root-confirmation.json"
+    path.write_bytes(raw)
+    reader = Mock(return_value=raw)
+    monkeypatch.setattr(carryover_recovery, "read_regular_file", reader)
+    with pytest.raises((LifecycleBlocked, ValueError)):
+        carryover_recovery.read_confirmation(path)
+    reader.assert_called_once_with(path, 131072, expected_uid=0, forbidden_write_bits=0o227)
 
 
 @pytest.mark.asyncio

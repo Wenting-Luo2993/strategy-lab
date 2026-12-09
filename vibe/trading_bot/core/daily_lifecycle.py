@@ -295,6 +295,7 @@ class DailyFence:
     def resume(self, identity: Identity, session: Session, now: datetime) -> None:
         if identity.session != session.day:
             raise LifecycleBlocked("Resume session identity mismatch")
+        session.check_resume_window(now)
         with self.transaction() as connection:
             row = connection.execute(
                 "SELECT * FROM daily_lifecycle WHERE session=?", (identity.session,),
@@ -302,11 +303,9 @@ class DailyFence:
             if (
                 row is not None and row["identity_sha"] == identity.sha
                 and row["phase"] == "fenced" and row["reason"] == "carryover_exit_only"
-                and session.eligible and session.opens - timedelta(hours=1) <= aware(now) < session.closes
             ):
-                # Restart can request new private proof, never reopen admission.
+                # Only a normal pre-open boot can request fresh private proof.
                 return
-            session.check_resume_window(now)
             if row is not None:
                 if row["identity_sha"] == identity.sha and row["phase"] == "resumed":
                     return

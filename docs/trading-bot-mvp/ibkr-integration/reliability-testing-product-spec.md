@@ -295,36 +295,175 @@ E0/decision-time FX/risk/account semantics and keep existing cold entry admissio
 flat-and-settled stop/backup/deallocation and full-session validation gates.
 Actual source-history and broker acceptance remain separate from local tests.
 
-### Private-confirmation implementation checkpoint (not release-ready)
+### Private-confirmation implementation and real review procedure
 
 The user selected exact private cutover confirmation after the preceding
 counterexample. This approves the approach, not any unseen position/order
-attribution or real order action. Current feature work implements a finite
+attribution or real order action. Feature work implements a finite
 process/owner/session/broker-generation-bound review in the existing container
 tmpfs, a root-owned read-only confirmation, durable confirmation consumption
 and an entry-fenced controller reusing existing protective cancellation and
 market-close execution. No new service, IAM role, secret or recovery-tree
-approval file is introduced. Proof loss/change explicitly blocks.
+approval file is introduced. The application writes facts, never approval.
 
-The initial synthetic group now passes **14 tests** through the real broker
-adapter/exchange/executor and orchestrator cycle: valid close/settlement without
-entry admission; wrong account/identity/review/scope; changed quantities/order
-terms; unreconciled fills; generation/foreign-order changes; lost connection,
-expiry, changed confirmation and changed cloud owner. The prior selected
-cold/recovery baseline passes **32 tests**. Commands:
+**Portable checkpoints:** initial counterexample/evidence
+`10b34dfbbf3bfbdb5ecef84ef1fa32c94abf8968`; explicitly incomplete WIP
+`251e1fa6e7166bd1b3da8abce863902ab5244594` (14 new synthetic tests and 32
+selected baseline tests passed at that checkpoint). The subsequent implementation
+and complete offline procedure are on the same
+`wenting-luo2993-azure-carryover-recovery` branch. Neither checkpoint is an
+installed release. The released source base for this work remains
+`053ce752f1a0ef21d15436724a46e71013ab3ce0`; operational status/registry records
+are managed separately.
+
+**Supported scope and execution contract**
+
+- Only first-owner PAPER recovery, eligible full-day sessions, the unchanged
+  QQQ/AMZN/GOOGL/MSFT/TSLA USD stock contracts and whole-share quantities.
+  Durable executions are reconciled and their projections restored strictly
+  before requesting management permission. The exact current inventory is a
+  new trusted starting boundary, not a claim that missing historical fills were
+  reconstructed or that matching journal nets prove ownership.
+- Selected existing orders must have supported durable prior-session `sl:`
+  orderRef/permanent-ID lifetimes, actual expected account/client, side and
+  quantities, and roles `entry`, `exit`, `eod` or `protective_stop`. Broker-only,
+  archived/unlinked or role-less legacy lifetimes cannot be adopted by this
+  confirmation. Unknown ownership, mixed ownership in a selected symbol,
+  multiple reducing orders, over-sized/wrong-side protection or unreconciled
+  partial quantities block. Actual private inputs have not established whether
+  these prerequisites pass.
+- Every inventory row is explicitly classified as bot-owned or unrelated;
+  omissions and overlaps block. Unrelated holdings/orders and FX cash are not
+  liquidation targets. Their unexpected change still blocks automation.
+- At regular open, cancel only the specifically confirmed original
+  entry/exit/EOD order lifetimes and await terminal acknowledgements. Restore
+  only confirmed protective contexts, then use the existing executor's bounded
+  protective cancellation and market close. Original order-only cleanup is
+  supported without sending a stock order. There is no blanket cancellation.
+- A new close is persistent/monitored, never cancel-and-resubmitted on timeout
+  or partial fill. Pending cancellation cannot lead to a market close.
+  A late permanent-ID acknowledgement cannot cause another send. A reconciled
+  terminal partial close can receive one exact residual protective stop at its
+  original price; it does not authorize a second market close. Ambiguous
+  transmission blocks both retries and speculative reprotection that could
+  reverse exposure.
+- Fresh expected-account/all-client broker observations, exact position deltas,
+  execution history and order lifetimes are rechecked before action. The private
+  file is reread immediately before SDK mutation. Socket loss **or** upstream
+  connectivity events permanently revoke proof, including a loss/restoration
+  pair without a socket-generation change. Owner/grant/session/account/currency
+  changes, stale generations, proof loss and wall/monotonic expiry block.
+- E0, decision-time FX, risk limits, history/trade identities and session clocks
+  are not rebased/reset. Same-process warmup is exit-management-only and does
+  not run the old generic carryover helper. A normally adopted same-day session
+  cannot enter this first-owner path. The whole carryover day stays entry-fenced,
+  even after successful closure; it is not a full validation session.
+- Shared stop/backup/deallocation still requires **the entire account** to be
+  flat and settled, including commissions and unrelated holdings/orders.
+  Completing just the confirmed bot inventory does not relax that invariant.
+
+**Minimal real private-review procedure (not operational authorization)**
+
+1. Follow the deployment/operations skill and existing approval gates before
+   any real boot or root/container operation. Verify exclusive source ownership,
+   unchanged scope, adopted durable history and the actual expected account.
+   No such operation was performed here. Use only a normally authorized boot
+   in the existing window (one hour to fifteen minutes before regular open).
+2. With inherited state, initialization writes private facts to the existing
+   container tmpfs at `/tmp/carryover-review.json` and logs that it is waiting.
+   It starts no legacy restored-order monitor or expiry cancellation.
+   Review lasts at most ten minutes and never beyond regular open; it does not
+   shift warmup, ORB or session clocks. The facts contain actual account and
+   contracts/quantities, full working-order terms/permanent IDs/orderRefs,
+   current identity/grant/client/currency, connection generation, journal hash,
+   random process nonce, creation and expiry.
+3. An authorized human privately reads those facts from that exact running
+   container and independently verifies real bot ownership/prior-session origin
+   and associated order lifetimes against trusted private records. Verify **all**
+   remaining rows are unrelated. Neither five-symbol membership nor an equal
+   journal net is sufficient. If anything is unknown, do not confirm or guess.
+4. Privately construct a JSON object with exactly these fields. This is a real
+   operator decision, not an auto-generated approval or a synthetic test fixture:
+
+   | Field | Required value |
+   | --- | --- |
+   | `schema` | integer `1` |
+   | `identity_sha`, `grant_id`, `account_id` | exact values from the reviewed facts |
+   | `intent` | string `confirm` |
+   | `review_sha` | `daily_lifecycle.digest()` of the complete reviewed JSON object (SHA-256 of sorted-key compact JSON, `allow_nan=False`) |
+   | `prior_session` | actual independently confirmed prior session, ISO date before this session |
+   | `bot_positions` | unique integer conIds of the exact wholly bot-owned stock positions |
+   | `bot_orders` | unique string permanent IDs of the exact associated bot orders |
+   | `unrelated_positions`, `unrelated_orders` | corresponding unique conIds/string permanent IDs of every other reviewed row |
+
+   At least one bot position/order is required. Each current row must appear
+   exactly once in its bot/unrelated partition. The review hash binds the
+   explicit side/quantities/contracts/order terms and runtime nonce; approval
+   cannot alter them by supplying a different quantity or extending an expiry.
+5. Using the site's **already approved** root/container access, privately stage
+   the complete reviewed JSON on the same existing tmpfs, root-owned UID 0,
+   readable by the bot's GID 1000, mode `0440`. Atomically rename the completed
+   regular single-link file to `/tmp/carryover-confirmation.json`. Do not stream
+   a partial JSON document into the final pathname, use aliases/hard links,
+   give the app write permission, copy an old proof, or publish it in Git/chat,
+   logs or durable recovery roots. Root publication is required; the bot UID
+   cannot create a valid approval for itself. No additional credential, IAM
+   assignment, host bind mount or listening endpoint is needed.
+6. The same process freshly verifies owner/broker/journal and exact inventory
+   again, durably consumes only review/confirmation hashes into the exit-only
+   daily fence, and waits for regular open before order actions. A
+   reconciled close plus zero unresolved commissions is the bot-scope completion
+   observation; separately inspect the retained actual fills/journals and
+   original E0/FX evidence privately. A live/partial close, pending cancellation
+   or alert is **not** settlement or a successful validation day.
+7. Proof expires at regular open plus ten minutes (also bounded monotonically)
+   and cannot cross process/owner/broker/connectivity changes. There is no
+   intraday re-confirmation service or late entry catchup. An interrupted or
+   blocked attempt requires private reconciliation and a new independently
+   authorized normal boot/fresh nonce/review; original recovery checksum,
+   owner/identity and boot-window checks still apply and may themselves block.
+   A stale tmpfs confirmation must be removed by the trusted operator before
+   that new process can request review. Do **not** reset a fence/journal,
+   replace E0, edit an adopted recovery manifest or relax shutdown to make
+   restart work. This is re-confirmation, not a requirement for manual liquidation.
+
+**Failure/acceptance limits:** protection that was still working before a refused
+action remains untouched. If protection was legitimately cancelled and the
+subsequent close transmission becomes ambiguous, or authority disappears in
+that gap, protection may be uncertain/unavailable. Existing executor alerts plus
+the carryover blocked alert explicitly surface this; no duplicate close,
+speculative replacement order or success-shaped fallback is sent. Retain the
+venue orders, durable evidence and fenced process for urgent private
+reconciliation. Expiry/reconnect does not magically resolve residual exposure.
+
+**Final local evidence:** **420 passed, 93 skipped, 236 warnings**, no failures,
+for the combined offline runtime/daily-lifecycle/broker/executor/resting-stop
+groups on Windows. The 93 existing native-POSIX cases are skipped, not passed;
+Linux UID/mount/native file-control verification remains an external gate.
+The synthetic tests exercise actual broker/exchange/executor and orchestrator
+boundaries, including close/settlement, entries fenced, proof/identity/snapshot
+refusals, original working-order cleanup, unrelated holdings/orders, pending
+cancels, partial/zero fills, terminal reprotection, late acknowledgement,
+ambiguous sends, stop-fill/cancel race, upstream/socket loss, same-session
+warmup/E0 preservation, restart/replay refusal and unchanged global stop.
+Actual final command:
 
 ```powershell
-python -B -m pytest -q -p no:cacheprovider vibe\tests\trading_bot\test_azure_session.py -k 'private_cutover or private_exact_cutover' --tb=short
-python -B -m pytest -q -p no:cacheprovider vibe\tests\trading_bot\test_azure_session.py vibe\tests\trading_bot\test_daily_lifecycle.py vibe\tests\trading_bot\test_interactive_brokers_api.py -k 'cold_owner_cannot_infer or actual_initialization_rejects or owned_intraday_exposure_recovers or recovery_faults_never_restore or initialization_reconciliation_does_not or fresh_shutdown_blocks or shutdown_queries_fail_closed or own_completed_request or nonflat_terminal_request' --tb=short
+python -B -m pytest -q -p no:cacheprovider vibe\tests\trading_bot\test_azure_session.py vibe\tests\trading_bot\test_daily_lifecycle.py vibe\tests\trading_bot\test_interactive_brokers_api.py vibe\tests\trading_bot\test_execution.py vibe\tests\trading_bot\test_resting_stop_entry.py --tb=short
+python -B tools\taskboard\build.py --check
+python -B tools\taskboard\build.py
 ```
 
-**Incomplete:** partial/pending-cancel/retry/restart and related execution
-coverage, final SDK permission hardening and complete real private-review
-procedure. This checkpoint is deliberately portable but **not release-ready**.
-No actual private inputs, confirmation, source transfer, broker/cloud operation
-or commissioning occurred. Operational records and project stages are managed
-separately and are not refreshed here.
+The initial counterexample remains in history and still refuses journal-only
+inference without real private proof. Its initialization expectations now allow
+strict non-trading history replay before refusal; no SDK action is thereby
+authorized. No actual private inputs/attribution/confirmation, source transfer,
+broker/cloud operation, container start, PR, merge, release or commissioning
+occurred. This is a completed bounded local implementation, **not operational
+acceptance or release readiness**. Real supported-lifetime/history verification,
+private approval, native controls and actual market-open/settlement/stop
+acceptance remain outstanding under separate authorizations.
 
 ```taskboard-task
-{"id":"reliability-azure-carryover-attribution-boundary","title":"Implement the selected exact-cutover confirmation and validate exit-only recovery","project":"live-reliability","status":"in_progress","milestone":"Safe exit recovery","note":"Preserve initial 10b34df counterexample evidence. User selected private exact-cutover confirmation, not manual liquidation. Feature-only WIP has 14 passing synthetic integration cases plus 32 selected existing invariant cases; incomplete partial/retry/restart coverage and private-review procedure, not release-ready. No real attribution, inputs or commissioning.","acceptance":"Complete finite private exact account/contract/quantity/order-lifetime confirmation and synthetic close/settlement/refusal/retry/restart coverage. Retain original E0/FX, unrelated holdings, entry fencing and global flat-and-settled stop requirements. Document the minimal real private review and separate absent confirmation/operational acceptance.","reviewed":"2026-12-08","depends_on":[],"refs":["reliability-spec"]}
+{"id":"reliability-azure-carryover-attribution-boundary","title":"Accept the implemented private cutover boundary against real supported history and native controls","project":"live-reliability","status":"waiting","milestone":"Safe exit recovery","note":"Initial 10b34df evidence retained; user-selected exact private confirmation and bounded first-owner exit recovery implemented locally, with procedure and 420 passing coupled offline tests (93 native-POSIX cases skipped on Windows). No real private attribution/confirmation, native Linux acceptance, deployment or commissioning. Unsupported broker-only/role-less lifetimes remain blocked; this is not manual-liquidation scope or an operational status refresh.","acceptance":"Under separate operational authorization, establish supported real durable order/history prerequisites and exact operator-private account/contract/quantity/order attribution; verify native UID/mount/file controls, actual first-owner market-open close/settlement and unchanged global stop/backup gates. Preserve E0/FX, unrelated holdings and whole-day entry fencing; do not count an exit-only day as full validation.","reviewed":"2026-12-08","depends_on":[],"refs":["reliability-spec"]}
 ```

@@ -27,7 +27,7 @@ class BrokerShutdownObservation:
     orders_available_at: Optional[datetime] = None
     executions_available_at: Optional[datetime] = None
     journal_verified_at: Optional[datetime] = None
-    inventory_json: Optional[str] = None
+    inventory_json: Optional[str] = field(default=None, repr=False)
 
     @property
     def flat_and_settled(self) -> bool:

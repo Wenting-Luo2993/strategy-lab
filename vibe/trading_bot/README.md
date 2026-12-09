@@ -298,11 +298,12 @@ join; only `reader.close()` prohibits future identity/Blob reads. These are
 bootstrap/entry-producer guarantees, not closure of broker or application writers.
 
 Azure component initialization reconciles complete broker account/orders/journal
-before any legacy restored-order monitoring or expiry cancellation. Inherited
-exposure is rejected without cancellation/flattening; the legacy restoration
-path is excluded for Azure cold starts. This initial check does not adopt the
-session or seed E0: the first warmup still performs fresh cold admission checks,
-while later same-runtime recovery remains management-only.
+before any legacy restored-order monitoring or expiry cancellation. Except for
+the explicitly confirmed first-owner path below, inherited exposure is rejected
+without cancellation/flattening. The legacy restoration path remains excluded
+for Azure cold starts. Initialization never seeds E0: normal flat starts still
+perform fresh cold admission checks at warmup; later same-runtime recovery
+remains management-only.
 
 **First-owner carryover evidence (offline source review, December 8, 2026).**
 This is the same existing bot, not a replacement bot. The excluded "legacy"
@@ -325,8 +326,8 @@ authorize closing that position.
 The [reliability contract](../../docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#first-owner-azure-carryover-attribution-boundary)
 records the synthetic counterexample and minimum additional trusted boundary.
 The user subsequently selected a private exact-cutover operator confirmation.
-The feature branch now contains an **incomplete, non-release implementation**
-of finite first-owner exit-only recovery. A process-specific review is generated
+The feature branch implements finite first-owner exit-only recovery. A
+process-specific review is generated
 in the existing container `/tmp` tmpfs; only a root-owned, read-only private
 confirmation of its exact account/contracts/quantities/order lifetimes can
 consume the durable exit-only fence. This adds no public service, credential,
@@ -334,11 +335,32 @@ IAM role or retained recovery-tree file. The same confirmation is reread at
 order boundaries, and cannot survive another process, owner, broker generation
 or expiry. It never grants entry admission or changes global shutdown flatness.
 
-Checkpoint frontier: 14 synthetic confirmation/close/refusal tests pass,
-alongside 32 selected pre-existing cold/recovery invariants. Remaining work
-includes partial/pending cancellation and restart coverage, final SDK permission
-hardening, complete private-review instructions and broader coupled regression
-checks. Do not deploy or treat this checkpoint as release-ready.
+The [private-review procedure and supported contract](../../docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#private-confirmation-implementation-and-real-review-procedure)
+specify the exact confirmation fields and operator-private publication. Every
+position/order row must be explicitly classified; omission is not proof of
+unrelated ownership. Existing selected orders need supported prior-session
+durable `sl:` lifetimes and roles; broker-only/role-less legacy orders remain
+blocked, even if a symbol matches. No real history was inspected to establish
+whether that acceptance gate passes.
+
+The controller cancels only specifically confirmed original entries/exits,
+uses existing protective-stop cancellation/market-close infrastructure, and
+never automatically cancels/retries its new market close. Partial/live closes
+remain tracked; a reconciled terminal residual can be reprotected at its
+original stop price, but is not closed a second time. Pending cancellation,
+ambiguous sends, stale proof, lost upstream/socket connectivity, changed owner,
+inventory or history block further actions and alert. A transport ambiguity
+after a protective cancellation may leave protection uncertain; this is an
+incident requiring private reconciliation, not a successful/protected fallback.
+Fresh proof cannot silently cross a reconnect or restart; there is no intraday
+re-confirmation/adoption service. Normal boot/recovery verification still applies.
+
+Offline regression outcome: **420 passed, 93 native-POSIX tests skipped on
+Windows** across runtime, daily lifecycle, broker, executor and resting-stop
+groups. Native Linux ownership/mount/control verification and real private
+confirmation/commissioning remain external gates. This is local implementation,
+**not a released/deployed or fully validated operational session**; exit-only
+management never earns full-session/new-entry admission, even after settlement.
 No actual private history, source transfer, broker state, release, deployment
 or commissioning was verified by this offline review.
 

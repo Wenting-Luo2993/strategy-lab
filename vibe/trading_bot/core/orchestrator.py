@@ -2169,9 +2169,9 @@ class TradingOrchestrator:
             # 2. Initialize exchange
             try:
                 await self.exchange.initialize()
+                self._recover_durable_execution_projections(strict=self.azure_runtime is not None)
                 if self.azure_runtime is not None:
                     await self.azure_runtime.verify_initialization_broker(self._shared_ib_broker)
-                self._recover_durable_execution_projections(strict=self.azure_runtime is not None)
                 self.logger.info("Exchange initialized")
             except Exception as e:
                 self.logger.error(f"Failed to initialize exchange: {e}")
