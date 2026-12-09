@@ -10,25 +10,31 @@ moving from the PC to a laptop while travelling. The laptop is an operator and
 development workstation, **not a new trading host**. Azure remains the selected
 destination; do not revive the historical PC/WSL deployment plan.
 
-**Current frontier:** carryover implementation `297dbe7` passed the native
-offline workflow below. It is **not released, deployed or commissioned**.
-Actual source recovery and private ownership confirmation remain open.
-The operator's controlled Oracle start failed with reported **Out of host
-capacity**; fresh native UI still shows **Stopped**. The user has asked whether
-Azure can start fresh instead. That is a proposed change from history-preserving
-migration, **not an approved reset or trading start**; see the capacity/clean-start
-checkpoint below before retrying Oracle or changing runtime state.
+**Current frontier, user decision December 9 01:43 UTC:** the user **accepted
+the new-history boundary** and selected a clean Azure installation. Oracle
+recovery and automatic inherited-carryover closure are **no longer launch
+prerequisites**. Preserve the stopped source/disk and published Supabase history;
+do not retry Oracle or erase old history. A supported explicit first-install
+path is now being implemented offline in a separate runtime session.
+The offered paper-balance reset is optional, **not performed or requested of
+the agent**; it does not close positions or prove a clean broker boundary.
+Actual account reconciliation, reviewed release and commissioning remain open.
+Prior carryover `297dbe7`/native acceptance below is preserved evidence,
+**not acceptance of the new clean-install path**.
 
 ### Remote sources of truth
 
 | Purpose | Branch or source | How to continue |
 | --- | --- | --- |
 | Current decisions, actual operations and this handoff | `origin/wenting-luo2993-backtest-continuation` | Read this file from its latest remote revision. This coordination branch contains older application files; do not implement or deploy Azure runtime changes from its working tree. |
-| Active carryover integration in the existing bot | `origin/wenting-luo2993-azure-carryover-recovery` | Use a separate worktree/session based on this branch for code. Read its current `vibe/trading_bot/README.md` and the additive carryover section in `reliability-testing-product-spec.md`. |
+| Active clean-first-install runtime work | Session **Azure clean first start**, created from the project default main; initially assigned `wenting-luo2993-redesigned-system` | Its branch is not yet a verified published checkpoint. Read its eventual verified branch/code SHA before laptop continuation; do not assume the initial app-generated name is final. No new code is accepted/released yet. |
+| Prior carryover integration, deferred | `origin/wenting-luo2993-azure-carryover-recovery` | Preserve tested code `297dbe7` and docs `8441e429`; automatic adoption is not required for the selected stock-flat clean-start route. Do not merge this whole feature merely to seed blank stores. |
 | Released and installed source | `main` at `053ce752f1a0ef21d15436724a46e71013ab3ce0` | This is the verified released baseline, not a claim that the carryover correction is deployed. Recheck live main before any later release. |
 | Mandatory operational/documentation rules | `.claude/skills/deploy-trading-bot/SKILL.md`, `.claude/skills/document-project-work/SKILL.md`, `docs/taskboard/README.md` | Keep normal deployment, private-input, market-time and taskboard boundaries. Historical approvals in this document do not certify new runtime state. |
 
-Both feature branches are remote, not PC-only. The first verified carryover
+The coordination and prior carryover branches are remote, not PC-only; this
+does not claim the new clean-first-install branch has been pushed.
+The first verified carryover
 checkpoint is **`10b34dfbbf3bfbdb5ecef84ef1fa32c94abf8968`**, based on released
 main. It contains three synthetic refusal regressions and two documentation
 updates, **no production Python behavior change**. The parent inspected that
@@ -181,7 +187,14 @@ needed.
 
 ### Latest decision and implementation frontier
 
-The user wants the **same bot**, unchanged strategy, five-symbol scope, risk
+**Current direction:** the user has accepted a new execution/performance
+period with a verified stock-flat/order-free broker boundary. This replaces
+the initial Oracle-import/automatic-carryover requirement, not the same bot,
+strategy, five symbols, risk/currency checks, single ownership or safe-stop
+rules. The following carryover investigation is retained historical evidence;
+it must not be reintroduced as a clean-launch prerequisite.
+
+The user previously wanted the **same bot**, unchanged strategy, five-symbol scope, risk
 limits and history. Only bot-owned stock carryovers and associated orders may
 be closed automatically at regular market open; unknown ownership blocks and
 unrelated holdings/FX cash remain untouched. Requiring manual liquidation is
@@ -222,7 +235,7 @@ remain separate milestones.
 | Azure VM | Fresh **2026-12-09 01:28:05 UTC** read-only instance view: `vm-strategylab-paper-eus` in `rg-strategylab-paper-eus` is **PowerState/deallocated**; no VM mutation occurred. The earlier 00:09:14 read also succeeded after correcting the initial rejected top-level-status projection to CLI `instanceView.statuses`. |
 | Controller | Last recorded settings remain timer disabled / `heartbeat-only`; they were **not refreshed** by that VM read. No Functions package/publication/activation or trading job has been performed. |
 | Destination preparation | Cold resources/IAM, data mount, native reviewed-source host helper, seven vault entries, actual bot image and pinned Gateway image, and scoped VM-MI positive/negative checks completed as recorded below. No destination bot/Gateway container or broker start has occurred. |
-| Oracle and account | After the operator's approved Start attempt returned reported HTTP 500 **InternalError / Out of host capacity**, fresh native UI still shows **Stopped**. No guest/broker start or export verified. The one authorized attempt has been taken; do not treat the earlier pending Start as unused permission or retry automatically. The user is considering a fresh Azure history instead; no reset/adoption/trading authorization was given. Current broker inventory/attribution remains unknown. |
+| Oracle and account | After the operator's Start attempt returned reported HTTP 500 **InternalError / Out of host capacity**, fresh native UI showed **Stopped**. No guest/broker start or export verified; no automatic retry. The user subsequently **accepted fresh Azure history**; optional cash reset has not occurred/been verified and does not clear positions. Current broker inventory/orders remain unknown; no account reset, liquidation, order adoption/cancellation or trading action is authorized by the history decision. |
 | Private input | Existing Supabase HTTPS endpoint saved and shape-validated **December 8 23:05:26 UTC** without displaying it. Root private policy/configuration/hydration is not installed. Do not request the seven vault values again. |
 | Remaining operational gates | Complete history restoration; actual exact private cutover attribution; corrected reviewed-main release as needed; final host settings/ruleset/calendar/hydration/mount/failure checks; operator-private Functions publication, actual quota/MI/activation and delivered alerts; CAD/full mixed-currency replay and eligible-session admission. |
 | Observation and budget | **0/3 complete eligible Azure sessions**; permanent unattended arming separate. Conditional **$49.85510080** launch forecast is not a cap or a guaranteed schedule. Preserve history and unsafe-stop priority; disks/IP remain billable. |
@@ -417,6 +430,56 @@ Next agree whether to retain migration/automatic carryover continuity or begin
 a genuinely new period from a verified clean broker boundary; leave both
 trading hosts unchanged while that direction is unresolved.
 
+**Subsequent confirmed direction, December 9 01:43 UTC:** the user agreed to
+the history boundary and offered to reset paper balance for a cleaner start.
+The choice is now **clean Azure first installation**, not still an unresolved
+migration choice. Oracle recovery can be pursued separately later; retain its
+original instance/disk and published Supabase history. Do not start/delete
+Oracle, treat old account exposure as adopted, or keep automatic carryover
+recovery as a launch prerequisite. The prior carryover implementation and
+its acceptance remain useful preserved work, not the active launch dependency.
+
+Balance reset is **optional and operator-owned**, not needed to authorize
+writing the offline initializer. No amount has been selected, no request has
+been submitted and no reset/position close/cancellation has been observed.
+Do not change base currency, erase FX cash, scale risk or interpret the offer
+as permission to operate the account.
+The [official IBKR Client Portal guide](https://www.ibkrguides.com/clientportal/accountmanagementforpapertradingaccount.htm#reset)
+explicitly states **resetting does not close existing positions**.
+Its [regular-account FAQ](https://www.interactivebrokers.com/support/faq/content/reset-dollar-amount-paper-trading-32644862)
+says requests should be submitted before **16:00 EST** to take effect next
+business day. The user is already past that cutoff; do not promise an immediate
+reset or its effect by the next market open. Verify the actual broker-reported
+amount, currency and completed status if the operator chooses this option.
+
+Before any entries, obtain a fresh complete actual-account reconciliation of
+stock-flat inventory, no working orders and no unresolved executions, under
+the correct paper account/client/connection generation and exclusive owner.
+A reset confirmation, screenshot or operator statement alone is not the runtime
+broker proof. Any remaining holdings/orders block the clean route; do not
+silently liquidate, cancel, classify them as unrelated or bypass the gate.
+The new period's normal warm-up establishes its actual equity/FX baseline;
+never reset an existing session's E0 or daily fence to gain admission.
+
+The coordinator started **Azure clean first start** in its own main-based
+worktree, session `1946f268-519c-450a-b09a-711e12ca020c`, initially assigned
+`wenting-luo2993-redesigned-system`. The worker must verify its actual clean
+base and publish meaningful feature checkpoints, then report exact remote/code/
+docs SHA and acceptance. **At assignment there is no verified remote checkpoint
+or completed implementation.** Do not read/write its worktree from this older
+coordination checkout; use its reports and eventual verified remote revisions.
+
+The offline objective is a minimal explicitly authorized genesis/identity
+boundary integrated with current host/controller/owner/store lifecycle:
+initialize the real required stores default-closed, preserve old reporting,
+refuse nonvirgin/ambiguous/replayed initialization and keep normal recovery
+default. Missing/corrupt recovery must never select fresh initialization.
+Subsequent backup/restore, partial/crash handling, broker/risk/FX/session entry
+and flat-settled ordered stop/deallocation rules remain unchanged.
+No new cloud service/IAM/resource, live private input, reset, broker/cloud start
+or release is part of this offline assignment. Actual commissioning and
+**0/3 full eligible sessions** remain separate.
+
 ### What Git does not transfer
 
 - **Authentication:** sign into Azure privately on the laptop and verify the
@@ -464,10 +527,13 @@ Suggested laptop kickoff:
 
 ```text
 Continue the existing Azure paper-bot work. Fetch the latest
-wenting-luo2993-backtest-continuation and wenting-luo2993-azure-carryover-recovery
-branches. First read "Cross-device continuation: start here" in
+wenting-luo2993-backtest-continuation branch. First read
+"Cross-device continuation: start here" in
 docs\trading-bot-mvp\ibkr-integration\2026-12-05-azure-scheduled-paper-bot-design.md
-on the coordination branch, then use the carryover branch for runtime work.
+on that branch, then resolve the recorded clean-first-install runtime branch
+and verified published checkpoint. The user accepted a new history period;
+Oracle import/automatic carryover recovery is not a launch prerequisite.
+Keep the prior carryover branch as evidence, not the active runtime task.
 Preserve the recorded approvals, private-input and trading safety boundaries.
 Refresh actual state and keep meaningful checkpoints documented and pushed.
 ```
@@ -485,7 +551,7 @@ The old PC/laptop cutover is historical; Azure is the only selected destination.
 | 2 | Accept that committed change once | Complete: one bounded seven-file review, independently inspected exact CI and 45 local focused controls. No blocking finding; accepted B3/B4/B5 not reopened. |
 | 3 | Close the finite offline release gates | Access, inputs, 39-create-only preview, static dispositions and source-backed budget planning complete. Three-session forecast $49.85510080 is conditional, not a billing cap. User approved skipping support and moving actual Flex quota verification into unarmed commissioning before controller reliance; no quota pass claimed. |
 | 4 | Obtain approval and commission an unarmed Azure destination | Cold/foundation/native host installation and private seven-target vault entry complete. After-close batch built the actual main053ce752 bot image, prefetched the exact pinned Gateway and passed scoped VM-MI Blob allow/deny and vault-metadata checks at 21:24:51 UTC. VM deallocated21:25:38, freshly reconfirmed21:27:11; zero containers, timer disabled/heartbeat-only. No secret values requested. Pinned private host configuration/hydration, actual Functions quota/MI/activation, complete private restore and delivered monitoring remain open. |
-| 5 | Perform approved exclusive cutover and required account/risk commissioning | Task-scoped commissioning/cutover and controlled Oracle recovery are user-authorized; no repeat generic approval is needed. Actual controlled source access, complete consistent history, fresh inherited-exposure reconciliation and account/CAD/software-USD freshness/full replay remain required. No source recovery/transfer or destination broker start occurred; no late/full-session fence bypass. |
+| 5 | Implement accepted clean installation, then exclusive cutover and account/risk commissioning | The user accepted a new history period; Oracle import/automatic inherited closure are no longer launch prerequisites. Separate main-based worker is implementing the explicit genesis path offline; no new code acceptance or deployment yet. Verify actual stock-flat/no-working-orders/reconciled paper boundary and normal account/CAD/software-USD freshness/full replay before admission. Optional operator cash reset neither clears positions nor proves completion. Preserve Oracle/published history; no late/session-fence bypass. |
 | 6 | Observe three complete eligible sessions, then explicitly arm | **0 of 3 observed** on Azure; no unattended operation is armed. |
 
 B3, B4 and corrected B5 code are **accepted offline**, not three passed
@@ -522,7 +588,13 @@ accepted at source `57bc810c9404f7ba5dfb8dc909319f28a0813faf` after one
 proportionate integrated review; it is not deployed. The integrated B3 offline
 state/backup/shutdown and B4 controller/daily-host batches are now accepted
 below, not new ownership audits or completed operational launch gates.
-Version 1.1 changes only B3's backup ordering, explicitly approved below.
+Version 1.1 changed only B3's backup ordering, explicitly approved below.
+**December 9 initial-install amendment:** the user subsequently accepted a new
+Azure history period. B1/B3/B6 therefore permit an explicit supported clean
+genesis instead of requiring Oracle import for the first installation, provided
+the real paper account is stock-flat/order-free/reconciled and the new lineage
+is explicit. This does not waive ongoing B3 preservation/complete backups,
+normal recovery, B2 currency/risk, B4 safe stop or any other operational gate.
 
 The target is the existing five-symbol **personal paper bot**:
 **start safely -> trade the unchanged ruleset -> preserve state -> stop safely**.
@@ -539,7 +611,7 @@ acceptance.
 | B3 | Recoverable state and truthful ordered shutdown | Finish a practical inventory of the configured bot/Gateway stores and actual write sources needed for restore. Preserve journals, risk/indicator state, logs and Supabase identities/outbox history. Create a verified provisional pre-stop bot checkpoint; freshly reconcile flat/settled exposure, actually drain/join and stop bot before Gateway, and verify both stopped. Then capture, verify and upload the complete stopped-writer bot/Gateway recovery set before any successful receipt/deallocation. Any failed or uncertain step preserves history, alerts, leaves allocated and prevents automatic resumption. Existing record: `reliability-azure-lifecycle`. |
 | B4 | Safe external scheduling and deallocation | The existing controller handles calendar/DST, duplicate or late jobs, ownership loss, exact-session/boot/revision receipt expiry/replay, and ambiguous ARM results. Deallocate only from verified safe-stop evidence; otherwise alert and leave allocated. Independent failure/heartbeat alerts and pause work. A budget is not authority for unsafe shutdown. Existing record: `cicd-azure-controller`. |
 | B5 | Bounded, secure and cost-reviewed Azure preparation | Accepted IaC/code unchanged; static/access/input/preview/budget planning complete. User approved no support prerequisite: verify actual Flex quota during specifically approved unarmed commissioning, before controller reliance. Reviewed-main/resource/IAM approvals and actual MI/activation/restore/monitoring proof remain. Three-session $49.85510080 is conditional, not a cap. Preserve trust boundaries, Supabase, all history and safe-stop priority. Existing records: `cicd-azure-infrastructure`, `execution-azure-prepare`. |
-| B6 | Approved exclusive cutover and observed operation | Obtain the existing separate private-import, fresh source/broker inspection, Oracle stop/consistent transfer and destination-start approvals. Preserve protective orders and newest history; never run both hosts or automatically fail back. Retain three complete eligible cold-start sessions with reconciliation, persistence, EOD/backup/stop/deallocation evidence, then obtain explicit unattended-arming approval. Existing records: `execution-azure-cutover`, `execution-azure-shakedown`, `reliability-azure-arming`. |
+| B6 | Approved exclusive cutover and observed operation | For the selected clean installation, retain actual Oracle-inactive evidence and privately configure the reviewed genesis, then freshly verify the stock-flat/order-free/reconciled paper account before approved destination admission. No implicit cancellation/liquidation/adoption or history deletion. Preserve all new history and normal recovery; never run both hosts or automatically fail back. Retain three complete eligible sessions with reconciliation, persistence, EOD/backup/stop/deallocation evidence, then obtain explicit unattended-arming approval. Existing records: `execution-azure-cutover`, `execution-azure-shakedown`, `reliability-azure-arming`. |
 
 These are six acceptance buckets, **not six new duplicated task records**.
 Existing task IDs, historical failures, accepted fixes and retained regression
@@ -2534,7 +2606,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"User authorized commissioning/cutover/first eligible paper validation and one controlled Oracle start, accepting autostart. Agent clicks interrupted by physical input; operator then attempted Start and reported HTTP500 InternalError/Out of host capacity at Dec9 01:36UTC. Fresh native source UI still Stopped; no successful start/export verified. Attempt consumed, no automatic retry/helper/copy/deletion. Azure last read01:28:05Z deallocated, controller flags not refreshed. User now asks about skipping Oracle recovery and starting Azure fresh; direction NOT selected, acceptance/history-preservation requirement not silently changed. A new period needs a verified flat/no-working-orders/reconciled paper boundary and supported explicit first-install initialization: current053/297 require authenticated adopted recovery and refuse missing inherited journals. Existing carryovers cannot be guessed/adopted by a blank bot; no manual liquidation/account reset authorized. Preserve Oracle disk and published Supabase history. Carryover297dbe7/native48198955436 accepted offline, not release/deploy. Real history/private attribution or a separately approved clean-start contract, reviewed release, host/controller/currency gates and0of3fullsessions remain. No broker verification, transfer or trading start.","acceptance":"Fresh source/account checks, verified approved Oracle stop, integrity-checked complete journals/identity restoration and approved Azure paper start establish one active owner without deleting Oracle or losing execution history. Bot-owned-only carryover management must retain unknown/foreign exposure safeguards and new-entry fencing; no blanket liquidation, reset or fabricated ownership.","reviewed":"2026-12-09","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
+{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"At Dec9 01:43UTC user accepted a new Azure history boundary and offered optional operator balance reset. Oracle import/automatic old-carryover closure no longer launch prerequisites; preserve original disk/published Supabase history. Prior approved Oracle Start failed reported HTTP500 Out of host capacity, native UI still Stopped; no auto retry/helper/copy/deletion. Official IBKR guide says cash reset does not close positions; none submitted/verified, current positions/orders unknown. Separate main-based Azure clean first start worker1946f268 is implementing explicit genesis offline; initial app branch wenting-luo2993-redesigned-system not yet verified pushed/accepted. Normal restore default; no missing/corrupt-store fallback, overwrite/reseed/E0/fence reset or old-order adoption. Need fresh actual stock-flat/no-working-orders/reconciled correct paper boundary, reviewed clean-start release and existing host/controller/currency/0of3session gates. Prior297/native48198955436 remains preserved carryover evidence, not new-path acceptance. Azure last read01:28:05Z deallocated, flags not refreshed. No account/reset/broker/cloud/trading operation performed.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-09","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
 ```
 
 ```taskboard-task
