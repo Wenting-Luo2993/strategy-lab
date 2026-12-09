@@ -181,9 +181,13 @@ def test_stopped_writer_chain_preserves_and_restores_full_inventory_before_recei
     prefix = receipt["backup"]["manifest"].removesuffix("manifest.json")
     restored = fixture.data / "restore.db"
     restored.write_bytes(fixture.storage.objects[prefix + "data/trading-bot/db0.db"])
-    with closing(sqlite3.connect(restored)) as connection:
+    original = restored.read_bytes()
+    with closing(sqlite3.connect(restored.as_uri() + "?mode=ro", uri=True)) as connection:
+        assert connection.execute("PRAGMA journal_mode").fetchone() == ("delete",)
         assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
         assert connection.execute("SELECT value FROM retained").fetchall() == [("original-history",)]
+    assert restored.read_bytes() == original
+    assert not any(Path(str(restored) + suffix).exists() for suffix in ("-wal", "-shm"))
     assert receipt["application_sha"] and receipt["expires_at"] != fixture.chain["broker"]["observed_at"]
     shutdown_receipt.verify_receipt(receipt, fixture.identity, fixture.owner, fixture.clock())
     stop.verify_stopped_receipt(receipt, fixture.data, fixture.host, fixture.storage, lambda: fixture.owner, clock=fixture.clock)

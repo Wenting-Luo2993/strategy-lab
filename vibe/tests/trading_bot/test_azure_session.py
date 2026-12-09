@@ -352,6 +352,7 @@ async def test_virgin_genesis_uses_actual_schemas_closed_fence_and_recovers_its_
         (host_roots["gateway/tws_settings"] / "jts.ini").write_bytes(b"synthetic-new-gateway")
         for name in ("trading-bot", "ib-gateway"):
             (host_roots["logs/containers"] / f"{name}.jsonl").write_bytes(b"synthetic-container-history")
+        (host_roots["logs/trading-bot"] / "bot.log").write_bytes(b"synthetic-bot-history")
         staging = tmp_path / "consistent"
         staging.mkdir()
         files = snapshot(host_roots, databases, staging, lambda: None, gateway_files=gateway_files)
@@ -1798,6 +1799,7 @@ def test_runtime_risk_binding_uses_actual_original_parent_and_recovery_signature
     metadata = os.fstat(descriptor)
     runtime._roots[root] = (descriptor, metadata.st_dev, metadata.st_ino)
     runtime._files[path] = durable_files._signature(path.stat())
+    runtime._binding = {"synthetic": True}
     monkeypatch.setitem(module.ROOTS, "data/trading-bot", root)
     native_binding = module.DurableFileBinding
 
@@ -3390,7 +3392,6 @@ async def test_flat_azure_initialization_never_starts_legacy_restore_or_expiry_c
             runtime._files[risk_path] = durable_files._signature(risk_path.stat())
             parent_row = parent.stat()
             runtime._directories[parent] = parent_row.st_dev, parent_row.st_ino
-            runtime._binding = {"synthetic": True}
             monkeypatch.setitem(module.ROOTS, "data/trading-bot", tmp_path)
             native_binding = module.DurableFileBinding
 
