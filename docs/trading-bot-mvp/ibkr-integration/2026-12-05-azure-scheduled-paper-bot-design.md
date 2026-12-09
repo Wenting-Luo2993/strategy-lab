@@ -49,7 +49,7 @@ checkpoint's taskboard check/build reported **5 projects, 52 tasks, 18
 documents**, versus **51 tasks** on the coordination branch before importing
 its additive attribution task. Regeneration is branch-specific.
 
-**Latest published implementation checkpoint (2026-12-09 00:19 UTC):**
+**Intermediate published implementation checkpoint (2026-12-09 00:19 UTC):**
 `251e1fa6e7166bd1b3da8abce863902ab5244594` on the carryover branch, independently
 matched to its actual remote head by the coordinator. This retains `10b34df`
 and adds **incomplete, non-release WIP**, not a reviewed or deployed correction.
@@ -74,9 +74,69 @@ PR, main change, release or deployment was performed. The next agent must not
 deploy this checkpoint, create a real confirmation from synthetic fixtures or
 treat a changed process/generation as authorized by an old confirmation.
 
+**Latest published implementation (2026-12-09 00:43 UTC):**
+`297dbe720367c3f96a87cf6dab774a19608d9ee4`, independently matched to the
+carryover branch's actual remote head; live main remained `053ce752`.
+The implementer reports the bounded **offline implementation complete**, with
+the initial evidence and incomplete WIP retained in history. This does **not**
+mean release-ready, deployed or commissioned. The coordinator read the bounded
+production delta, its existing replay/task scopes and the private-review
+procedure; no blocking finding has been established from that review so far.
+
+The final local combined command is recorded in the code branch's existing
+[private-review procedure and evidence](https://github.com/Wenting-Luo2993/strategy-lab/blob/297dbe720367c3f96a87cf6dab774a19608d9ee4/docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#private-confirmation-implementation-and-real-review-procedure).
+It covers `test_azure_session.py`, `test_daily_lifecycle.py`,
+`test_interactive_brokers_api.py`, `test_execution.py` and
+`test_resting_stop_entry.py`: **420 passed, 93 native-POSIX cases skipped,
+236 warnings on Windows**, no failures. The skipped cases are not passes.
+Partial/pending cancellation, late/ambiguous acknowledgement, retry/restart,
+residual reprotection, upstream/socket loss and same-day recovery now have
+reported local coverage; actual private inputs and broker behavior remain
+unobserved.
+
+Important supported-contract limits for continuation:
+
+- The **entire initial carryover day is exit-only**, even after closure.
+  No new-entry/full-session admission is earned and that day is not one of the
+  three complete validation sessions.
+- Selected old orders need supported prior-session durable `sl:` identities,
+  roles and permanent-ID lifetimes. Broker-only/role-less old orders remain
+  blocked. No actual source history establishes whether this prerequisite
+  passes; do not infer failure or success before the private recovery.
+- A confirmed close is never automatically cancelled/resubmitted on timeout
+  or a partial fill. A reconciled residual may receive one original-price
+  protective attempt, not a second market close. An ambiguous send after
+  legitimate protective cancellation can leave uncertain protection; preserve
+  the alert/evidence and do not invent a successful fallback.
+- Private proof cannot survive process/owner/generation/connectivity changes
+  or expiry. Normal boot/history/identity gates still apply to a new review.
+  Original E0/FX/risk and whole-account flat/settled shutdown remain required.
+
+**Native acceptance in progress:** the coordinator dispatched the unchanged
+existing **Deploy Guardrails** workflow on this exact feature head:
+[run 48198955436](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48198955436),
+event `workflow_dispatch`, head `297dbe720367c3f96a87cf6dab774a19608d9ee4`.
+The source workflow supports manual dispatch; ordinary pushes to a non-main
+feature branch do not trigger it. This is the normal offline shell/Compose/
+Python/native-host-package/runtime-test/image-build workflow, **never a service
+start or cloud deployment**; no new workflow or probe infrastructure was added.
+The first run-list query was empty during indexing, but dispatch returned the
+run URL and subsequent metadata confirmed the exact run; it was not dispatched
+twice.
+
+At the last inspected metadata, `guardrails` and `azure-host-package` succeeded,
+while `azure-runtime` was building/testing. The final conclusion/logs have
+**not yet been inspected**. The bounded watcher only waits for this run;
+on a device switch, inspect this run ID rather than dispatching a replacement
+or assuming success. Native CI cannot establish actual mounted/private file
+controls, supported real source history, actual approval or market-open closure.
+No PR, main promotion, Azure/Oracle/broker action, real private confirmation or
+deployment has occurred.
+
 Resolve the latest remote heads before continuing; `10b34df` is an evidence
-checkpoint and `251e1fa` is a WIP checkpoint, not a promise that either remains
-the newest implementation. Treat later commits according to their recorded
+checkpoint, `251e1fa` is incomplete WIP and `297dbe7` is local implementation
+awaiting native/operational acceptance, not a promise any remains the newest
+revision. Treat later commits according to their recorded
 validation status, never as release
 approval. Local uncommitted edits and running agent processes do not travel
 through Git. Do not merge this older coordination branch wholesale into the
@@ -108,9 +168,9 @@ stale confirmation or quietly weaken the entry fence.
 
 The implementation session on the PC was instructed to continue on its existing
 branch and publish meaningful checkpoints. At `10b34df` the new runtime path
-was **unimplemented**; `251e1fa` now contains partial implementation with the
-explicit incomplete frontier above. Consult later branch notes for current
-state. Preserve original E0/decision-time FX/risk/calendar,
+was **unimplemented**; `251e1fa` was partial WIP and `297dbe7` is the completed
+local implementation awaiting native/operational acceptance above. Consult
+later branch notes for current state. Preserve original E0/decision-time FX/risk/calendar,
 same-session recovery, protective orders, idempotent partial-fill/retry handling
 and shared flat-and-settled shutdown/backup/deallocation checks. Offline
 implementation, reviewed-main release, installation and observed operation
