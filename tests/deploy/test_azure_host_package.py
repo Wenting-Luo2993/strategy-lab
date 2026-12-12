@@ -6,6 +6,7 @@ import os
 import py_compile
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -221,10 +222,14 @@ def native_wheels():
 
 
 @pytest.fixture
-def legacy_host(tmp_path, monkeypatch, native_wheels):
+def legacy_host(tmp_path, monkeypatch, native_wheels, request):
     """Run the actual Git053 preparer/installer, confined to a disposable filesystem."""
     import pwd
 
+    if getattr(request, "param", None) == "short":
+        directory = tempfile.TemporaryDirectory(prefix="slh-")
+        request.addfinalizer(directory.cleanup)
+        tmp_path = Path(directory.name)
     source = DIRECTORY.parents[1]
 
     def origin_git(*args):
@@ -288,6 +293,7 @@ def migrate_host(host):
 
 
 @native_migration
+@pytest.mark.parametrize("legacy_host", ["short", "long"], indirect=True)
 def test_actual_legacy053_install_migrates_offline_and_retries_without_startup(legacy_host, monkeypatch):
     host = legacy_host
     old_rule = host.sudoers.read_bytes()
@@ -319,7 +325,7 @@ def test_actual_legacy053_install_migrates_offline_and_retries_without_startup(l
 @native_migration
 @pytest.mark.parametrize("fault", [
     "source", "bytecode", "package", "wheel", "lock-pin", "launcher", "wrapper", "sudoers",
-    "partial", "alias", "writable", "owner", "daily-policy", "boot-binding", "uid",
+    "partial", "alias", "writable", "owner", "daily-policy", "policy-parent", "boot-binding", "uid",
     "dirty-main", "remote-main", "candidate", "unknown-target", "unknown-temporary",
 ])
 def test_native_migration_preserves_and_refuses_mismatched_existing_installations(legacy_host, monkeypatch, fault):
@@ -350,6 +356,10 @@ def test_native_migration_preserves_and_refuses_mismatched_existing_installation
         os.chown(host.old / "launcher.py", 1000, 1000)
     elif fault == "daily-policy":
         installation.DAILY_POLICY.symlink_to(host.root / "missing-private-policy")
+    elif fault == "policy-parent":
+        parent = host.root / "aliased-policy-parent"
+        parent.symlink_to(host.root, target_is_directory=True)
+        monkeypatch.setattr(installation, "DAILY_POLICY", parent / "missing-policy")
     elif fault == "boot-binding":
         installation.BOOTSTRAP.write_bytes(b"synthetic")
     elif fault == "uid":
@@ -431,6 +441,9 @@ def test_native_interrupted_handover_retries_only_the_exact_complete_recorded_ta
         monkeypatch.setattr(installation.os, "replace", interrupt_replace)
     with pytest.raises((OSError, preparation.PreparationBlocked, subprocess.CalledProcessError)):
         migrate_host(host)
+    expected_state = "preparing" if fault in {"partial-build", "source-mismatch", "dependency-failure"} else "ready"
+    assert json.loads(host.record.read_bytes())["state"] == expected_state
+    assert host.target.is_dir()
     assert installation.tree_digest(host.old) == host.before
     assert host.wrapper.read_bytes() == (
         installation.wrapper(host.target).encode() if fault == "after-switch" else old_wrapper

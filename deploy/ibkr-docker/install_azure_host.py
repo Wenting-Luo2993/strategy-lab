@@ -288,7 +288,9 @@ def compare_venv(actual, expected):
                 wanted = b"\n".join(line for line in wanted.splitlines() if not line.startswith(b"command = "))
                 observed = b"\n".join(line for line in observed.splitlines() if not line.startswith(b"command = "))
             if wanted != observed:
-                raise PreparationBlocked("Installed helper environment differs from the pinned native package")
+                raise PreparationBlocked(
+                    f"Installed helper environment differs from the pinned native package ({relative.as_posix()})"
+                )
 
 
 def verify_legacy(previous_lock, workspace):
@@ -322,7 +324,13 @@ def verify_legacy(previous_lock, workspace):
     if (release / "launcher.py").read_bytes() != launcher(release).encode():
         raise PreparationBlocked("Legacy launcher differs from the fixed installed helper")
     with tempfile.TemporaryDirectory(prefix="verify-", dir=workspace) as directory:
-        reference = Path(directory)
+        container = Path(directory)
+        padding = len(str(release)) - len(str(container)) - 1
+        if padding < 1:
+            raise PreparationBlocked("Native verification workspace cannot reproduce the legacy path layout")
+        # pip changes console-script shebangs at path-length limits; compare identical layouts.
+        reference = container / ("v" * padding)
+        reference.mkdir(mode=0o700)
         (reference / "wheels").symlink_to(release / "wheels", target_is_directory=True)
         (reference / "requirements.lock").write_bytes(lock)
         build_venv(reference)
@@ -337,8 +345,11 @@ def check_uncommissioned():
 
     if pwd.getpwnam("ubuntu").pw_uid != 1000:
         raise PreparationBlocked("Supported deployment account must be ubuntu UID1000")
-    if any(present(path) for path in (DAILY_POLICY, BOOTSTRAP)):
-        raise PreparationBlocked("Migration supports only an uncommissioned host without daily policy or boot binding")
+    for path in (DAILY_POLICY, BOOTSTRAP):
+        if present(path.parent):
+            root_path(path.parent, directory=True)
+        if present(path):
+            raise PreparationBlocked("Migration supports only an uncommissioned host without daily policy or boot binding")
 
 
 def save_transaction(path, document):
