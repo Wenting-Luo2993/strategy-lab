@@ -212,10 +212,12 @@ native_migration = pytest.mark.skipif(
 
 @pytest.fixture(scope="session")
 def native_wheels():
-    directory = os.environ.get("STRATEGY_LAB_TEST_HOST_WHEELS")
-    if not directory:
-        pytest.fail("Native migration tests require the existing workflow's real downloaded host wheelhouse")
-    return Path(directory)
+    directories = [os.environ.get(name) for name in (
+        "STRATEGY_LAB_TEST_HOST_WHEELS", "STRATEGY_LAB_TEST_LEGACY_WHEELS",
+    )]
+    if not all(directories):
+        pytest.fail("Native migration tests require the workflow's actual new/legacy host wheelhouses")
+    return tuple(Path(directory) for directory in directories)
 
 
 @pytest.fixture
@@ -261,7 +263,8 @@ def legacy_host(tmp_path, monkeypatch, native_wheels):
     monkeypatch.setattr(installation, "BOOTSTRAP", root / "bootstrap.json")
     monkeypatch.setattr(pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=1000))
     old_bundle = tmp_path / "legacy-bundle"
-    legacy_prepare["prepare"](repo, native_wheels, old_bundle)
+    target_wheels, legacy_wheels = native_wheels
+    legacy_prepare["prepare"](repo, legacy_wheels, old_bundle)
     legacy_install["install"](old_bundle, installation.LEGACY_SHA)
     old = releases / installation.LEGACY_SHA
     before = installation.tree_digest(old)
@@ -269,7 +272,7 @@ def legacy_host(tmp_path, monkeypatch, native_wheels):
     git("checkout", "-q", "-B", "main", head)
     git("update-ref", "refs/remotes/origin/main", head)
     bundle = tmp_path / "new-bundle"
-    preparation.prepare(repo, native_wheels, bundle)
+    preparation.prepare(repo, target_wheels, bundle)
     private = root / "private-install-state"
     private.mkdir(mode=0o700)
     (private / "retained").write_bytes(b"synthetic-private-state-must-not-be-read-or-changed")

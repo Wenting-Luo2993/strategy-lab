@@ -151,6 +151,9 @@ jobs:
           python -m pip download --only-binary=:all: \
             -r deploy/azure-functions/requirements.txt \
             --dest "$RUNNER_TEMP/host-wheels"
+          python -m pip download --only-binary=:all: \
+            -r deploy/ibkr-docker/azure-host-requirements.txt \
+            --dest "$RUNNER_TEMP/legacy-host-wheels"
           python -B deploy/ibkr-docker/prepare_azure_host.py \
             --candidate --wheelhouse "$RUNNER_TEMP/host-wheels" \
             --output "$RUNNER_TEMP/host-bundle"
@@ -220,6 +223,7 @@ jobs:
       - name: Native legacy053 migration in disposable root-owned test paths only
         run: |
           sudo -n env STRATEGY_LAB_TEST_HOST_WHEELS="$RUNNER_TEMP/host-wheels" \
+            STRATEGY_LAB_TEST_LEGACY_WHEELS="$RUNNER_TEMP/legacy-host-wheels" \
             "$(command -v python)" -B -m pytest tests/deploy/test_azure_host_package.py \
             -q -p no:cacheprovider
 
