@@ -268,7 +268,7 @@ imports are verified in isolated Linux3.12 environments without application or b
 `azure-host-requirements.txt` and Functions requirements pin direct dependencies;
 the prepared bundle records full native-wheel/dependency hashes.
 
-`install_azure_host.py` is initial **operator-only**, not a daily command.
+`install_azure_host.py` is **operator-only**, not a daily command.
 After separate approval it requires root/Ubuntu24.04/Python3.12,
 python3.12-venv/visudo/runuser, a clean exact reviewed host main and restricted
 root parents. It installs `/opt/strategy-lab-host/releases/<sha>` offline,
@@ -277,9 +277,89 @@ fixed no-argument root wrapper with cleared environment/isolated interpreter.
 The sole sudoers grant is `ubuntu` invoking that wrapper with no arguments;
 it does not permit arbitrary root Python/env/paths. User-level preparation
 uses the same installed interpreter and restricted source paths, not system
-Python or inherited root credentials. Existing/partial installs are refused
-and preserved. This installer has **not** run on a real host; routine operations
-continue only through reviewed `deploy.sh`.
+Python or inherited root credentials. **Initial mode still refuses and preserves
+existing/partial installations.** The explicit legacy migration below is a
+separate preparation action; routine operations remain through reviewed
+`deploy.sh`. No migration implementation or CI result commissions a real host.
+
+#### Explicit uncommissioned legacy053 helper migration
+
+The supported source installation is exactly
+`053ce752f1a0ef21d15436724a46e71013ab3ce0`, produced by its original installer:
+18 helper sources, retained wheels/lock, native venv, launcher, fixed wrapper
+and exact no-argument sudoers grant. This is not a generic upgrade, repair or
+hot swap of a commissioned host. **Do not install the daily policy first.**
+Both `/etc/strategy-lab/azure-daily.json` and
+`/run/strategy-lab/bootstrap.json` must be absent, including dangling aliases.
+`ubuntu` must remain UID1000. External control must remain unarmed, with no
+concurrent installation, policy preparation or resume attempt.
+
+The independently approved original `requirements.lock` SHA256 is already
+recorded in the coordinator's December 8 host-install evidence:
+`6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae`.
+It is a non-secret artifact pin, not a request for new private input. It is
+**not** the source-map, manifest or bundle-file-map digest. The operator must
+verify the retained original artifact against that existing approval; hashing
+today's installed lock and declaring it trusted is not supported. Preserve
+`/var/lib/strategy-lab-runtime-install`, all old releases and the original
+Oracle disk/history/Supabase evidence. This helper never reads that private
+install directory, credentials, daily-policy contents or broker state.
+
+After ordinary review/release to main and **separate specific installation
+approval**, prepare a fresh installable bundle using the existing native
+preparer above. On the intended Ubuntu24.04/Python3.12 host, from the clean
+`/opt/strategy-lab` checkout at the exact reviewed `main==origin/main` SHA:
+
+```bash
+# NEW_SHA and BUNDLE identify the separately reviewed main release/native bundle.
+sudo /usr/bin/python3.12 -B deploy/ibkr-docker/install_azure_host.py \
+  --bundle "$BUNDLE" --release-sha "$NEW_SHA" \
+  --migrate-from 053ce752f1a0ef21d15436724a46e71013ab3ce0 \
+  --previous-lock-sha256 6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae
+```
+
+The migrator checks root ownership/restricted original paths and files, exact
+historical source/launcher/wrapper/sudoers bytes, the independently pinned old
+wheel lock, dependency files and source bytecode. It reconstructs a temporary
+trusted native venv from the approved retained wheels and compares the old
+environment without executing the old interpreter. Unexpected files, aliases,
+ownership/write permissions, package changes or runtime/venv differences refuse
+handover. A changed native interpreter/ensurepip baseline needs separate review,
+not an automatic repair or weaker check.
+
+Under an exclusive root lock, it records a durable non-secret transaction in
+`/opt/strategy-lab-host/migrations/<OLD_SHA>-<NEW_SHA>.json`, constructs
+`releases/<NEW_SHA>` offline, verifies actual Git source, wheel hashes,
+`pip check` and isolated imports, and flushes the complete restricted tree.
+Only a recorded **ready** tree can replace the fixed wrapper atomically, on the
+wrapper's own filesystem. Sudoers bytes and permissions are unchanged.
+The old immutable release and all private/runtime/history state are preserved.
+Successful readback records **committed**; the normal success output means
+helper preparation only. Never invoke the wrapper without arguments as a
+"check": that is the daily resume/start entry point, not validation.
+
+**Interruption and rollback limitations:** rerun the identical approved command
+only when the durable record is `ready` or `committed`, with unchanged original
+installation, target, bundle and uncommissioned prerequisites. It reconciles
+either the old wrapper or an already-switched exact new wrapper; it never
+rebuilds over a completed stage. A `preparing` record, incomplete package,
+uncommitted transaction `.new`, unknown control temporary, altered tree or
+different target is **not retry authority**. Stop and retain every file for
+operator review. There is no automatic rollback, stage deletion, control
+renaming, force flag or commissioned-host recovery procedure. A separately
+reviewed disposition/new release is required for partial preparation; the old
+wrapper remains untouched if handover did not occur. A failure after the atomic
+switch may already select the new helper, but absent policy/binding still
+prevents commissioning. Do not remove those gates to obtain a successful retry.
+
+Native migration acceptance is recorded in the
+[reliability contract](../../docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#explicit-legacy053-host-helper-migration).
+It exercises the actual historical installer and native package path in
+disposable root-owned test directories, not the live installation or private
+original wheelhouse. No VM, container, broker, timer, service or managed identity
+is started or called. Actual retained-artifact/runtime compatibility, root
+handover and subsequent policy/UID/mount/image/private/backup/stop commissioning
+still need separate approval and real evidence.
 
 `prepare_azure_functions.py` adds exact committed timer/host source and the
 reviewed non-secret policy to the bundle. It requires the committed
