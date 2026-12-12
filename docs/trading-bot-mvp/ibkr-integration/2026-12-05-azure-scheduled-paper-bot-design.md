@@ -117,6 +117,68 @@ release; do not remove/rename controls, bypass the refusal or invoke resume as
 an installation check. This is a concrete deployment prerequisite, not a
 reason to repeat the accepted clean-genesis code review or require Oracle data.
 
+### Owned unblock work: December 12 continuation
+
+The user directed completion of the technical blockers **until human
+involvement is needed**. The coordinator owns implementation, validation,
+nonsecret commissioning preparation and portable checkpoints. The operator
+owns required private interactions/reviews and specific live installation/
+start approvals. No new secrets, Oracle recovery or account reset is requested.
+This continuation does not authorize bypassing production, private publication,
+account/owner/risk or permanent-arming gates.
+
+An isolated main-based **Azure host migration** session
+(`4ec29914-9d3b-4d62-a40b-5e7d909f0bc1`,
+`wenting-luo2993-azure-host-migration`) is implementing the bounded **offline**
+correction from actual main `d0b750f`. Its scoped design uses explicit
+`--migrate-from` with the full legacy SHA, validates the known uncommissioned
+`053ce752` release/package/controls, preserves old release/state and provides
+recoverable wrapper handover. It refuses existing daily policy or bootstrap
+binding, including aliases; **install private daily policy only after the
+separately approved migration**. This is not a commissioned-host hot upgrade.
+No implementation acceptance, published code SHA, release or real migration
+is claimed at this initial design checkpoint. The implementation session owns
+only its source/tests/operator contract; this coordinator owns operational
+handoff/registry. Neither writes the other's checkout.
+
+**Independent nonsecret commissioning preflight, 16:44 UTC onward:** fresh
+ARM read confirms the existing Functions app is Linux/Python **3.12**, **512 MB**,
+max **one**, no always-ready instances, system-assigned identity and private
+dedicated-package managed-identity storage. HTTPS remains required and public
+network access disabled. The actual settings remain
+`AzureWebJobs.PaperLifecycle.Disabled=true` and
+`SL_CONTROLLER_MODE=heartbeat-only`. The corrected supported
+`functionapp function list` returns **no functions**. Platform site state
+`Running` is not a published controller, heartbeat, VM/broker job or trading
+readiness. Existing scoped controller role assignments were read back; this
+does not establish Functions-MI execution/denial, delivered alerts or quota.
+No setting, token, package, timer, identity or resource was changed.
+
+Initial CLI `functionapp show` projected nested properties as null; the ARM
+`properties` read corrected that query without assuming configuration loss.
+The initial unsupported `list-functions` spelling was corrected to
+`functionapp function list`. A regional Microsoft.Web `GET .../usages` returned
+**405 MethodNotAllowed**, not exhausted quota. The supported CLI command list
+and public documentation lookup did not establish an actual regional-memory
+usage record. Regional Flex quota remains an explicit **before-reliance**
+commissioning gate, not a demand for generic support/resource creation or a
+claimed pass from generic resource counts. No quota request/change occurred.
+
+The remaining bounded order is: finish/test/push the supported migration,
+prepare its reviewed release, obtain the exact non-trading host-install batch
+approval and migrate before private daily policy; then privately review genuine
+seven-version credential/configuration, actual settings/ruleset/calendar,
+new lineage/owner/session bindings and build identity. Use the existing
+all-or-nothing hydration and noncandidate native builders. Do not prepare a
+final-looking Functions ZIP from placeholder policy or fabricate a grant/E0.
+The existing `publish_azure_functions.py` defaults to an offline plan; actual
+publication is operator-only in a private unrecorded terminal after its
+specific approval. Keep the timer disabled and controller unarmed through
+package/privacy/identity/diagnostics and independently delivered-alert
+commissioning. Fresh actual account/E0/CAD/FX and stopped-writer backup/safe-stop
+proof precede an approved eligible first session; **0/3** observations and
+separate permanent arming remain.
+
 ### Remote sources of truth
 
 | Purpose | Branch or source | How to continue |
@@ -331,7 +393,7 @@ remain separate milestones.
 | Area | Latest recorded evidence and limitation |
 | --- | --- |
 | Azure VM | Fresh **2026-12-12 05:40:25 UTC** read-only instance view: `vm-strategylab-paper-eus` in `rg-strategylab-paper-eus` is **PowerState/deallocated**; no VM mutation occurred. Earlier December 9 observations remain historical; the successful CLI projection is `instanceView.statuses`. |
-| Controller | Last recorded settings remain timer disabled / `heartbeat-only`; they were **not refreshed** by that VM read. No Functions package/publication/activation or trading job has been performed. |
+| Controller | Fresh December 12 nonsecret reads retain disabled timer / `heartbeat-only`, Linux3.12/512MB/max1/noAlwaysReady, system-assigned private package storage, HTTPS and disabled ingress. Supported function list returns empty. Scoped role assignments read back, not MI execution/alert proof. Platform site `Running` is not a published controller. No package/publication/activation or trading job performed. |
 | Code release | Clean-first-install PR #5 merged **December 12 05:48:55 UTC**, verified remote main `d0b750f`; all three PR jobs in `48937783907` succeeded at actual head `2f667fc`. Main tree equals feature tree. This updates GitHub source only, not the installed host. |
 | Destination preparation | Cold resources/IAM, data mount, native reviewed-source host helper, seven vault entries, actual bot image and pinned Gateway image, and scoped VM-MI positive/negative checks completed as recorded below. No destination bot/Gateway container or broker start has occurred. |
 | Oracle and account | Last Oracle native UI showed **Stopped** after the operator's Start returned HTTP 500 **InternalError / Out of host capacity**; not refreshed on December 12. No retry. User accepted fresh Azure history and now **confirms the chosen cash reset posted**. Actual account/effective amount/currency/time, positions/orders/settlement and new E0/FX remain unverified. No agent reset, liquidation, cancellation/adoption or trading action. |
@@ -2793,7 +2855,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-host-migration","title":"Establish supported migration of the installed Azure helper","project":"deployment-cicd","status":"ready","milestone":"Reviewed existing-host update","note":"Released target now maind0b750f viaPR5; host retains installed053ce752 root helper. Accepted initial installer refuses any existing release/root wrapper/sudoers with an explicit separately-reviewed-migration error. This source-backed deployment prerequisite was confirmed on December12UTC. Do not remove/rename controls, treat existing host as fresh or invoke resume to test installation. No host migration or VM start has occurred.","acceptance":"A bounded reviewed supported migration procedure or implementation handles the actual existing installation, preserves prior release/private state and fail-closed controls, verifies the new reviewed-main artifact and installed wrapper/runtime, and defines failure recovery without invoking broker/startup. Production execution needs its specific approval and actual evidence.","reviewed":"2026-12-12","depends_on":["cicd-azure-clean-release"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-host-migration","title":"Establish supported migration of the installed Azure helper","project":"deployment-cicd","status":"in_progress","milestone":"Reviewed existing-host update","note":"User directs owned blocker completion until human involvement. Main-based isolated migration session4ec29914 on wenting-luo2993-azure-host-migration implements offline supported legacy053 upgrade from maind0b750f. Design explicit fullSHA migrate-from, exact old package/source/controls, preserved old release/state and recoverable wrapper handover; refuses daily policy/bootstrap including aliases. No accepted/published code SHA yet at initial checkpoint. Install policy only AFTER separately approved migration; no commissioned-host hot upgrade. Do not remove controls, fake fresh install or invoke resume check. No actual migration/VM start/private/cloud/account action.","acceptance":"A bounded reviewed supported migration procedure or implementation handles the actual existing installation, preserves prior release/private state and fail-closed controls, verifies the new reviewed-main artifact and installed wrapper/runtime, and defines failure recovery without invoking broker/startup. Production execution needs its specific approval and actual evidence.","reviewed":"2026-12-12","depends_on":["cicd-azure-clean-release"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

@@ -10,7 +10,7 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Clean-start merged; host migration pending",
+    "stage": "Offline host migration in progress",
     "next_action": "PR5 merged2026-12-12T05:48:55Z to maind0b750f55439bcb1f914a847af3c31d194200ac6 after all3 nativePR48937783907 jobs passed; exact remote/parents/tree equality verified. Feature2f667fc/testedcodef861baf retained. Existing installed helper053ce752 requires separately reviewed supported migration: initial installer refuses existing root wrapper/sudoers, never remove controls to bypass. No host install/start. Operator confirms cash reset posted; fresh actual account/reset details, stock-flat/no-orders/settled owner/generation/E0/CAD/FX and private host/controller/MI/alerts/backup/stop commissioning remain. Oracle import/carryover deferred; preserve disk/Supabase history, five symbols/risk. Azure last fresh2026-12-12T05:40:25Z deallocated; controller/Oracle not refreshed.0of3sessions, permanent arming separate. Push/verify checkpoints."
   },
   {
@@ -24,7 +24,7 @@
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Clean-first-install released; installed host unchanged",
+    "stage": "Released clean start; supported migration underway",
     "next_action": "Verified PR5 merge2026-12-12T05:48:55Z, remote maind0b750f55439bcb1f914a847af3c31d194200ac6, exact parents053ce752/2f667fc and tree equality preservingf861baf ancestry. NativePR48937783907 all3jobs passed athead2f667fc: runtime1330/no skips, guardrails457/4package skips, package4/10deselected plusactual imports/candidate refusal. Automatic mainpush48938221618 is separate, initially running. No code change/re-audit/branch deletion/install/cloud/service/account action. Next supported separately reviewed migration of installed053ce752 helper before new native package/image/config commissioning; initial-only installer refuses existing controls. Parent canonical handoff owns decisions; never merge older coordination branch wholesale. Genuine private/controller/Functions/MI/alerts/CAD/full replay/cutover/0of3sessions remain. Operator reset-posted report is not actual broker/account proof; preserve old carryover/history evidence."
   },
   {
