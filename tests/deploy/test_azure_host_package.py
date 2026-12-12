@@ -7,6 +7,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -188,3 +189,233 @@ def test_deployment_child_keeps_installed_python_without_forwarding_root_credent
     assert command[4] == sys.executable
     assert "IDENTITY_HEADER" not in options["env"] and "/tmp/foreign" not in options["env"]["PYTHONPATH"]
     assert str(script.parents[2]) in options["env"]["PYTHONPATH"]
+
+
+native_migration = pytest.mark.skipif(
+    sys.platform != "linux" or sys.version_info[:2] != (3, 12) or getattr(os, "getuid", lambda: -1)() != 0,
+    reason="Disposable migration fixture requires native root Ubuntu24.04/Python3.12 with venv and visudo",
+)
+
+
+@pytest.fixture(scope="session")
+def native_wheels():
+    directory = os.environ.get("STRATEGY_LAB_TEST_HOST_WHEELS")
+    if not directory:
+        pytest.fail("Native migration tests require the existing workflow's real downloaded host wheelhouse")
+    return Path(directory)
+
+
+@pytest.fixture
+def legacy_host(tmp_path, monkeypatch, native_wheels):
+    """Run the actual Git053 preparer/installer, confined to a disposable filesystem."""
+    import pwd
+
+    source = DIRECTORY.parents[1]
+
+    def origin_git(*args):
+        return subprocess.check_output(
+            ["git", "-c", f"safe.directory={source}", "-C", str(source), *args],
+        )
+
+    head = origin_git("rev-parse", "HEAD").decode().strip()
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "-c", f"safe.directory={source}", "clone", "-q", "--shared", "--no-checkout",
+                    str(source), str(repo)], check=True)
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(repo), *args])
+
+    # Sparse checkout keeps this fixture small but retains real historical objects and clean-main checks.
+    git("sparse-checkout", "set", "--no-cone", *preparation.SOURCES,
+        "deploy/ibkr-docker/install_azure_host.py", "deploy/ibkr-docker/prepare_azure_host.py")
+    git("checkout", "-q", "-B", "main", installation.LEGACY_SHA)
+    git("update-ref", "refs/remotes/origin/main", installation.LEGACY_SHA)
+    legacy_prepare = {"__name__": "offline_legacy_preparer"}
+    legacy_install = {"__name__": "offline_legacy_installer"}
+    for name, namespace in (("prepare", legacy_prepare), ("install", legacy_install)):
+        filename = f"deploy/ibkr-docker/{name}_azure_host.py"
+        exec(compile(git("show", f"{installation.LEGACY_SHA}:{filename}"), filename, "exec"), namespace)
+    legacy_install["SOURCES"] = legacy_prepare["SOURCES"]
+    root = tmp_path / "host"
+    releases, wrapper, sudoers = root / "releases", root / "bin" / "resume", root / "sudoers" / "resume"
+    root.mkdir(mode=0o755)
+    for path in (wrapper.parent, sudoers.parent):
+        path.mkdir(mode=0o755)
+    for name, path in (("REPO", repo), ("RELEASES", releases), ("WRAPPER", wrapper), ("SUDOERS", sudoers)):
+        legacy_install[name] = path
+        monkeypatch.setattr(installation, name, path)
+    monkeypatch.setattr(installation, "DAILY_POLICY", root / "daily.json")
+    monkeypatch.setattr(installation, "BOOTSTRAP", root / "bootstrap.json")
+    monkeypatch.setattr(pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=1000))
+    old_bundle = tmp_path / "legacy-bundle"
+    legacy_prepare["prepare"](repo, native_wheels, old_bundle)
+    legacy_install["install"](old_bundle, installation.LEGACY_SHA)
+    old = releases / installation.LEGACY_SHA
+    before = installation.tree_digest(old)
+    assert not (old / "manifest.json").exists()
+    git("checkout", "-q", "-B", "main", head)
+    git("update-ref", "refs/remotes/origin/main", head)
+    bundle = tmp_path / "new-bundle"
+    preparation.prepare(repo, native_wheels, bundle)
+    private = root / "private-install-state"
+    private.mkdir(mode=0o700)
+    (private / "retained").write_bytes(b"synthetic-private-state-must-not-be-read-or-changed")
+    return SimpleNamespace(
+        root=root, old=old, before=before, wrapper=wrapper, sudoers=sudoers, repo=repo, git=git,
+        private=private, bundle=bundle, sha=head, pin=hashlib.sha256((old_bundle / "requirements.lock").read_bytes()).hexdigest(),
+        target=releases / head, record=root / "migrations" / f"{installation.LEGACY_SHA}-{head}.json",
+    )
+
+
+def migrate_host(host):
+    installation.migrate(host.bundle, host.sha, installation.LEGACY_SHA, host.pin)
+
+
+@native_migration
+def test_actual_legacy053_install_migrates_offline_and_retries_without_startup(legacy_host, monkeypatch):
+    host = legacy_host
+    old_rule = host.sudoers.read_bytes()
+    real_run = installation.subprocess.run
+    commands = []
+
+    def recorded(command, **options):
+        commands.append(command)
+        assert str(host.wrapper) not in command
+        assert not any(name in command for name in ("docker", "az", "systemctl", "runuser"))
+        return real_run(command, **options)
+
+    monkeypatch.setattr(installation.subprocess, "run", recorded)
+    migrate_host(host)
+    state = json.loads(host.record.read_bytes())
+    assert state["state"] == "committed"
+    assert host.wrapper.read_bytes() == installation.wrapper(host.target).encode()
+    assert host.sudoers.read_bytes() == old_rule
+    assert installation.tree_digest(host.old) == host.before
+    assert (host.private / "retained").read_bytes() == b"synthetic-private-state-must-not-be-read-or-changed"
+    assert installation.verify_bundle(host.target, host.sha)["release_sha"] == host.sha
+    target_before = installation.tree_digest(host.target)
+    migrate_host(host)
+    assert installation.tree_digest(host.target) == target_before
+    assert installation.tree_digest(host.old) == host.before
+    assert commands
+
+
+@native_migration
+@pytest.mark.parametrize("fault", [
+    "source", "bytecode", "package", "wheel", "lock-pin", "launcher", "wrapper", "sudoers",
+    "partial", "alias", "writable", "owner", "daily-policy", "boot-binding", "uid",
+    "dirty-main", "remote-main", "candidate", "unknown-target", "unknown-temporary",
+])
+def test_native_migration_preserves_and_refuses_mismatched_existing_installations(legacy_host, monkeypatch, fault):
+    import pwd
+
+    host = legacy_host
+    if fault == "source":
+        host.old.joinpath("source", *installation.LEGACY_SOURCES[0].split("/")).write_bytes(b"tampered")
+    elif fault == "bytecode":
+        next((host.old / "source").rglob("*.pyc")).write_bytes(b"tampered")
+    elif fault == "package":
+        next((host.old / "venv" / "lib").rglob("azure/storage/blob/__init__.py")).write_bytes(b"tampered")
+    elif fault == "wheel":
+        next((host.old / "wheels").iterdir()).write_bytes(b"tampered")
+    elif fault == "lock-pin":
+        host.pin = "0" * 64
+    elif fault in {"launcher", "wrapper", "sudoers"}:
+        path = {"launcher": host.old / "launcher.py", "wrapper": host.wrapper, "sudoers": host.sudoers}[fault]
+        path.write_bytes(b"tampered")
+    elif fault == "partial":
+        (host.old / "launcher.py").unlink()
+    elif fault == "alias":
+        host.wrapper.unlink()
+        host.wrapper.symlink_to(host.old / "launcher.py")
+    elif fault == "writable":
+        (host.old / "requirements.lock").chmod(0o666)
+    elif fault == "owner":
+        os.chown(host.old / "launcher.py", 1000, 1000)
+    elif fault == "daily-policy":
+        installation.DAILY_POLICY.symlink_to(host.root / "missing-private-policy")
+    elif fault == "boot-binding":
+        installation.BOOTSTRAP.write_bytes(b"synthetic")
+    elif fault == "uid":
+        monkeypatch.setattr(pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=1001))
+    elif fault == "dirty-main":
+        (host.repo / "foreign").write_bytes(b"dirty")
+    elif fault == "remote-main":
+        host.git("update-ref", "refs/remotes/origin/main", installation.LEGACY_SHA)
+    elif fault == "candidate":
+        manifest = json.loads((host.bundle / "manifest.json").read_bytes())
+        manifest["candidate_only"] = True
+        (host.bundle / "manifest.json").write_text(json.dumps(manifest))
+    elif fault == "unknown-target":
+        host.target.mkdir()
+    else:
+        host.wrapper.with_suffix(".new").write_bytes(b"unknown")
+    wrapper_before = host.wrapper.read_bytes()
+    with pytest.raises((preparation.PreparationBlocked, OSError, zipfile.BadZipFile)):
+        migrate_host(host)
+    assert host.wrapper.read_bytes() == wrapper_before
+    assert not host.record.exists()
+
+
+@native_migration
+def test_initial_install_still_refuses_existing_legacy_controls(legacy_host):
+    host = legacy_host
+    before = host.wrapper.read_bytes()
+    with pytest.raises(preparation.PreparationBlocked, match="separately reviewed migration"):
+        installation.install(host.bundle, host.sha)
+    assert host.wrapper.read_bytes() == before
+    assert not host.target.exists()
+
+
+@native_migration
+@pytest.mark.parametrize("fault", ["before-switch", "after-switch", "partial-build", "changed-target", "changed-bundle"])
+def test_native_interrupted_handover_retries_only_the_exact_complete_recorded_target(legacy_host, monkeypatch, fault):
+    host = legacy_host
+    old_wrapper = host.wrapper.read_bytes()
+    replace = installation.os.replace
+    build = installation.build_release
+    triggered = False
+
+    def interrupt_replace(source, target):
+        nonlocal triggered
+        if target == host.wrapper and not triggered:
+            triggered = True
+            if fault == "after-switch":
+                replace(source, target)
+            raise OSError("synthetic handover interruption")
+        return replace(source, target)
+
+    def interrupt_build(bundle, sha, manifest):
+        host.target.mkdir()
+        (host.target / "retained-partial").write_bytes(b"never overwrite or erase me")
+        raise OSError("synthetic package failure")
+
+    if fault == "partial-build":
+        monkeypatch.setattr(installation, "build_release", interrupt_build)
+    else:
+        monkeypatch.setattr(installation.os, "replace", interrupt_replace)
+    with pytest.raises(OSError):
+        migrate_host(host)
+    assert installation.tree_digest(host.old) == host.before
+    assert host.wrapper.read_bytes() == (
+        installation.wrapper(host.target).encode() if fault == "after-switch" else old_wrapper
+    )
+    monkeypatch.setattr(installation.os, "replace", replace)
+    monkeypatch.setattr(installation, "build_release", build)
+    if fault == "changed-target":
+        (host.target / "launcher.py").write_bytes(b"tampered")
+    elif fault == "changed-bundle":
+        manifest_path = host.bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest["runtime"] = "foreign"
+        manifest_path.write_text(json.dumps(manifest))
+    if fault in {"partial-build", "changed-target", "changed-bundle"}:
+        with pytest.raises(preparation.PreparationBlocked):
+            migrate_host(host)
+        assert host.wrapper.read_bytes() == old_wrapper
+        if fault == "partial-build":
+            assert (host.target / "retained-partial").read_bytes() == b"never overwrite or erase me"
+    else:
+        migrate_host(host)
+        assert json.loads(host.record.read_bytes())["state"] == "committed"
+        assert host.wrapper.read_bytes() == installation.wrapper(host.target).encode()

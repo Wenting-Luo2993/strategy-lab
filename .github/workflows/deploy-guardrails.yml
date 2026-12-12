@@ -134,10 +134,12 @@ jobs:
 
   azure-host-package:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Supported Ubuntu host Python
         uses: actions/setup-python@v5
@@ -214,6 +216,12 @@ jobs:
           else:
               raise RuntimeError('Feature candidate unexpectedly earned host installation credit')
           "
+
+      - name: Native legacy053 migration in disposable root-owned test paths only
+        run: |
+          sudo -n env STRATEGY_LAB_TEST_HOST_WHEELS="$RUNNER_TEMP/host-wheels" \
+            "$(command -v python)" -B -m pytest tests/deploy/test_azure_host_package.py \
+            -q -p no:cacheprovider
 
   azure-runtime:
     runs-on: ubuntu-latest

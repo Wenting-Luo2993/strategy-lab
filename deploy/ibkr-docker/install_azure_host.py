@@ -1,13 +1,19 @@
-"""Operator-only initial root installation from reviewed main; no service/cloud operation."""
+"""Operator-only root helper preparation/migration; never invokes the daily wrapper."""
 
 import argparse
+import base64
+import csv
 import hashlib
+import importlib.util
 import json
+import marshal
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from prepare_azure_host import PreparationBlocked, SOURCES, wheel_lock
@@ -16,6 +22,68 @@ REPO = Path("/opt/strategy-lab")
 RELEASES = Path("/opt/strategy-lab-host/releases")
 WRAPPER = Path("/usr/local/sbin/strategy-lab-azure-resume")
 SUDOERS = Path("/etc/sudoers.d/strategy-lab-azure-resume")
+DAILY_POLICY = Path("/etc/strategy-lab/azure-daily.json")
+BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
+LEGACY_SHA = "053ce752f1a0ef21d15436724a46e71013ab3ce0"
+LEGACY_SOURCES = tuple(name for name in SOURCES if name != "vibe/trading_bot/core/first_install.py")
+BUILD_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+
+
+def sha256(body):
+    return hashlib.sha256(body).hexdigest()
+
+
+def present(path):
+    return os.path.lexists(path)
+
+
+def sync_directory(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def root_path(path, *, directory=False, mode=None):
+    metadata = path.lstat()
+    if (
+        path.resolve() != path or metadata.st_uid != 0
+        or metadata.st_mode & 0o022
+        or (not stat.S_ISDIR(metadata.st_mode) if directory else
+            not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1)
+        or (mode is not None and stat.S_IMODE(metadata.st_mode) != mode)
+    ):
+        raise PreparationBlocked("Helper installation path is not original, restricted and root-owned")
+
+
+def write_new(path, body, mode):
+    with path.open("xb") as stream:
+        os.fchmod(stream.fileno(), mode)
+        stream.write(body)
+        stream.flush()
+        os.fsync(stream.fileno())
+    sync_directory(path.parent)
+
+
+def tree_digest(root):
+    """Fingerprint a restricted tree without following the finite venv aliases."""
+    root_path(root, directory=True)
+    entries = {}
+    for path in sorted(root.rglob("*")):
+        name = path.relative_to(root).as_posix()
+        metadata = path.lstat()
+        if path.is_symlink():
+            if name not in {"venv/lib64", "venv/bin/python", "venv/bin/python3", "venv/bin/python3.12"}:
+                raise PreparationBlocked("Unknown helper installation alias")
+            value = os.readlink(path)
+            if metadata.st_uid != 0:
+                raise PreparationBlocked("Helper alias is not root-owned")
+        else:
+            root_path(path, directory=path.is_dir())
+            value = None if path.is_dir() else sha256(path.read_bytes())
+        entries[name] = [stat.S_IMODE(metadata.st_mode), value]
+    return sha256(json.dumps(entries, sort_keys=True).encode())
 
 
 def verify_bundle(bundle, expected_sha):
@@ -69,81 +137,317 @@ def wrapper(release):
     )
 
 
-def install(bundle, sha):
+def check_host(sha):
     if sys.platform != "linux" or sys.version_info[:2] != (3, 12) or os.getuid() != 0:
         raise PreparationBlocked("Initial helper installation requires root on Ubuntu Python3.12")
     if 'VERSION_ID="24.04"' not in Path("/etc/os-release").read_text():
         raise PreparationBlocked("Reviewed Ubuntu24.04 host required")
-    manifest = verify_bundle(bundle, sha)
     for args in (["branch", "--show-current"], ["rev-parse", "HEAD"], ["rev-parse", "origin/main"]):
         result = subprocess.check_output(["git", "-C", str(REPO), *args], text=True).strip()
         if result != ("main" if args[0] == "branch" else sha):
             raise PreparationBlocked("Actual host must match the reviewed main revision")
     if subprocess.check_output(["git", "-C", str(REPO), "status", "--porcelain"], text=True).strip():
         raise PreparationBlocked("Actual host source is not clean")
-    release = RELEASES / sha
-    if release.exists() or WRAPPER.exists() or SUDOERS.exists():
-        raise PreparationBlocked("Existing helper installation requires separately reviewed migration")
-    RELEASES.mkdir(parents=True, mode=0o755, exist_ok=True)
+
+
+def check_parents():
     for parent in (RELEASES, RELEASES.parent, WRAPPER.parent, SUDOERS.parent):
-        metadata = parent.lstat()
-        if parent.is_symlink() or not parent.is_dir() or metadata.st_uid != 0 or metadata.st_mode & 0o022:
-            raise PreparationBlocked("Root helper installation parent must be original root-owned and restricted")
+        root_path(parent, directory=True)
+
+
+def build_venv(release):
+    python = release / "venv" / "bin" / "python"
+    subprocess.run([sys.executable, "-I", "-m", "venv", str(release / "venv")],
+                   check=True, env=BUILD_ENV, capture_output=True)
+    subprocess.run([str(python), "-I", "-m", "pip", "--isolated", "install", "--no-index", "--require-hashes",
+                    "--find-links", str(release / "wheels"), "-r", str(release / "requirements.lock")],
+                   check=True, env=BUILD_ENV, capture_output=True)
+    subprocess.run([str(python), "-I", "-m", "pip", "--isolated", "check"],
+                   check=True, env=BUILD_ENV, capture_output=True)
+
+
+def build_release(bundle, sha, manifest):
+    release = RELEASES / sha
     release.mkdir(mode=0o755)
+    sync_directory(RELEASES)
     shutil.copytree(bundle / "source", release / "source")
     shutil.copytree(bundle / "wheels", release / "wheels")
     shutil.copyfile(bundle / "requirements.lock", release / "requirements.lock")
-    for name, expected in manifest["source"].items():
+    (release / "manifest.json").write_text(json.dumps(manifest, sort_keys=True))
+    for path in release.rglob("*"):
+        if path.is_symlink():
+            raise PreparationBlocked("Copied helper bundle contains an alias")
+        path.chmod(0o755 if path.is_dir() else 0o644)
+    verify_bundle(release, sha)
+    for name in manifest["source"]:
         path = release.joinpath("source", *name.split("/"))
         original = subprocess.check_output(["git", "-C", str(REPO), "show", f"{sha}:{name}"])
-        if path.read_bytes() != original or hashlib.sha256(original).hexdigest() != expected:
+        if path.read_bytes() != original:
             raise PreparationBlocked("Installed source differs from actual reviewed main")
-    subprocess.run([sys.executable, "-m", "venv", str(release / "venv")], check=True)
+    build_venv(release)
     python = str(release / "venv" / "bin" / "python")
-    subprocess.run([python, "-m", "pip", "install", "--no-index", "--require-hashes",
-                    "--find-links", str(release / "wheels"), "-r", str(release / "requirements.lock")], check=True)
-    subprocess.run([python, "-m", "pip", "check"], check=True)
     (release / "launcher.py").write_text(launcher(release))
-    subprocess.run([python, "-I", "-c", (
+    subprocess.run([python, "-B", "-I", "-c", (
         f"import sys;sys.path[:0]=[{str(release / 'source')!r},"
         f"{str(release / 'source' / 'deploy' / 'ibkr-docker')!r}];"
         "import azure_resume,azure_stop;from azure.storage.blob import ContainerClient"
-    )], check=True)
+    )], check=True, env=BUILD_ENV, capture_output=True)
     for path in release.rglob("*"):
         if not path.is_symlink():
             path.chmod(0o755 if path.is_dir() or path.parent.name == "bin" else 0o644)
+            if path.is_file():
+                with path.open("rb") as stream:
+                    os.fsync(stream.fileno())
+    for directory in sorted((path for path in release.rglob("*") if path.is_dir() and not path.is_symlink()),
+                            key=lambda path: len(path.parts), reverse=True):
+        sync_directory(directory)
+    sync_directory(release)
+
+
+def sudoers():
+    return f'ubuntu ALL=(root) NOPASSWD: {WRAPPER} ""\n'.encode()
+
+
+def install(bundle, sha):
+    check_host(sha)
+    manifest = verify_bundle(bundle, sha)
+    release = RELEASES / sha
+    if any(present(path) for path in (release, WRAPPER, SUDOERS)):
+        raise PreparationBlocked("Existing helper installation requires separately reviewed migration")
+    RELEASES.mkdir(parents=True, mode=0o755, exist_ok=True)
+    check_parents()
+    build_release(bundle, sha, manifest)
     temporary = WRAPPER.with_suffix(".new")
-    with temporary.open("x") as stream:
-        stream.write(wrapper(release))
-        stream.flush()
-        os.fsync(stream.fileno())
-    temporary.chmod(0o755)
+    write_new(temporary, wrapper(release).encode(), 0o755)
     os.rename(temporary, WRAPPER)
     temporary_rule = SUDOERS.with_suffix(".new")
-    with temporary_rule.open("x") as stream:
-        stream.write(f'ubuntu ALL=(root) NOPASSWD: {WRAPPER} ""\n')
-        stream.flush()
-        os.fsync(stream.fileno())
-    temporary_rule.chmod(0o440)
+    write_new(temporary_rule, sudoers(), 0o440)
     subprocess.run(["visudo", "-cf", str(temporary_rule)], check=True)
     os.rename(temporary_rule, SUDOERS)
     for parent in (WRAPPER.parent, SUDOERS.parent):
-        descriptor = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+        sync_directory(parent)
+
+
+def verify_bytecode(path, source, body):
+    raw = path.read_bytes()
+    optimization = re.fullmatch(r".+\.cpython-312(?:\.opt-([12]))?\.pyc", path.name)
+    if (
+        optimization is None or raw[:4] != importlib.util.MAGIC_NUMBER
+        or raw[4:8] not in (b"\0\0\0\0", b"\1\0\0\0", b"\3\0\0\0")
+        or raw[16:] != marshal.dumps(compile(body, str(source), "exec", dont_inherit=True,
+                                            optimize=int(optimization[1] or "0")))
+    ):
+        raise PreparationBlocked("Installed helper bytecode differs from its reviewed source")
+
+
+def compare_venv(actual, expected):
+    """Compare with a freshly built trusted environment, never execute the old interpreter."""
+    files = lambda root: {path.relative_to(root) for path in root.rglob("*")}
+    if files(actual) != files(expected):
+        raise PreparationBlocked("Installed helper environment has missing or unknown files")
+    for relative in sorted(files(expected)):
+        old, fresh = actual / relative, expected / relative
+        if fresh.is_symlink():
+            if not old.is_symlink() or os.readlink(old) != os.readlink(fresh):
+                raise PreparationBlocked("Installed helper interpreter alias differs from the native runtime")
+        elif fresh.is_dir():
+            if not old.is_dir() or old.is_symlink():
+                raise PreparationBlocked("Installed helper environment directory differs")
+        elif fresh.suffix == ".pyc":
+            source = Path(importlib.util.source_from_cache(str(old)))
+            trusted = Path(importlib.util.source_from_cache(str(fresh)))
+            verify_bytecode(old, source, trusted.read_bytes())
+        elif fresh.name == "RECORD":
+            with fresh.open(newline="") as stream:
+                reference = {row[0]: bool(row[1]) for row in csv.reader(stream)}
+            with old.open(newline="") as stream:
+                rows = list(csv.reader(stream))
+            if len(rows) != len(reference) or {row[0]: bool(row[1]) for row in rows} != reference:
+                raise PreparationBlocked("Installed dependency RECORD inventory differs")
+            for name, checksum, size in rows:
+                target = (old.parent.parent / name).resolve()
+                if not target.is_relative_to(actual.resolve()):
+                    raise PreparationBlocked("Installed dependency RECORD escapes its environment")
+                if checksum:
+                    body = target.read_bytes()
+                    digest = base64.urlsafe_b64encode(hashlib.sha256(body).digest()).rstrip(b"=").decode()
+                    if checksum != "sha256=" + digest or size != str(len(body)):
+                        raise PreparationBlocked("Installed dependency RECORD hash differs")
+        else:
+            wanted = fresh.read_bytes()
+            if relative.parts[0] == "bin" or relative.name == "pyvenv.cfg":
+                wanted = wanted.replace(str(expected).encode(), str(actual).encode())
+            observed = old.read_bytes()
+            if relative.name == "pyvenv.cfg":
+                wanted = b"\n".join(line for line in wanted.splitlines() if not line.startswith(b"command = "))
+                observed = b"\n".join(line for line in observed.splitlines() if not line.startswith(b"command = "))
+            if wanted != observed:
+                raise PreparationBlocked("Installed helper environment differs from the pinned native package")
+
+
+def verify_legacy(previous_lock, workspace):
+    release = RELEASES / LEGACY_SHA
+    before = tree_digest(release)
+    if {path.name for path in release.iterdir()} != {"source", "wheels", "requirements.lock", "venv", "launcher.py"}:
+        raise PreparationBlocked("Unknown or partial legacy release")
+    lock = (release / "requirements.lock").read_bytes()
+    if re.fullmatch("[0-9a-f]{64}", previous_lock) is None or sha256(lock) != previous_lock:
+        raise PreparationBlocked("Legacy dependency lock differs from the independently reviewed original bundle")
+    _, pinned = wheel_lock(release / "wheels")
+    if pinned.encode() != lock:
+        raise PreparationBlocked("Legacy wheels differ from the independently reviewed lock")
+    sources = {}
+    for name in LEGACY_SOURCES:
+        body = subprocess.check_output(["git", "-C", str(REPO), "show", f"{LEGACY_SHA}:{name}"])
+        if release.joinpath("source", *name.split("/")).read_bytes() != body:
+            raise PreparationBlocked("Legacy helper source differs from the supported installed revision")
+        sources[name] = body
+    for path in (release / "source").rglob("*"):
+        if path.is_file():
+            name = path.relative_to(release / "source").as_posix()
+            if name not in sources:
+                if path.suffix != ".pyc":
+                    raise PreparationBlocked("Unknown legacy helper source file")
+                source = Path(importlib.util.source_from_cache(str(path)))
+                original = source.relative_to(release / "source").as_posix()
+                if original not in sources:
+                    raise PreparationBlocked("Unknown legacy helper bytecode")
+                verify_bytecode(path, source, sources[original])
+    if (release / "launcher.py").read_bytes() != launcher(release).encode():
+        raise PreparationBlocked("Legacy launcher differs from the fixed installed helper")
+    with tempfile.TemporaryDirectory(prefix="verify-", dir=workspace) as directory:
+        reference = Path(directory)
+        (reference / "wheels").symlink_to(release / "wheels", target_is_directory=True)
+        (reference / "requirements.lock").write_bytes(lock)
+        build_venv(reference)
+        compare_venv(release / "venv", reference / "venv")
+    if tree_digest(release) != before:
+        raise PreparationBlocked("Legacy installation changed during verification")
+    return before
+
+
+def check_uncommissioned():
+    import pwd
+
+    if pwd.getpwnam("ubuntu").pw_uid != 1000:
+        raise PreparationBlocked("Supported deployment account must be ubuntu UID1000")
+    if any(present(path) for path in (DAILY_POLICY, BOOTSTRAP)):
+        raise PreparationBlocked("Migration supports only an uncommissioned host without daily policy or boot binding")
+
+
+def save_transaction(path, document):
+    temporary = path.with_suffix(".new")
+    write_new(temporary, json.dumps(document, sort_keys=True).encode(), 0o600)
+    os.replace(temporary, path)
+    sync_directory(path.parent)
+
+
+def migrate(bundle, sha, previous, previous_lock):
+    """Resume only a complete recorded stage; unknown/partial stages require operator review."""
+    if previous != LEGACY_SHA or sha == previous:
+        raise PreparationBlocked("Only the explicitly reviewed legacy053 migration is supported")
+    check_host(sha)
+    import fcntl
+
+    check_uncommissioned()
+    manifest = verify_bundle(bundle, sha)
+    check_parents()
+    lock_path = RELEASES.parent / "install.lock"
+    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        root_path(lock_path, mode=0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        transactions = RELEASES.parent / "migrations"
+        transactions.mkdir(mode=0o700, exist_ok=True)
+        root_path(transactions, directory=True, mode=0o700)
+        sync_directory(transactions.parent)
+        record = transactions / f"{previous}-{sha}.json"
+        if present(record.with_suffix(".new")):
+            raise PreparationBlocked("Interrupted transaction write requires operator review; preserve all files")
+        root_path(SUDOERS, mode=0o440)
+        root_path(WRAPPER, mode=0o755)
+        if SUDOERS.read_bytes() != sudoers():
+            raise PreparationBlocked("Installed sudoers differs from the exact legacy no-argument grant")
+        subprocess.run(["visudo", "-cf", str(SUDOERS)], check=True, capture_output=True, env=BUILD_ENV)
+        if any(present(path.with_suffix(".new")) for path in (WRAPPER, SUDOERS)):
+            raise PreparationBlocked("Unrecorded partial control installation requires operator review")
+        legacy = verify_legacy(previous_lock, transactions)
+        release = RELEASES / sha
+        binding = {
+            "schema": 1, "from": previous, "to": sha, "previous_lock_sha256": previous_lock,
+            "bundle_sha256": sha256(json.dumps(manifest, sort_keys=True).encode()), "legacy_tree_sha256": legacy,
+        }
+        if present(record):
+            root_path(record, mode=0o600)
+            transaction = json.loads(record.read_bytes())
+            if (
+                set(transaction) != set(binding) | {"state", "target_tree_sha256"}
+                or any(transaction.get(key) != value for key, value in binding.items())
+                or transaction["state"] not in {"ready", "committed"}
+            ):
+                raise PreparationBlocked("Unknown, changed or incomplete migration intent; preserve it for review")
+            if tree_digest(release) != transaction["target_tree_sha256"]:
+                raise PreparationBlocked("Prepared migration target changed; preserve it for review")
+        else:
+            if (
+                present(release) or present(WRAPPER.with_suffix(".migration"))
+                or WRAPPER.read_bytes() != wrapper(RELEASES / previous).encode()
+            ):
+                raise PreparationBlocked("Unknown target or installed wrapper; migration cannot adopt it")
+            transaction = dict(binding, state="preparing", target_tree_sha256=None)
+            save_transaction(record, transaction)
+            build_release(bundle, sha, manifest)
+            transaction.update(state="ready", target_tree_sha256=tree_digest(release))
+            save_transaction(record, transaction)
+        current = WRAPPER.read_bytes()
+        if current not in (wrapper(RELEASES / previous).encode(), wrapper(release).encode()):
+            raise PreparationBlocked("Installed wrapper changed during migration")
+        if transaction["state"] == "committed" and current != wrapper(release).encode():
+            raise PreparationBlocked("Committed wrapper was rolled back outside the supported migration")
+        check_host(sha)
+        check_uncommissioned()
+        check_parents()
+        root_path(SUDOERS, mode=0o440)
+        root_path(WRAPPER, mode=0o755)
+        if (
+            SUDOERS.read_bytes() != sudoers() or tree_digest(RELEASES / previous) != legacy
+            or tree_digest(release) != transaction["target_tree_sha256"]
+        ):
+            raise PreparationBlocked("Legacy controls changed before handover")
+        temporary = WRAPPER.with_suffix(".migration")
+        if present(temporary):
+            root_path(temporary, mode=0o755)
+            if temporary.read_bytes() != wrapper(release).encode():
+                raise PreparationBlocked("Interrupted wrapper stage differs from the recorded target")
+        elif current != wrapper(release).encode():
+            write_new(temporary, wrapper(release).encode(), 0o755)
+        if present(temporary):
+            os.replace(temporary, WRAPPER)
+        sync_directory(WRAPPER.parent)
+        if WRAPPER.read_bytes() != wrapper(release).encode() or tree_digest(release) != transaction["target_tree_sha256"]:
+            raise PreparationBlocked("Migration handover readback differs")
+        transaction["state"] = "committed"
+        save_transaction(record, transaction)
+    finally:
+        os.close(descriptor)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--release-sha", required=True)
+    parser.add_argument("--migrate-from", help="Explicit uncommissioned legacy053 migration, never a daily operation")
+    parser.add_argument("--previous-lock-sha256", help="Independently reviewed original legacy bundle lock SHA256")
     args = parser.parse_args()
+    if bool(args.migrate_from) != bool(args.previous_lock_sha256):
+        parser.error("--migrate-from and --previous-lock-sha256 must be supplied together")
     try:
-        install(args.bundle, args.release_sha)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        print("Initial host helper installation failed; no service started. Preserve the partial release for review.",
+        if args.migrate_from:
+            migrate(args.bundle, args.release_sha, args.migrate_from, args.previous_lock_sha256)
+        else:
+            install(args.bundle, args.release_sha)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        print("Host helper preparation/migration failed; no service started. Preserve releases and intent for review.",
               file=sys.stderr)
         return 1
     print("Root helper prepared; no credentials, cloud action, service or broker session started.")
