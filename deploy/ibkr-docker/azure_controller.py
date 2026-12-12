@@ -22,6 +22,7 @@ from vibe.trading_bot.core.daily_lifecycle import (
     Identity, LifecycleBlocked, SessionManifest, aware, digest, verify_owner,
 )
 from vibe.trading_bot.core.shutdown_receipt import claim_receipt, strict_document, verify_receipt
+from vibe.trading_bot.core.first_install import validate_first_install
 
 API_VERSION = "2024-11-01"
 ARM_ROOT = "https://management.azure.com"
@@ -379,7 +380,10 @@ class Controller:
         original = self.owner()
         identity = Identity(**row["identity"])
         verify_owner(original, identity, self.clock())
-        self.change_owner(original, {"recovery": row["backup"], "gateway_sha": row["gateway_sha"]})
+        updates = {"recovery": row["backup"], "gateway_sha": row["gateway_sha"]}
+        if original.get("first_install") is not None:
+            updates["first_install"] = None
+        self.change_owner(original, updates)
         row["phase"] = "deallocated"
         self.control.get_blob_client(f"outcomes/{row['deallocate_id']}.json").upload_blob(
             json.dumps({"identity": row["identity"], "backup": row["backup"],
@@ -472,10 +476,18 @@ class Controller:
             candidate = {**owner, "admission": grant}
             verify_owner(candidate, identity, now)
             self.active_identity = identity
-            if not isinstance(owner.get("recovery"), dict) or not re.fullmatch("[0-9a-f]{64}", owner.get("gateway_sha", "")):
+            first_install = owner.get("first_install")
+            if first_install is not None:
+                validate_first_install(first_install, self.runtime, candidate, identity, now)
+            elif not isinstance(owner.get("recovery"), dict) or not re.fullmatch("[0-9a-f]{64}", owner.get("gateway_sha", "")):
                 raise LifecycleBlocked("Explicit exact recovery/Gateway adoption required")
             if self.arm.power() != "deallocated":
                 raise LifecycleBlocked("Unexpected allocated host; no automatic boot or restart")
+            if first_install is not None:
+                # Create-only cloud claim survives lost hosts, changed grants and ambiguous starts.
+                self.control.get_blob_client(
+                    f"first-installs/{first_install['lineage_id']}.json",
+                ).upload_blob(json.dumps(first_install, sort_keys=True).encode(), overwrite=False, timeout=10)
             row = {"phase": "starting", "pending": None, "grant_id": grant["grant_id"]}
             self.state["sessions"][session.day] = row
             self.persist()

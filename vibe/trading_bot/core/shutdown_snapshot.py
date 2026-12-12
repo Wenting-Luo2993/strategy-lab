@@ -77,6 +77,9 @@ def backup_database(source: Path, target: Path, check: Callable[[], None]) -> No
             raise LifecycleBlocked("Configured database failed complete integrity verification")
         with closing(sqlite3.connect(target)) as destination:
             reader.backup(destination, pages=256, progress=lambda *args: check(), sleep=.01)
+            # A restored read-only WAL database would create unmanifested sidecars.
+            if destination.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+                raise LifecycleBlocked("Recovery database could not become a standalone snapshot")
             if destination.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise LifecycleBlocked("Recovery database failed restore integrity verification")
     check()

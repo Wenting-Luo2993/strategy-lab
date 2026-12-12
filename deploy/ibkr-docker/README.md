@@ -212,7 +212,8 @@ Failures preserve disks/history and require operator reconciliation.
 On a **previously commissioned** UID-1000 Azure host, `deploy.sh azure-resume`
 calls the fixed root-reviewed `/usr/local/sbin/strategy-lab-azure-resume`
 wrapper, which reads `/etc/strategy-lab/azure-daily.json`. Its exact
-fields are `schema=1`, `runtime_policy`, `credentials_manifest`, `data_root`;
+fields are `schema=1`, `runtime_policy`, `credentials_manifest`, `data_root`,
+with only the explicitly reviewed `first_install` authorization optional;
 it cross-checks the existing stop policy. The commissioned narrow sudoers/root
 installation must execute only this reviewed main helper, never arbitrary paths.
 The root wrapper publishes `/run/strategy-lab/bootstrap.json` as root-owned
@@ -229,6 +230,23 @@ Partial restore/start retains originals/staging plus a sticky failure marker;
 never delete these to force an automatic retry. Archive growth remains a
 cost/preflight item, not permission for automatic history deletion.
 
+The bounded new-history first-install exception is specified in the
+[bot README](../../vibe/trading_bot/README.md#explicit-new-history-first-install).
+It uses the same controller/root wrapper/Compose path, not missing-backup
+fallback. Identical reviewed root/cloud authorization must bind the new lineage,
+namespace, paper/reporting accounts, client, policy and exact owner/session/grant.
+An unarmed operator grant, `recovery=null` and an empty inherited Gateway digest
+are required. The configured history roots must be virgin; existing containers,
+if any, must be stopped. Create-only local/cloud claims and actual schema
+initialization precede a default-closed fence. Replays/interruption never erase,
+overwrite or reseed state. Cash reset does not prove stock-flatness.
+Actual fresh flat-and-settled broker checks still precede management/entries.
+The first successful full stopped-writer backup/deallocation switches to normal
+recovery; all subsequent backups/restores retain the genesis provenance and
+period boundary. A consumed root authorization may remain, but is no longer
+startup authority. No Oracle history is imported, no published Supabase history
+is deleted, and no new service/IAM/resource is needed by the code.
+
 Gateway starts before bot, with no pull/build and repeated owner, calendar and
 original deadline checks. Gateway health is API liveness, not account/data
 commissioning. `SL_RESUMED` and `SL_SESSION_INITIALIZED` mean only same-boot
@@ -242,7 +260,7 @@ no source stop, login, deployment or arming is authorized here.
 ### Offline B5 host/Functions preparation
 
 `prepare_azure_host.py --wheelhouse <native-wheels> --output <bundle>`
-requires clean actual main==origin/main and compares its finite18 source bytes
+requires clean actual main==origin/main and compares its finite19 source bytes
 against Git. `--candidate` is explicitly noninstallable; it is used only in
 release CI, never to bypass reviewed-main promotion. Full transitive wheel
 hashes and native ABI tags are checked; actual Blob12.30.3/Functions1.26.0

@@ -112,6 +112,55 @@ def restore(fixture, check=lambda: None):
     )
 
 
+@pytest.mark.parametrize("fault", [None, "no_authorization", "nonempty", "namespace", "generation", "interrupted"])
+def test_first_host_preparation_is_explicit_virgin_and_create_once(recovery, tmp_path, monkeypatch, fault):
+    r = recovery
+    data = tmp_path / "virgin-disk"
+    for path in resume.roots(data).values():
+        path.mkdir(parents=True)
+    identity = Identity("2026-12-08", r.policy["vm_id"], "new-boot", r.policy["release_sha"],
+                        digest(r.policy), digest(r.policy["calendar"]), 1, r.policy["image_sha"])
+    auth = {
+        "schema": 1, "history_boundary": "new_history_no_oracle_import",
+        "lineage_id": "6" * 32, "data_root": str(data),
+        "account_id": "DU-SYNTHETIC", "dashboard_account_id": "dashboard-synthetic",
+        "client_id": 201, "policy_sha": digest(r.policy), "owner_generation": 1,
+        "session": identity.session, "grant_id": "7" * 32,
+    }
+    owner = {
+        "schema": 1, "armed": False, "paused": False, "owner_vm": identity.vm_id,
+        "generation": 1, "release_sha": identity.release_sha, "config_sha": identity.config_sha,
+        "calendar_sha": identity.calendar_sha, "image_sha": identity.image_sha,
+        "observed_at": r.target.isoformat(),
+        "admission": {"session": identity.session, "mode": "operator_session", "grant_id": auth["grant_id"]},
+        "first_install": auth, "recovery": None, "gateway_sha": digest({}),
+    }
+    old_history = r.commit.read_bytes()
+    sentinel = data / "data" / "trading-bot" / "old-journal.db"
+    if fault == "nonempty":
+        sentinel.write_bytes(b"must-not-be-overwritten")
+    elif fault == "namespace":
+        auth["data_root"] = "/mnt/another-lineage"
+    elif fault == "generation":
+        auth["owner_generation"] = 2
+    elif fault == "interrupted":
+        (data / "deployment" / resume.INTENT).write_bytes(b"partial-intent")
+    selected = None if fault == "no_authorization" else auth
+    if fault is None:
+        result = resume.prepare_first_install(data, selected, r.policy, owner, identity, lambda: None, clock=lambda: r.target)
+        assert result == digest({})
+        intent = json.loads((data / "deployment" / resume.INTENT).read_bytes())
+        assert intent["authorization"] == auth and intent["identity"] == asdict(identity)
+        with pytest.raises(LifecycleBlocked, match="virgin"):
+            resume.prepare_first_install(data, selected, r.policy, owner, identity, lambda: None, clock=lambda: r.target)
+    else:
+        with pytest.raises(LifecycleBlocked):
+            resume.prepare_first_install(data, selected, r.policy, owner, identity, lambda: None, clock=lambda: r.target)
+    assert r.commit.read_bytes() == old_history
+    if sentinel.exists():
+        assert sentinel.read_bytes() == b"must-not-be-overwritten"
+
+
 def test_exact_restore_retains_late_receipt_controls_and_actual_database_history(recovery):
     r = recovery
     prior = r.commit.read_bytes()
@@ -131,6 +180,39 @@ def test_exact_restore_retains_late_receipt_controls_and_actual_database_history
     assert (r.roots["gateway/tws_settings"] / "jts.ini").read_text() == "synthetic-commissioned-settings\n"
     with pytest.raises(LifecycleBlocked, match="already attempted"):
         restore(r)
+
+
+@pytest.mark.parametrize("fault", [None, "missing_in_backup", "changed_lineage", "partial_genesis", "missing_recovery"])
+def test_normal_restore_retains_genesis_and_never_uses_it_as_repair_authority(recovery, tmp_path, fault):
+    r = recovery
+    for name in (resume.INTENT, resume.STARTED, resume.COMMITTED):
+        (r.roots["deployment"] / name).write_text(json.dumps({"schema": 1, "lineage_id": "8" * 32, "kind": name}))
+    staging = tmp_path / "genesis-backup"
+    staging.mkdir()
+    files = snapshot(
+        r.roots, {path for root in r.roots.values() for path in root.rglob("*.db")},
+        staging, lambda: None, gateway_files={"gateway/tws_settings/jts.ini"},
+    )
+    if fault == "missing_in_backup":
+        files.pop("deployment/" + resume.COMMITTED)
+    name = VerifiedRecoverySets(r.storage).commit(files, r.identity, datetime(2026, 12, 7, 22, tzinfo=timezone.utc))
+    r.adopted = {"manifest": name, "sha256": hashlib.sha256(r.storage.objects[name]).hexdigest()}
+    if fault == "changed_lineage":
+        (r.roots["deployment"] / resume.COMMITTED).write_bytes(b"another-lineage")
+    elif fault == "partial_genesis":
+        (r.roots["deployment"] / resume.STARTED).unlink()
+    elif fault == "missing_recovery":
+        r.adopted = None
+    retained = {path: path.read_bytes() for root in r.roots.values() for path in root.rglob("*") if path.is_file()}
+    if fault is None:
+        restore(r)
+        assert all(path.read_bytes() == raw for path, raw in retained.items() if path.name in {
+            resume.INTENT, resume.STARTED, resume.COMMITTED,
+        })
+    else:
+        with pytest.raises(LifecycleBlocked):
+            restore(r)
+        assert all(path.read_bytes() == raw for path, raw in retained.items())
 
 
 @pytest.mark.parametrize("fault", ["current_attempt", "corrupt_object", "missing_gateway", "deadline", "prior_failure"])

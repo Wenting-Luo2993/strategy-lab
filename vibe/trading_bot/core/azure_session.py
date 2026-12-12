@@ -12,9 +12,9 @@ import sqlite3
 import stat
 import tempfile
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -25,7 +25,7 @@ from vibe.trading_bot.core.daily_lifecycle import (
     DailyFence, EntryGuard, Identity, LifecycleBlocked, SessionManifest, digest, verify_owner,
 )
 from vibe.trading_bot.core.durable_files import (
-    DurableFileBinding, DurableFileError, _require_directory, read_regular_file,
+    DurableFileBinding, DurableFileError, _require_directory, read_regular_file, read_regular_file_evidence,
 )
 from vibe.trading_bot.core.owned_indicator_state import IndicatorRecoveryBinding
 from vibe.trading_bot.core.owned_logging import LoggingRecoveryBinding
@@ -33,6 +33,9 @@ from vibe.trading_bot.core.recovery_sets import (
     MAX_COMPONENTS, MAX_MANIFEST_BYTES, VerifiedRecoverySets, parse_manifest,
 )
 from vibe.trading_bot.core.release_identity import require_image_release
+from vibe.trading_bot.core.first_install import (
+    COMMITTED, INTENT, STARTED, create_once, validate_first_install,
+)
 from vibe.trading_bot.storage.sync import AzureRecoveryStorage
 from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding, file_signature
 
@@ -70,10 +73,10 @@ def _read_binding(path: Path) -> dict:
     )
     if (
         not isinstance(document, dict)
-        or set(document) != {
-            "schema", "policy", "session", "boot_id", "grant_id",
-            "data_device", "recovery", "gateway_sha",
-        }
+        or set(document) not in (
+            {"schema", "policy", "session", "boot_id", "grant_id", "data_device", "recovery", "gateway_sha"},
+            {"schema", "policy", "session", "boot_id", "grant_id", "data_device", "recovery", "gateway_sha", "first_install"},
+        )
         or type(document["schema"]) is not int or document["schema"] != 1
         or not isinstance(document["data_device"], list) or len(document["data_device"]) != 2
         or any(type(value) is not int or value < 0 for value in document["data_device"])
@@ -202,6 +205,7 @@ class AzureSessionRuntime:
         self._prepared_settings: AppSettings | None = None
         self._checkpoint_task: asyncio.Task | None = None
         self._checkpoint_evidence: dict | None = None
+        self.execution_history_start: datetime | None = None
 
     async def _off_loop(self, operation, *args, state_source: PortfolioRiskManager | None = None):
         if self._stopping:
@@ -286,6 +290,9 @@ class AzureSessionRuntime:
         document = parse_manifest(raw, recovery["manifest"])
         if VerifiedRecoverySets(storage).verify(recovery["manifest"]) != document:
             raise LifecycleBlocked("Adopted private recovery set changed during verification")
+        self._verify_local_history(binding, document)
+
+    def _verify_local_history(self, binding: dict, document: dict) -> None:
         roots = self._roots
         declared = tuple(ROOTS.items())
         if set(roots) != {root for _, root in declared}:
@@ -384,6 +391,147 @@ class AzureSessionRuntime:
         self._files.update(fingerprints)
         self._directories.update({path: identity for path, _, identity, _ in directories})
 
+    def _initialize_genesis(self, binding: dict, settings: AppSettings, owner: dict) -> None:
+        from vibe.common.risk.position_sizer import PositionSizer
+        from vibe.trading_bot.execution.portfolio_risk import PortfolioRiskManager
+        from vibe.trading_bot.storage.dashboard_store import DashboardStore, PriceBarStore, PublishOutboxStore
+        from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore
+        from vibe.trading_bot.storage.metrics_store import MetricsStore
+        from vibe.trading_bot.storage.trade_store import TradeStore
+
+        authorization = binding["first_install"]
+        validate_first_install(authorization, binding["policy"], owner, self.identity, datetime.now(timezone.utc))
+        if (
+            settings.broker.ib_account_id != authorization["account_id"]
+            or settings.dashboard.account_id != authorization["dashboard_account_id"]
+            or settings.broker.ib_client_id != authorization["client_id"]
+        ):
+            raise LifecycleBlocked("First-install account/client/reporting identity conflicts with actual settings")
+
+        def check():
+            if self._stopping:
+                raise LifecycleBlocked("Genesis initialization is terminally closed")
+            for root, (descriptor, device, inode) in self._roots.items():
+                _require_directory(root, descriptor, (device, inode))
+            self.session.check_resume_window(datetime.now(timezone.utc))
+            self._verify_owner_binding(self.reader._read(), datetime.now(timezone.utc))
+
+        check()
+        data, deployment = ROOTS["data/trading-bot"], ROOTS["deployment"]
+        for root, allowed in (
+            (data, {".azure-runtime.lock"}), (ROOTS["logs/trading-bot"], set()), (deployment, {INTENT}),
+        ):
+            if set(os.listdir(self._roots[root][0])) != allowed:
+                raise LifecycleBlocked("Genesis refuses existing, partial or repeated initialization")
+        intent = {"schema": 1, "authorization": authorization, "identity": asdict(self.identity)}
+        if json.loads(
+            read_regular_file(deployment / INTENT, expected_uid=1000, forbidden_write_bits=0o077),
+            object_pairs_hook=_unique, parse_constant=_reject_constant,
+        ) != intent:
+            raise LifecycleBlocked("Actual host genesis intent differs from the authorized boot/namespace")
+        started = {**intent, "created_at": datetime.now(timezone.utc).isoformat()}
+        create_once(
+            deployment / STARTED, json.dumps(started, sort_keys=True).encode(),
+            parent_descriptor=self._roots[deployment][0],
+        )
+        storage = AzureRecoveryStorage(binding["policy"]["storage"], check=check)
+        try:
+            with storage.exclusive():
+                name = f"genesis/{authorization['lineage_id']}/started.json"
+                storage.create(name, deployment / STARTED)
+                if storage.read(name, MAX_MANIFEST_BYTES) != (deployment / STARTED).read_bytes():
+                    raise LifecycleBlocked("Genesis cloud claim failed exact readback")
+        finally:
+            storage.close()
+        check()
+        local = data / "local"
+        os.mkdir("local", mode=0o750, dir_fd=self._roots[data][0])
+        local_descriptor = os.open(
+            "local", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=self._roots[data][0],
+        )
+        self._handles.callback(os.close, local_descriptor)
+        os.fsync(self._roots[data][0])
+        paths = _required_stores(settings)
+        if len(set(paths)) != 6 or any(path.parent not in {data, local} for path in paths):
+            raise LifecycleBlocked("Genesis requires six distinct stores inside the reviewed data namespace")
+        factories = (TradeStore, IBExecutionStore, MetricsStore, PriceBarStore, DashboardStore, PublishOutboxStore)
+        for factory, path in zip(factories, paths):
+            check()
+            create_once(
+                path, b"", parent_descriptor=local_descriptor if path.parent == local else self._roots[data][0],
+            )
+            self._files[path] = file_signature(path.lstat())
+            store = factory(str(path), file_binding=self.bind_store(str(path)))
+            try:
+                store.seal_and_close(TERMINAL_CLOSE_TIMEOUT_SECONDS)
+                store.assert_connections_closed()
+            finally:
+                store.close()
+            self._store_bindings.pop(path)
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
+                if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise LifecycleBlocked("Actual genesis store failed integrity verification")
+            with path.open("rb") as stream:
+                os.fsync(stream.fileno())
+        risk = local / "session_risk_state.json"
+        ruleset = RuleSetLoader.from_name(settings.active_ruleset)
+        manager = PortfolioRiskManager(
+            ruleset.portfolio, PositionSizer(risk_pct=ruleset.position_size.value),
+            state_path=risk, require_durable_state=True,
+            account_base_currency=settings.broker.ib_account_base_currency,
+            expected_account_id=settings.broker.ib_account_id,
+        )
+        manager.begin_session(date.fromisoformat(self.identity.session))
+        raw = json.dumps(manager._state_payload(), sort_keys=True, allow_nan=False).encode()
+        manager._decode_durable_state(raw)
+        create_once(risk, raw, parent_descriptor=local_descriptor)
+        fence_path = local / "daily_lifecycle.db"
+        create_once(fence_path, b"", parent_descriptor=local_descriptor)
+        self._files[fence_path] = file_signature(fence_path.lstat())
+        fence = DailyFence(fence_path, file_binding=self.bind_store(str(fence_path)))
+        fence.seal_and_close(TERMINAL_CLOSE_TIMEOUT_SECONDS)
+        self._store_bindings.pop(fence_path)
+        os.fsync(local_descriptor)
+        check()
+        create_once(deployment / COMMITTED, json.dumps({
+            **started, "status": "stores_initialized_entries_closed",
+        }, sort_keys=True).encode(), parent_descriptor=self._roots[deployment][0])
+        # Genesis inventory is local evidence, never an invented Oracle recovery manifest.
+        files = {}
+        for prefix, root in ROOTS.items():
+            for path in root.rglob("*"):
+                if path.is_file() and path.name != ".azure-runtime.lock":
+                    raw = read_regular_file(path)
+                    files[prefix + "/" + path.relative_to(root).as_posix()] = {
+                        "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+                    }
+        self._verify_local_history(binding, {"files": files})
+        check()
+
+    def _read_genesis_period(self) -> None:
+        path = ROOTS["deployment"] / COMMITTED
+        if path not in self._files:
+            if any(ROOTS["deployment"] / name in self._files for name in (INTENT, STARTED)):
+                raise LifecycleBlocked("Interrupted genesis cannot become ordinary recovered history")
+            return
+        readback = read_regular_file_evidence(path, expected_uid=1000, forbidden_write_bits=0o077)
+        if readback.signature != self._files[path]:
+            raise LifecycleBlocked("Genesis provenance changed after recovery verification")
+        document = json.loads(readback.data, object_pairs_hook=_unique, parse_constant=_reject_constant)
+        if (
+            set(document) != {"schema", "authorization", "identity", "created_at", "status"}
+            or type(document["schema"]) is not int or document["schema"] != 1
+            or document["status"] != "stores_initialized_entries_closed"
+            or document["authorization"]["account_id"] != self._prepared_account
+            or document["authorization"]["dashboard_account_id"] != self._prepared_dashboard
+        ):
+            raise LifecycleBlocked("Recovered genesis provenance conflicts with the configured period")
+        origin = Identity(**document["identity"])
+        boundary = datetime.fromisoformat(document["created_at"])
+        if boundary.tzinfo is None or boundary.utcoffset() is None or boundary.date().isoformat() < origin.session:
+            raise LifecycleBlocked("Recovered genesis period boundary is invalid")
+        self.execution_history_start = boundary
+
     @classmethod
     async def prepare(cls, path: Path, settings: AppSettings) -> AzureSessionRuntime:
         runtime = cls()
@@ -410,6 +558,8 @@ class AzureSessionRuntime:
             if runtime.session is None:
                 raise LifecycleBlocked("Azure bootstrap requires an eligible reviewed exchange session")
             runtime.session.check_resume_window(now)
+            if runtime.session.day != binding["session"]:
+                raise LifecycleBlocked("Bootstrap binding belongs to another exchange session")
             runtime.reader = AzureOwnerReader(policy["storage"])
             owner = await runtime.reader()
             runtime.identity = Identity(
@@ -420,7 +570,18 @@ class AzureSessionRuntime:
             )
             runtime._binding = binding
             runtime._verify_owner_binding(owner, now)
-            await runtime._off_loop(runtime._verify_recovery, binding, AzureRecoveryStorage(policy["storage"]))
+            if binding.get("first_install") is not None:
+                await runtime._off_loop(runtime._initialize_genesis, binding, settings, owner)
+            else:
+                storage = AzureRecoveryStorage(policy["storage"])
+                try:
+                    await runtime._off_loop(runtime._verify_recovery, binding, storage)
+                finally:
+                    if hasattr(storage, "close"):
+                        storage.close()
+            runtime._prepared_account = settings.broker.ib_account_id
+            runtime._prepared_dashboard = settings.dashboard.account_id
+            await runtime._off_loop(runtime._read_genesis_period)
             owner = await runtime.reader()
             runtime._verify_owner_binding(owner, datetime.now(timezone.utc))
             runtime._owner = owner
@@ -446,6 +607,7 @@ class AzureSessionRuntime:
             owner["admission"]["grant_id"] != self._binding["grant_id"]
             or owner.get("recovery") != self._binding["recovery"]
             or owner.get("gateway_sha") != self._binding["gateway_sha"]
+            or owner.get("first_install") != self._binding.get("first_install")
         ):
             raise LifecycleBlocked("Fresh cloud grant/recovery adoption conflicts with the host binding")
 
@@ -577,10 +739,21 @@ class AzureSessionRuntime:
         if (
             self._stopping or self._entry_close_requested or not isinstance(broker, InteractiveBrokersAPI)
             or self._startup_broker is not None or broker.entry_guard is not self.entry_guard
+            or broker.execution_history_start != self.execution_history_start
+            or (self._prepared_settings is not None and (
+                broker.account_id != self._prepared_settings.broker.ib_account_id
+                or broker.client_id != self._prepared_settings.broker.ib_client_id
+                or broker.host != self._prepared_settings.broker.ib_host
+                or broker.port != self._prepared_settings.broker.ib_port
+            ))
         ):
             raise LifecycleBlocked("Azure startup requires the actual owning IB broker")
         try:
+            if self._binding is not None:
+                await self.read_owner()
             observation = await broker.get_fresh_shutdown_observation()
+            if self._binding is not None:
+                await self.read_owner()
             broker.assert_observation_generation_current(observation)
         except (RuntimeError, OSError, sqlite3.Error, ValueError):
             raise LifecycleBlocked("Inherited account/orders/journal require operator reconciliation") from None

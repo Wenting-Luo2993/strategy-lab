@@ -213,6 +213,66 @@ def test_supported_day_claims_once_adopts_final_set_and_never_restarts(dispatche
     assert not d.cloud.locked
 
 
+@pytest.fixture
+def first_dispatcher(dispatcher):
+    d = dispatcher
+    owner = d.cloud.get("owner.json")
+    owner.update(armed=False, recovery=None, gateway_sha=digest({}))
+    owner["admission"] = {"session": "2026-12-07", "mode": "operator_session", "grant_id": "4" * 32}
+    owner["first_install"] = {
+        "schema": 1, "history_boundary": "new_history_no_oracle_import",
+        "lineage_id": "5" * 32, "data_root": "/mnt/synthetic-new-lineage",
+        "account_id": "DU-SYNTHETIC", "dashboard_account_id": "dashboard-synthetic",
+        "client_id": 201, "policy_sha": digest(d.runtime), "owner_generation": 1,
+        "session": "2026-12-07", "grant_id": "4" * 32,
+    }
+    d.cloud.put("owner.json", owner)
+    return d
+
+
+def test_explicit_first_install_claims_lineage_once_then_adopts_only_complete_normal_backup(first_dispatcher):
+    d = first_dispatcher
+    authorization = d.cloud.get("owner.json")["first_install"]
+    assert d.invoke() == "initialized_not_entry_admitted"
+    assert d.cloud.get(f"first-installs/{authorization['lineage_id']}.json") == authorization
+    assert d.invoke() == "session_running"
+    d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+    assert d.invoke() == "deallocated"
+    owner = d.cloud.get("owner.json")
+    assert owner["first_install"] is None
+    assert owner["recovery"] == d.arm.receipt["backup"]
+    assert owner["gateway_sha"] == "2" * 64
+    assert sum(action == "start" for action, _ in d.arm.actions) == 1
+
+
+@pytest.mark.parametrize("fault", ["absent", "policy", "generation", "grant", "scheduled", "replay", "lost_start"])
+def test_first_install_never_becomes_a_missing_recovery_fallback_or_replay(first_dispatcher, fault):
+    d = first_dispatcher
+    owner = d.cloud.get("owner.json")
+    if fault == "absent":
+        owner.pop("first_install")
+    elif fault in {"policy", "generation", "grant"}:
+        key, value = {
+            "policy": ("policy_sha", "0" * 64), "generation": ("owner_generation", 2),
+            "grant": ("grant_id", "0" * 32),
+        }[fault]
+        owner["first_install"][key] = value
+    elif fault == "scheduled":
+        owner["armed"] = True
+    elif fault == "replay":
+        d.cloud.put(f"first-installs/{owner['first_install']['lineage_id']}.json", owner["first_install"])
+    else:
+        d.arm.lost = "start"
+    d.cloud.put("owner.json", owner)
+    with pytest.raises(LifecycleBlocked):
+        d.invoke()
+    before = list(d.arm.actions)
+    with pytest.raises(LifecycleBlocked, match="Prior failure"):
+        d.invoke()
+    assert d.arm.actions == before
+    assert len(before) == (1 if fault == "lost_start" else 0)
+
+
 @pytest.mark.parametrize("reason", ["holiday", "early", "late", "paused", "cost", "unarmed", "duplicate"])
 def test_noop_jobs_never_issue_arm_mutations(dispatcher, reason):
     d = dispatcher

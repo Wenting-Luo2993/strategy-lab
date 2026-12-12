@@ -202,6 +202,62 @@ def account_bound_api(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("settled", [True, False])
+async def test_new_execution_period_preserves_prior_broker_settlement_without_republishing_performance(
+    account_bound_api, settled,
+):
+    from ib_insync import CommissionReport, Execution, Fill, Stock
+
+    api = account_bound_api
+    boundary = datetime.now(timezone.utc) - timedelta(minutes=5)
+    api.execution_history_start = boundary
+    published = []
+    api.add_execution_listener(published.append)
+    for execution_id, filled_at in (("prior-period", boundary - timedelta(seconds=1)), ("new-period", boundary)):
+        fill = Fill(
+            Stock("QQQ", "SMART", "USD"),
+            Execution(execId=execution_id, acctNumber=api.account_id, orderId=101, permId=201,
+                      side="BOT", shares=1, price=100, time=filled_at),
+            CommissionReport(execId=execution_id, commission=1, currency="USD") if settled else CommissionReport(),
+            filled_at,
+        )
+        api._ingest_fill(None, fill)
+    assert [execution["execution_id"] for execution in published] == ["new-period"]
+    assert [execution["execution_id"] for execution in api.list_durable_executions()] == ["new-period"]
+    assert {execution["execution_id"] for execution in api.list_durable_executions(
+        include_prior_history=True,
+    )} == {"prior-period", "new-period"}
+    api.ib.reqPositionsAsync = AsyncMock(return_value=[])
+    api.ib.reqAllOpenOrdersAsync = AsyncMock(return_value=[])
+    observation = await api.get_fresh_shutdown_observation()
+    assert observation.unresolved_commissions == (0 if settled else 2)
+    assert observation.flat_and_settled is settled
+    assert api.ib.placed == []
+    api.execution_store.close()
+
+
+@pytest.mark.parametrize("missing", ["account", "time", "timezone"])
+def test_new_execution_period_never_infers_missing_broker_provenance(account_bound_api, missing):
+    api = account_bound_api
+    api.execution_history_start = datetime.now(timezone.utc)
+    execution = SimpleNamespace(
+        execId="ambiguous", orderId=101, permId=201, acctNumber=api.account_id,
+        time=datetime.now(timezone.utc), side="BOT", shares=1, price=100,
+    )
+    if missing == "account":
+        execution.acctNumber = ""
+    elif missing == "time":
+        execution.time = None
+    else:
+        execution.time = execution.time.replace(tzinfo=None)
+    fill = SimpleNamespace(execution=execution, contract=SimpleNamespace(symbol="QQQ", currency="USD"))
+    with pytest.raises(RuntimeError, match="requires"):
+        api._ingest_fill(None, fill)
+    assert api.list_durable_executions(include_prior_history=True) == []
+    assert api.ib.placed == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["market", "limit", "stop"])
 async def test_regular_orders_bind_actual_account(account_bound_api, kind):
     api = account_bound_api

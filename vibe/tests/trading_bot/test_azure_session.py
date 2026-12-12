@@ -11,7 +11,8 @@ import shutil
 import sqlite3
 import subprocess
 import threading
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -201,7 +202,7 @@ def bootstrap(tmp_path, calendar, monkeypatch, file_authority_extension):
     monkeypatch.setattr(module, "_read_binding", lambda path: copy.deepcopy(binding))
     monkeypatch.setattr(module, "require_image_release", Mock())
     monkeypatch.setattr(module, "read_json_url", request)
-    monkeypatch.setattr(module, "AzureOwnerReader", lambda storage: AzureOwnerReader(storage, request=request, clock=lambda: now))
+    monkeypatch.setattr(module, "AzureOwnerReader", lambda storage: AzureOwnerReader(storage, request=request, clock=lambda: clock.now(timezone.utc)))
     monkeypatch.setattr(module, "AzureRecoveryStorage", lambda storage: Storage())
     monkeypatch.setattr(module.AzureSessionRuntime, "_probe_mounts", mounts)
     monkeypatch.setattr(module.AzureSessionRuntime, "_lock_host", lambda runtime: None)
@@ -210,6 +211,295 @@ def bootstrap(tmp_path, calendar, monkeypatch, file_authority_extension):
         now=now, path=tmp_path / "binding.json",
         adopt_current_files=adopt_current_files,
     )
+
+
+@pytest.fixture
+def genesis(bootstrap, monkeypatch):
+    b = bootstrap
+    for root in b.roots.values():
+        for path in root.iterdir():
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+    disk = b.path.parent / "genesis-disk"
+    b.roots.update({
+        "data/trading-bot": disk / "data" / "trading-bot",
+        "logs/trading-bot": disk / "logs" / "trading-bot",
+        "deployment": disk / "deployment",
+    })
+    for root in b.roots.values():
+        root.mkdir(parents=True, mode=0o750)
+    b.settings = settings_for(b.roots["data/trading-bot"])
+    b.settings.database_path = str(b.roots["data/trading-bot"] / "local" / "trades.db")
+    policy = b.binding["policy"]
+    policy["settings_sha"] = module._settings_sha(b.settings)
+    policy["calendar"]["last_day"] = "2026-12-07"
+    policy["calendar"]["sessions"]["2026-12-07"] = {
+        "open": "2026-12-07T14:30:00+00:00", "close": "2026-12-07T21:00:00+00:00", "early_close": False,
+    }
+    b.owner.update(config_sha=digest(policy), calendar_sha=digest(policy["calendar"]))
+    authorization = {
+        "schema": 1, "history_boundary": "new_history_no_oracle_import",
+        "lineage_id": "1" * 32, "data_root": str(disk),
+        "account_id": b.settings.broker.ib_account_id, "dashboard_account_id": b.settings.dashboard.account_id,
+        "client_id": 201, "policy_sha": digest(policy), "owner_generation": 2,
+        "session": b.binding["session"], "grant_id": b.binding["grant_id"],
+    }
+    b.binding.update(first_install=authorization, recovery=None, gateway_sha=digest({}))
+    b.owner.update(first_install=authorization, recovery=None, gateway_sha=digest({}))
+    identity = module.Identity(
+        b.binding["session"], policy["vm_id"], b.binding["boot_id"], policy["release_sha"],
+        digest(policy), digest(policy["calendar"]), 2, policy["image_sha"],
+    )
+    (b.roots["data/trading-bot"] / ".azure-runtime.lock").touch(mode=0o600)
+    module.create_once(b.roots["deployment"] / module.INTENT, json.dumps({
+        "schema": 1, "authorization": authorization, "identity": asdict(identity),
+    }, sort_keys=True).encode())
+    objects = {}
+
+    class Storage:
+        @contextmanager
+        def exclusive(self):
+            yield
+
+        def create(self, name, source):
+            if name in objects:
+                raise LifecycleBlocked("Existing immutable genesis/recovery object")
+            objects[name] = source.read_bytes()
+
+        def read(self, name, limit):
+            return objects[name]
+
+        def verify(self, name, size, sha256):
+            raw = objects.get(name)
+            return raw is not None and len(raw) == size and hashlib.sha256(raw).hexdigest() == sha256
+
+        def materialize(self, name, target, size, sha256):
+            assert self.verify(name, size, sha256)
+            module.create_once(target, objects[name])
+
+        def maintain_lease(self):
+            pass
+
+        def close(self):
+            pass
+
+    native_read = module.read_regular_file
+
+    def read(path, *args, **kwargs):
+        if kwargs.get("expected_uid") == 1000:
+            kwargs["expected_uid"] = os.getuid()
+        return native_read(path, *args, **kwargs)
+
+    monkeypatch.setattr(module, "read_regular_file", read)
+    native_evidence = module.read_regular_file_evidence
+
+    def evidence(path, *args, **kwargs):
+        if kwargs.get("expected_uid") == 1000:
+            kwargs["expected_uid"] = os.getuid()
+        return native_evidence(path, *args, **kwargs)
+
+    monkeypatch.setattr(module, "read_regular_file_evidence", evidence)
+    monkeypatch.setattr(module, "AzureRecoveryStorage", lambda *args, **kwargs: Storage())
+    return SimpleNamespace(**vars(b), authorization=authorization, objects=objects, storage=Storage())
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native first-install and SQLite authority")
+async def test_virgin_genesis_uses_actual_schemas_closed_fence_and_recovers_its_own_history(genesis, monkeypatch, tmp_path):
+    import runpy
+    from vibe.trading_bot.core.recovery_sets import VerifiedRecoverySets
+    from vibe.trading_bot.core.shutdown_snapshot import snapshot
+    from vibe.trading_bot.storage.sqlite_store import retained_sqlite_inventory
+
+    g = genesis
+    runtime = await module.AzureSessionRuntime.prepare(g.path, g.settings)
+    try:
+        assert runtime.execution_history_start == g.now
+        with pytest.raises(LifecycleBlocked, match="not completed entry admission"):
+            runtime.require_admission()
+        assert len(module._required_stores(g.settings)) == 6
+        for factory, path in zip(actual_store_classes(), module._required_stores(g.settings)):
+            store = factory(str(path), file_binding=runtime.bind_store(str(path)))
+            store.seal_and_close(1)
+            store.assert_connections_closed()
+        risk = json.loads((g.roots["data/trading-bot"] / "local" / "session_risk_state.json").read_bytes())
+        assert risk["equity"] is None and risk["halted_reason"] is None
+        with runtime.fence.transaction() as connection:
+            row = connection.execute("SELECT phase,reason FROM daily_lifecycle").fetchone()
+            assert tuple(row) == ("resumed", "default_closed")
+        committed = json.loads((g.roots["deployment"] / module.COMMITTED).read_bytes())
+        assert committed["authorization"] == g.authorization
+        assert committed["identity"] == asdict(runtime.identity)
+        assert set(g.objects) == {f"genesis/{g.authorization['lineage_id']}/started.json"}
+        history = {path: path.read_bytes() for root in g.roots.values() for path in root.rglob("*") if path.is_file()}
+        with pytest.raises(LifecycleBlocked, match="partial or repeated"):
+            await module.AzureSessionRuntime.prepare(g.path, g.settings)
+        assert all(path.read_bytes() == raw for path, raw in history.items())
+        await runtime.close()
+        databases = {*module._required_stores(g.settings), runtime.fence.path}
+        for path in databases:
+            retained_sqlite_inventory(path, runtime._store_bindings[path])
+        disk = Path(g.authorization["data_root"])
+        host_roots = {
+            **g.roots, "gateway/tws_settings": disk / "state" / "tws_settings",
+            "logs/containers": disk / "logs" / "containers",
+        }
+        gateway_files = {"gateway/tws_settings/jts.ini"}
+        for prefix in ("gateway/tws_settings", "logs/containers"):
+            host_roots[prefix].mkdir(parents=True, mode=0o750)
+        (host_roots["gateway/tws_settings"] / "jts.ini").write_bytes(b"synthetic-new-gateway")
+        for name in ("trading-bot", "ib-gateway"):
+            (host_roots["logs/containers"] / f"{name}.jsonl").write_bytes(b"synthetic-container-history")
+        (host_roots["logs/trading-bot"] / "bot.log").write_bytes(b"synthetic-bot-history")
+        staging = tmp_path / "consistent"
+        staging.mkdir()
+        files = snapshot(host_roots, databases, staging, lambda: None, gateway_files=gateway_files)
+        backup = VerifiedRecoverySets(g.storage).commit(files, runtime.identity, g.now + timedelta(hours=9))
+        document = VerifiedRecoverySets(g.storage).verify(backup)
+        assert len([name for name in document["files"] if name.endswith(".db")]) == 7
+        assert f"deployment/{module.COMMITTED}" in document["files"]
+        g.binding.pop("first_install")
+        g.owner.pop("first_install")
+        adopted = {"manifest": backup, "sha256": hashlib.sha256(g.objects[backup]).hexdigest()}
+        g.binding["recovery"] = g.owner["recovery"] = adopted
+        g.binding["session"] = g.owner["admission"]["session"] = "2026-12-07"
+        g.binding["boot_id"] = "next-boot"
+        g.binding["grant_id"] = g.owner["admission"]["grant_id"] = "2" * 32
+        # A normal restore uses the seven databases plus the authentic genesis records.
+        later = g.now + timedelta(days=3)
+        deploy = Path(__file__).resolve().parents[3] / "deploy" / "ibkr-docker"
+        monkeypatch.syspath_prepend(str(deploy))
+        restore = runpy.run_path(str(deploy / "azure_resume.py"))["restore_exact"]
+        gateway_sha = restore(
+            disk, adopted, g.storage, g.binding["grant_id"], gateway_files, lambda: None,
+            operator_session=True, runtime_policy=g.binding["policy"], clock=lambda: later,
+        )
+        g.binding["gateway_sha"] = g.owner["gateway_sha"] = gateway_sha
+        monkeypatch.setattr(module.datetime, "now", Mock(return_value=later))
+        runtime2 = await module.AzureSessionRuntime.prepare(g.path, g.settings)
+        try:
+            assert runtime2.execution_history_start == g.now
+            with runtime2.fence.transaction() as connection:
+                assert [tuple(row) for row in connection.execute(
+                    "SELECT session,phase FROM daily_lifecycle ORDER BY session",
+                )] == [("2026-12-04", "fenced"), ("2026-12-07", "resumed")]
+        finally:
+            await runtime2.close()
+            runtime2._handles.close()
+    finally:
+        await runtime.close()
+        runtime._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native initialized stores and real broker admission")
+@pytest.mark.parametrize("fault", [None, "nonflat", "working_order", "foreign", "disconnect", "generation", "stale", "unresolved"])
+async def test_genesis_keeps_real_flat_settled_owner_generation_gate_before_management(
+    genesis, fixture, monkeypatch, fault,
+):
+    from vibe.trading_bot.brokers.interactive_brokers import InteractiveBrokersAPI
+
+    g = genesis
+    runtime = await module.AzureSessionRuntime.prepare(g.path, g.settings)
+    broker = InteractiveBrokersAPI(
+        account_id=g.settings.broker.ib_account_id, client_id=201,
+        host=g.settings.broker.ib_host, port=g.settings.broker.ib_port,
+        execution_db_path=g.settings.broker.ib_execution_db_path,
+        execution_file_binding=runtime.bind_store(g.settings.broker.ib_execution_db_path),
+        entry_guard=runtime.entry_guard, execution_history_start=runtime.execution_history_start,
+    )
+    if fault == "nonflat":
+        broker.ib.reqPositionsAsync.return_value = [SimpleNamespace(account=broker.account_id, position=1)]
+    elif fault == "working_order":
+        broker.ib.reqAllOpenOrdersAsync.return_value = [SimpleNamespace(
+            order=SimpleNamespace(account=broker.account_id, clientId=999),
+        )]
+    elif fault == "foreign":
+        broker.ib.managedAccounts.return_value = ["FOREIGN"]
+    elif fault == "disconnect":
+        broker.ib.isConnected.return_value = False
+    elif fault == "generation":
+        async def changed():
+            broker._connection_generation += 1
+            return []
+        broker.ib.reqAllOpenOrdersAsync.side_effect = changed
+    elif fault == "stale":
+        original = broker.get_fresh_shutdown_observation
+
+        async def expired():
+            observation = await original()
+            broker._observation_available_monotonic -= 6
+            return observation
+        monkeypatch.setattr(broker, "get_fresh_shutdown_observation", expired)
+    elif fault == "unresolved":
+        monkeypatch.setattr(broker, "list_durable_executions", lambda **kwargs: [
+            {"account_id": broker.account_id, "commission": None},
+        ])
+    try:
+        if fault is None:
+            await runtime.verify_initialization_broker(broker)
+            assert runtime._startup_broker is None
+        else:
+            with pytest.raises(LifecycleBlocked, match="operator reconciliation"):
+                await runtime.verify_initialization_broker(broker)
+        broker.ib.placeOrder.assert_not_called()
+        broker.ib.cancelOrder.assert_not_called()
+        with pytest.raises(LifecycleBlocked):
+            runtime.require_admission()
+    finally:
+        broker.execution_store.close()
+        await runtime.close()
+        runtime._handles.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Native first-install no-reseed authority")
+@pytest.mark.parametrize("fault", [
+    "no_authorization", "account", "reporting", "generation", "grant", "scheduled",
+    "data", "logs", "partial", "committed", "cloud_replay", "interrupted",
+])
+async def test_genesis_refuses_unauthorized_nonvirgin_and_interrupted_attempts(genesis, monkeypatch, fault):
+    g = genesis
+    if fault == "no_authorization":
+        g.binding.pop("first_install")
+        g.owner.pop("first_install")
+    elif fault in {"account", "reporting"}:
+        g.authorization["account_id" if fault == "account" else "dashboard_account_id"] = "FOREIGN"
+    elif fault == "generation":
+        g.authorization["owner_generation"] += 1
+    elif fault == "grant":
+        g.authorization["grant_id"] = "f" * 32
+    elif fault == "scheduled":
+        g.owner["admission"]["mode"] = "scheduled"
+        g.owner["armed"] = True
+    elif fault in {"data", "logs"}:
+        root = g.roots["data/trading-bot" if fault == "data" else "logs/trading-bot"]
+        (root / "existing").write_bytes(b"preserve")
+    elif fault in {"partial", "committed"}:
+        (g.roots["deployment"] / (module.STARTED if fault == "partial" else module.COMMITTED)).write_bytes(b"preserve")
+    elif fault == "cloud_replay":
+        g.objects[f"genesis/{g.authorization['lineage_id']}/started.json"] = b"prior-attempt"
+    else:
+        original = module.create_once
+
+        def interrupt(path, raw, **kwargs):
+            if path.name == "ib_executions.db":
+                raise OSError("Interrupted after the first actual store")
+            return original(path, raw, **kwargs)
+
+        monkeypatch.setattr(module, "create_once", interrupt)
+    before = {path: path.read_bytes() for root in g.roots.values() for path in root.rglob("*") if path.is_file()}
+    with pytest.raises((LifecycleBlocked, OSError, KeyError)):
+        await module.AzureSessionRuntime.prepare(g.path, g.settings)
+    for path, raw in before.items():
+        assert path.read_bytes() == raw
+    if fault == "interrupted":
+        assert (g.roots["data/trading-bot"] / "local" / "trades.db").exists()
+        assert not (g.roots["deployment"] / module.COMMITTED).exists()
+        with pytest.raises(LifecycleBlocked, match="partial or repeated"):
+            await module.AzureSessionRuntime.prepare(g.path, g.settings)
 
 
 @pytest.mark.asyncio
@@ -3102,7 +3392,6 @@ async def test_flat_azure_initialization_never_starts_legacy_restore_or_expiry_c
             runtime._files[risk_path] = durable_files._signature(risk_path.stat())
             parent_row = parent.stat()
             runtime._directories[parent] = parent_row.st_dev, parent_row.st_ino
-            runtime._binding = {"synthetic": True}
             monkeypatch.setitem(module.ROOTS, "data/trading-bot", tmp_path)
             native_binding = module.DurableFileBinding
 
