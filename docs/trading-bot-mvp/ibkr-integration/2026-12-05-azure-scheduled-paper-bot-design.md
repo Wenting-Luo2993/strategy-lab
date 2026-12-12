@@ -1,14 +1,15 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-09"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-12"}
 -->
 # Scheduled Azure paper-trading design
 
 ## Cross-device continuation: start here
 
-**Handoff updated December 9 UTC / December 8 North America.** The user is
-moving from the PC to a laptop while travelling. The laptop is an operator and
-development workstation, **not a new trading host**. Azure remains the selected
-destination; do not revive the historical PC/WSL deployment plan.
+**Handoff resumed December 12 UTC / December 11 North America.** The user did
+not continue from the laptop and has resumed work on this PC. Either device is
+an operator and development workstation, **not a new trading host**. Azure
+remains the selected destination; do not revive the historical PC/WSL
+deployment plan.
 
 **Current frontier, user decision December 9 01:43 UTC:** the user **accepted
 the new-history boundary** and selected a clean Azure installation. Oracle
@@ -28,6 +29,36 @@ Clean-install code **`f861baf196b5f17ded696424abc9b17e8752ba50`** passed
 Its docs-only successor **`2f667fc2a07301b2e9ac9cbc8e342be546fc556b`**
 is the verified remote feature head. Prior carryover `297dbe7` acceptance is
 preserved separately, not reused as clean-install credit.
+
+**Resumption, December 12 UTC:** fresh remote reads confirmed coordination
+`cf5f041`, clean-install head `2f667fc` and released main `053ce752` unchanged.
+Native run `48211727098` still reports success at exact code `f861baf`.
+Azure instance view at **05:40:25 UTC** again showed **PowerState/deallocated**;
+controller flags and guest state were not refreshed. No power mutation occurred.
+The user now **confirms the chosen reset has posted**. This supersedes the
+pending operator status above, not the need for fresh actual-account
+positions/orders/settlement, effective reset details and new E0/FX proof.
+No private account observation or account action was performed.
+
+The user explicitly approved **opening the clean-first-install release PR and
+merging after applicable checks pass**. The existing runtime session opened
+[PR #5](https://github.com/Wenting-Luo2993/strategy-lab/pull/5), exact feature
+head `2f667fc`, targeting main. Initial independent GitHub read found native
+[PR run 48937783907](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48937783907)
+with `guardrails` and `azure-host-package` successful and `azure-runtime` still
+running. **No merge claimed at this checkpoint.** Preserve tested ancestry and
+the feature branch. No VM, bot, Gateway, account or unattended-arming action is
+included in this code-release approval.
+
+**Next host boundary:** the installed helper is still release `053ce752`.
+The accepted initial-only `install_azure_host.py` explicitly refuses if the
+release, fixed root wrapper or sudoers rule already exists, reporting
+`Existing helper installation requires separately reviewed migration`.
+An ordinary fresh install therefore cannot upgrade this existing host. A
+supported separately reviewed migration is required before installing the new
+release; do not remove/rename controls, bypass the refusal or invoke resume as
+an installation check. This is a concrete deployment prerequisite, not a
+reason to repeat the accepted clean-genesis code review or require Oracle data.
 
 ### Remote sources of truth
 
@@ -196,7 +227,7 @@ needed.
 ### Latest decision and implementation frontier
 
 **Current direction:** the user has accepted a new execution/performance
-period with a verified stock-flat/order-free broker boundary. This replaces
+period requiring a freshly verified stock-flat/order-free broker boundary. This replaces
 the initial Oracle-import/automatic-carryover requirement, not the same bot,
 strategy, five symbols, risk/currency checks, single ownership or safe-stop
 rules. The following carryover investigation is retained historical evidence;
@@ -215,10 +246,11 @@ incomplete**. After that finding, the user explicitly selected **initial private
 exact-cutover confirmation**, rather than reconstructing an authoritative
 opening inventory and complete execution coverage.
 
-That narrow trusted confirmation and first-owner exit-only flow is implemented
-and native offline-accepted at the revision above. The next steps are actual
-supported source recovery, private attribution, reviewed-main release and
-operational acceptance, not another speculative implementation cycle.
+That narrow trusted confirmation and first-owner exit-only flow was implemented
+and native offline-accepted at the revision above. Its then-next steps were
+actual supported source recovery, private attribution, reviewed-main release
+and operational acceptance. Those carryover-specific steps are now deferred,
+not clean-launch prerequisites or a new speculative implementation cycle.
 The eventual operator must privately review the **actual** account, stock
 contracts, quantities and associated order lifetimes; confirmation must bind to
 fresh state and the intended owner/broker generation. The choice of approach is
@@ -240,12 +272,12 @@ remain separate milestones.
 
 | Area | Latest recorded evidence and limitation |
 | --- | --- |
-| Azure VM | Fresh **2026-12-09 01:28:05 UTC** read-only instance view: `vm-strategylab-paper-eus` in `rg-strategylab-paper-eus` is **PowerState/deallocated**; no VM mutation occurred. The earlier 00:09:14 read also succeeded after correcting the initial rejected top-level-status projection to CLI `instanceView.statuses`. |
+| Azure VM | Fresh **2026-12-12 05:40:25 UTC** read-only instance view: `vm-strategylab-paper-eus` in `rg-strategylab-paper-eus` is **PowerState/deallocated**; no VM mutation occurred. Earlier December 9 observations remain historical; the successful CLI projection is `instanceView.statuses`. |
 | Controller | Last recorded settings remain timer disabled / `heartbeat-only`; they were **not refreshed** by that VM read. No Functions package/publication/activation or trading job has been performed. |
 | Destination preparation | Cold resources/IAM, data mount, native reviewed-source host helper, seven vault entries, actual bot image and pinned Gateway image, and scoped VM-MI positive/negative checks completed as recorded below. No destination bot/Gateway container or broker start has occurred. |
-| Oracle and account | After the operator's Start attempt returned reported HTTP 500 **InternalError / Out of host capacity**, fresh native UI showed **Stopped**. No guest/broker start/export or automatic retry. User accepted fresh Azure history and now reports a cash-reset request received but **pending execution**; completed amount/currency/effective time and current positions/orders remain unverified. No pre-reset E0/admission; no agent account reset, liquidation, cancellation/adoption or trading action. |
+| Oracle and account | Last Oracle native UI showed **Stopped** after the operator's Start returned HTTP 500 **InternalError / Out of host capacity**; not refreshed on December 12. No retry. User accepted fresh Azure history and now **confirms the chosen cash reset posted**. Actual account/effective amount/currency/time, positions/orders/settlement and new E0/FX remain unverified. No agent reset, liquidation, cancellation/adoption or trading action. |
 | Private input | Existing Supabase HTTPS endpoint saved and shape-validated **December 8 23:05:26 UTC** without displaying it. Root private policy/configuration/hydration is not installed. Do not request the seven vault values again. |
-| Remaining operational gates | Complete history restoration; actual exact private cutover attribution; corrected reviewed-main release as needed; final host settings/ruleset/calendar/hydration/mount/failure checks; operator-private Functions publication, actual quota/MI/activation and delivered alerts; CAD/full mixed-currency replay and eligible-session admission. |
+| Remaining operational gates | Approved clean-first-install PR/main release, separately reviewed migration of the existing initial-only host helper, genuine private genesis authorization and final host settings/ruleset/calendar/hydration/mount/failure checks; operator-private Functions publication, actual quota/MI/activation and delivered alerts; fresh exclusive paper-account flat/order-free/settled proof, reset details and CAD/full mixed-currency replay/admission. Initial Oracle import/carryover attribution is deferred; subsequent complete recovery/backup is not waived. |
 | Observation and budget | **0/3 complete eligible Azure sessions**; permanent unattended arming separate. Conditional **$49.85510080** launch forecast is not a cap or a guaranteed schedule. Preserve history and unsafe-stop priority; disks/IP remain billable. |
 
 Task-scoped commissioning/cutover and controlled Oracle recovery are already
@@ -2698,7 +2730,15 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"Clean history selected; Oracle import/old-carryover closure deferred, source disk/published history preserved. Clean-install codef861baf/docs2f667fc on remote wenting-luo2993-azure-clean-first-start independently verified; bounded production/procedure review no blocking finding, native48211727098 success/runtime1330no skips/deployment457/4package skips/packaged imports. No main promotion/install/start; main053ce752. Operator cash-reset request received but execution pending, amount/currency/effective time and positions/orders unverified. No actual first-session E0/admission until reset posted then fresh correct-account/client/generation/exclusive-owner stock-flat/no-orders/settled/FX/risk proof. No pre-reset baseline, intraday rebase, missing-recovery fresh fallback or old-order adoption. Existing host/private/controller/MI/alerts/CAD/full replay/backup/stop gates and0of3sessions remain. Oracle last nativeStopped after capacity refusal, no retry; Azure last metadata01:28:05Z deallocated, flags not refreshed. Prior297/native48198955436 separate evidence. No agent account/reset/broker/cloud/trading operation.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Confirm the operator-requested balance reset has actually posted before first-session equity/FX admission. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-09","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
+{"id":"cicd-azure-clean-release","title":"Release accepted clean-first-install code through main","project":"deployment-cicd","status":"in_progress","milestone":"Reviewed clean-history release","note":"December12UTC user explicitly approved opening a release PR and merging after applicable checks pass. Featurehead2f667fc directly follows testedcodef861baf/native48211727098; main053ce752 unchanged at resumption. Existing runtime session handles bounded PR/merge from correct checkout, preserving tested ancestry and branch. No merge is claimed until GitHub confirms it. No cloud/install/service/account/arming action in this approval.","acceptance":"The accepted clean-first-install branch is merged to main after applicable PR checks pass; retain actual PR/head/base/merge identity and verify exact remote main. Preserve native code acceptance separately from docs-only successor and post-merge evidence. No production start or commissioning inferred.","reviewed":"2026-12-12","depends_on":[],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-host-migration","title":"Establish supported migration of the installed Azure helper","project":"deployment-cicd","status":"waiting","milestone":"Reviewed existing-host update","note":"Host retains installed053ce752 root helper. Accepted initial installer refuses any existing release/root wrapper/sudoers with an explicit separately-reviewed-migration error. This source-backed deployment prerequisite was confirmed on December12UTC. Do not remove/rename controls, treat existing host as fresh or invoke resume to test installation. No host migration or VM start has occurred.","acceptance":"A bounded reviewed supported migration procedure or implementation handles the actual existing installation, preserves prior release/private state and fail-closed controls, verifies the new reviewed-main artifact and installed wrapper/runtime, and defines failure recovery without invoking broker/startup. Production execution needs its specific approval and actual evidence.","reviewed":"2026-12-12","depends_on":["cicd-azure-clean-release"],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"Clean history selected; Oracle import/carryover attribution deferred, disk/Supabase history preserved. Clean f861baf/docs2f667fc/native48211727098 accepted; user now approved PR/merge, not yet reported complete. Existing host053ce752 requires supported separately reviewed migration. Operator now confirms cash reset posted, not fresh actual account/effective amount/currency/time/flatness/order/settlement/E0/FX proof. Require fresh expected-account/client/generation/exclusive-owner stock-flat/no-orders/settled admission. No intraday rebase, namespace reseed, missing-recovery fresh fallback or old-order adoption. Host/private/controller/MI/alerts/CAD/full replay/backup/stop and0of3sessions remain. Fresh AzureDec12T05:40:25Z deallocated, controller/Oracle not refreshed; last OracleStopped after capacity refusal, no retry. No agent account/broker/trading operation.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Confirm the operator-requested balance reset has actually posted before first-session equity/FX admission. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-12","depends_on":["execution-azure-prepare","cicd-azure-host-migration"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
 ```
 
 ```taskboard-task
