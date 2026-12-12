@@ -161,6 +161,28 @@ never erased or rebuilt over. This is the recorded WIP contract, not final
 native or operational recovery acceptance. No host/cloud/private/account
 operation, PR/main promotion, install or startup occurred.
 
+**Native WIP failure and correction retained, December 12 UTC:** the coordinator
+verified run `49000199542` at `5d5355b` completed **failure** in the native
+host-package job: **6 failed / 37 passed / 1 warning**. Guardrail and runtime
+jobs succeeded. The six failures include the actual legacy053 migration and
+interrupted-handover cases; that initial checkpoint is **not acceptance**.
+The implementer reproduced a new verifier defect in inline compiled-code
+marshal reference flags, not evidence that the genuine legacy artifact is bad.
+The correction retains a code object before serialization, without decoding/
+executing legacy bytecode or weakening the comparison; this cause/correction
+is implementer-reported pending final native validation.
+
+Correction **`2bec46143eac250a1fbf3e83fbbdff8715d7ead7`** is independently
+matched to the actual migration remote. Its
+[native run 49000663579](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49000663579)
+is at that exact head; first read showed guardrails passed and package/runtime
+still running. The original host-only **12-wheel** legacy fixture is also
+being tightened instead of using the Functions 15-wheel closure. Neither this
+pending run nor later unvalidated fixture changes are credited as accepted.
+Main remains `d0b750f`; no private input, real host action, release or install
+occurred. Preserve the failed run and test evidence rather than retrying the
+same broken implementation or blaming the production artifact.
+
 **Independent nonsecret commissioning preflight, 16:44 UTC onward:** fresh
 ARM read confirms the existing Functions app is Linux/Python **3.12**, **512 MB**,
 max **one**, no always-ready instances, system-assigned identity and private
