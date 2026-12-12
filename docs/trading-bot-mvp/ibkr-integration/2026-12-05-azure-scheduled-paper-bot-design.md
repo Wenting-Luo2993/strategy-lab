@@ -117,6 +117,12 @@ release; do not remove/rename controls, bypass the refusal or invoke resume as
 an installation check. This is a concrete deployment prerequisite, not a
 reason to repeat the accepted clean-genesis code review or require Oracle data.
 
+**Migration implementation is now complete offline**, at the exact code and
+documentation pins below. This closes the unsupported-procedure engineering
+gap, not release or actual installation. The next human boundary is approval
+to open/merge the migration release PR; the exact non-trading host-install
+batch remains separately approved after its reviewed-main identity is known.
+
 ### Owned unblock work: December 12 continuation
 
 The user directed completion of the technical blockers **until human
@@ -182,6 +188,62 @@ pending run nor later unvalidated fixture changes are credited as accepted.
 Main remains `d0b750f`; no private input, real host action, release or install
 occurred. Preserve the failed run and test evidence rather than retrying the
 same broken implementation or blaming the production artifact.
+
+**Final verified offline migration acceptance, December 12 17:08:31 UTC:**
+the coordinator independently matched accepted code
+**`7f3051319cde635158b8e0cfc04dc442bb24f74b`** and its completed
+[native run 49001341864](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49001341864).
+All three jobs and their actual steps succeeded. The final published
+documentation successor **`f3e4c90b74ae7500725ca0076de668c5e1792caa`** is
+the verified migration remote head, with accepted code as its direct parent.
+Its complete delta changes only the existing deployment README and reliability
+contract. Main remains **`d0b750f`**; no migration PR/release exists yet.
+
+| Actual native evidence | Result |
+| --- | --- |
+| Native host-package / historical053 installer-to-new-artifact cases | **49 passed, no skips, 1 warning**; real old host-only 12-wheel closure and short/long native install paths, mismatch/preservation/preparation/interrupted handover/retry cases. |
+| Deployment guardrails | **457 passed, 37 explicit skips, 1 warning**; 32 native/root migration cases, one CPython3.12 bytecode case and four native Functions controls are exercised in the separate host job, not credited as passes here. |
+| Runtime / broker guardrails | **1330 passed, no skips, 34 warnings**. |
+| Earlier Functions package selector in the same native job | **4 passed, 10 deselected, 1 warning**, plus actual packaged imports/candidate-install refusal. |
+
+The build-only runtime image, never started, is
+`sha256:1db05f727f327f6d9d4dc674c747edcab5f699bc9b66d577fdec792c1facfda6`.
+The coordinator read the bounded new installer/state-transition delta, actual
+legacy/native refusal/retry tests, workflow changes and final
+[operator procedure](https://github.com/Wenting-Luo2993/strategy-lab/blob/f3e4c90b74ae7500725ca0076de668c5e1792caa/deploy/ibkr-docker/README.md#explicit-uncommissioned-legacy053-helper-migration).
+That integrated review established no blocking finding; it is not another
+generic clean-genesis audit or a second test campaign.
+
+The intermediate corrected `2bec461` / `49000663579` and host-only-fixture
+`d54e3f6` / `49000880577` both failed the host job (**5 failed / 42 passed**).
+They are historical, not acceptance. In addition to marshal reference flags,
+native verification exposed path-length-dependent pip wrappers; the trusted
+reconstruction now matches native path length before comparing normalized
+path bytes. No code/package comparison was waived. Final short/long real
+installer cases passed. The
+[published reliability contract](https://github.com/Wenting-Luo2993/strategy-lab/blob/f3e4c90b74ae7500725ca0076de668c5e1792caa/docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#explicit-legacy053-host-helper-migration)
+retains exact commands, failures, Windows supporting **16 passed / 33 skips**
+and the failed/cleaned disposable WSL validation attempt (missing ensurepip/
+pytest). The worker reports a clean retained feature worktree, taskboard
+**5 projects / 53 tasks / 18 documents** and successful diff check.
+
+The supported operator command uses the existing known original lock pin,
+explicit legacy full SHA and an actual newly released main/native bundle.
+No commissioned daily policy/bootstrap may exist. Old immutable release,
+sudoers/private state remain preserved. Only complete unchanged `ready` or
+`committed` records permit the identical-command reconciliation; `preparing`,
+partial, `.new`, unknown or tampered artifacts require preserved operator
+review. There is no force/delete/control-renaming/automatic rollback path.
+Never invoke no-argument resume to check installation.
+
+**Next:** obtain migration PR/merge approval, then prepare the exact reviewed-
+main non-trading native host migration batch for separate live approval.
+The actual legacy artifact/interpreter/ensurepip compatibility and root
+handover still need real evidence; native CI uses genuine public wheels, not
+the private installed wheelhouse. No actual host/private/cloud/Oracle/IBKR
+action, reset, VM/container/Gateway start, deployment, session or arming
+occurred. Genuine private policy/identity/hydration/Functions/MI/alerts/CAD/
+E0/FX/backup/safe-stop and **0/3 eligible sessions** remain.
 
 **Independent nonsecret commissioning preflight, 16:44 UTC onward:** fresh
 ARM read confirms the existing Functions app is Linux/Python **3.12**, **512 MB**,
@@ -265,6 +327,7 @@ ARM read confirmed rule absence instead, without installing more tools.
 | Prior carryover integration, deferred | `origin/wenting-luo2993-azure-carryover-recovery` | Preserve tested code `297dbe7` and docs `8441e429`; automatic adoption is not required for the selected stock-flat clean-start route. Do not merge this whole feature merely to seed blank stores. |
 | Released source | `origin/main` at `d0b750f55439bcb1f914a847af3c31d194200ac6` | Verified normal PR #5 merge of accepted clean-first-install source. Recheck actual main before building/installing; no feature-branch deployment. |
 | Last installed host source | `053ce752f1a0ef21d15436724a46e71013ab3ce0` | Existing native helper/checkout/image were not updated by the GitHub merge. Supported reviewed migration is the next deployment prerequisite. |
+| Supported host migration, offline accepted / unreleased | `origin/wenting-luo2993-azure-host-migration` at `f3e4c90b74ae7500725ca0076de668c5e1792caa` | Accepted code parent `7f3051319cde635158b8e0cfc04dc442bb24f74b`, native `49001341864`; successor changes only README/reliability evidence. Prepare its reviewed release before actual native migration. Preserve this branch; do not deploy feature source or older WIP. |
 | Mandatory operational/documentation rules | `.claude/skills/deploy-trading-bot/SKILL.md`, `.claude/skills/document-project-work/SKILL.md`, `docs/taskboard/README.md` | Keep normal deployment, private-input, market-time and taskboard boundaries. Historical approvals in this document do not certify new runtime state. |
 
 The coordination, prior carryover and clean-first-install branches are remote,
@@ -2932,11 +2995,19 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-host-migration","title":"Establish supported migration of the installed Azure helper","project":"deployment-cicd","status":"in_progress","milestone":"Reviewed existing-host update","note":"User directs owned blocker completion until human involvement. Main-based isolated migration session4ec29914 on wenting-luo2993-azure-host-migration implements offline supported legacy053 upgrade from maind0b750f. Design explicit fullSHA migrate-from, exact old package/source/controls, preserved old release/state and recoverable wrapper handover; refuses daily policy/bootstrap including aliases. No accepted/published code SHA yet at initial checkpoint. Install policy only AFTER separately approved migration; no commissioned-host hot upgrade. Do not remove controls, fake fresh install or invoke resume check. No actual migration/VM start/private/cloud/account action.","acceptance":"A bounded reviewed supported migration procedure or implementation handles the actual existing installation, preserves prior release/private state and fail-closed controls, verifies the new reviewed-main artifact and installed wrapper/runtime, and defines failure recovery without invoking broker/startup. Production execution needs its specific approval and actual evidence.","reviewed":"2026-12-12","depends_on":["cicd-azure-clean-release"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-host-migration","title":"Establish supported migration of the installed Azure helper","project":"deployment-cicd","status":"done","milestone":"Reviewed existing-host update","note":"Offline engineering acceptance only: verified code7f3051319cde635158b8e0cfc04dc442bb24f74b/native49001341864 all3success, nativehost49/no skips, runtime1330/no skips, guardrails457/37explicitnativeskips. Finaldocs-onlyf3e4c90b74ae7500725ca0076de668c5e1792caa remoteverified/directparent7f, onlyREADME+reliabilitydelta; bounded integrated review no blocking finding. Explicit legacy053/knownlock/nativepackage/controls checks, old release/private preservation, complete unchangedready/committedretry, partialpreparingrefusal. Initialinstallrefusal preserved; nohotupgrade/policybootstrapallowed. Main d0 unchanged, no PR/release/realmigration/VM/private/cloud/account/startaction. Next release and separately approved actual host migration.","acceptance":"A bounded reviewed supported migration procedure or implementation handles the actual existing installation, preserves prior release/private state and fail-closed controls, verifies the new reviewed-main artifact and installed wrapper/runtime, and defines failure recovery without invoking broker/startup. Production execution needs its specific approval and actual evidence.","reviewed":"2026-12-12","depends_on":["cicd-azure-clean-release"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"Clean history selected; Oracle import/carryover attribution deferred, disk/Supabase history preserved. Clean f861baf/docs2f667fc accepted and released viaPR5 to maind0b750f after successful nativePR48937783907. Existing host053ce752 requires supported separately reviewed migration; no install/start. Operator confirms cash reset posted, not fresh actual account/effective amount/currency/time/flatness/order/settlement/E0/FX proof. Require fresh expected-account/client/generation/exclusive-owner stock-flat/no-orders/settled admission. No intraday rebase, namespace reseed, missing-recovery fresh fallback or old-order adoption. Host/private/controller/MI/alerts/CAD/full replay/backup/stop and0of3sessions remain. Fresh AzureDec12T05:40:25Z deallocated, controller/Oracle not refreshed; last OracleStopped after capacity refusal, no retry. No agent account/broker/trading operation.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Confirm the operator-requested balance reset has actually posted before first-session equity/FX admission. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-12","depends_on":["execution-azure-prepare","cicd-azure-host-migration"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
+{"id":"cicd-azure-migration-release","title":"Release supported legacy host migration through main","project":"deployment-cicd","status":"waiting","milestone":"Reviewed migration release","note":"Offline source7f/native49001341864 accepted; docs-onlyremoteheadf3e4c90 onwenting-luo2993-azure-host-migration verified. Main d0 unchanged. Await explicit migration PR/merge approval; no new PR or source promotion claimed. After reviewed release prepare exact non-trading native host migration batch for separate live approval, preserve controls and existing private state; no service/start/arming implied.","acceptance":"User-authorized migration PR merged through normal applicable checks, exact head/base/merge and remote main verified, accepted source ancestry/tree retained and final docs evidence distinguished from tested code. No feature deployment or production action inferred.","reviewed":"2026-12-12","depends_on":["cicd-azure-host-migration"],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-native-migration","title":"Perform approved non-trading native host migration","project":"deployment-cicd","status":"waiting","milestone":"Actual installed-host update","note":"Actual host still last-installed053ce752; offline public-wheel native acceptance is not privateartifact/runtime compatibility or root handover. Await reviewed migration release and exact live installation-batch approval. Preserve oldrelease/privateevidence/controls, no daily policy/bootstrap; original reviewed lockpin alreadyknown. No resume/VM/bot/Gateway/account/timer/arming action taken.","acceptance":"Specifically approved intended-host batch verifies actual identity/exclusive inactivity/UID/mount/cleanmain/legacyartifact/runtime/control/pin, builds and independently verifies native reviewed-main bundle, completes supported durable migration/readback with old state preserved, never invokes resume/start, and safely returns verified nonproducing destination to deallocated state. Any failure preserves evidence without forced retries, deletion or rollback.","reviewed":"2026-12-12","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"Clean history selected; Oracle import/carryover attribution deferred, disk/Supabase history preserved. Clean f861baf/docs2f667fc accepted and released viaPR5 to maind0b750f. Supported migration code7f/docsf3e4c90/native49001341864 accepted OFFLINE, still unreleased/uninstalled; actualhost053. Operator confirms resetposted, not actualaccount/effectiveamount/currency/time/flatness/orders/settlement/E0/FXproof. Require fresh expectedaccount/client/generation/exclusiveowner stockflat/noorders/settled admission. No intradayrebase/namespace reseed/missingrecoveryfreshfallback/oldorderadoption. Actualhost/private/controller/MI/alerts/CAD/fullreplay/backupstop and0of3sessions remain. Lastfresh AzureDec12T16:39Z deallocated; latercontrollerdisabled/heartbeatonly/functionlistempty, diagnostics/tablequeryready but0heartbeats/norule/deliveryproof. Oracle notrefreshed/no retry. Noagentaccount/broker/tradingoperation.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Confirm the operator-requested balance reset has actually posted before first-session equity/FX admission. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-12","depends_on":["execution-azure-prepare","cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
 ```
 
 ```taskboard-task
