@@ -141,6 +141,26 @@ is claimed at this initial design checkpoint. The implementation session owns
 only its source/tests/operator contract; this coordinator owns operational
 handoff/registry. Neither writes the other's checkout.
 
+**Published migration WIP checkpoint, December 12 UTC:**
+**`5d5355b74e97f00b2657d7518cc6c4545b19bfe0`** on
+`origin/wenting-luo2993-azure-host-migration`, independently matched to the
+actual remote head by the coordinator. Main remains `d0b750f`; this one-commit
+delta changes only the installer, its existing host-package test file and the
+existing Deploy Guardrails workflow. It is **not accepted, released or
+installed**. Operator documentation/final evidence is still forthcoming.
+The actual existing-workflow
+[native run 49000199542](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49000199542)
+is `workflow_dispatch` at exact `5d5355b`; on the first independent read
+guardrails passed while host-package/runtime jobs were still running.
+No second workflow/run or generic source audit was started by the coordinator.
+
+The implementer reports retry is deliberately bounded to the same command
+after a complete durable ready stage or atomic wrapper handover. A partial
+package/preparing intent remains preserved and refused for operator review,
+never erased or rebuilt over. This is the recorded WIP contract, not final
+native or operational recovery acceptance. No host/cloud/private/account
+operation, PR/main promotion, install or startup occurred.
+
 **Independent nonsecret commissioning preflight, 16:44 UTC onward:** fresh
 ARM read confirms the existing Functions app is Linux/Python **3.12**, **512 MB**,
 max **one**, no always-ready instances, system-assigned identity and private
