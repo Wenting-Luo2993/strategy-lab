@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import py_compile
 import subprocess
 import sys
 import zipfile
@@ -191,6 +192,18 @@ def test_deployment_child_keeps_installed_python_without_forwarding_root_credent
     assert str(script.parents[2]) in options["env"]["PYTHONPATH"]
 
 
+@pytest.mark.skipif(sys.version_info[:2] != (3, 12), reason="Installed helper bytecode is CPython3.12 only")
+def test_bytecode_verification_matches_real_compiler_and_refuses_altered_code(tmp_path):
+    source = tmp_path / "source.py"
+    body = b'"""offline module"""\nvalue = "original"\n'
+    source.write_bytes(body)
+    cache = Path(py_compile.compile(str(source), doraise=True))
+    installation.verify_bytecode(cache, source, body)
+    py_compile.compile(str(source), cfile=str(cache), doraise=True, optimize=2)
+    with pytest.raises(preparation.PreparationBlocked):
+        installation.verify_bytecode(cache, source, body)
+
+
 native_migration = pytest.mark.skipif(
     sys.platform != "linux" or sys.version_info[:2] != (3, 12) or getattr(os, "getuid", lambda: -1)() != 0,
     reason="Disposable migration fixture requires native root Ubuntu24.04/Python3.12 with venv and visudo",
@@ -368,7 +381,10 @@ def test_initial_install_still_refuses_existing_legacy_controls(legacy_host):
 
 
 @native_migration
-@pytest.mark.parametrize("fault", ["before-switch", "after-switch", "partial-build", "changed-target", "changed-bundle"])
+@pytest.mark.parametrize("fault", [
+    "before-switch", "after-switch", "partial-build", "source-mismatch", "dependency-failure",
+    "changed-target", "changed-bundle", "changed-intent",
+])
 def test_native_interrupted_handover_retries_only_the_exact_complete_recorded_target(legacy_host, monkeypatch, fault):
     host = legacy_host
     old_wrapper = host.wrapper.read_bytes()
@@ -390,11 +406,27 @@ def test_native_interrupted_handover_retries_only_the_exact_complete_recorded_ta
         (host.target / "retained-partial").write_bytes(b"never overwrite or erase me")
         raise OSError("synthetic package failure")
 
+    if fault in {"source-mismatch", "dependency-failure"}:
+        manifest_path = host.bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_bytes())
+        if fault == "source-mismatch":
+            name = preparation.SOURCES[0]
+            body = b"# mismatched but internally hash-consistent source\n"
+            host.bundle.joinpath("source", *name.split("/")).write_bytes(body)
+            manifest["source"][name] = hashlib.sha256(body).hexdigest()
+        else:
+            for path in (host.bundle / "wheels").iterdir():
+                if not path.name.startswith("azure_storage_blob-"):
+                    path.unlink()
+            wheels, lock = preparation.wheel_lock(host.bundle / "wheels")
+            (host.bundle / "requirements.lock").write_bytes(lock.encode())
+            manifest.update(wheels=wheels, requirements_sha=hashlib.sha256(lock.encode()).hexdigest())
+        manifest_path.write_text(json.dumps(manifest))
     if fault == "partial-build":
         monkeypatch.setattr(installation, "build_release", interrupt_build)
-    else:
+    elif fault not in {"source-mismatch", "dependency-failure"}:
         monkeypatch.setattr(installation.os, "replace", interrupt_replace)
-    with pytest.raises(OSError):
+    with pytest.raises((OSError, preparation.PreparationBlocked, subprocess.CalledProcessError)):
         migrate_host(host)
     assert installation.tree_digest(host.old) == host.before
     assert host.wrapper.read_bytes() == (
@@ -409,7 +441,10 @@ def test_native_interrupted_handover_retries_only_the_exact_complete_recorded_ta
         manifest = json.loads(manifest_path.read_bytes())
         manifest["runtime"] = "foreign"
         manifest_path.write_text(json.dumps(manifest))
-    if fault in {"partial-build", "changed-target", "changed-bundle"}:
+    elif fault == "changed-intent":
+        host.record.write_text('{"schema": 1}')
+    if fault in {"partial-build", "source-mismatch", "dependency-failure",
+                 "changed-target", "changed-bundle", "changed-intent"}:
         with pytest.raises(preparation.PreparationBlocked):
             migrate_host(host)
         assert host.wrapper.read_bytes() == old_wrapper

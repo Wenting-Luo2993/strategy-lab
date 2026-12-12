@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 from prepare_azure_host import PreparationBlocked, SOURCES, wheel_lock
@@ -26,7 +27,10 @@ DAILY_POLICY = Path("/etc/strategy-lab/azure-daily.json")
 BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
 LEGACY_SHA = "053ce752f1a0ef21d15436724a46e71013ab3ce0"
 LEGACY_SOURCES = tuple(name for name in SOURCES if name != "vibe/trading_bot/core/first_install.py")
-BUILD_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+BUILD_ENV = {
+    "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE": "1", "PIP_CONFIG_FILE": "/dev/null",
+}
 
 
 def sha256(body):
@@ -234,9 +238,11 @@ def verify_bytecode(path, source, body):
     if (
         optimization is None or raw[:4] != importlib.util.MAGIC_NUMBER
         or raw[4:8] not in (b"\0\0\0\0", b"\1\0\0\0", b"\3\0\0\0")
-        or raw[16:] != marshal.dumps(compile(body, str(source), "exec", dont_inherit=True,
-                                            optimize=int(optimization[1] or "0")))
     ):
+        raise PreparationBlocked("Installed helper bytecode header differs from the native runtime")
+    # marshal reference flags depend on holding the code object, as import/py_compile do.
+    code = compile(body, str(source), "exec", dont_inherit=True, optimize=int(optimization[1] or "0"))
+    if raw[16:] != marshal.dumps(code):
         raise PreparationBlocked("Installed helper bytecode differs from its reviewed source")
 
 
@@ -446,8 +452,12 @@ def main():
             migrate(args.bundle, args.release_sha, args.migrate_from, args.previous_lock_sha256)
         else:
             install(args.bundle, args.release_sha)
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        print("Host helper preparation/migration failed; no service started. Preserve releases and intent for review.",
+    except PreparationBlocked as error:
+        print(f"Host helper blocked: {error}. No service started; preserve releases and intent.", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
+        print(f"Host helper preparation/migration failed ({type(error).__name__}); no service started. "
+              "Preserve releases and intent for review.",
               file=sys.stderr)
         return 1
     print("Root helper prepared; no credentials, cloud action, service or broker session started.")
