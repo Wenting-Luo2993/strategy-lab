@@ -179,6 +179,41 @@ commissioning. Fresh actual account/E0/CAD/FX and stopped-writer backup/safe-sto
 proof precede an approved eligible first session; **0/3** observations and
 separate permanent arming remain.
 
+**Legacy migration authority is already retained:** the original installer
+did not preserve `manifest.json` in the installed release. The migration design
+therefore also requires `--previous-lock-sha256`, independently pinned to the
+**original preparation bundle's `requirements.lock`**, not newly hashed current
+installed bytes. This coordinator's approved December 8 installation record
+already pins **`6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae`**.
+That nonsecret value was sent to the migration session. Do not ask the user to
+reconstruct/re-enter it or mistake the separate source/manifest/hash-map digests
+for that lock. Later approved native preflight must match the retained original
+bundle and actual installed release to this reviewed evidence; no private
+bundle was read on this PC.
+
+**Live aggregate-only monitoring check, December 12 16:50 UTC:** actual
+`bounded-job-diagnostics` retains enabled `FunctionAppLogs` to
+`log-strategylab-paper-eus`; the configured paper action group is enabled with
+one email receiver, whose address was not displayed. A data-plane query against
+the actual selected app returned **259 platform log rows over seven days,
+zero `SL_HEARTBEAT` rows, zero `SL_FAILURE` rows and no last heartbeat**.
+Only counts/timestamps were requested; no raw messages/private account values
+were exposed. This proves actual log-query/table access and retained platform
+ingestion, **not controller execution or absence/failure delivery**.
+
+The exact released table-first 90-minute absence/failure predicate was evaluated
+read-only through Log Analytics and returned **one matching absence row**.
+This removes the earlier missing/unknown table/query prerequisite; it does not
+prove scheduled-query-rule API creation, startup, heartbeat emission or alert
+receipt. Actual ARM rule enumeration returns **zero scheduled query rules** in
+the dedicated group. Keep the existing alert gated until separately approved
+heartbeat-only publication/diagnostics and actual delivery commissioning.
+No alert, email test, package, function, timer or cloud resource was created.
+The first query failed because local CLI lacked `log-analytics`; after that
+missing-dependency error the extension was installed and the exact aggregate
+query succeeded. The scheduled-rule CLI also lacked an extension; a supported
+ARM read confirmed rule absence instead, without installing more tools.
+
 ### Remote sources of truth
 
 | Purpose | Branch or source | How to continue |
