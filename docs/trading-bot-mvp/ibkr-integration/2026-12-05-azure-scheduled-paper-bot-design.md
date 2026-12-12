@@ -82,6 +82,25 @@ package/guardrail jobs passed and runtime was still running. This is separate
 from the successful pre-merge PR acceptance; no post-merge success was claimed
 on that read. No new workflow was dispatched.
 
+**Deployment-blocker refresh, December 12 16:39 UTC:** exact remote main still
+matches `d0b750f`; the retained feature remains `2f667fc`. The coordinator
+re-read the ordinary main push run `48938221618`: it is now **completed success**
+at exact merge SHA, with all three native jobs successful. This closes the
+previously pending post-merge CI state; no code-release/CI blocker remains.
+The read-only Azure instance view at **16:39:01 UTC** again confirms
+**PowerState/deallocated**. No guest, controller flags, Oracle or account
+state was refreshed, and no cloud mutation occurred. Local Azure CLI
+authentication succeeded; the app's disconnected Microsoft account is not
+evidence that this CLI access is blocked.
+
+The immediate **installation** blocker remains the supported migration of
+the existing root helper described below. The separate **trading/scheduling**
+gates remain genuine private policy/hydration and Functions/MI/alert
+commissioning, fresh exclusive flat/order-free/settled account and CAD/FX/risk
+admission, and real backup/safe-stop evidence. The operator's posted-reset
+confirmation is retained, not a substitute for those checks. Oracle import
+is not a launch blocker under the selected history boundary.
+
 **Released does not mean installed:** native root helper, deploy checkout and
 cached bot image still have their last observed `053ce752` installation
 identity. No host install/migration, private hydration, cloud/Oracle/IBKR
