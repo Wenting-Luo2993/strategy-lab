@@ -10,8 +10,8 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Offline migration accepted; release and install pending",
-    "next_action": "Supported migration code7f3051319cde635158b8e0cfc04dc442bb24f74b/native49001341864 accepted; docs-onlyremoteheadf3e4c90b74ae7500725ca0076de668c5e1792caa verified onwenting-luo2993-azure-host-migration. Bounded integrated review no blocking finding. Next explicit PR/merge approval, then separate exact reviewed-main non-trading hostbatch approval. Main remainsd0b750f/installedhost053; no migration/install/start. Known original lockpin retained, no new secrets/hash needed. Operator resetposted report is not fresh account/flatness/orders/settlement/E0/CAD/FXproof. Privatepolicy/hydration/controller/MI/alerts/backupstop and0of3sessions remain; Oracleimport deferred/history preserved. FreshAzure16:39Zdeallocated; controllerdisabled/heartbeatonly/emptyfunctions, logquery/table access ready but0heartbeats/norule/deliveryproof. Push/verify checkpoints."
+    "stage": "Migration release authorized; installation pending",
+    "next_action": "User approved migration PR and normal merge after applicablechecks pass; existing coordinated migration session executes bounded code release fromf3e4c90/source7f acceptednative49001341864. No new PR/merge claimed at this checkpoint; lastverifiedmain d0/installedhost053. Preserve exacthead normalchecks/ancestry/featurebranch, no assessment or bypass. Next separate exactreviewed-main nontrading hostbatch approval; no host/private/account/start authorized. Known original lockpin retained, no new secrets/hash needed. Operator resetposted is not fresh account/flatness/orders/settlement/E0/CAD/FXproof. Private/controller/MI/alerts/backupstop/0of3sessions remain; Oracleimport deferred/history preserved. LastfreshAzure16:39Zdeallocated, controllerdisabled/heartbeatonly/emptyfunctions and logqueryready but0heartbeats/norule/deliveryproof. Push/verify checkpoints."
   },
   {
     "id": "live-reliability",
@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "Supported migration accepted offline",
-    "next_action": "Migration branchwenting-luo2993-azure-host-migration acceptedcode7f3051319cde635158b8e0cfc04dc442bb24f74b/native49001341864 successall3jobs17:08:31Z; docs-onlyremoteheadf3e4c90b74ae7500725ca0076de668c5e1792caa/directparent7f verified, onlyREADME+reliabilitydelta. Bounded newmigration review no blockingfinding; preserve failed5d/2bec/d54nativehistory. Next user migrationPR/mergeapproval, then separate exactmain nativehostbatchapproval. Maind0 remains released cleanfirststart with successfulPR48937783907 andmain48938221618; installedhost053 unchanged. No featuredeploy/controldeletion/partialretry/brokerstart. Originalknownlock6d527 retained. Private/identity/MI/Functions/alerts/CAD/backupstop/0of3sessions remain; parentcanonicalhand off/registry pushed, no wholesale oldcoordinationbranch merge."
+    "next_action": "User-approved migration PR/normalmerge now underway in existing coordinatedchild4ec29914 fromacceptedcode7f/docsheadf3e4c90/native49001341864. No new PR/merge claimed yet; lastverifiedmain d0/installedhost053 unchanged. Preserve exacthead checks/acceptedancestry/featurebranch, no assessment/bypass/newcode/repeatedauditcampaign. Afteractualrelease, separate exactmain nontradingnativehostbatchapproval. Originalknownlock6d527 retained, no new input needed. Private/identity/MI/Functions/alerts/CAD/backupstop/0of3sessions remain; parentcanonicalhandoff/registry pushed, never wholesale oldcoordinationbranchmerge."
   },
   {
     "id": "taskboard",

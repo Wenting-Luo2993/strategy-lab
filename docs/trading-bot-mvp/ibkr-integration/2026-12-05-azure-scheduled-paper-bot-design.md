@@ -236,8 +236,14 @@ partial, `.new`, unknown or tampered artifacts require preserved operator
 review. There is no force/delete/control-renaming/automatic rollback path.
 Never invoke no-argument resume to check installation.
 
-**Next:** obtain migration PR/merge approval, then prepare the exact reviewed-
-main non-trading native host migration batch for separate live approval.
+**User-authorized next step:** the user selected **open the migration PR and
+merge after applicable checks pass**. The existing coordinated migration
+session is executing that bounded code release from final head `f3e4c90`;
+no new PR URL or merged revision is established at this checkpoint. Preserve
+normal exact-head checks, accepted ancestry and the feature branch; no
+assessment, bypass or production authorization is implied. Then prepare the
+exact reviewed-main non-trading native host migration batch for separate live
+approval.
 The actual legacy artifact/interpreter/ensurepip compatibility and root
 handover still need real evidence; native CI uses genuine public wheels, not
 the private installed wheelhouse. No actual host/private/cloud/Oracle/IBKR
@@ -2999,7 +3005,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-migration-release","title":"Release supported legacy host migration through main","project":"deployment-cicd","status":"waiting","milestone":"Reviewed migration release","note":"Offline source7f/native49001341864 accepted; docs-onlyremoteheadf3e4c90 onwenting-luo2993-azure-host-migration verified. Main d0 unchanged. Await explicit migration PR/merge approval; no new PR or source promotion claimed. After reviewed release prepare exact non-trading native host migration batch for separate live approval, preserve controls and existing private state; no service/start/arming implied.","acceptance":"User-authorized migration PR merged through normal applicable checks, exact head/base/merge and remote main verified, accepted source ancestry/tree retained and final docs evidence distinguished from tested code. No feature deployment or production action inferred.","reviewed":"2026-12-12","depends_on":["cicd-azure-host-migration"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-migration-release","title":"Release supported legacy host migration through main","project":"deployment-cicd","status":"in_progress","milestone":"Reviewed migration release","note":"User explicitly approves openmigrationPR andnormalmergeafterapplicablecheckspass. Existingcoordinatedchild4ec29914 executesfromacceptedsource7f/native49001341864/docs-onlyremoteheadf3e4c90b74ae7500725ca0076de668c5e1792caa. Lastverifiedmain d0, no newPR/mergeclaimed yet. No assessment/bypass/branchdeletion/newimplementation. After actualreviewedrelease, exactnontradingnativehostbatchrequiresseparateliveapproval; nohost/private/account/service/start/armingauthorized.","acceptance":"User-authorized migration PR merged through normal applicable checks, exact head/base/merge and remote main verified, accepted source ancestry/tree retained and final docs evidence distinguished from tested code. No feature deployment or production action inferred.","reviewed":"2026-12-12","depends_on":["cicd-azure-host-migration"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
