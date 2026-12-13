@@ -1,9 +1,85 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-12"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-13"}
 -->
 # Scheduled Azure paper-trading design
 
 ## Cross-device continuation: start here
+
+**Latest verified frontier, December 13 01:42 UTC:** the user-authorized
+supported host migration is **released to main**, not installed or
+commissioned. [PR #6](https://github.com/Wenting-Luo2993/strategy-lab/pull/6)
+merged at **2026-12-13T01:42:01Z**. The coordinator independently verified
+live PR state, every applicable check and job step, actual native log
+summaries, merge objects, accepted ancestry and exact remote refs.
+
+| Migration release identity | Verified value |
+| --- | --- |
+| Previous main / first parent | `d0b750f55439bcb1f914a847af3c31d194200ac6` |
+| Accepted final feature / second parent | `f3e4c90b74ae7500725ca0076de668c5e1792caa` |
+| Merge / actual remote main | **`a50f79defc425c74ad01bb7495a1dd74f4cec9ef`** |
+| Merge and accepted feature tree, identical | `eff4119e08581f5a4ed250f09d132016a6e659c6` |
+| Accepted implementation ancestor | `7f3051319cde635158b8e0cfc04dc442bb24f74b` |
+
+The normal exact-head
+[PR run 49051947128](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49051947128)
+completed successfully in all three jobs: native host **49 passed, no skips**;
+runtime **1330 passed, no skips**; deployment **457 passed, 37 explicit native
+skips**. The host job separately passed the Functions selector **4 passed /
+10 deselected**, actual packaged imports and candidate-install refusal. The
+native legacy migration step used disposable root-owned test paths, not the
+Azure installation. The runtime image was built, never started. Existing
+source-level acceptance `49001341864` remains separate. The release session
+reports an ordinary exact-head guarded merge without admin/bypass, auto-merge,
+assessment, source changes or branch deletion; the feature remains at `f3e4c90`.
+
+The automatic
+[main push run 49052470027](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49052470027)
+was **in progress** at the independent post-merge read, at exact merge `a50f79d`.
+Do not claim post-merge success or dispatch a redundant acceptance campaign.
+This supersedes the pending migration-release status below, not the retained
+historical clean-install release evidence.
+
+**Next human boundary: approve the exact non-trading native host batch.**
+The actual installed helper/checkout was last observed at `053ce752`; actual
+legacy private wheelhouse/runtime compatibility and root handover are still
+unverified. The batch would temporarily start only the existing intended Azure
+VM, incurring compute charges; its existing Docker daemon may auto-start.
+Fresh identity/disk/UID/mount, controller inactivity, absent daily policy and
+bootstrap (including aliases), and no producing workload must be established.
+Use only a clean native deploy-user fast-forward to reviewed main `a50f79d`.
+Prepare an actual native installable bundle in a new root-private journal and
+independently compare its finite source/control/native-wheel/lock/tree identity
+before running the released supported installer:
+
+```sh
+cd /opt/strategy-lab
+sudo /usr/bin/python3.12 -B deploy/ibkr-docker/install_azure_host.py \
+  --bundle "$BUNDLE" \
+  --release-sha a50f79defc425c74ad01bb7495a1dd74f4cec9ef \
+  --migrate-from 053ce752f1a0ef21d15436724a46e71013ab3ce0 \
+  --previous-lock-sha256 6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae
+```
+
+`BUNDLE` must be the actual independently verified native bundle, not an old
+bundle, feature artifact or CI candidate. The original lock authority is
+already known; no new secret/hash input is needed. Preserve the old immutable
+release, root controls, private original bundle/state and all failure records.
+Only complete unchanged `ready`/`committed` migration records support reviewed
+same-command reconciliation; never force a partial retry, delete/rename
+controls, rebuild over partial state or automatically roll back.
+
+Verify installed source, wrapper/launcher, native imports and argument refusal
+without invoking no-argument resume. Deallocate only after complete successful
+readback and fresh verified nonproducing state; unexpected workloads, errors or
+uncertain responses preserve evidence and the allocated host for review.
+This proposed batch does not authorize private policy/hydration, Functions
+publication/timers, bot/Gateway start/login, account/order/reset actions, Oracle,
+new resources/IAM/network, disk formatting, reboot or unattended arming.
+**No live batch has yet been approved or executed.** The last fresh Azure
+metadata remains December 12 16:39:01 UTC deallocated; no guest, controller,
+Oracle or account refresh occurred during this release. Genuine CAD/FX/E0,
+private/MI/alert/backup/safe-stop commissioning and **0/3 eligible sessions**
+remain distinct.
 
 **Handoff resumed December 12 UTC / December 11 North America.** The user did
 not continue from the laptop and has resumed work on this PC. Either device is
@@ -117,11 +193,11 @@ release; do not remove/rename controls, bypass the refusal or invoke resume as
 an installation check. This is a concrete deployment prerequisite, not a
 reason to repeat the accepted clean-genesis code review or require Oracle data.
 
-**Migration implementation is now complete offline**, at the exact code and
-documentation pins below. This closes the unsupported-procedure engineering
-gap, not release or actual installation. The next human boundary is approval
-to open/merge the migration release PR; the exact non-trading host-install
-batch remains separately approved after its reviewed-main identity is known.
+**Migration implementation was completed offline** at the code/documentation
+pins below and has now been released through PR #6, as recorded above.
+This closes the unsupported-procedure engineering and code-release gaps, not
+actual installation. The next human boundary is separate approval of the
+exact non-trading host-install batch at reviewed main `a50f79d`.
 
 ### Owned unblock work: December 12 continuation
 
@@ -3005,11 +3081,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-migration-release","title":"Release supported legacy host migration through main","project":"deployment-cicd","status":"in_progress","milestone":"Reviewed migration release","note":"User explicitly approves openmigrationPR andnormalmergeafterapplicablecheckspass. Existingcoordinatedchild4ec29914 executesfromacceptedsource7f/native49001341864/docs-onlyremoteheadf3e4c90b74ae7500725ca0076de668c5e1792caa. Lastverifiedmain d0, no newPR/mergeclaimed yet. No assessment/bypass/branchdeletion/newimplementation. After actualreviewedrelease, exactnontradingnativehostbatchrequiresseparateliveapproval; nohost/private/account/service/start/armingauthorized.","acceptance":"User-authorized migration PR merged through normal applicable checks, exact head/base/merge and remote main verified, accepted source ancestry/tree retained and final docs evidence distinguished from tested code. No feature deployment or production action inferred.","reviewed":"2026-12-12","depends_on":["cicd-azure-host-migration"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-migration-release","title":"Release supported legacy host migration through main","project":"deployment-cicd","status":"done","milestone":"Reviewed migration release","note":"User-approved PR6 merged 2026-12-13T01:42:01Z. Independently verified actual remote main a50f79defc425c74ad01bb7495a1dd74f4cec9ef, parents d0+f3e4c90, tree eff4119 identical to accepted feature, source7f ancestry and retained feature. Exact-head normal PR49051947128 all3 jobs/steps succeeded; actual logs host49/no skips, runtime1330/no skips, guardrails457/37 native skips, Functions4/10 deselected plus imports/candidate refusal. Automatic main49052470027 in progress, not credited. No assessment/bypass/new implementation or host/private/account/install/start/arming action.","acceptance":"User-authorized migration PR merged through normal applicable checks, exact head/base/merge and remote main verified, accepted source ancestry/tree retained and final docs evidence distinguished from tested code. No feature deployment or production action inferred.","reviewed":"2026-12-13","depends_on":["cicd-azure-host-migration"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-native-migration","title":"Perform approved non-trading native host migration","project":"deployment-cicd","status":"waiting","milestone":"Actual installed-host update","note":"Actual host still last-installed053ce752; offline public-wheel native acceptance is not privateartifact/runtime compatibility or root handover. Await reviewed migration release and exact live installation-batch approval. Preserve oldrelease/privateevidence/controls, no daily policy/bootstrap; original reviewed lockpin alreadyknown. No resume/VM/bot/Gateway/account/timer/arming action taken.","acceptance":"Specifically approved intended-host batch verifies actual identity/exclusive inactivity/UID/mount/cleanmain/legacyartifact/runtime/control/pin, builds and independently verifies native reviewed-main bundle, completes supported durable migration/readback with old state preserved, never invokes resume/start, and safely returns verified nonproducing destination to deallocated state. Any failure preserves evidence without forced retries, deletion or rollback.","reviewed":"2026-12-12","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-native-migration","title":"Perform approved non-trading native host migration","project":"deployment-cicd","status":"waiting","milestone":"Actual installed-host update","note":"PR6 released main a50f79defc425c74ad01bb7495a1dd74f4cec9ef; actual host last-installed053. Await separate exact live batch approval: temporary intended VM start/compute charges/existing daemon autostart, fresh inactive/uncommissioned controls, clean native fast-forward, independently verified genuine native bundle, released explicit migration preserving old release/private state and controls, safe nonproducing final deallocation. Original lock pin already known. Actual private wheelhouse/runtime/root handover remains unverified. No resume, private policy, service/broker/timer/account/Oracle/arming action authorized.","acceptance":"Specifically approved intended-host batch verifies actual identity/exclusive inactivity/UID/mount/cleanmain/legacyartifact/runtime/control/pin, builds and independently verifies native reviewed-main bundle, completes supported durable migration/readback with old state preserved, never invokes resume/start, and safely returns verified nonproducing destination to deallocated state. Any failure preserves evidence without forced retries, deletion or rollback.","reviewed":"2026-12-13","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

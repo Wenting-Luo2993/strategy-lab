@@ -10,22 +10,22 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Migration release authorized; installation pending",
-    "next_action": "User approved migration PR and normal merge after applicablechecks pass; existing coordinated migration session executes bounded code release fromf3e4c90/source7f acceptednative49001341864. No new PR/merge claimed at this checkpoint; lastverifiedmain d0/installedhost053. Preserve exacthead normalchecks/ancestry/featurebranch, no assessment or bypass. Next separate exactreviewed-main nontrading hostbatch approval; no host/private/account/start authorized. Known original lockpin retained, no new secrets/hash needed. Operator resetposted is not fresh account/flatness/orders/settlement/E0/CAD/FXproof. Private/controller/MI/alerts/backupstop/0of3sessions remain; Oracleimport deferred/history preserved. LastfreshAzure16:39Zdeallocated, controllerdisabled/heartbeatonly/emptyfunctions and logqueryready but0heartbeats/norule/deliveryproof. Push/verify checkpoints."
+    "stage": "Migration released; native installation pending",
+    "next_action": "PR6 merged December13T01:42:01Z; actual remote main a50f79defc425c74ad01bb7495a1dd74f4cec9ef, parents d0+f3 and identical accepted tree/source7f ancestry independently verified. Exact-head normal PR49051947128 all3 jobs passed; main49052470027 still in progress on first read. Actual installed helper remains last-observed053. Next separate exact non-trading intended-VM native migration approval, including temporary compute charges/daemon autostart, fresh inactivity, genuine verified native bundle, explicit legacy/known-lock migration and safe readback/deallocation. No private configuration, service/broker/account/start/arming authority. Oracle import deferred/history preserved; CAD/FX/E0/private/MI/alerts/backupstop/0of3 sessions remain. Push/verify checkpoints."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Clean genesis accepted offline; uncommissioned",
-    "next_action": "Clean genesis released d0; supported legacy053migration accepted offline code7f/native49001341864/docsf3e4c90, not released/installed. Host49native/no skips, runtime1330/no skips, guardrails457/37separatelyexercisednative skips; actualprivateartifact/runtime/roothandover unverified. Originalknownlock authority retained, no erase/reseed/freshinstall/controlrename workaround; ready/committedretry only, partialpreparingoperatorreview. Next release and specific nontrading hostbatchapproval before private daily policy. Operatorresetposted not actual account/E0/CAD/FX/flatsettledproof. Controllerdisabled/heartbeatonly/emptyfunctions; actualFunctionAppLogsquery259platformrows0heartbeats/0failures/absencepredicate1, no scheduledrule/deliveryproof. Private/MI/alerts/backupstop/0of3sessions and separatearming remain."
+    "stage": "Clean genesis and migration released; uncommissioned",
+    "next_action": "Supported legacy053 migration now released through PR6 at main a50f79defc425c74ad01bb7495a1dd74f4cec9ef, accepted code7f/docsf3 ancestry preserved. Native PR49051947128 host49/runtime1330 no skips, guardrails457/37 separately exercised native skips. Actual private old artifact/runtime/root handover still needs separate approved non-trading native host batch before private daily policy. Preserve old release/private state and controls; partial preparing failures require review, no force/delete/reseed/automatic rollback. Operator reset-posted is not fresh account/E0/CAD/FX/flat-settled proof. Last controller disabled/heartbeat-only/empty functions and diagnostic-query readiness is not delivered heartbeat/alert or MI proof. Private/MI/alerts/backupstop/0of3 sessions and separate arming remain."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Supported migration accepted offline",
-    "next_action": "User-approved migration PR/normalmerge now underway in existing coordinatedchild4ec29914 fromacceptedcode7f/docsheadf3e4c90/native49001341864. No new PR/merge claimed yet; lastverifiedmain d0/installedhost053 unchanged. Preserve exacthead checks/acceptedancestry/featurebranch, no assessment/bypass/newcode/repeatedauditcampaign. Afteractualrelease, separate exactmain nontradingnativehostbatchapproval. Originalknownlock6d527 retained, no new input needed. Private/identity/MI/Functions/alerts/CAD/backupstop/0of3sessions remain; parentcanonicalhandoff/registry pushed, never wholesale oldcoordinationbranchmerge."
+    "stage": "Migration released; actual host handover pending",
+    "next_action": "User-approved PR6 normally merged December13T01:42:01Z; independently verified main a50f79defc425c74ad01bb7495a1dd74f4cec9ef, exact parents d0+f3, tree equality and accepted7f ancestry. All exact-head normal PR49051947128 jobs/steps successful; natural main49052470027 initially in progress, no extra campaign. Feature f3 retained, no assessment/bypass/new code. Next exact reviewed-main non-trading native host migration needs separate approval and actual old artifact/runtime compatibility, preserved controls/state and safe readback/deallocation. Existing original lock pin known; installed053 not changed. Private/Functions/MI/alerts/CAD/backupstop/0of3 sessions remain. Never merge old coordination branch wholesale."
   },
   {
     "id": "taskboard",
