@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"reliability-spec","title":"Reliability and CI/CD acceptance gates","projects":["live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-09"}
+{"id":"reliability-spec","title":"Reliability and CI/CD acceptance gates","projects":["live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-12"}
 -->
 # IBKR Operational Reliability and Testing Product Specification
 
@@ -350,3 +350,151 @@ separately approved destination start and three complete eligible observed
 sessions, then explicit unattended arming. New history replaces Oracle recovery,
 not any of those gates. No live private review is available or claimed, no image
 has been started, and this work establishes no new Azure session observation.
+
+## Explicit legacy053 host-helper migration
+
+**December 12 offline implementation; not release or host commissioning.**
+This work starts from freshly verified remote/main
+`d0b750f55439bcb1f914a847af3c31d194200ac6`, containing the accepted new-history
+genesis implementation. It does not reopen that source audit or change the
+parent's cloud/controller/identity/private commissioning design.
+The branch is `wenting-luo2993-azure-host-migration`.
+The verified code checkpoint is
+`7f3051319cde635158b8e0cfc04dc442bb24f74b`; operator/evidence documentation
+is a separate successor commit, not a released or installed revision.
+
+The concrete defect is an unsupported handover, not failed runtime startup:
+the initial installer refuses any existing release/wrapper/sudoers with
+`Existing helper installation requires separately reviewed migration`.
+The installed source identified in the handoff is
+`053ce752f1a0ef21d15436724a46e71013ab3ce0`; removing its controls to imitate
+a fresh install would bypass preservation and review, so it is not a procedure.
+Initial mode retains that refusal. Explicit migration accepts only this known
+legacy source, a newly reviewed main bundle and an independently approved
+original dependency-lock pin.
+
+The already-known original lock SHA256 is
+`6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae`
+from the coordinator's approved December 8 native host-install evidence. It
+is not a missing secret/user input, and is not interchangeable with the recorded
+source-map/manifest/bundle-file-map hashes. This session did not inspect the
+root-private original artifact or refresh live host state.
+
+### Contract and supported operator procedure
+
+The [deployment README](../../../deploy/ibkr-docker/README.md#explicit-uncommissioned-legacy053-helper-migration)
+owns the exact future command and failure procedure. Both daily policy and boot
+binding must be absent, including aliases; UID1000, actual clean reviewed
+`main==origin/main`, original root-owned/restricted installation and exact
+legacy source/package/control verification are mandatory. The old venv is
+compared with a fresh trusted offline reconstruction, never executed to establish
+its own trust. Unknown, changed, writable, foreign-owner, partial or aliased
+installations refuse. A different native Python/ensurepip baseline requires
+separate review rather than silently accepting changed installed packages.
+
+A durable root transaction binds old/new identities, bundle, independently
+pinned old lock and verified old/new tree digests. Construction and isolated
+imports happen before a `ready` checkpoint; only then can one atomic replacement
+select the new fixed wrapper. Sudoers is validated but never rewritten.
+The old immutable release, original install evidence, private configuration,
+data disks, history and Supabase remain untouched. Import/pip verification
+never invokes the no-argument wrapper, cloud API, Docker, broker or service.
+
+The same approved command may reconcile a complete unchanged `ready` stage
+before/after wrapper replacement, or verify a `committed` stage. A partial build,
+`preparing` intent, transaction `.new`, unrecorded temporary, changed target or
+changed inputs must remain preserved and refused. There is no force, deletion,
+control-renaming workaround, automatic rollback or commissioned-host hot-upgrade
+mode. A preparation interruption requires an explicitly reviewed disposition;
+a handover interruption can use the bounded recorded retry. These are distinct
+outcomes, not a blanket claim that any failure can be retried.
+
+### Offline migration evidence
+
+The focused [host package tests](../../../tests/deploy/test_azure_host_package.py)
+read the actual Git053 preparer and installer, create their genuine 18-source
+installation in disposable native root-owned paths, advance a separate clean
+fixture checkout to the target and prepare the actual 19-source native bundle.
+The original host-only dependency closure is prepared separately from the
+current Functions artifact's wheelhouse. Actual venv creation, offline
+hash-locked pip installation/check, imports,
+filesystem metadata, source bytecode, `visudo`, durable files and atomic wrapper
+replacement are exercised. Host account lookup is synthetic; no production
+account is created. Native wheels are the workflow's real downloaded packages,
+not the private December 8 wheelhouse; **the production legacy lock/environment
+is not thereby accepted**.
+
+Coverage includes initial-mode refusal; source, bytecode, package, wheel, pin,
+launcher, wrapper, sudoers, ownership/write bits, alias, missing component,
+UID, policy/binding, dirty/mismatched main, candidate and unknown-target
+refusals; actual hash-consistent foreign-source and incomplete-dependency
+preparation failures; partial stages; interruptions on either side of atomic
+handover; exact retry and refusal after target/bundle/intent tampering.
+Old release and synthetic private-state preservation are checked.
+Both short native install paths and long paths that trigger pip's shell
+shebang shim are exercised. Injected failures must reach their expected durable
+`preparing`/`ready` record and actual target directory: an unrelated earlier
+preflight refusal cannot count as testing a handover/preparation failure.
+
+| Exact revision / native run | Recorded result |
+| --- | --- |
+| WIP `5d5355b74e97f00b2657d7518cc6c4545b19bfe0` / [49000199542](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49000199542) | Not acceptance: host **6 failed, 37 passed**; deployment **457 passed, 31 skipped**; runtime **1330 passed, no skips**. |
+| `2bec46143eac250a1fbf3e83fbbdff8715d7ead7` / [49000663579](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49000663579) | Not acceptance: host **5 failed, 42 passed**; deployment **457 passed, 35 skipped**; runtime job succeeded. |
+| `d54e3f6cba2ef30ca56fdbd87eb3c1c9869672c4` / [49000880577](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49000880577) | Original host-only dependency closure added; still not acceptance: host **5 failed, 42 passed**; deployment **457 passed, 35 skipped**; runtime **1330 passed, no skips**. |
+| `7f3051319cde635158b8e0cfc04dc442bb24f74b` / [49001341864](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49001341864) | **All three jobs succeeded.** Native host **49 passed, no skips** (1 warning); deployment **457 passed, 37 skipped** (1 warning); runtime **1330 passed, no skips** (34 warnings). Actual packaged imports and candidate-install refusal passed. |
+
+The first native failure reproduced a real verifier error: marshaling an inline
+temporary compiled object uses different reference flags from the compiler's
+held code object. Keeping the compiled object before serialization fixes the
+comparison without unmarshaling or executing old bytecode; a real-compiler
+regression checks valid and altered code. Later native runs exposed pip's
+path-length-dependent console-script shebangs. The trusted reconstruction now
+matches the old path length before comparing normalized path bytes; no package
+file, generated script or bytecode comparison was disabled. The final short/
+long installation-to-handover cases passed.
+
+The deployment job uses Python3.11/non-root: its **37 explicit skips** are
+32 native migration cases, the Python3.12 bytecode case and four Functions
+native-package cases. The native host job separately runs all 49 host tests
+without skips and the Functions package selector (**4 passed, 10 deselected**).
+The actual runtime image was built but never started:
+`sha256:1db05f727f327f6d9d4dc674c747edcab5f699bc9b66d577fdec792c1facfda6`.
+Neither that build nor the deliberately noninstallable CI candidate is an
+approved production artifact.
+
+The initial local Windows selector returned **15 passed, 28 skipped**.
+The final expanded selector returned **16 passed, 33 skipped**. Those skips
+include all native migration cases and are not acceptance. WSL
+Ubuntu24.04/Python3.12.3 was present but lacked `pytest` and `ensurepip`; creating
+an isolated validation venv therefore failed. No system package or production
+host was changed; the existing `deploy-guardrails` workflow/manual dispatch
+provides native validation instead of a new probe infrastructure.
+The failed temporary WSL venv was removed. Taskboard validation and generation
+pass with **5 projects, 53 tasks, 18 documents**; `git diff --check` passes.
+
+Commands used from this isolated checkout:
+
+```powershell
+python -B -m pytest tests\deploy\test_azure_host_package.py -q -p no:cacheprovider --disable-warnings
+gh workflow run deploy-guardrails.yml --ref wenting-luo2993-azure-host-migration
+gh run view 49001341864 --json headSha,status,conclusion,jobs
+python tools\taskboard\build.py --check
+python tools\taskboard\build.py
+```
+
+```taskboard-task
+{"id":"reliability-azure-host-migration","title":"Implement explicit uncommissioned legacy053 helper migration","project":"live-reliability","status":"done","milestone":"Azure host preparation","note":"Code 7f3051319cde635158b8e0cfc04dc442bb24f74b pushed/remote-verified from main d0b750f. Exact native run 49001341864: host49/no skips, deployment457/37 explicit native skips, runtime1330/no skips; all jobs succeeded. Separate README/reliability documentation preserves earlier failures, actual scope and bounded recovery. Initial refusal remains; old immutable release/private state preserved. No actual installation, release, broker evidence or commissioning is claimed.","acceptance":"Pushed code and separate operator/reliability documentation checkpoints; exact-head native historical053 installer-to-new-artifact tests pass, including source/package/control mismatches, actual preparation failure, partial/interrupted handover, preserved state and bounded same-target retry, with initial refusal and native runtime gates retained.","reviewed":"2026-12-12","depends_on":[],"refs":["reliability-spec"]}
+```
+
+**Remaining real acceptance:** ordinary review/release to main, then separate
+specific native installation/migration approval; verify the retained original
+artifact against its existing pin and actual interpreter/ensurepip environment;
+perform the root handover and reconcile its exact transaction without invoking
+resume as a check. Only afterward may separately approved private policies,
+mount/UID/image/MI/independent alerts, CAD freshness/full mixed-currency replay,
+fresh owning-broker flat/settled/E0/FX evidence, classified Gateway state,
+complete backup/restore/stop, destination start, three sessions and explicit
+arming be commissioned. Cash-reset posting is not broker/risk evidence.
+Oracle import/carryover stays deferred; original disk/history and published
+Supabase rows remain preserved. No VM or production state was read or changed
+by this offline task.
