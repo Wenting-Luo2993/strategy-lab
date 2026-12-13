@@ -24,8 +24,8 @@
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Migration released; actual host handover pending",
-    "next_action": "User-approved PR6 normally merged December13T01:42:01Z; independently verified main a50f79defc425c74ad01bb7495a1dd74f4cec9ef, exact parents d0+f3, tree equality and accepted7f ancestry. All exact-head normal PR49051947128 jobs/steps successful; natural main49052470027 initially in progress, no extra campaign. Feature f3 retained, no assessment/bypass/new code. Next exact reviewed-main non-trading native host migration needs separate approval and actual old artifact/runtime compatibility, preserved controls/state and safe readback/deallocation. Existing original lock pin known; installed053 not changed. Private/Functions/MI/alerts/CAD/backupstop/0of3 sessions remain. Never merge old coordination branch wholesale."
+    "stage": "Approved native migration in progress",
+    "next_action": "User specifically approved exact existing-VM non-trading native migration at reviewed main a50f79d after PR6 release; normal PR49051947128 and main49052470027 all3jobs successful. Fresh original identity/image/disk/deallocated VM and disabled/heartbeat-only/zero published functions verified. Independent19new/18legacy source/control maps and local script syntax verified; no VM start or guest mutation yet at initial checkpoint. Prepare actual native bundle from retained approved12-wheel/known-lock closure, independently pin artifact, run released explicit migration preserving old state/controls, read back without resume and safely deallocate only on success. Actual runtime compatibility unverified. No private/broker/service/controller/Oracle/account/arming/new-resource/format/reboot authority; failure preserves evidence/allocated host. Never merge old coordination branch wholesale."
   },
   {
     "id": "taskboard",

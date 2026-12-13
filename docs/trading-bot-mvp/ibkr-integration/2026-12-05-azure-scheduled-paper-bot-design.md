@@ -75,9 +75,34 @@ uncertain responses preserve evidence and the allocated host for review.
 This proposed batch does not authorize private policy/hydration, Functions
 publication/timers, bot/Gateway start/login, account/order/reset actions, Oracle,
 new resources/IAM/network, disk formatting, reboot or unattended arming.
-**No live batch has yet been approved or executed.** The last fresh Azure
-metadata remains December 12 16:39:01 UTC deallocated; no guest, controller,
-Oracle or account refresh occurred during this release. Genuine CAD/FX/E0,
+**Subsequent specific approval:** the user selected **approve this exact
+existing-VM non-trading migration batch**. No VM start or guest mutation had
+occurred at the initial approval/preparation checkpoint. Fresh read-only
+destination GUID/image/disk/deallocated-state checks matched the original
+approved VM. Controller settings remained disabled/heartbeat-only; the
+supported explicit count query confirmed **zero published functions** at
+**December 13 02:40 UTC**. An initial local PowerShell empty-array guard
+incorrectly stopped before any start; explicit `length(@)` established the
+actual empty list without relaxing the inactivity condition.
+
+The ordinary main run `49052470027` is now **completed success**, all three
+jobs at exact `a50f79d`; this supersedes its earlier pending observation.
+Independent public Git maps cover **19 new / 18 legacy source files**.
+The new finite-source digest is
+`faed2f9588e6cf69e6340304f2f0212d1c6f8c6f8103998176f73a683d5a46aa`;
+released installer/preparer hashes and local shell/Python/PowerShell syntax
+were verified before start. The actual native preparation will reuse only
+the retained original twelve-wheel closure after verifying the independently
+approved original lock, not download unreviewed replacements. Preparation
+and migration have separate durable intents and artifact identity readback;
+unknown/partial results remain refused and preserved.
+
+Approval includes only the stated temporary start/compute/daemon-autostart
+boundary, genuine verified native bundle, supported legacy migration,
+preserved state, controlled readback and safe nonproducing deallocation.
+Private configuration, broker/service/controller/Oracle/account/arming
+exclusions remain unchanged. Actual guest/runtime compatibility and migration
+are **not yet established** at this checkpoint. Genuine CAD/FX/E0,
 private/MI/alert/backup/safe-stop commissioning and **0/3 eligible sessions**
 remain distinct.
 
@@ -3085,7 +3110,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-native-migration","title":"Perform approved non-trading native host migration","project":"deployment-cicd","status":"waiting","milestone":"Actual installed-host update","note":"PR6 released main a50f79defc425c74ad01bb7495a1dd74f4cec9ef; actual host last-installed053. Await separate exact live batch approval: temporary intended VM start/compute charges/existing daemon autostart, fresh inactive/uncommissioned controls, clean native fast-forward, independently verified genuine native bundle, released explicit migration preserving old release/private state and controls, safe nonproducing final deallocation. Original lock pin already known. Actual private wheelhouse/runtime/root handover remains unverified. No resume, private policy, service/broker/timer/account/Oracle/arming action authorized.","acceptance":"Specifically approved intended-host batch verifies actual identity/exclusive inactivity/UID/mount/cleanmain/legacyartifact/runtime/control/pin, builds and independently verifies native reviewed-main bundle, completes supported durable migration/readback with old state preserved, never invokes resume/start, and safely returns verified nonproducing destination to deallocated state. Any failure preserves evidence without forced retries, deletion or rollback.","reviewed":"2026-12-13","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-native-migration","title":"Perform approved non-trading native host migration","project":"deployment-cicd","status":"in_progress","milestone":"Actual installed-host update","note":"User specifically approves exact existing-VM non-trading batch at main a50f79d: temporary compute/daemon autostart, fresh guards, genuine verified native bundle, released legacy053/known-lock migration, preserved state/controls, controlled readback and safe deallocation. Fresh metadata matched original deallocated VM; controller disabled/heartbeat-only and explicit count0 confirmed02:40UTC. Main49052470027 now all3success. Independent19new/18legacy Git maps and local script syntax verified; no VM start or guest mutation at initial preparation checkpoint. Reuse original retained12 native wheels only after known-lock verification. Actual runtime/root migration unverified; no private/broker/service/controller/Oracle/account/arming/new-resource/format/reboot authorization.","acceptance":"Specifically approved intended-host batch verifies actual identity/exclusive inactivity/UID/mount/cleanmain/legacyartifact/runtime/control/pin, builds and independently verifies native reviewed-main bundle, completes supported durable migration/readback with old state preserved, never invokes resume/start, and safely returns verified nonproducing destination to deallocated state. Any failure preserves evidence without forced retries, deletion or rollback.","reviewed":"2026-12-13","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
