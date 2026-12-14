@@ -213,8 +213,10 @@ before deallocation. Use that same explicit `dispatch` command for the guarded
 end-of-session stop; this adapter does not add an early-stop or force-stop
 override. Outside the boot window it cannot start a new session. Half-days
 and other/wrong sessions are refused. Initialization is **not** entry/broker
-readiness; healthy CAD inputs remain deliberately entry-blocked pending the
-user's observed-total versus strict current-equity policy decision.
+readiness. The user accepted observed-total semantics for supervised paper-account
+slippage samples; those semantics still require reviewed implementation and real
+entry-admission checks. This launcher candidate does not change or activate CAD
+admission, and healthy CAD inputs remain entry-blocked in this checkout.
 
 `observe` reads the exact owner, dispatcher state and ARM power only. It never
 creates state, runs a guest command, invokes `azure_resume`, adopts a backup or

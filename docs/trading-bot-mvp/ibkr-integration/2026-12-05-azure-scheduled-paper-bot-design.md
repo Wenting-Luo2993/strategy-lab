@@ -45,9 +45,11 @@ historical scope context, not current permission. Genuine identity/ownership,
 the single original VM/account and exclusive login, real session/deadline,
 persistent UUID/UID1000 mount, exact release/image, native account/E0/FX inputs,
 durable history/usable complete backup and bot-before-Gateway stop still apply.
-The user still must choose observed-total versus strict current-equity CAD
-entry policy; healthy CAD data remains entry-blocked. That decision does not
-block finishing this separate offline invocation candidate.
+The user has accepted observed-total CAD semantics for supervised paper-account
+slippage samples. Those semantics still require reviewed implementation and real
+entry-admission checks; this launcher candidate does not change or activate CAD
+code, and healthy CAD inputs remain entry-blocked in this checkout. The separate
+CAD implementation does not block finishing this offline invocation candidate.
 
 ```taskboard-task
 {"id":"azure-mvp-operator-adapter","title":"Review the offline supervised operator invocation candidate","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Separate CLI-user adapter and focused synthetic evidence only; no publication, installation, cloud authority changes or real operational qualification. All 19 immutable host helper sources remain unchanged.","acceptance":"Review the explicit selected-identity route, existing unarmed exact grant checks, read-only observation and original guarded ordered stop without service fallback or uncertain-operation replay.","reviewed":"2026-12-13","depends_on":[],"refs":["azure-scheduled-paper-design"]}
