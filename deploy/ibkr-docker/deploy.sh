@@ -372,11 +372,10 @@ do_azure_commission_cache() {
   [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || die "exact reviewed origin/main required"
   [[ -z "$(docker ps -q)" ]] || die "all containers must be stopped before commissioning preparation"
   local image=ghcr.io/gnzsnz/ib-gateway:10.50.1f@sha256:1e2236804ac949b789197c225a048c0c891c9958f948c87166226e5b647ff581
-  local expected=sha256:87f33ec21d08fa5352079b91f44e584b0acda1e1d58300d1a448e26c10edd2af
   [[ "$("${COMPOSE[@]}" config --images | grep -Fx "$image")" == "$image" ]] || die "reviewed Compose Gateway differs"
   confirm "Cache the exact reviewed linux/amd64 Gateway image only (no container, login, build or bot tag change)?"
   docker image pull --platform linux/amd64 "$image" >/dev/null
-  [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$expected" ]] || die "cached Gateway image ID differs"
+  PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/docker_identity.py"
   echo "Pinned Gateway image cached and verified. No container, broker login, bot tag or trading history changed."
 }
 do_bot() {

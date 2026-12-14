@@ -23,6 +23,7 @@ from azure_runtime import (
     validate_manifest, verify_data_mount, verify_deploy_links,
 )
 from azure_stop import DockerHost
+from docker_identity import GATEWAY_IMAGE, GATEWAY_CONFIG, verify_gateway_image
 from vibe.trading_bot.core.azure_coordination import StorageManagedIdentity, read_json_url
 from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked, aware, digest
 from vibe.trading_bot.core.durable_files import atomic_write_durable
@@ -37,12 +38,8 @@ DAILY_POLICY = Path("/etc/strategy-lab/azure-daily.json")
 BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
 ABORT_CONTROL = Path("/usr/local/sbin/strategy-lab-azure-commission-abort")
 MODE = "stateless-cold-login-v1"
-GATEWAY_IMAGE = (
-    "ghcr.io/gnzsnz/ib-gateway:10.50.1f@"
-    "sha256:1e2236804ac949b789197c225a048c0c891c9958f948c87166226e5b647ff581"
-)
 # Config digest of the linux/amd64 member of the pinned OCI index.
-GATEWAY_ID = "87f33ec21d08fa5352079b91f44e584b0acda1e1d58300d1a448e26c10edd2af"
+GATEWAY_ID = GATEWAY_CONFIG
 PINNED_CONTROLS = {
     "/home/ibgateway/scripts/run.sh": "94cd5ef36d278ee2b0c0a684654a34c16c590f544b414f76b532250cf827047a",
     "/home/ibgateway/scripts/common.sh": "a6e7acf3ca29b30129d64c2825d1f128e069e0c6e8530f5bccd9e3e5c8a281ca",
@@ -253,7 +250,8 @@ def compose_document(base, policy, work, phase):
     return {
         "name": name, "services": {
             "gateway": {
-                **common, "image": GATEWAY_IMAGE, "container_name": name + "-" + phase + "-gateway",
+                **common, "image": GATEWAY_IMAGE, "platform": "linux/amd64",
+                "container_name": name + "-" + phase + "-gateway",
                 "environment": environment, "user": "1000:1000",
                 "volumes": [
                     {"type": "bind", "source": str(work / phase / "settings"),
@@ -415,10 +413,10 @@ def commission():
             raise LifecycleBlocked("Legacy competing process is active or unknown")
         if unit.endswith(".timer") and properties.get("UnitFileState") != "disabled":
             raise LifecycleBlocked("Competing legacy timer is enabled")
-    for image, expected in ((GATEWAY_IMAGE, GATEWAY_ID),
-                            ("sha256:" + policy["bot_image_sha"], policy["bot_image_sha"])):
-        if host.run(["image", "inspect", "--format", "{{.Id}}", image]).strip() != "sha256:" + expected:
-            raise LifecycleBlocked("Reviewed local immutable image missing; no pull/build")
+    gateway_docker_id = verify_gateway_image(host)
+    if host.run(["image", "inspect", "--format", "{{.Id}}",
+                 "sha256:" + policy["bot_image_sha"]]).strip() != "sha256:" + policy["bot_image_sha"]:
+        raise LifecycleBlocked("Reviewed local immutable bot image missing; no pull/build")
     if host.run(["image", "inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}',
                  "sha256:" + policy["bot_image_sha"]]).strip() != policy["release_sha"]:
         raise LifecycleBlocked("Bot image revision differs from reviewed main")
@@ -486,7 +484,7 @@ def commission():
         for service in ("gateway", "probe"):
             spec = documents[phase]["services"][service]
             entries.append({"name": spec["container_name"],
-                            "image": "sha256:" + (GATEWAY_ID if service == "gateway" else policy["bot_image_sha"])})
+                            "image": gateway_docker_id if service == "gateway" else "sha256:" + policy["bot_image_sha"]})
     state = {
         "schema": 1, "attempt_id": policy["attempt_id"], "data_root": str(root),
         "data_uuid": policy["data_uuid"], "containers": entries,
@@ -523,7 +521,10 @@ def commission():
                 check()
                 for entry in state["containers"]:
                     if entry["name"] in (gateway, probe):
-                        entry["id"] = host.inspect(entry["name"])["id"]
+                        created = host.inspect(entry["name"])
+                        if created["image"] != entry["image"] or created["state"]["Running"]:
+                            raise LifecycleBlocked("Created commissioning container image/state differs")
+                        entry["id"] = created["id"]
                 atomic_write_durable(CONTROL / "active.json", json.dumps(state, sort_keys=True).encode())
             for path, checksum in PINNED_CONTROLS.items():
                 raw = checked_run(["docker", "cp", gateway + ":" + path, "-"])

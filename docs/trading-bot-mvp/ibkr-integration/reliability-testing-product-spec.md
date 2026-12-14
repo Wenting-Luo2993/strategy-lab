@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"reliability-spec","title":"Reliability and CI/CD acceptance gates","projects":["live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-12"}
+{"id":"reliability-spec","title":"Reliability and CI/CD acceptance gates","projects":["live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-14"}
 -->
 # IBKR Operational Reliability and Testing Product Specification
 
@@ -498,3 +498,89 @@ arming be commissioned. Cash-reset posting is not broker/risk evidence.
 Oracle import/carryover stays deferred; original disk/history and published
 Supabase rows remain preserved. No VM or production state was read or changed
 by this offline task.
+
+## Docker29 first-run Gateway identity blocker
+
+**December 14, 2026: source compatibility fix, not operational acceptance.**
+The coordinator reported that released main
+`9dfeeeafce080f3f417bc5f1f9c02d09c6400dde` passed the supported cache action's
+preflight and exact Gateway pull, then failed `cached Gateway image ID differs`.
+The reported Docker29.1.3/API1.52 overlayfs/containerd snapshotter represented
+the image `Id` and OCI `Descriptor.digest` as pinned index
+`1e2236804ac949b789197c225a048c0c891c9958f948c87166226e5b647ff581`;
+it reported linux/amd64, five rootfs diff IDs and the exact pinned RepoDigest.
+The source incorrectly compared this store ID to platform **config**
+`87f33ec21d08fa5352079b91f44e584b0acda1e1d58300d1a448e26c10edd2af`.
+The independently reviewed amd64 **manifest** is
+`fc7aac782c1ee4b17c9ace1798f5e0caf38aac99f69eb72712a49059bd69df7a`.
+No VM, cloud resource, credential/private-account file or broker session was
+accessed by this source session. Public immutable registry metadata confirms
+the index/manifest/config relationship; it does not prove a host's local cache.
+
+The fix uses one bounded, offline local-export content verifier across cache,
+commissioning, resume and stop. Index-backed stores must prove the original
+index and selected platform manifest blobs, config and compressed layer hashes;
+classic stores retain their exact config-ID checks and prove exported config
+and ordered layer contents. Both paths verify actual uncompressed diff IDs,
+inspect rootfs and before/after image identity. A plain index match plus reported
+architecture is insufficient. Created stopped commissioning containers must
+match the verified store ID (or the probe's independently pinned bot ID) before
+any start. Abort records retain that actual ID, while persisted commissioning,
+policy and recovery evidence still use the canonical config digest. Azure
+Compose explicitly selects linux/amd64. No daemon setting or immutable digest
+check is bypassed.
+
+The [canonical runbook](../../../deploy/ibkr-docker/README.md#first-run-azure-commissioning)
+also distinguishes the actual installed9d20-source helper from79619-source
+history. Its exact migration requires independently supplied old tree/lock,
+historical Git sources/manifest, native dependency/bytecode verification and
+original daily/abort controls, with absent commissioning/daily/boot controls.
+Both wrapper handovers are transaction-bound; an interrupted complete target
+can resume without invoking either wrapper or changing the daily sudo grant.
+Unknown/partial controls fail closed and old releases/failures remain.
+
+Focused synthetic save/inspect regressions cover classic and observed Docker29
+representations, wrong platform/index/manifest/config/layers, changing content,
+created Gateway/probe mismatches and config-versus-store stop identity. Native
+filesystem fixtures exercise historical installation, exact9d refusal cases
+and interrupted two-wrapper handover. These are **not actual Docker29 engine
+integration or host commissioning**. Normal exact-head PR CI and coordinator
+review are required before merge; separately approved actual helper/image/cache
+and first-run commissioning remain operational work. Existing virgin-history,
+read-only API, independent watchdog, original deadline, abort and stop safeguards
+are retained. Future changed-config requalification and financial policy are
+outside this fix.
+
+**Retained candidate evidence:** implementation head
+`ec22f2d6a2925e82d02c51b274f96e01d9399c5b` was tested locally in
+Ubuntu24.04/Python3.12.3: lifecycle/image selector **190 passed** (one warning),
+and all native historical-helper tests **95 passed** (one warning). The latter
+used a disposable exact-commit Git-bundle checkout: the first invocation from
+the Windows worktree failed because Linux Git cannot resolve its Windows `D:`
+worktree-metadata pointer, before it could exercise migration. Windows broad
+deployment coverage was **398 passed, 294 native skips, 6 deselected**; those
+skips are not acceptance.
+
+The first normal PR CI run is preserved, not accepted:
+
+| Candidate / normal PR run | Actual result |
+| --- | --- |
+| `ec22f2d6a2925e82d02c51b274f96e01d9399c5b` / [49408423719](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49408423719) | Native helper **95 passed**, commissioning **84 passed**, runtime **1497 passed**; general guardrails **1 failed, 559 passed, 132 skipped, 6 deselected**. |
+
+The sole CI failure was the historical-inventory test trying to read9d from
+the general job's shallow checkout. It is now explicitly assigned to the
+existing native/full-history test scope, where it actually passed; no production
+verification is skipped or replaced. Shell syntax, ShellCheck and Compose
+configuration passed in that failed overall run. Its actual runtime image
+`sha256:f304a6417369395f71c590ee68ce1fcdec81fc3a11ec0e7247da0171ad6026fb`
+was built, never started. Final exact-head normal CI and coordinator review
+remain separate requirements; the PR records their actual results. No source
+test or successful job implies actual host installation/cache/commissioning.
+
+```taskboard-task
+{"id":"reliability-docker29-image-identity","title":"Review Docker29 selected-platform image compatibility fix","project":"live-reliability","status":"review","milestone":"Azure first-run commissioning","note":"Fresh base is exact main9dfeeeafce080f3f417bc5f1f9c02d09c6400dde/tree f9e4aa69f5019e4d75a7c57830729781200f63b0. Shared content verification and exact9d20-source migration are source candidates; normal exact-head PR CI and coordinator review/merge remain. Synthetic transport is not Docker29 integration or host acceptance.","acceptance":"One ordinary PR with full exact head/base, changed paths and successful normal CI; coordinator review and normal merge, with no operational or digest-check bypass.","reviewed":"2026-12-14","depends_on":[],"refs":["reliability-spec"]}
+```
+
+```taskboard-task
+{"id":"reliability-docker29-host-acceptance","title":"Verify released helper and actual Docker29 first-run cache before commissioning","project":"live-reliability","status":"waiting","milestone":"Azure first-run commissioning","note":"Coordinator owns all actual host/cloud work. Supplied history says exact9d helper installed, original controls/private metadata preserved, no containers or first-run authority/evidence. Source changes and CI cannot satisfy actual migration, image/cache readback or two cold-login acceptance; no source-session operational access is authorized.","acceptance":"After reviewed-main release and specific operational approval, preserve independent9d tree/lock/history, complete supported exact migration and matching bot image, verify actual supported cache-only content readback, then separately satisfy the canonical first-run commissioning gates without inferred authority.","reviewed":"2026-12-14","depends_on":["reliability-docker29-image-identity"],"refs":["reliability-spec"]}
+```

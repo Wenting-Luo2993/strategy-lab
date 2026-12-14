@@ -36,6 +36,7 @@ NOW = datetime(2026, 12, 7, 22, tzinfo=timezone.utc)
 
 @pytest.fixture
 def stopped_host(tmp_path, monkeypatch):
+    monkeypatch.setattr(stop, "verify_gateway_image", lambda host, expected: "sha256:" + expected)
     if os.name != "posix":
         pytest.skip("Native existing runtime lock and kernel boot evidence")
     data = tmp_path / "disk"
@@ -167,6 +168,30 @@ def execute(fixture):
         fixture.receipts, lambda: fixture.owner, clock=fixture.clock,
         secrets=("synthetic-excluded-credential",),
     )
+
+
+@pytest.mark.parametrize("match", [True, False])
+def test_stop_matches_verified_store_identity_without_rewriting_config_policy(stopped_host, monkeypatch, match):
+    fixture = stopped_host
+    local_id = "sha256:" + "1" * 64
+    calls = []
+
+    def verified(host, expected):
+        assert host is fixture.host
+        calls.append(expected)
+        return local_id
+
+    monkeypatch.setattr(stop, "verify_gateway_image", verified)
+    if match:
+        fixture.documents[stop.GATEWAY]["image"] = local_id
+        execute(fixture)
+        assert fixture.receipts.publish.called
+    else:
+        with pytest.raises(LifecycleBlocked, match="image differs"):
+            execute(fixture)
+        assert not fixture.receipts.publish.called
+    assert calls == ["d" * 64]
+    assert fixture.policy["gateway_image_sha"] == "d" * 64
 
 
 def test_stateless_stop_retains_generated_gateway_locally_but_never_uploads_it(stopped_host):

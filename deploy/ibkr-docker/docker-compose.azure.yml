@@ -2,6 +2,7 @@
 # No daemon/container restart may bypass mount, credentials or daily admission.
 services:
   ib-gateway:
+    platform: linux/amd64
     restart: "no"
     env_file: !override
       - path: ./secrets/ib-gateway.env

@@ -497,8 +497,27 @@ unrelated three-symbol default).
 `1e2236804ac949b789197c225a048c0c891c9958f948c87166226e5b647ff581`
 selects linux/amd64 manifest
 `fc7aac782c1ee4b17c9ace1798f5e0caf38aac99f69eb72712a49059bd69df7a`,
-whose Docker image ID/config digest is
+whose image config digest is
 `87f33ec21d08fa5352079b91f44e584b0acda1e1d58300d1a448e26c10edd2af`.
+These are three different identities. Classic Docker stores report the config
+as `Id`; the observed Docker29 containerd store reports the OCI index as `Id`.
+`docker_identity.py` verifies the exact immutable repository digest, linux/amd64,
+and a private temporary `docker image save` export without creating a container.
+For the index-backed representation it hashes the original index, verifies its
+unique amd64 manifest selection, hashes that manifest and its selected config,
+and verifies the compressed layer digests. Both representations hash the actual
+config and ordered uncompressed layers against its diff IDs, and cross-check
+inspect's rootfs. Classic exports omit registry manifests; their content is
+pinned by the independently reviewed index/amd64-manifest/config tuple and
+config-authenticated diff IDs, not inferred from architecture alone.
+Missing, inconsistent, unknown or changing content fails closed. Export and
+hashing are bounded and temporary content is removed on success or failure.
+Azure Compose and isolated commissioning explicitly select linux/amd64.
+
+The verified store ID binds created containers and abort/stop readbacks; it is
+**not** substituted for the config digest in commissioning evidence, stop policy
+or recovery identity. Daily resume uses the same content verifier. The probe's
+actual immutable bot ID/revision checks remain separate and unchanged.
 Its actual filesystem layer contains the controls pinned in
 `azure_commission.PINNED_CONTROLS`. Before executing the image, the supervisor
 copies those three controls from each **created, stopped** container and checks
@@ -513,7 +532,8 @@ to test that setting.
 **Prepare, separately from any start:** after normal reviewed-main release,
 build the matching immutable bot image and hash-locked Ubuntu24.04/Python3.12
 helper bundle. Do not rebind `:local` merely for commissioning; its probe uses
-the actual reviewed image digest. The new helper adds one source file (20 total).
+the actual reviewed image digest. The image-identity helper has 21 bundled
+sources; its exact9d predecessor had 20.
 An earlier bot-build result does **not** prove the Gateway image is cached.
 With specific preparation approval, use the separate supported cache-only action:
 
@@ -524,7 +544,8 @@ bash deploy/ibkr-docker/deploy.sh azure-commission-cache --yes
 It requires UID1000, exact clean current `main`/`origin/main`, normal deployment
 preflight, no running containers and outside-market-hours operation with no
 override. It pulls only the above exact linux/amd64 Gateway digest and verifies
-the expected Docker image ID. It creates/starts no container, contacts no broker,
+the selected platform/config/content through the shared verifier, rather than
+equating index and config IDs. It creates/starts no container, contacts no broker,
 does not build the bot or rebind `:local`, and writes no `deploys.log` or virgin
 trading history. All its Compose resolution, including preflight, uses the Azure
 `format: raw` overlay so literal quotes/dollars are not dotenv interpolation.
@@ -553,6 +574,41 @@ no-argument `strategy-lab-azure-commission-abort` wrapper/sudoers rule is added
 only for this release. Unknown/partial abort controls fail closed; an identical
 recorded migration can finish an exact staged control. Preserve the old helper,
 transactions and private metadata. No services are started by installation.
+
+**Already installed exact9d commissioning helper:** do not reuse the 19-source
+796 path for the actual 20-source installation at
+`9dfeeeafce080f3f417bc5f1f9c02d09c6400dde`. After reviewed-main release of the
+compatibility fix, use its separately supported exact predecessor:
+
+```bash
+sudo python3 deploy/ibkr-docker/install_azure_host.py \
+  --bundle /operator/reviewed-new-bundle --release-sha <REVIEWED_NEW_MAIN_SHA> \
+  --migrate-from 9dfeeeafce080f3f417bc5f1f9c02d09c6400dde \
+  --previous-lock-sha256 <INDEPENDENT_ORIGINAL_LOCK_SHA256> \
+  --previous-tree-sha256 <INDEPENDENT_INSTALLED9D_TREE_SHA256>
+```
+
+The coordinator supplied the actual9d installed tree
+`be5576426295a78dcfe7b90891c93eb0785fa88f0d6521347681393776b49beb`,
+source-inventory digest
+`7a8cbccda2455373ac03b796cd31c29ca953b512d038d314f88473de35ec8449`,
+and retained independent wheel lock
+`6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae`.
+These are supplied historical evidence, not a fresh inspection by this source
+session; independently verify the retained originals before use. The installer
+requires the supplied tree and lock **in addition to** all20 historical sources
+and manifest matching that exact Git commit, native wheel/venv/bytecode,
+ownership, launcher and daily grant verification. Unknown predecessors still
+fail; a target must be a later reviewed-main descendant.
+
+Exact9d migration additionally requires absent commissioning policy/control
+directory, daily policy and boot binding, and the original exact abort wrapper
+and sudoers rule. The guarded transaction hands over both daily and abort
+wrappers without broadening either no-argument grant, and records committed
+only after both readbacks. An interrupted handover can resume only its identical
+recorded complete target; unknown controls/stages remain preserved and blocked.
+It never invokes either wrapper or starts a service. Preserve the old9d/796
+releases, transaction, original private metadata and all failure history.
 
 If UID1000 policy readers need metadata access, preserve the original root0600
 manifest and prepare a separately reviewed copy:

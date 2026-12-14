@@ -28,8 +28,34 @@ BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
 LEGACY_SHA = "053ce752f1a0ef21d15436724a46e71013ab3ce0"
 MODERN_SHA = "a50f79defc425c74ad01bb7495a1dd74f4cec9ef"
 RELEASED_SHA = "796232cb28c0788bbe1536740ea75ba7395a0039"
-PRE_COMMISSION_SOURCES = tuple(name for name in SOURCES if name != "deploy/ibkr-docker/azure_commission.py")
+COMMISSION_SHA = "9dfeeeafce080f3f417bc5f1f9c02d09c6400dde"
+COMMISSION_SOURCES = (
+    "deploy/ibkr-docker/azure_commission.py",
+    "deploy/ibkr-docker/azure_resume.py",
+    "deploy/ibkr-docker/azure_runtime.py",
+    "deploy/ibkr-docker/azure_stop.py",
+    "deploy/ibkr-docker/azure_controller.py",
+    "vibe/__init__.py",
+    "vibe/trading_bot/__init__.py",
+    "vibe/trading_bot/core/__init__.py",
+    "vibe/trading_bot/core/azure_coordination.py",
+    "vibe/trading_bot/core/daily_lifecycle.py",
+    "vibe/trading_bot/core/first_install.py",
+    "vibe/trading_bot/core/durable_files.py",
+    "vibe/trading_bot/core/recovery_sets.py",
+    "vibe/trading_bot/core/shutdown_receipt.py",
+    "vibe/trading_bot/core/shutdown_snapshot.py",
+    "vibe/trading_bot/brokers/__init__.py",
+    "vibe/trading_bot/brokers/base.py",
+    "vibe/trading_bot/storage/__init__.py",
+    "vibe/trading_bot/storage/sqlite_store.py",
+    "vibe/trading_bot/storage/sync.py",
+)
+PRE_COMMISSION_SOURCES = tuple(name for name in COMMISSION_SOURCES if name != "deploy/ibkr-docker/azure_commission.py")
 LEGACY_SOURCES = tuple(name for name in PRE_COMMISSION_SOURCES if name != "vibe/trading_bot/core/first_install.py")
+PREDECESSORS = (LEGACY_SHA, MODERN_SHA, RELEASED_SHA, COMMISSION_SHA)
+COMMISSION_POLICY = Path("/etc/strategy-lab/azure-commission.json")
+COMMISSION_CONTROL = Path("/var/lib/strategy-lab-commission")
 BUILD_ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
     "PYTHONDONTWRITEBYTECODE": "1", "PIP_CONFIG_FILE": "/dev/null",
@@ -151,7 +177,23 @@ def abort_wrapper(release):
     )
 
 
-def install_abort_controls(release):
+def check_abort_controls(releases, *, required=False):
+    executable = WRAPPER.with_name("strategy-lab-azure-commission-abort")
+    rule = SUDOERS.with_name("strategy-lab-azure-commission-abort")
+    for path, bodies, mode in (
+        (executable, [abort_wrapper(release).encode() for release in releases], 0o755),
+        (rule, [f'ubuntu ALL=(root) NOPASSWD: {executable} ""\n'.encode()], 0o440),
+    ):
+        if not present(path):
+            if required:
+                raise PreparationBlocked("Exact predecessor commissioning abort controls are missing")
+            continue
+        root_path(path, mode=mode)
+        if path.read_bytes() not in bodies:
+            raise PreparationBlocked("Unknown commissioning abort control; preserve it for review")
+
+
+def install_abort_controls(release, *, previous=None):
     """Finite additional no-argument stop capability; never broaden the daily grant."""
     executable = WRAPPER.with_name("strategy-lab-azure-commission-abort")
     rule = SUDOERS.with_name("strategy-lab-azure-commission-abort")
@@ -162,9 +204,10 @@ def install_abort_controls(release):
     for path, body, mode in desired:
         if present(path):
             root_path(path, mode=mode)
-            if path.read_bytes() != body:
+            if path.read_bytes() == body:
+                continue
+            if previous is None or path != executable or path.read_bytes() != abort_wrapper(previous).encode():
                 raise PreparationBlocked("Unknown commissioning abort control; preserve it for review")
-            continue
         temporary = path.with_suffix(".new")
         if present(temporary):
             root_path(temporary, mode=mode)
@@ -354,7 +397,7 @@ def compare_venv(actual, expected):
 
 
 def verify_previous(previous, previous_lock, workspace):
-    if previous not in (LEGACY_SHA, MODERN_SHA, RELEASED_SHA):
+    if previous not in PREDECESSORS:
         raise PreparationBlocked("Unknown helper predecessor")
     release = RELEASES / previous
     before = tree_digest(release)
@@ -369,10 +412,12 @@ def verify_previous(previous, previous_lock, workspace):
     _, pinned = wheel_lock(release / "wheels")
     if pinned.encode() != lock:
         raise PreparationBlocked("Predecessor wheels differ from the independently reviewed lock")
+    inventory = (LEGACY_SOURCES if previous == LEGACY_SHA else
+                 COMMISSION_SOURCES if previous == COMMISSION_SHA else PRE_COMMISSION_SOURCES)
     if previous != LEGACY_SHA:
-        verify_bundle(release, previous, sources=PRE_COMMISSION_SOURCES)
+        verify_bundle(release, previous, sources=inventory)
     sources = {}
-    for name in (LEGACY_SOURCES if previous == LEGACY_SHA else PRE_COMMISSION_SOURCES):
+    for name in inventory:
         body = subprocess.check_output(["git", "-C", str(REPO), "show", f"{previous}:{name}"])
         if release.joinpath("source", *name.split("/")).read_bytes() != body:
             raise PreparationBlocked("Predecessor helper source differs from the supported installed revision")
@@ -407,16 +452,19 @@ def verify_previous(previous, previous_lock, workspace):
     return before
 
 
-def check_uncommissioned():
+def check_uncommissioned(*, commissioning=False):
     import pwd
 
     if pwd.getpwnam("ubuntu").pw_uid != 1000:
         raise PreparationBlocked("Supported deployment account must be ubuntu UID1000")
-    for path in (DAILY_POLICY, BOOTSTRAP):
+    paths = (DAILY_POLICY, BOOTSTRAP)
+    if commissioning:
+        paths += (COMMISSION_POLICY, COMMISSION_CONTROL)
+    for path in paths:
         if present(path.parent):
             root_path(path.parent, directory=True)
         if present(path):
-            raise PreparationBlocked("Migration supports only an uncommissioned host without daily policy or boot binding")
+            raise PreparationBlocked("Migration requires absent daily/boot and applicable commissioning controls")
 
 
 def save_transaction(path, document):
@@ -428,19 +476,19 @@ def save_transaction(path, document):
 
 def migrate(bundle, sha, previous, previous_lock, previous_tree=None):
     """Resume only a complete recorded stage; unknown/partial stages require operator review."""
-    if previous not in (LEGACY_SHA, MODERN_SHA, RELEASED_SHA) or sha == previous:
-        raise PreparationBlocked("Only the explicitly reviewed legacy053/a50/796 forward migrations are supported")
-    if previous == RELEASED_SHA and (
+    if previous not in PREDECESSORS or sha == previous:
+        raise PreparationBlocked("Only the explicitly reviewed legacy053/a50/796/9d forward migrations are supported")
+    if previous in (RELEASED_SHA, COMMISSION_SHA) and (
         not isinstance(previous_tree, str) or re.fullmatch("[0-9a-f]{64}", previous_tree) is None
     ):
-        raise PreparationBlocked("Exact796 migration also requires independently established installed-tree provenance")
+        raise PreparationBlocked("Exact796/9d migration also requires independently established installed-tree provenance")
     check_host(sha)
     subprocess.run(["git", "-c", f"safe.directory={REPO}", "-C", str(REPO),
                     "merge-base", "--is-ancestor", previous, sha],
                    check=True, capture_output=True, env=BUILD_ENV)
     import fcntl
 
-    check_uncommissioned()
+    check_uncommissioned(commissioning=previous == COMMISSION_SHA)
     manifest = verify_bundle(bundle, sha)
     check_parents()
     lock_path = RELEASES.parent / "install.lock"
@@ -463,8 +511,8 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None):
         if any(present(path.with_suffix(".new")) for path in (WRAPPER, SUDOERS)):
             raise PreparationBlocked("Unrecorded partial control installation requires operator review")
         legacy = verify_previous(previous, previous_lock, transactions)
-        if previous == RELEASED_SHA and legacy != previous_tree:
-            raise PreparationBlocked("Actual796 installed helper differs from the independently established tree")
+        if previous in (RELEASED_SHA, COMMISSION_SHA) and legacy != previous_tree:
+            raise PreparationBlocked("Actual predecessor installed helper differs from the independently established tree")
         release = RELEASES / sha
         binding = {
             "schema": 1, "from": previous, "to": sha, "previous_lock_sha256": previous_lock,
@@ -482,6 +530,15 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None):
             if tree_digest(release) != transaction["target_tree_sha256"]:
                 raise PreparationBlocked("Prepared migration target changed; preserve it for review")
         else:
+            check_abort_controls(
+                [RELEASES / previous] if previous == COMMISSION_SHA else [],
+                required=previous == COMMISSION_SHA,
+            )
+            if any(present(path.with_suffix(".new")) for path in (
+                WRAPPER.with_name("strategy-lab-azure-commission-abort"),
+                SUDOERS.with_name("strategy-lab-azure-commission-abort"),
+            )):
+                raise PreparationBlocked("Unrecorded partial abort installation requires operator review")
             if (
                 present(release) or present(WRAPPER.with_suffix(".migration"))
                 or WRAPPER.read_bytes() != wrapper(RELEASES / previous).encode()
@@ -493,12 +550,13 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None):
             transaction.update(state="ready", target_tree_sha256=tree_digest(release))
             save_transaction(record, transaction)
         current = WRAPPER.read_bytes()
+        check_abort_controls([RELEASES / previous, release], required=previous == COMMISSION_SHA)
         if current not in (wrapper(RELEASES / previous).encode(), wrapper(release).encode()):
             raise PreparationBlocked("Installed wrapper changed during migration")
         if transaction["state"] == "committed" and current != wrapper(release).encode():
             raise PreparationBlocked("Committed wrapper was rolled back outside the supported migration")
         check_host(sha)
-        check_uncommissioned()
+        check_uncommissioned(commissioning=previous == COMMISSION_SHA)
         check_parents()
         root_path(SUDOERS, mode=0o440)
         root_path(WRAPPER, mode=0o755)
@@ -519,9 +577,10 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None):
         sync_directory(WRAPPER.parent)
         if WRAPPER.read_bytes() != wrapper(release).encode() or tree_digest(release) != transaction["target_tree_sha256"]:
             raise PreparationBlocked("Migration handover readback differs")
+        install_abort_controls(release, previous=RELEASES / previous if previous == COMMISSION_SHA else None)
+        check_abort_controls([release], required=True)
         transaction["state"] = "committed"
         save_transaction(record, transaction)
-        install_abort_controls(release)
     finally:
         os.close(descriptor)
 
@@ -530,9 +589,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--release-sha")
-    parser.add_argument("--migrate-from", help="Explicit uncommissioned legacy053/a50 migration, never a daily operation")
+    parser.add_argument("--migrate-from", help="Explicit exact legacy053/a50/796/9d migration, never a daily operation")
     parser.add_argument("--previous-lock-sha256", help="Independently reviewed original predecessor bundle lock SHA256")
-    parser.add_argument("--previous-tree-sha256", help="Additional exact796 installed tree provenance")
+    parser.add_argument("--previous-tree-sha256", help="Additional exact796/9d installed tree provenance")
     parser.add_argument("--copy-reviewed-manifest", type=Path)
     args = parser.parse_args()
     if bool(args.migrate_from) != bool(args.previous_lock_sha256):
