@@ -165,8 +165,12 @@ def test_runtime_files_are_gitignored(path):
 
 
 def test_secret_examples_are_tracked():
-    tracked = _git("ls-files", "deploy/ibkr-docker/secrets").stdout.split()
-    assert tracked and all(p.endswith(".example") for p in tracked)
+    tracked = _git("ls-files", "deploy/ibkr-docker/examples").stdout.split()
+    assert set(tracked) == {
+        "deploy/ibkr-docker/examples/ib-gateway.env.example",
+        "deploy/ibkr-docker/examples/trading-bot.env.example",
+    }
+    assert not _git("ls-files", "deploy/ibkr-docker/secrets").stdout
 
 
 def test_shell_scripts_executable_and_lf():

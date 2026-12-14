@@ -489,7 +489,7 @@ deploy/ibkr-docker/
 ├── cutover-systemd-to-docker.sh   # one-time migration from the legacy systemd stack
 ├── rollback-to-systemd.sh         # undo the cutover
 ├── rotate-env-key.sh              # swap one secret in secrets/trading-bot.env
-└── secrets/
+└── examples/                     # tracked templates, never runtime credentials
     ├── ib-gateway.env.example
     └── trading-bot.env.example
 ```
@@ -508,6 +508,25 @@ These paths are git-ignored and exist only on the host:
 
 Both images run as uid `1000`. That is why the container-read paths are chowned to `1000`, whatever that uid is called on the host.
 
+Templates live outside `secrets/` so Azure's required secrets symlink can select
+a persistent credential generation without deleting tracked examples. The exact
+deployment-local `data`, `logs`, `state`, `runtime`, `secrets` and `deploys.log`
+paths are ignored as directories/files or symlinks; source and examples remain
+tracked and subject to the unchanged clean-source checks. This layout does not
+change credential filenames, ownership checks or hydration/first-install policy.
+
+From the repository root, the source-cleanliness regression uses disposable Git
+repositories and synthetic runtime files only; it needs Python and Git, not
+Docker or credentials:
+
+```bash
+python -B -m unittest discover -s tests/deploy -p test_azure_runtime_layout.py -v
+```
+
+Run it on native Linux for symlink/pointer-promotion evidence. Windows without
+symlink privileges skips that case explicitly; directory and dirty-source checks
+still run.
+
 ## Fresh Host Setup
 
 Prerequisites are Docker Engine with the Compose v2 plugin, a checkout at `/opt/strategy-lab`, and a deploy user in the `docker` group. A 1 GB VM needs swap: IB Gateway's JVM uses up to 768 MB of heap.
@@ -515,7 +534,7 @@ Prerequisites are Docker Engine with the Compose v2 plugin, a checkout at `/opt/
 ```bash
 cd /opt/strategy-lab/deploy/ibkr-docker
 sudo bash import-ibkr-credentials.sh --prompt          # hidden prompts
-cp secrets/trading-bot.env.example secrets/trading-bot.env && chmod 600 secrets/trading-bot.env
+cp examples/trading-bot.env.example secrets/trading-bot.env && chmod 600 secrets/trading-bot.env
 sudo bash rotate-env-key.sh DASHBOARD__SUPABASE_SERVICE_KEY   # repeat for each secret
 sudo mkdir -p data/trading-bot logs/trading-bot state/tws_settings
 sudo chown -R 1000:1000 data/trading-bot logs/trading-bot state/tws_settings

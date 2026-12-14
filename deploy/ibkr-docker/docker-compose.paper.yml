@@ -57,7 +57,7 @@ services:
       ib-gateway:
         condition: service_healthy
     env_file:
-      # Secrets and dashboard/notification settings; see secrets/trading-bot.env.example.
+      # Secrets and dashboard/notification settings; see examples/trading-bot.env.example.
       - path: ./secrets/trading-bot.env
         required: true
     environment:
