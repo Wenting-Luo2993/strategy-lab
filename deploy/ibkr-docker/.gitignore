@@ -1,8 +1,7 @@
-# Real runtime inputs and outputs for the IBKR Docker stack.
-data/
-logs/
-state/
-runtime/
-secrets/*
-!secrets/*.example
-deploys.log
+# Real runtime inputs and outputs, whether directories or Azure symlinks.
+/data
+/logs
+/state
+/runtime
+/secrets
+/deploys.log
