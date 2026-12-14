@@ -10,22 +10,22 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Operator readiness reviewed; image preparation pending",
-    "next_action": "Guided December14UTC operator privately confirms intended paper account stock-flat/order-free/settled, actual CAD base and saved paper/unchanged independent reporting mapping. Attestation only, not actual broker/ownership/generation/native CAD/FX/E0 proof. Helper/checkout already a50; cached bot image old053. Next specifically approved existing-VM build-only matching image/pin/preserve-old/safe-deallocate batch, not broker/Compose/resume/private/controller/Oracle/account startup or arming. No repeated seven-secret entry. Genuine private policy/hydration/MI/alerts/quota/CAD/full replay/backupstop and0of3 sessions remain. Push/verify checkpoints."
+    "stage": "Operator readiness reviewed; matching image prepared",
+    "next_action": "Guided operator privately confirmed intended paper flat/order-free/settled, CAD base and saved paper/unchanged independent reporting mapping; attestations not API proof. Actual reviewed maina50 image4591802f prepared December14T02:07:51Z, old images/private state/local tag retained, zero containers/producers/policybootstrap, original VM verified deallocated02:09:08Z and fresh02:09:32Z. Image not activated; exact image-only approval consumed. Next genuine private policy/binding/hydration and separately approved unarmed commissioning, not repeated secret entry or generic quota/code audits. Broker/ownership/native CAD/FX/E0/full replay/MI/alerts/quota/backupstop and0of3 sessions remain; arming separate."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Helper installed; operational commissioning pending",
-    "next_action": "Actual approved legacy053-to-main a50 native helper migration passed December13T02:51:09Z and VM safely deallocated02:52:39Z. Actual original venv/package/native compatibility, independent19-source/12-retained-wheel lock/artifact, durable committed handover, unchanged old release/private state/sudoers, new wrapper/native imports/argument refusal verified. No daily policy/bootstrap/containers/producers/resume or broker/service/controller/private/Oracle/account/image action. Next genuine private config/hydration/matching image, Functions/MI/quota/independent alerts/CAD/full mixed replay/E0/backupstop commissioning with specific approvals. Reset-posted is not fresh account/ownership/flat-settled/FX proof; 0of3 sessions and separate arming. No repeated accepted-code audit or Oracle import prerequisite."
+    "stage": "Helper and matching image prepared; commissioning pending",
+    "next_action": "Actual legacy053-to-maina50 helper migration retained old private state/sudoers and passed actual native package/runtime handover. Separately approved actual maina50 image4591802f now built/pinned December14T02:07:51Z, old images/local tag/helper state unchanged, zero containers/producers/policybootstrap, exact original VM deallocated02:09:08Z and freshly02:09:32Z. Image is not activated; image-only approval consumed. Next genuine private policy/config/hydration, Functions/MI/quota/independent alerts/CAD/full mixed replay/FX/E0/backupstop commissioning with specific approvals. Operator account/CAD/mapping attestations not runtime/ownership proof;0of3sessions and separate arming. No repeat accepted-code audit or Oracle import prerequisite."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Helper installed; approved build-only image preparation",
-    "next_action": "User specifically approved intended existing-VM temporary start, exact reviewed-main a50 new release-tagged build-only image/actual ID+revision pin, old images/private state and local tag preservation, verified nonproducing deallocation. No actual new start/build at approval checkpoint. No deploy/Compose/resume/private hydration/controller/broker/Oracle/account startup/arming. Operator readiness/CAD/mapping attestations are not runtime proof. Reuse seven secret entries/private HTTPS input. Generic quota counts not Flex memory headroom; no repeated quota campaign. Actual private/MI/alerts/quota/CAD/FX/E0/full replay/backupstop/0of3 gates remain. Never merge old coordination branch wholesale."
+    "stage": "Actual reviewed-main image prepared; private binding pending",
+    "next_action": "Approved existing-VM image-only batch complete: reviewed maina50 new full-release tag/actual image4591802f and OCI revision pinned02:07:51Z, old images/local tag/private/helper state preserved, zero containers/producers/policybootstrap, verified original VM deallocated02:09:08Z and fresh02:09:32Z December14. No deploy/Compose/resume/private hydration/controller/broker/Oracle/account/arming; approval consumed. Prepare genuine operator-private config/root-cloud first-install binding using existing seven vault entries/HTTPS input/CAD/reporting mapping and actual image ID, not placeholders. Separate specific approval for hydration/activation/commissioning. Actual MI/alerts/Flex quota/CAD/FX/E0/full replay/backupstop/0of3 gates remain; no generic audit/quota loops or wholesale old branch merge."
   },
   {
     "id": "taskboard",

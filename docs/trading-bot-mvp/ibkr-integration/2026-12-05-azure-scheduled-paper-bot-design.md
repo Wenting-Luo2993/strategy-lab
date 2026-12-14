@@ -5,6 +5,52 @@
 
 ## Cross-device continuation: start here
 
+**Latest verified frontier, December 14 02:09 UTC: the specifically approved
+image-only preparation is complete; the original VM is deallocated.**
+Fresh original VM/image/disks/managed identity, restricted-hours, live main,
+disabled timer/heartbeat-only and zero-published-function checks preceded the
+temporary start at **02:05:32 UTC**. The guest verified the approved data UUID,
+UID/GID/mode and capacity, clean deploy-user main, exact reviewed build/control
+bytes, unchanged committed helper and preserved legacy tree, absent private
+policy/bootstrap/credentials and no application containers/producers/listening
+broker ports before building. The reviewed Dockerfile ran **build-only** as
+the deploy user with `SOURCE_REVISION` set to the full main SHA.
+
+| Actual existing-host image evidence | Verified value |
+| --- | --- |
+| Reviewed main and OCI revision label | `a50f79defc425c74ad01bb7495a1dd74f4cec9ef` |
+| New nonoverwriting release tag | `strategy-lab-trading-bot:a50f79defc425c74ad01bb7495a1dd74f4cec9ef` |
+| Actual immutable local image ID | `sha256:4591802fbaba10b46ed11e0e9a511b64350619e2714d06da634128467e9629b4` |
+| Image size / platform / runtime user | **285,640,223 bytes / linux amd64 / trading** |
+| Build and complete nonproducing readback | **2026-12-14T02:07:51.579177Z** |
+| Verified original VM deallocated | **2026-12-14T02:09:08.7898425Z** |
+| Separate fresh exact-VM identity/deallocated read | **2026-12-14T02:09:32.0923279Z** |
+
+All prior image IDs/tags, the old immutable helper release/private state and
+the installed current helper tree remained unchanged. In particular,
+`strategy-lab-trading-bot:local` deliberately still identifies the old
+`053ce752` image. **The new release image is prepared, not deployed or bound
+to Compose.** Fresh post-build source, controller, nonproducing and exact VM
+checks preceded the approved deallocation. Available OS filesystem space was
+**58,137,227,264 bytes** after the build; old images were not pruned.
+Create-only intent, private build log and completed result remain under
+`/var/lib/strategy-lab-image-preparation/<full a50f79d SHA>`.
+No no-argument resume, application container creation/start, Gateway pull/start,
+private policy/hydration, controller publication/timer change, broker/account/
+Oracle action or arming occurred. This exact image-only approval is consumed.
+
+**Next boundary:** prepare/review the genuine operator-private configuration
+and root/cloud clean-first-install binding using the existing saved seven vault
+entries, private HTTPS input, CAD base and unchanged independent reporting
+mapping, now with the actual prepared image ID above. Do not request secret
+re-entry or invent a final placeholder policy/package/grant. Private hydration,
+image activation and unarmed commissioning require their separately bounded
+approvals; a new release tag alone does not update the production-local tag.
+Actual Functions quota/MI/activation/privacy and independently delivered alerts,
+fresh exclusive broker evidence, native CAD/decision-time FX/E0/full mixed replay,
+complete backup/safe stop, **0/3 eligible sessions** and separate unattended
+arming remain open. No repeat accepted-code audit or generic quota campaign.
+
 **Guided operator review, December 14 UTC / December 13 North America:** the
 user requested guided intervention and privately confirmed the intended paper
 account, no stock positions, no working/attached/conditional orders, and no
@@ -3206,7 +3252,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Historical cold/foundation/original image/scoped VM-MI/seven-target vault/private HTTPS metadata evidence retained; no repeated secret entry needed. Actual approved native migration complete December13T02:51:09Z: clean deploy checkout/root helper maina50f79d, 19-source/retained12-wheel known-lock bundle, trusted old runtime comparison, preserved old release/private state/sudoers, committed new wrapper/native imports/argument refusal, no resume. Exact original VM verified deallocated02:52:39Z, zero containers/producers and absent policy/bootstrap. Cached bot image still last053, no image/start/private/controller/broker/Oracle/account action. Next genuine operator-private policy/config/hydration and matching new-main bot image, private complete-set/mount/failure/FX/CAD/full replay, Functions quota/MI/activation/independent delivered alerts remain. Oracle import/carryover deferred, history preserved; no placeholder ZIP or accepted-code re-audit. Temporary migration approval consumed; further live/private batches need specific approval.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-13","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Historical cold/foundation/scoped VM-MI/seven-vault-target/private HTTPS evidence retained, no repeated secret entry. Actual native helper/checkout maina50 migration complete with old release/private state/sudoers retained. Subsequent approved maina50 image4591802f/new full-release tag built and pinned December14T02:07:51Z; old images/local tag/helper/private state unchanged, zero containers/producers/policybootstrap. Original VM verified deallocated02:09:08Z/fresh02:09:32Z. Image prepared not activated, approval consumed. Operator paper-flat/order-free/settled/CAD/mapping attestations not API proof. Next genuine private root/cloud first-install policy/config/hydration, complete-set/mount/failure/FX/CAD/full replay and Functions quota/MI/activation/independent delivered alerts. Oracle import deferred, history preserved; no placeholder final ZIP/grant or repeat accepted-code audit. Further live/private batches need specific approval.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-14","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure","cicd-azure-main-image"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
@@ -3226,11 +3272,11 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-main-image","title":"Prepare the matching reviewed-main bot image without startup","project":"deployment-cicd","status":"in_progress","milestone":"Non-trading image preparation","note":"User specifically approved exact existing-VM image-only temporary start/build/readback/verified nonproducing deallocation, disclosed compute/storage and possible daemon autostart. Actual helper/checkout maina50; cached old053/local tag remains preserved. New full-release tag/actual ID+revision only, no overwrite/prune/Compose/deploy/resume/private hydration/controller/broker/Oracle/account/arming. Operator attestations not API proof. No actual new VM start/build at this approval checkpoint; create-only intents/private logs, failed/uncertain state preserved without replay.","acceptance":"Specifically approved intended-VM batch freshly verifies exact inactive baseline/controller/reviewed main/mount/helper, builds actual reviewed Dockerfile under a new nonoverwriting release tag with SOURCE_REVISION=a50f79defc425c74ad01bb7495a1dd74f4cec9ef, pins actual local image ID and revision, preserves old artifacts, verifies no application containers/producers/private policy/bootstrap and returns the original VM to verified deallocated state without startup. Failures/uncertain mutations retain evidence for review.","reviewed":"2026-12-14","depends_on":["cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-main-image","title":"Prepare the matching reviewed-main bot image without startup","project":"deployment-cicd","status":"done","milestone":"Non-trading image preparation","note":"Specifically approved actual intended-VM batch passed December14: start02:05:32Z, actual reviewed maina50 full-release-tag build/readback02:07:51Z, exact original VM verified deallocated02:09:08Z and independently refreshed02:09:32Z. Image sha256:4591802fbaba10b46ed11e0e9a511b64350619e2714d06da634128467e9629b4,285640223bytes, correct OCI revision/linuxamd64/trading. Fresh identity/mount/UID/helper/source/controller/inactivity gates passed. Old images/tags including old053/local, immutable/helper/private state preserved; zero containers/producers/policybootstrap. Root intent/private log/result retained. No prune/Compose/deploy/resume/private hydration/controller/broker/Oracle/account/arming; approval consumed. Image prepared not activated.","acceptance":"Specifically approved intended-VM batch freshly verifies exact inactive baseline/controller/reviewed main/mount/helper, builds actual reviewed Dockerfile under a new nonoverwriting release tag with SOURCE_REVISION=a50f79defc425c74ad01bb7495a1dd74f4cec9ef, pins actual local image ID and revision, preserves old artifacts, verifies no application containers/producers/private policy/bootstrap and returns the original VM to verified deallocated state without startup. Failures/uncertain mutations retain evidence for review.","reviewed":"2026-12-14","depends_on":["cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"Selected clean history and preserved Oracle/Supabase history remain. Clean first-install and supported migration released through PR5/PR6; actual helper/deploy checkout now maina50 with old release/private state preserved and VM deallocated December13T02:52:39Z. No bot/Gateway/image/private/controller/broker/account startup; cached bot image still last053. Next operator-private config, matching image and genuine private/controller/MI/alerts/CAD/full replay/backupstop commissioning; 0of3 sessions, arming separate. Operator reset-posted report not actual account/effective details/flatness/orders/settlement/ownership/E0/FX proof. Fresh expected-account/client/generation/exclusive-owner flat/order-free/settled admission remains mandatory. No missing-recovery fresh fallback, rebase/reseed/adoption or Oracle retry/import prerequisite.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Confirm the operator-requested balance reset has actually posted before first-session equity/FX admission. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-13","depends_on":["execution-azure-prepare","cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
+{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"Selected clean history and preserved Oracle/Supabase history remain. Actual maina50 helper migration and separately approved release-tagged image4591802f preparation complete, not activated; old images/local/helper/private state retained. Original VM deallocated December14T02:09:08Z/fresh02:09:32Z, zero containers/producers/policybootstrap, no service/broker/controller start. Next genuine private root/cloud policy/config/hydration and actual controller/MI/alerts/CAD/FX/full replay/E0/backupstop commissioning;0of3sessions and separate arming. Operator privately attested intended account stock-flat/order-free/settled, CAD and saved mapping; not actual API/all-client/generation/ownership proof. Fresh explicit account/client/generation/exclusive-owner admission mandatory. No missing-recovery fresh fallback, rebase/reseed/adoption or Oracle retry/import prerequisite; image-only approval consumed.","acceptance":"Reviewed and accepted explicit clean-first-install lineage, preserved Oracle disk/published historical records, verified exclusive inactive source and fresh correct-paper-account stock-flat/order-free/reconciled state permit approved Azure start without claiming imported Oracle continuity. Confirm the operator-requested balance reset has actually posted before first-session equity/FX admission. Preserve default-closed admission, normal FX/risk/session and subsequent complete history/backup/recovery/flat-settled stop. No implicit liquidation, cancellation, account reset or fabricated ownership.","reviewed":"2026-12-14","depends_on":["execution-azure-prepare","cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
 ```
 
 ```taskboard-task
