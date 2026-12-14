@@ -178,6 +178,73 @@ pull/build, restart intraday, create a competing login or arm schedules.
 
 ### Azure daily controller: offline implementation, not deployment
 
+#### Explicit supervised operator route (offline candidate, 2026-12-13)
+
+`azure_operator.py` is a separately named operator-workstation adapter, not a
+service credential fallback or a commissioned launch. It reuses the guarded
+controller and guest lifecycle. It requires an already logged-in **Azure CLI
+user** in AzureCloud and explicit approved subscription, tenant, session and
+existing grant. It checks the selected CLI account and both Storage/ARM token
+audiences; it never runs `az login`, uses MI/environment/developer credentials,
+changes IAM, creates a grant, arms an owner or widens the fixed VM target.
+Use only separately approved operator rights for the existing exact controller
+resources; no Contributor/Owner or secret-access expansion is implied.
+
+After separately approved host/cloud commissioning and exclusive-source
+cutover, select the reviewed non-secret controller policy and genuine
+operator-session grant privately. The root-reviewed daily/stop policy,
+actual boot, calendar/pre-open deadline, UID1000/mount UUID, exact release and
+images, private account/E0/FX inputs, durable journals/logs and complete recovery
+set remain mandatory. A candidate branch is not an operational release.
+From the approved operator checkout, with these variables already selected:
+
+```powershell
+python deploy\ibkr-docker\azure_operator.py --policy $Policy --subscription $Subscription --tenant $Tenant --session $Session --grant-id $Grant --action dispatch
+python deploy\ibkr-docker\azure_operator.py --policy $Policy --subscription $Subscription --tenant $Tenant --session $Session --grant-id $Grant --action observe
+```
+
+Each command is one bounded, foreground invocation, not a loop or scheduler.
+`dispatch` **may mutate**: during 08:30-09:15 ET it starts the single deallocated
+VM under the existing unarmed `operator_session` grant, then calls the real
+root launcher. Later invocations check the same-session initialization fence
+at/after 09:15 and, at/after regular close +30 minutes, request ordered
+bot-before-Gateway stop, full stopped-writer backup and receipt confirmation
+before deallocation. Use that same explicit `dispatch` command for the guarded
+end-of-session stop; this adapter does not add an early-stop or force-stop
+override. Outside the boot window it cannot start a new session. Half-days
+and other/wrong sessions are refused. Initialization is **not** entry/broker
+readiness; healthy CAD inputs remain deliberately entry-blocked pending the
+user's observed-total versus strict current-equity policy decision.
+
+`observe` reads the exact owner, dispatcher state and ARM power only. It never
+creates state, runs a guest command, invokes `azure_resume`, adopts a backup or
+repairs authority. A paused but otherwise matching owner can be inspected;
+that exception applies only to observation, never dispatch. Missing dispatcher
+state is an explicit failure, not synthesized readiness. The bounded
+`SL_OPERATOR` output reports phase, pending action/uncertainty and power without
+raw owner/account/token data; retain it in the approved operator evidence
+location. It does not prove broker reconciliation or actual backup usability.
+
+On `pending`, observe and retain the original operation/history; a later
+explicit dispatch may finish a known pinned deallocation without another POST.
+Lost/uncertain start, guest or deallocation results remain sticky and require
+separate operator reconciliation. Observation does not clear pauses, pending
+records, failure markers or receipt claims. Never delete/edit those records to
+force retry; failed/unknown stop retains disks/history and cannot authorize
+deallocation. Do not use no-argument `azure_resume.py` as a readiness probe:
+it prepares and starts children. Use `observe` or the already supported
+read-only `azure-session-check`, not an accidental startup command.
+
+No installed immutable helper source, installer, dependency specification,
+template or image is changed by this adapter. It is not added to the host
+bundle; the operator workstation needs the existing tested Blob SDK
+(`azure-storage-blob==12.30.3`, with its dependencies) and Azure CLI, not
+`azure-identity`. Service/Functions MI behavior is unchanged. Functions
+publication/Flex quota, scheduler, automated alerts/DR qualification,
+three-session qualification and the independent historical CAD simulator are
+deferred for this supervised route; no real cloud/host/broker operation was
+performed to validate this candidate.
+
 `azure_controller.py --policy <reviewed-local-policy>` retains the historical CLI
 adapter; the user-selected external host is now Functions/Python3.12.
 Its strict policy is `schema=1`, `storage`, `runtime_policy` (the existing exact

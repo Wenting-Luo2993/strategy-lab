@@ -3,6 +3,56 @@
 -->
 # Scheduled Azure paper-trading design
 
+## Supervised MVP operator adapter candidate (2026-12-13)
+
+The current bounded candidate adds a separately named `azure_operator.py`
+workstation entrypoint over the existing guarded controller. Its
+[explicit invocation procedure](../../../deploy/ibkr-docker/README.md#explicit-supervised-operator-route-offline-candidate-2026-12-13)
+requires an already authenticated Azure CLI user plus the exact approved
+subscription/tenant/session and genuine existing unarmed operator grant.
+There is no service-MI fallback, grant synthesis, unattended arming, policy/risk
+change or live operation. `dispatch` invokes the existing calendar-governed
+start/initialization/ordered-stop path; `observe` is read-only, including
+inspection of an otherwise matching paused owner after uncertainty. Unknown
+operations remain sticky, with no replay or receipt/backup adoption shortcut.
+
+The source base is approved PR7 merge
+`a5ce5ebf88a103f300ef8c139a85f46581fda320`, with no checkout drift.
+None of the 19 installed immutable helper sources, installer or dependency
+specification changes. This is an offline candidate, not an installed/released
+operator tool or commissioned VM. Focused synthetic tests cover the explicit
+adapter, credentials/target/session authority, unsafe start window, observation,
+ordered receipt-backed shutdown, uncertain operations and unchanged core
+bounded retries. No real Azure credentials, private resources, boot/login,
+trade or Oracle operation supplied this evidence.
+
+Validation on Windows/Python3.12: the selected controller/operator, Functions
+and host-package test files passed **86 tests**, with **37 existing native
+Linux package/root-host cases skipped**. The controller/operator file alone
+has 60 passing cases with no native skips. The absent Functions test SDK and
+its transitive packages were restored only in a disposable session directory,
+not the shared Python installation or repository dependency specification.
+Taskboard validation/regeneration passed. All 19 helper files, installer and
+dependency specification were compared against the base and remained unchanged;
+native host installation/migration and actual cloud authentication/operation
+were not qualified by this run.
+
+For this supervised paper-only MVP, Functions/Flex/publication, a scheduler,
+automated-alert/automated-DR qualification, three-session qualification and an
+independent historical CAD simulator are deferred, rather than prerequisites
+added to this candidate. The prior scheduled/unattended plan below remains
+historical scope context, not current permission. Genuine identity/ownership,
+the single original VM/account and exclusive login, real session/deadline,
+persistent UUID/UID1000 mount, exact release/image, native account/E0/FX inputs,
+durable history/usable complete backup and bot-before-Gateway stop still apply.
+The user still must choose observed-total versus strict current-equity CAD
+entry policy; healthy CAD data remains entry-blocked. That decision does not
+block finishing this separate offline invocation candidate.
+
+```taskboard-task
+{"id":"azure-mvp-operator-adapter","title":"Review the offline supervised operator invocation candidate","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Separate CLI-user adapter and focused synthetic evidence only; no publication, installation, cloud authority changes or real operational qualification. All 19 immutable host helper sources remain unchanged.","acceptance":"Review the explicit selected-identity route, existing unarmed exact grant checks, read-only observation and original guarded ordered stop without service fallback or uncertain-operation replay.","reviewed":"2026-12-13","depends_on":[],"refs":["azure-scheduled-paper-design"]}
+```
+
 ## Current execution plan and release authorization (2026-12-08 UTC)
 
 The user explicitly approved `release_to_main=true`: synchronize this
