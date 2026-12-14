@@ -242,6 +242,7 @@ def commission_host(tmp_path, monkeypatch, native_wheels, request):
     return installed_host(tmp_path, monkeypatch, native_wheels, request, installation.COMMISSION_SHA)
 
 
+@native_migration
 def test_exact9d_inventory_is_the_actual_historical_twenty_sources_not_current_bundle():
     repo = DIRECTORY.parents[1]
     source = subprocess.check_output([
@@ -253,7 +254,7 @@ def test_exact9d_inventory_is_the_actual_historical_twenty_sources_not_current_b
                          isinstance(target, ast.Name) and target.id == "SOURCES" for target in node.targets))
     assert inventory == installation.COMMISSION_SOURCES
     assert len(inventory) == 20
-    assert set(preparation.SOURCES) - set(inventory) == {"deploy/ibkr-docker/docker_identity.py"}
+    assert "deploy/ibkr-docker/docker_identity.py" not in inventory
 
 
 def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):

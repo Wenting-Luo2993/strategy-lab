@@ -551,6 +551,32 @@ read-only API, independent watchdog, original deadline, abort and stop safeguard
 are retained. Future changed-config requalification and financial policy are
 outside this fix.
 
+**Retained candidate evidence:** implementation head
+`ec22f2d6a2925e82d02c51b274f96e01d9399c5b` was tested locally in
+Ubuntu24.04/Python3.12.3: lifecycle/image selector **190 passed** (one warning),
+and all native historical-helper tests **95 passed** (one warning). The latter
+used a disposable exact-commit Git-bundle checkout: the first invocation from
+the Windows worktree failed because Linux Git cannot resolve its Windows `D:`
+worktree-metadata pointer, before it could exercise migration. Windows broad
+deployment coverage was **398 passed, 294 native skips, 6 deselected**; those
+skips are not acceptance.
+
+The first normal PR CI run is preserved, not accepted:
+
+| Candidate / normal PR run | Actual result |
+| --- | --- |
+| `ec22f2d6a2925e82d02c51b274f96e01d9399c5b` / [49408423719](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49408423719) | Native helper **95 passed**, commissioning **84 passed**, runtime **1497 passed**; general guardrails **1 failed, 559 passed, 132 skipped, 6 deselected**. |
+
+The sole CI failure was the historical-inventory test trying to read9d from
+the general job's shallow checkout. It is now explicitly assigned to the
+existing native/full-history test scope, where it actually passed; no production
+verification is skipped or replaced. Shell syntax, ShellCheck and Compose
+configuration passed in that failed overall run. Its actual runtime image
+`sha256:f304a6417369395f71c590ee68ce1fcdec81fc3a11ec0e7247da0171ad6026fb`
+was built, never started. Final exact-head normal CI and coordinator review
+remain separate requirements; the PR records their actual results. No source
+test or successful job implies actual host installation/cache/commissioning.
+
 ```taskboard-task
 {"id":"reliability-docker29-image-identity","title":"Review Docker29 selected-platform image compatibility fix","project":"live-reliability","status":"review","milestone":"Azure first-run commissioning","note":"Fresh base is exact main9dfeeeafce080f3f417bc5f1f9c02d09c6400dde/tree f9e4aa69f5019e4d75a7c57830729781200f63b0. Shared content verification and exact9d20-source migration are source candidates; normal exact-head PR CI and coordinator review/merge remain. Synthetic transport is not Docker29 integration or host acceptance.","acceptance":"One ordinary PR with full exact head/base, changed paths and successful normal CI; coordinator review and normal merge, with no operational or digest-check bypass.","reviewed":"2026-12-14","depends_on":[],"refs":["reliability-spec"]}
 ```
