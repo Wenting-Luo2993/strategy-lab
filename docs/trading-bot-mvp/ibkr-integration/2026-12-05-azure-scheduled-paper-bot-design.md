@@ -34,7 +34,18 @@ not invoke `deploy.sh bot`, Compose startup, no-argument resume, image pruning,
 private policy/hydration, controller publication, broker/Oracle/account
 actions or arming. Unknown state/errors/uncertain operations preserve
 evidence and the allocated host; no blind mutation replay. This new batch
-is **not yet approved or executed** at this checkpoint.
+was **not yet approved or executed** at the initial checkpoint.
+
+**Subsequent specific approval:** the user selected **approve** for exactly
+this existing-VM image-only batch, including temporary compute/storage charges,
+possible existing-daemon autostart, new nonoverwriting full-release image tag,
+old-image/private-state preservation and verified nonproducing deallocation.
+This does not authorize service startup or private commissioning. The original
+`strategy-lab-trading-bot:local` tag must remain unchanged at the old image:
+preparing a new release-tagged image does not bind or activate Compose.
+The create-only local/root intent and private build logs prevent blind replay
+after a failed or uncertain response. No actual new VM start/build has occurred
+at this approval-record checkpoint.
 
 A read-only quota CLI script returned App Service SKU-count records, not the
 required Functions Flex regional memory quota; its wildcard invalid usage is
@@ -3215,7 +3226,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-main-image","title":"Prepare the matching reviewed-main bot image without startup","project":"deployment-cicd","status":"waiting","milestone":"Non-trading image preparation","note":"Actual helper/checkout migrated to maina50; cached bot image remains last053. Operator privately confirmed account flat/order-free/settled, CAD base and unchanged saved identity mapping, not API proof. Await specific new image-only temporary-VM-start/build/readback/safe-deallocation approval; migration approval consumed. Preserve old images/private state, no prune/Compose/deploy/resume/private hydration/controller/broker/Oracle/account/arming action.","acceptance":"Specifically approved intended-VM batch freshly verifies exact inactive baseline/controller/reviewed main/mount/helper, builds actual reviewed Dockerfile under a new nonoverwriting release tag with SOURCE_REVISION=a50f79defc425c74ad01bb7495a1dd74f4cec9ef, pins actual local image ID and revision, preserves old artifacts, verifies no application containers/producers/private policy/bootstrap and returns the original VM to verified deallocated state without startup. Failures/uncertain mutations retain evidence for review.","reviewed":"2026-12-14","depends_on":["cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-main-image","title":"Prepare the matching reviewed-main bot image without startup","project":"deployment-cicd","status":"in_progress","milestone":"Non-trading image preparation","note":"User specifically approved exact existing-VM image-only temporary start/build/readback/verified nonproducing deallocation, disclosed compute/storage and possible daemon autostart. Actual helper/checkout maina50; cached old053/local tag remains preserved. New full-release tag/actual ID+revision only, no overwrite/prune/Compose/deploy/resume/private hydration/controller/broker/Oracle/account/arming. Operator attestations not API proof. No actual new VM start/build at this approval checkpoint; create-only intents/private logs, failed/uncertain state preserved without replay.","acceptance":"Specifically approved intended-VM batch freshly verifies exact inactive baseline/controller/reviewed main/mount/helper, builds actual reviewed Dockerfile under a new nonoverwriting release tag with SOURCE_REVISION=a50f79defc425c74ad01bb7495a1dd74f4cec9ef, pins actual local image ID and revision, preserves old artifacts, verifies no application containers/producers/private policy/bootstrap and returns the original VM to verified deallocated state without startup. Failures/uncertain mutations retain evidence for review.","reviewed":"2026-12-14","depends_on":["cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task

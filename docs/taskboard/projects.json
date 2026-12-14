@@ -24,8 +24,8 @@
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Helper installed; build-only image approval pending",
-    "next_action": "Reviewed main remains a50; actual native helper migration complete and last VM deallocated. Operator intervention confirms account readiness/CAD/identity mapping privately, not runtime proof. New specific approval needed for existing-VM temporary start, build-only new release-tagged actual image, revision/ID pin, old-state/image preservation and safe deallocation; no deploy/Compose/resume/private hydration/controller/broker/Oracle/account startup/arming. Existing seven secret entries and private HTTPS input retained. Generic App Service quota counts are not Flex memory headroom; earlier portal search exhausted, no repeat quota campaign. Operational private/MI/alerts/quota/CAD/FX/E0/full replay/backupstop/0of3 gates remain. Never merge old coordination branch wholesale."
+    "stage": "Helper installed; approved build-only image preparation",
+    "next_action": "User specifically approved intended existing-VM temporary start, exact reviewed-main a50 new release-tagged build-only image/actual ID+revision pin, old images/private state and local tag preservation, verified nonproducing deallocation. No actual new start/build at approval checkpoint. No deploy/Compose/resume/private hydration/controller/broker/Oracle/account startup/arming. Operator readiness/CAD/mapping attestations are not runtime proof. Reuse seven secret entries/private HTTPS input. Generic quota counts not Flex memory headroom; no repeated quota campaign. Actual private/MI/alerts/quota/CAD/FX/E0/full replay/backupstop/0of3 gates remain. Never merge old coordination branch wholesale."
   },
   {
     "id": "taskboard",
