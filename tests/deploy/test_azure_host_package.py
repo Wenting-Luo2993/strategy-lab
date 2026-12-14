@@ -327,6 +327,10 @@ def test_native_a50_migration_from_deploy_user_owned_checkout(modern_host, monke
     for path in [host.repo, *host.repo.rglob("*")]:
         os.chown(path, 1000, 1000, follow_symlinks=False)
     assert host.repo.stat().st_uid == 1000 and (host.repo / ".git").stat().st_uid == 1000
+    # Runner-wide Git trust must not bypass this disposable ownership regression.
+    for key, value in (("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_CONFIG_GLOBAL", "/dev/null")):
+        monkeypatch.setenv(key, value)
+        monkeypatch.setitem(installation.BUILD_ENV, key, value)
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.directory")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(host.repo))
