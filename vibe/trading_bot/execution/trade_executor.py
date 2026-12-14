@@ -1141,6 +1141,15 @@ class TradeExecutor:
         cancel_after_seconds: Optional[float] = None,
         exit_reason: Optional[str] = None,
     ) -> ExecutionResult:
+        owned_cad = getattr(self.risk_manager, "observed_cad_acceptance", None) is not None
+        if owned_cad:
+            position = await self.exchange.get_position(symbol)
+            if position is not None:
+                try:
+                    self.exchange.assert_observed_cad_position_owned(position)
+                except ValueError as exc:
+                    logger.error("CAD close ownership blocked: %s", exc, exc_info=True)
+                    return ExecutionResult(success=False, reason=str(exc))
         # Check if position exists
         pending_close = self._pending_closes.get(symbol)
         if pending_close is not None:
@@ -1282,6 +1291,13 @@ class TradeExecutor:
                 success=False,
                 reason=f"No open position in {symbol}",
             )
+
+        if owned_cad:
+            try:
+                self.exchange.assert_observed_cad_position_owned(position)
+            except ValueError as exc:
+                logger.error("CAD close ownership changed: %s", exc, exc_info=True)
+                return ExecutionResult(success=False, reason=str(exc))
 
         # Determine close side (opposite of position side)
         # NOTE: position.quantity is always positive ? use position.side, not quantity
@@ -1557,6 +1573,8 @@ class TradeExecutor:
         return {
             **asdict(decision), "risk_currency": valuation.risk_currency,
             "instrument_currency": "USD",
+            "account_available_at": account.timestamp.isoformat(),
+            "account_market_as_of": None,
             "initial_risk": abs(entry - stop) * decision.quantity,
             "initial_risk_currency": "USD",
             "native_equity": {

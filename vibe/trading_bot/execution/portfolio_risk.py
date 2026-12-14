@@ -34,6 +34,8 @@ from vibe.common.risk.valuation import (
     SoftwareUSDValuation,
     SUPPORTED_RISK_CURRENCIES,
     finite_money,
+    ObservedCADAcceptance,
+    require_observed_cad_acceptance,
 )
 from vibe.common.risk.portfolio_sizing import (
     OpenExposure,
@@ -144,6 +146,7 @@ class PortfolioRiskManager(SimpleRiskManager):
         account_base_currency: Optional[str] = None,
         expected_account_id: Optional[str] = None,
         file_binding: DurableFileBinding | None = None,
+        observed_cad_acceptance: Optional[ObservedCADAcceptance] = None,
     ) -> None:
         if type(require_durable_state) is not bool:
             raise ValueError("Durable-state selection must be an explicit boolean")
@@ -179,6 +182,7 @@ class PortfolioRiskManager(SimpleRiskManager):
         self._state_load_failed = False
         self.account_base_currency = account_base_currency
         self.expected_account_id = expected_account_id
+        self.observed_cad_acceptance = observed_cad_acceptance
         self.last_equity_evidence: Optional[dict] = None
         self._state_source_mode = require_durable_state
         self._state_source_thread = threading.current_thread()
@@ -309,6 +313,11 @@ class PortfolioRiskManager(SimpleRiskManager):
         if snapshot.equity <= 0:
             raise ValueError("session equity snapshot must be positive")
         self.begin_session(snapshot.session_date)
+        if (
+            self.observed_cad_acceptance is not None and self.snapshot is not None
+            and snapshot != self.snapshot
+        ):
+            raise ValueError("Original observed CAD session E0 is immutable")
         self.snapshot = snapshot
         self.snapshot_error = None
         if self.halted_reason == SNAPSHOT_FAILED:
@@ -377,8 +386,20 @@ class PortfolioRiskManager(SimpleRiskManager):
         if self.account_base_currency == "CAD" or (
             self.snapshot is not None and self.snapshot.native_equity_currency == "CAD"
         ):
-            return OBSERVED_USD_ADMISSION_UNCOMMISSIONED
+            try:
+                self.require_observed_cad_policy()
+            except ValueError as exc:
+                return str(exc)
         return None
+
+    def require_observed_cad_policy(self, valuation: Optional[SoftwareUSDValuation] = None) -> None:
+        evidence = valuation
+        if evidence is None and self.snapshot is not None and self.snapshot.risk_valuation is not None:
+            evidence = SoftwareUSDValuation.from_dict(self.snapshot.risk_valuation)
+        require_observed_cad_acceptance(
+            self.observed_cad_acceptance, self.expected_account_id, datetime.now(timezone.utc),
+            evidence.observed_cad_acceptance if evidence else None,
+        )
 
     def sizing_equity(self, current_equity: float) -> float:
         """Equity used for risk-per-trade and the per-position cap."""
@@ -406,6 +427,7 @@ class PortfolioRiskManager(SimpleRiskManager):
         fx = await exchange.get_fx_quote() if currency == "CAD" else None
         valuation = SoftwareUSDValuation(
             currency, decision_at() if decision_at else datetime.now(timezone.utc), fx,
+            observed_cad_acceptance=self.observed_cad_acceptance if currency == "CAD" else None,
         )
         valuation.validate(valuation.decision_at)
         return valuation
@@ -444,12 +466,22 @@ class PortfolioRiskManager(SimpleRiskManager):
         usd = valuation.money(native, currency, datetime.now(timezone.utc))
         if usd <= 0:
             raise ValueError("Positive USD-equivalent whole-account NLV required")
+        available_at = None
+        if valuation.observed_cad_acceptance is not None:
+            available_at = getattr(account, "timestamp", None)
+            if (
+                not isinstance(available_at, datetime) or available_at.tzinfo is None
+                or available_at.utcoffset() is None or available_at > valuation.decision_at
+            ):
+                raise ValueError("Completed broker account response must be available before decision")
         self.last_equity_evidence = {
             "account_id": getattr(account, "account_id", None),
             "native_equity": native, "native_currency": currency,
             "equity": usd, "equity_currency": "USD", "risk_valuation": valuation.to_dict(),
             "account_market_as_of": None,
         }
+        if available_at is not None:
+            self.last_equity_evidence["account_available_at"] = available_at.isoformat()
         return usd
 
     def native_available_funds(self, account: object) -> Optional[float]:
@@ -521,7 +553,7 @@ class PortfolioRiskManager(SimpleRiskManager):
         try:
             self._valuation(valuation, now)
             if valuation is not None and valuation.account_base_currency == "CAD":
-                raise ValueError(OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
+                self.require_observed_cad_policy(valuation)
             if valuation is not None and any(
                 position.instrument_currency != "USD" for position in existing_positions.values()
                 if position.quantity
@@ -799,15 +831,29 @@ class PortfolioRiskManager(SimpleRiskManager):
                     or valuation.money(data["native_equity"], data["native_equity_currency"], valuation.decision_at) != equity
                 ):
                     raise ValueError("Invalid USD E0 native/FX provenance")
+                if valuation.observed_cad_acceptance is not None and (
+                    valuation.observed_cad_acceptance.account_id != data["account_id"]
+                    or valuation.observed_cad_acceptance.session_date != session_date
+                ):
+                    raise ValueError("Observed CAD E0 policy scope conflicts with snapshot")
         evidence = data.get("last_equity_evidence")
         if evidence is not None:
             fields = {
                 "account_id", "native_equity", "native_currency", "equity",
                 "equity_currency", "risk_valuation", "account_market_as_of",
             }
-            if not isinstance(evidence, dict) or set(evidence) != fields:
+            if not isinstance(evidence, dict) or set(evidence) not in (
+                fields, fields | {"account_available_at"},
+            ):
                 raise ValueError("Invalid risk evaluation evidence schema")
             valuation = SoftwareUSDValuation.from_dict(evidence["risk_valuation"])
+            if valuation.observed_cad_acceptance is not None:
+                available_at = datetime.fromisoformat(evidence.get("account_available_at"))
+                if (
+                    available_at.tzinfo is None or available_at.utcoffset() is None
+                    or available_at > valuation.decision_at
+                ):
+                    raise ValueError("Invalid account response availability")
             if (
                 evidence["equity_currency"] != "USD" or evidence["account_market_as_of"] is not None
                 or (evidence["account_id"] is not None and not isinstance(evidence["account_id"], str))

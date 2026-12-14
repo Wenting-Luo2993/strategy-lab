@@ -625,6 +625,9 @@ async def test_ib_account_summary_timeout_cancels_owned_request(monkeypatch):
     class Wrapper:
         acctSummary = {}
 
+        def accountSummary(self, req_id, account, tag, value, currency):
+            pass
+
         def startReq(self, req_id):
             self.req_id = req_id
             return asyncio.get_running_loop().create_future()
@@ -669,6 +672,10 @@ async def test_concurrent_account_summaries_serialize_through_cleanup(
             first_started.set()
             await first_release.wait()
         if not pending[req_id].done():
+            for value in values:
+                fake_ib.wrapper.accountSummary(
+                    req_id, value.account, value.tag, value.value, value.currency,
+                )
             pending[req_id].set_result([])
 
     responders = []
@@ -691,6 +698,9 @@ async def test_concurrent_account_summaries_serialize_through_cleanup(
 
     class Wrapper:
         acctSummary = {i: value for i, value in enumerate(values)}
+
+        def accountSummary(self, req_id, account, tag, value, currency):
+            pass
 
         def startReq(self, req_id):
             pending[req_id] = asyncio.get_running_loop().create_future()

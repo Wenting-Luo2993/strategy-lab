@@ -443,6 +443,8 @@ class TradingOrchestrator:
                 exchange=broker_config.ib_exchange,
                 currency=broker_config.ib_currency,
                 account_base_currency=broker_config.ib_account_base_currency,
+                observed_cad_acceptance=broker_config.observed_cad_acceptance,
+                broker_mode=broker_config.mode,
                 model_code=broker_config.ib_model_code,
                 account_data_timeout_seconds=broker_config.ib_account_data_timeout_seconds,
                 market_data_type=broker_config.ib_market_data_type,
@@ -2228,6 +2230,7 @@ class TradingOrchestrator:
                         market_timezone=str(self.market_scheduler.timezone),
                         account_base_currency=self.config.broker.ib_account_base_currency,
                         expected_account_id=self.config.broker.ib_account_id,
+                        observed_cad_acceptance=self.config.broker.observed_cad_acceptance,
                         require_durable_state=self.azure_runtime is not None,
                         file_binding=risk_file_binding,
                     )
@@ -4355,19 +4358,21 @@ class TradingOrchestrator:
         # entries rather than sizing today off a stale snapshot.
         risk_manager.begin_session(now.date())
 
-        from vibe.common.risk.valuation import OBSERVED_USD_ADMISSION_UNCOMMISSIONED
-        if risk_manager.account_base_currency == "CAD" or (
-            risk_manager.snapshot is not None
-            and risk_manager.snapshot.native_equity_currency == "CAD"
-        ):
-            self.logger.error("[RISK] %s", OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
-            return OBSERVED_USD_ADMISSION_UNCOMMISSIONED
-
         if risk_manager.halted_reason == DAILY_LOSS_LIMIT:
             if await self.trade_executor.account_positions():
                 await self.trade_executor.cancel_all_pending_entries()
                 await self._flatten_all_positions(DAILY_LOSS_LIMIT)
             return
+
+        if risk_manager.account_base_currency == "CAD" or (
+            risk_manager.snapshot is not None
+            and risk_manager.snapshot.native_equity_currency == "CAD"
+        ):
+            try:
+                risk_manager.require_observed_cad_policy()
+            except ValueError as exc:
+                self.logger.error("[RISK] %s", exc, exc_info=True)
+                return str(exc)
 
         if risk_manager.config.daily_loss_limit_pct is None or risk_manager.session_equity is None:
             return
@@ -4384,8 +4389,7 @@ class TradingOrchestrator:
             return NET_LIQUIDATION_UNAVAILABLE
         valuation = await risk_manager.prepare_valuation(account, self.exchange)
         if valuation is not None and valuation.account_base_currency == "CAD":
-            self.logger.error("[RISK] %s", OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
-            return OBSERVED_USD_ADMISSION_UNCOMMISSIONED
+            risk_manager.require_observed_cad_policy(valuation)
         current_equity = risk_manager.current_equity(account, valuation)
         if self._ib_upstream_error is None:
             await self._report_dependency_failure("ib_upstream", None)
@@ -4397,7 +4401,8 @@ class TradingOrchestrator:
         detail = (
             f"session P&L {status.pnl:+,.2f} <= limit {status.limit:+,.2f} "
             f"(E0 {status.session_equity:,.2f}, NLV {status.current_equity:,.2f}; "
-            f"currency={risk_currency or 'unknown'})"
+            f"currency={risk_currency or 'unknown'}; "
+            f"basis={'observed broker totals; embedded mark time/error unknown' if valuation and valuation.account_base_currency == 'CAD' else 'broker NLV'})"
         )
         self.logger.error("[RISK] Daily loss limit reached: %s", detail)
         risk_manager.halt(DAILY_LOSS_LIMIT, detail)

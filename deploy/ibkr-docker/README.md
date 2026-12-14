@@ -215,8 +215,10 @@ override. Outside the boot window it cannot start a new session. Half-days
 and other/wrong sessions are refused. Initialization is **not** entry/broker
 readiness. The user accepted observed-total semantics for supervised paper-account
 slippage samples; those semantics still require reviewed implementation and real
-entry-admission checks. This launcher candidate does not change or activate CAD
-admission, and healthy CAD inputs remain entry-blocked in this checkout.
+entry-admission checks. The integrated CAD source candidate adds default-closed,
+scoped paper admission, but no configuration is activated. Its close/protection
+follow-up and installed-a50 upgrade remain pending; integration is not source
+acceptance, release or permission to admit entries.
 
 `observe` reads the exact owner, dispatcher state and ARM power only. It never
 creates state, runs a guest command, invokes `azure_resume`, adopts a backup or
@@ -246,6 +248,14 @@ publication/Flex quota, scheduler, automated alerts/DR qualification,
 three-session qualification and the independent historical CAD simulator are
 deferred for this supervised route; no real cloud/host/broker operation was
 performed to validate this candidate.
+
+That unchanged-helper statement applies only to the operator adapter. The
+combined CAD candidate changes `azure_runtime.py` to deliver its optional
+four-field acceptance template, binding the account only from the same pinned
+`ib-account` secret during hydration. The installed-a50 helper cannot consume
+the new key, and the existing legacy053-only migration does not upgrade a50.
+A separately completed, reviewed exact-a50 upgrade is still required before
+activation; do not edit runtime env files or bypass installed controls.
 
 `azure_controller.py --policy <reviewed-local-policy>` retains the historical CLI
 adapter; the user-selected external host is now Functions/Python3.12.

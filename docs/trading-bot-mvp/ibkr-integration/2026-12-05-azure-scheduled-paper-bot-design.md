@@ -3,6 +3,170 @@
 -->
 # Scheduled Azure paper-trading design
 
+## Supervised-paper observed CAD candidate (2026-12-14 UTC)
+
+**Local integration only:** exact completed CAD source
+`f07e6abba97fc592dbcfef363e5a5c8bc192d5bc`, based on released a5, is applied to
+corrected operator head `1b8e82f742b1ed78998f5bf4a53ac536059c69a2` while the
+coordinator performs substantive risk/code review. No source acceptance,
+release, settings activation or live session follows from this integration.
+The sole immutable-helper delta is `azure_runtime.py`, whose LF SHA256 is
+`dab681a2bd049b5d6952e8c85c73dfcb5e4aab5d604b14390b69467e2bdcd9b9`.
+The installed-a50 upgrade extension remains separate, unfinished and unimported;
+existing legacy053-only migration is not claimed to support that upgrade.
+
+**Substantive review remains open:** the coordinator identified a close/protection
+race in this exact candidate: ownership can change between reads, causing a
+post-cancellation rejection after the protective stop was removed. The CAD
+sibling owns a separate follow-up with a fresh pre-cancel check and safe
+post-cancel protection/reconciliation handling. That unfinished fix is not
+imported here. Passing focused tests does not accept this candidate or resolve
+that finding; both the finished follow-up and installed-a50 upgrade remain pending.
+
+The user selected the recommended **broker-observed authoritative whole-account
+CAD totals, converted by causal FX to software USD**, for an MVP whose purpose
+is paper execution/slippage collection. This explicitly accepts unknown,
+presently unbounded timing/error in embedded native marks, not synchronized
+current equity. This bounded offline candidate starts at
+`a5ce5ebf88a103f300ef8c139a85f46581fda320`; it is not deployed, released,
+activated or evidence of any private policy acceptance.
+
+This decision replaces the blanket CAD-admission/observed-loss fence described
+in the historical sections below **only for an explicitly accepted supervised
+paper session**. It does not require full historical CAD simulation for the MVP:
+historical CAD/account parity remains honestly unsupported. No cash FX trade,
+USD sleeve, base-currency change, inherited-position adoption, forced order,
+real-money authority or unattended enablement is introduced.
+
+`broker.observed_cad_acceptance` defaults to absent. Its immutable fields are
+`policy`, `account_id`, `session_date`, `accepted_at` and `expires_at`. The exact
+policy is `SUPERVISED_PAPER_OBSERVED_CAD_V1_UNBOUNDED_MARK_ERROR`; the account must
+match the configured CAD paper account, the market-session date is
+America/New_York, and acceptance must already exist and remain unexpired.
+This is part of the existing settings hash/root-reviewed session identity,
+**not a new entry grant or authentication route**. Activation requires actual
+separately approved session settings; no checked-in configuration enables it.
+Missing, conflicting, expired or wrong-session/account acceptance stays closed.
+The existing lifecycle entry guard remains mandatory at the broker.
+
+Delivery uses one optional reviewed credential-manifest config key,
+`BROKER__OBSERVED_CAD_ACCEPTANCE`. Its single-line JSON template contains exactly
+`policy`, `session_date`, `accepted_at` and `expires_at`; it must not contain a
+private `account_id`. The hydrator adds that identity from the **same manifest's
+already pinned `ib-account` secret version** when rendering the owner-only
+`trading-bot.env`. The existing Azure Compose raw env-file and actual
+`AppSettings` consume the complete acceptance, which changes the existing
+settings hash. The other seven-version references, secret retrieval,
+authentication and start behavior are unchanged. Unknown config keys are still
+rejected. Absent acceptance remains closed; invalid semantics remain subject
+to the shared bot policy validator rather than a second host policy engine.
+
+**Unreleased host dependency:** the installed a50 `azure_runtime.py` rejects
+this new key. This candidate changes only that helper's one-key hydration
+contract; it does not install it. Existing installation rejects populated
+controls, and existing migration covers legacy053, not exact a50. A separate
+exact-a50 uncommissioned-upgrade candidate is being prepared; it is not
+integrated, released or operationally proven here. The final approved bundle
+must install the reviewed helper through the separately completed upgrade
+path **before hydration**. Do not edit runtime env files or bypass the installed
+helper to activate this candidate.
+
+Acceptance travels with the original valuation in durable E0 and order decision
+evidence. Recovery retains original E0/FX/acceptance rather than reseeding,
+inventing approval or treating an old acceptance as current. Accepted CAD E0
+cannot be replaced. Existing pre-open E0, durable readback and management-only
+same-session recovery restrictions remain. Normal/bracket/OCA transmission
+revalidates acceptance and the original decision-time FX, including after
+qualification and evidence writes, and binds transmitted whole shares to the
+original USD sizing decision. Protection and exits do not require renewed entry
+acceptance.
+
+The account-input contract is deliberately small: the existing owning-client,
+bounded account-summary request must complete; capture only callbacks carrying
+that request ID, not rows left in the wrapper's cross-request cache. Account
+availability is recorded after the response, and an intervening connection
+generation change rejects the result. Account-scoped native NLV/AvailableFunds
+must remain finite, labeled and unambiguous. `All`/wrong-account rows cannot
+supply a missing account total; conflicting BASE/native totals reject instead
+of choosing the first row. Actual CAD/USD cash rows remain separate, with no
+BASE cash aggregate overwriting them or cash added to NLV. This completion/
+availability contract is **not a native-mark timestamp or a guessed mark TTL**.
+The owning-client real-time FX provenance, orientation, full precision,
+5-second market age, 10-bps spread and receipt-before-decision rules are unchanged.
+
+Five symbols and the actual `orb_resting_stop_paper_5sym` ruleset are unchanged:
+1% sizing risk, 20% symbol exposure, 1x gross leverage, five open/pending symbols,
+whole shares and 3% daily loss. Funds/headroom/pending OCA reservations retain
+their original arithmetic. The observed loss limit still halts and cancels
+pending entries and invokes the existing close/protection sequence, not a
+diagnostic-only substitute. Before a CAD close touches protection, native
+current-session journal fills must match broker exposure exactly and trace to
+the same account/client and an entry carrying this accepted policy. Ambiguous,
+inherited or mismatched exposure is left for operator reconciliation; it is
+not adopted or flattened. The check is repeated after the position reread.
+Protective orders remain independent of entry acceptance.
+
+Synthetic evidence, **not an experiment or private-account observation**:
+CAD 4,000 plus USD 6,000 gives native CAD 13,000 / software USD
+8,666.666666666666 at USDCAD 1.5. Consistent totals 13,600 at 1.6 and 16,000 at
+2 give USD 8,500 and 8,000. The unchanged daily loss threshold is USD 260.
+A stale-low total 13,000 at fresh 1.6 gives observed USD 8,125 and a false halt
+against the synthetic contemporaneous USD 8,500 reference. A stale-high total
+13,600 at 1.5 gives observed USD 9,066.666666666666 and can mask a synthetic
+current USD 8,400 loss. Neither fresh request completion nor fresh FX repairs
+those embedded marks; evidence leaves `account_market_as_of` unknown.
+Native CAD 450 AvailableFunds at 1.5 independently caps an entry at USD 300.
+
+Offline coverage uses the actual risk manager, unchanged ruleset, broker,
+exchange, executor and SQLite journal with synthetic broker/cloud boundaries.
+It covers admission and transmission paths, evidence-write/FX/acceptance
+failures, retained E0/policy/loss evidence, funds/cap/headroom boundaries,
+request scoping and ownership-safe close refusal. Native Ubuntu/WSL regression
+validation passed **750 tests with no skips**, including strict E0 durability
+and immutable expired-policy recovery. The repository-root selection was:
+`python -B -m pytest` over `vibe/tests/trading_bot/` files
+`test_software_usd_valuation.py`, `test_portfolio_risk.py`,
+`test_operational_data_requirements.py`, `test_interactive_brokers_api.py`,
+`test_execution.py`, `test_resting_stop_entry.py`, `test_azure_session.py`,
+`test_warmup_phase.py`, `test_parity_report.py` and `test_config.py`,
+with `-q --disable-warnings`. Existing USD behavior and the unsupported
+historical CAD parity path are retained. The final normal/bracket/OCA
+pretransmission rejection expansion then passed the complete focused
+`test_software_usd_valuation.py` file: **76 passed, no skips**. These overlap
+the regression selection and are not additive independent evidence.
+
+Hydrator/layout validation selected `tests/deploy/test_azure_runtime.py` and
+`tests/deploy/test_azure_runtime_layout.py` with the same pytest options.
+Native Linux passed **98**, with the eight existing actual-Compose-parser
+cases explicitly deselected (`-k 'not actual_compose_parser'`): WSL exposes a
+Docker Desktop stub but no usable Compose client, so an initial whole selection
+failed those eight infrastructure-dependent cases. The unchanged actual Compose
+parser cases, now also checking exact acceptance JSON preservation, passed on
+Windows in the **60 passed / 46 native-contract skips** selection. Native tests
+exercise actual manifest validation, atomic hydration, env parsing and settings
+hash binding for accepted, absent, malformed, wrong-policy/session and expired
+acceptance. All use synthetic secrets/transport; no live secret was retrieved.
+
+Operational boundaries remain separate: actual supervised policy settings,
+source release, manual controller route, exclusive host/broker ownership,
+private inputs, destination start and any collection session require their
+own approved execution. The sibling's source evidence above describes its standalone CAD candidate;
+this local integration includes that exact finished commit alongside the verified
+operator candidate, not source acceptance or release. No private services, accounts, credentials or Azure/Oracle resources
+were accessed, and no real order was submitted.
+
+Local combined validation on Windows/Python3.12 selected the controller,
+Azure runtime/layout, software-USD valuation, operational-data requirements,
+settings and warmup test files: **295 passed, 47 explicit native-contract skips,
+40 warnings**. This is a bounded integration check, not the sibling's native
+suite or substantive review acceptance. Earlier operator-only native workflow
+evidence applies to exact `1b8e82f`, not this combined, unpushed candidate.
+
+The source candidate's review evidence is consolidated into the existing
+`execution-azure-cad-admission` tracked task below, not a duplicate CAD task.
+
+
+
 ## Supervised MVP operator adapter candidate (2026-12-13)
 
 The current bounded candidate adds a separately named `azure_operator.py`
@@ -10,8 +174,8 @@ workstation entrypoint over the existing guarded controller. Its
 [explicit invocation procedure](../../../deploy/ibkr-docker/README.md#explicit-supervised-operator-route-offline-candidate-2026-12-13)
 requires an already authenticated Azure CLI user plus the exact approved
 subscription/tenant/session and genuine existing unarmed operator grant.
-There is no service-MI fallback, grant synthesis, unattended arming, policy/risk
-change or live operation. `dispatch` invokes the existing calendar-governed
+The operator-only delta adds no service-MI fallback, grant synthesis, unattended
+arming, policy/risk change or live operation. `dispatch` invokes the existing calendar-governed
 start/initialization/ordered-stop path; `observe` is read-only, including
 inspection of an otherwise matching paused owner after uncertainty. Unknown
 operations remain sticky, with no replay or receipt/backup adoption shortcut.
@@ -20,8 +184,10 @@ The source base is approved PR7 merge
 `a5ce5ebf88a103f300ef8c139a85f46581fda320`, with no checkout drift.
 The operator source candidate is `0444c88787cc792efc7ad2a83c0da36cd9b8fcb2`;
 accepted-policy wording is `5a8638c6680e433cc0d0bca4fd1ec954d00453ed`.
-None of the 19 installed immutable helper sources, installer or dependency
-specification changes. This is an offline candidate, not an installed/released
+For that operator-only delta, none of the 19 installed immutable helper sources,
+installer or dependency specification changed. The combined CAD candidate above
+changes only `azure_runtime.py` among those helpers; its installed-a50 upgrade
+is still pending. This is an offline candidate, not an installed/released
 operator tool or commissioned VM. Focused synthetic tests cover the explicit
 adapter, credentials/target/session authority, unsafe start window, observation,
 ordered receipt-backed shutdown, uncertain operations and unchanged core
@@ -34,8 +200,9 @@ Linux package/root-host cases skipped**. The controller/operator file alone
 has 60 passing cases with no native skips. The absent Functions test SDK and
 its transitive packages were restored only in a disposable session directory,
 not the shared Python installation or repository dependency specification.
-Taskboard validation/regeneration passed. All 19 helper files, installer and
-dependency specification were compared against the base and remained unchanged;
+Taskboard validation/regeneration passed. For that operator-only validation,
+all 19 helper files, installer and dependency specification were compared
+against the base and remained unchanged;
 native host installation/migration and actual cloud authentication/operation
 were not qualified by this run.
 
@@ -49,9 +216,10 @@ persistent UUID/UID1000 mount, exact release/image, native account/E0/FX inputs,
 durable history/usable complete backup and bot-before-Gateway stop still apply.
 The user has accepted observed-total CAD semantics for supervised paper-account
 slippage samples. Those semantics still require reviewed implementation and real
-entry-admission checks; this launcher candidate does not change or activate CAD
-code, and healthy CAD inputs remain entry-blocked in this checkout. The separate
-CAD implementation does not block finishing this offline invocation candidate.
+entry-admission checks. The combined finished CAD source above adds default-closed,
+scoped admission, without activating configuration. No actual entry admission,
+source acceptance or release is claimed; the close/protection follow-up and
+installed-a50 upgrade remain separate pending source dependencies.
 
 The original operator-candidate review record below is retained as historical
 source evidence, not a duplicate active task. The existing canonical
@@ -78,6 +246,9 @@ Parent separately confirmed token-free Windows direct `az.CMD` invocation and
 compatible cached subscription/public-cloud/enabled-user context. That check
 requested no tokens and proves no live permission; no workstation workaround
 is needed.
+The parent's read at `2026-12-14T04:27:59.0280134Z` confirmed VM
+`PowerState/deallocated`; it was a fresh read, not a new deallocation event or
+a health/startup/admission approval. This candidate performed no VM operation.
 
 **User-selected first release: supervised paper-trading MVP.**
 The user explicitly selected **"Switch to the supervised paper-trading MVP and
@@ -6884,7 +7055,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cad-admission","title":"Resolve supervised-paper CAD admission without a risk bypass","project":"execution-quality","status":"in_progress","milestone":"Supervised paper MVP","note":"After stale-mark/false-positive/negative loss explanation, user explicitly selected recommended broker-observed CAD/currentFX softwareUSD semantics and unchanged configured ownership-safe loss response for supervised paper. Unknown embedded-mark age/error remains acknowledged, no freshness guarantee/arbitrary TTL. Offline fresh-main candidate assigned to3198a43d-1be6-4897-b62a-354d44139daf; existing blanket fence still actual released behavior. Preserve numerical caps/five symbols, supported account-completion/availability and existing FX5s/10bps. Comprehensive synthetic integration spec, not new historical simulator. No live activation authority delegated.","acceptance":"Explicitly settle supervised-paper semantics and any bounded approved entry-blocked observations, actual response-availability/failure/loss-response policy and offline acceptance. Implement only that default-closed contract with unchanged numerical risk/five symbols, shared risk and broker checks, immutable evidence and focused synthetic portfolio coverage; normal review/CI/release before admission. Independent historical CAD parity remains deferred/unsupported, not falsely passed.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-cad-admission","title":"Resolve supervised-paper CAD admission without a risk bypass","project":"execution-quality","status":"review","milestone":"Supervised paper MVP","note":"Finished exact-a5 CAD candidate f07e6abba97fc592dbcfef363e5a5c8bc192d5bc locally integrated with corrected operator1b; combined Windows checks295pass/47native skips. User accepted broker-observed native CAD/currentFX softwareUSD semantics and unbounded embedded-mark error. Child reported native bot750/no skips, valuation76/no skips, native host98/eight Compose deselections and Windows Compose delivery60pass/46native skips; overlapping evidence, not additive or operational acceptance. Optional four-field template binds account only from pinned ib-account at hydration/settings hash. Parent substantive review found a post-protection-cancel ownership race; sibling's finished follow-up is pending/unimported. Sole immutable-helper delta azure_runtime.py; installed-a50 upgrade remains unfinished/unimported, existing legacy053-only migration insufficient. No source acceptance, activation, release or collection session.","acceptance":"Explicitly settle supervised-paper semantics and any bounded approved entry-blocked observations, actual response-availability/failure/loss-response policy and offline acceptance. Implement only that default-closed contract with unchanged numerical risk/five symbols, shared risk and broker checks, immutable evidence and focused synthetic portfolio coverage; normal review/CI/release before admission. Independent historical CAD parity remains deferred/unsupported, not falsely passed.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence","execution-roadmap"]}
 ```
 
 ```taskboard-task

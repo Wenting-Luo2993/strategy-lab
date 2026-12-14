@@ -83,6 +83,32 @@ def test_reviewed_cad_base_is_not_replaced_by_usd(manifest):
     assert manifest["config"]["BROKER__IB_ACCOUNT_BASE_CURRENCY"] == "CAD"
 
 
+def cad_acceptance_template():
+    return {
+        "policy": "SUPERVISED_PAPER_OBSERVED_CAD_V1_UNBOUNDED_MARK_ERROR",
+        "session_date": "2026-12-14",
+        "accepted_at": "2026-12-14T14:20:00+00:00",
+        "expires_at": "2026-12-14T21:05:00+00:00",
+    }
+
+
+@pytest.mark.parametrize("change", ["private_account", "missing", "base", "multiline"])
+def test_cad_acceptance_template_cannot_override_account_or_expand_configuration(manifest, change):
+    template = cad_acceptance_template()
+    manifest["config"]["BROKER__IB_ACCOUNT_BASE_CURRENCY"] = "CAD"
+    if change == "private_account":
+        template["account_id"] = "DU-SYNTHETIC"
+    elif change == "missing":
+        template.pop("expires_at")
+    elif change == "base":
+        manifest["config"]["BROKER__IB_ACCOUNT_BASE_CURRENCY"] = "USD"
+    else:
+        template["policy"] += "\nUNREVIEWED=value"
+    manifest["config"][runtime.CAD_ACCEPTANCE_KEY] = json.dumps(template)
+    with pytest.raises(runtime.RuntimeBlocked):
+        runtime.validate_manifest(manifest)
+
+
 @pytest.mark.parametrize("value", [None, "", "cad", "US", "BASE"])
 def test_missing_or_ambiguous_base_currency_is_not_inferred(manifest, value):
     if value is None:
@@ -111,12 +137,14 @@ def test_nonfinite_json_is_not_an_approved_manifest(value):
 ])
 def test_actual_compose_parser_preserves_runtime_values_and_account_precedence(tmp_path, monkeypatch, value):
     deploy = MODULE_PATH.parent
+    acceptance = json.dumps({**cad_acceptance_template(), "account_id": value})
     secrets = tmp_path / "secrets"
     secrets.mkdir()
     (secrets / "ib-gateway.env").write_text(runtime.env_line("TWS_USERID", value), encoding="utf-8")
     (secrets / "trading-bot.env").write_text(
         runtime.env_line("BROKER__IB_ACCOUNT_ID", value)
         + runtime.env_line("BROKER__IB_ACCOUNT_BASE_CURRENCY", "CAD")
+        + runtime.env_line(runtime.CAD_ACCEPTANCE_KEY, acceptance)
         + runtime.env_line("DASHBOARD__ACCOUNT_ID", "synthetic-report-identity"),
         encoding="utf-8",
     )
@@ -137,6 +165,9 @@ def test_actual_compose_parser_preserves_runtime_values_and_account_precedence(t
     assert services["trading-bot"]["environment"]["BROKER__IB_ACCOUNT_ID"] in {value, value.replace("$", "$$")}
     assert services["trading-bot"]["environment"]["DASHBOARD__ACCOUNT_ID"] == "synthetic-report-identity"
     assert services["trading-bot"]["environment"]["BROKER__IB_ACCOUNT_BASE_CURRENCY"] == "CAD"
+    assert services["trading-bot"]["environment"][runtime.CAD_ACCEPTANCE_KEY] in {
+        acceptance, acceptance.replace("$", "$$"),
+    }
     assert all(services[name]["restart"] == "no" for name in ("ib-gateway", "trading-bot"))
 
 
@@ -272,6 +303,58 @@ def runtime_layout(tmp_path, monkeypatch):
     link = deploy / "secrets"
     link.symlink_to(old)
     return deploy, root, generations, old, link
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native reviewed hydration and settings binding")
+@pytest.mark.parametrize("case", ["accepted", "absent", "wrong_policy", "wrong_session", "expired", "malformed"])
+def test_pinned_account_hydration_delivers_scoped_cad_policy_to_actual_settings(
+    manifest, runtime_layout, case,
+):
+    from vibe.trading_bot.config.settings import AppSettings
+    from vibe.trading_bot.core.azure_session import _settings_sha
+    from vibe.common.risk.valuation import ObservedCADAcceptance
+    deploy, root, _, _, _ = runtime_layout
+    template = cad_acceptance_template()
+    if case == "wrong_policy":
+        template["policy"] = "CURRENT_MARKS_GUARANTEED"
+    elif case == "wrong_session":
+        template["session_date"] = "2026-12-15"
+    elif case == "expired":
+        template["expires_at"] = "2026-12-14T14:21:00+00:00"
+    elif case == "malformed":
+        template["expires_at"] = "not-a-date"
+    manifest["config"]["BROKER__IB_ACCOUNT_BASE_CURRENCY"] = "CAD"
+    if case != "absent":
+        manifest["config"][runtime.CAD_ACCEPTANCE_KEY] = json.dumps(template)
+    values = {key: "synthetic" for key in runtime.SECRET_TARGETS}
+    values["ib-account"] = "DU-SYNTHETIC"
+    current = runtime.hydrate(
+        manifest, deploy, root, "uuid", now=NOW,
+        fetch=lambda *a: unexpiring_secrets(values), mount_check=lambda *a: None, clock=lambda: NOW,
+    )
+    if case == "malformed":
+        with pytest.raises(ValueError):
+            AppSettings(_env_file=current / "trading-bot.env")
+        return
+    settings = AppSettings(_env_file=current / "trading-bot.env")
+    if case == "absent":
+        assert settings.broker.observed_cad_acceptance is None
+        return
+    expected = ObservedCADAcceptance.from_dict({**template, "account_id": "DU-SYNTHETIC"})
+    assert settings.broker.observed_cad_acceptance == expected
+    decision_at = datetime.fromisoformat("2026-12-14T14:25:00+00:00")
+    if case == "accepted":
+        settings.broker.observed_cad_acceptance.validate(settings.broker.ib_account_id, decision_at)
+    else:
+        with pytest.raises(ValueError):
+            settings.broker.observed_cad_acceptance.validate(settings.broker.ib_account_id, decision_at)
+    changed = settings.model_copy(update={
+        "broker": settings.broker.model_copy(update={"observed_cad_acceptance": None}),
+    })
+    assert _settings_sha(settings) != _settings_sha(changed)
+    assert "DU-SYNTHETIC" not in json.dumps(manifest["config"])
+    assert stat.S_IMODE((current / "trading-bot.env").stat().st_mode) == 0o600
+    assert set(manifest["versions"]) == set(runtime.SECRET_TARGETS)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Native activation deadline and atomic promotion contract")
