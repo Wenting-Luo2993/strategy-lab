@@ -663,7 +663,10 @@ docker() {{
 do_azure_commission_cache
 """
         result = subprocess.run(["bash", "-c", script], cwd="/", capture_output=True, text=True,
-                                user=1000, group=1000, extra_groups=(), timeout=30)
+                                user=1000, group=1000, extra_groups=(), timeout=30, env={
+                                    "PATH": "/usr/bin:/bin", "HOME": str(root),
+                                    "DOCKER_CONFIG": str(root / "docker-config"), "LANG": "C.UTF-8",
+                                })
         assert result.returncode == 0, "Actual cache-only Compose parser rejected literal synthetic credentials"
         assert result.stderr == ""
         parsed = json.loads((root / "parsed.json").read_bytes())["services"]
