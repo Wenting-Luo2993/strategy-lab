@@ -5,6 +5,44 @@
 
 ## Cross-device continuation: start here
 
+**Approved private-manifest staging complete, December 14 02:31 UTC.**
+The user explicitly approved the bounded staging/layout-inspection batch after
+the configuration-reference/ARM-history and compute/daemon disclosures below.
+Fresh original VM/disks/identity, reviewed main and disabled-controller checks
+preceded one temporary start. The actual native installed validator accepted
+the exact **943-byte / `d6efc7ff...`** manifest; root-owned mode **0600**
+staging and byte readback completed **02:30:09.509587 UTC** in the new
+root-private `/var/lib/strategy-lab-private-config/<full a50f79d SHA>` journal.
+This preparation copy is **not** an installed daily policy or readable
+deployment-user credential manifest. No secret values were requested.
+
+The actual metadata inspection established that persistent `data`, `logs`,
+`state`, `runtime`, bot/Gateway subdirectories and deployment data/log/state
+links are **absent**, not damaged or lost. The deployment `secrets` path is
+the original UID/GID1000 mode0755 directory containing only the two tracked
+example templates. No links or template files were changed. Consequently the
+released hydrator's mount/layout/symlink prerequisites are **not yet met**;
+do not invoke it, treat staging as hydration, replace tracked templates
+ad hoc, or ignore a dirty-source preflight. The next agent-owned preparation is
+a source-backed, template-preserving initial runtime-layout procedure; determine
+any actual source compatibility change before seeking its separate live approval.
+Full daily/root-cloud identity/calendar/session/first-install policy remains
+separate; no placeholder owner/grant was created.
+
+Current/legacy helpers, clean checkout, templates, all image tags including
+the preserved old production-local tag, private state and zero-container/
+producer/policy/bootstrap conditions were verified unchanged. Fresh source,
+controller and exact original VM checks preceded safe deallocation, verified
+**2026-12-14T02:31:16.9033993Z**. This staging approval is consumed; no
+hydration, credential retrieval, runtime-link creation, image activation,
+bot/Gateway/controller/broker/Oracle/account action or arming occurred.
+An initial local runner initialization error (`PSScriptRoot` inside
+`Invoke-Expression`) stopped before any cloud action or intent; the corrected
+explicit script-root binding was validated before the single actual batch.
+No live mutation was replayed. Bounded actual metadata/result is retained in
+session stage `azure-config-stage-a50f79d`; raw configuration references and
+payload remain in the protected operator input area, not Git/chat/Library.
+
 **Local private configuration prepared, December 14 02:24 UTC.** Following
 the user's continuation request, a create-only credential manifest was assembled
 inside the existing operator-private input area, with inheritance disabled and
