@@ -5,6 +5,64 @@
 
 ## Cross-device continuation: start here
 
+**Parallel launch preparation, December 14 UTC; no startup authorization.**
+The user requested parallel agent-owned work targeting a three-to-four-hour
+preparation window. That is not a verified launch estimate or permission to
+start the VM, retrieve credentials, publish a controller or admit entries.
+The source findings below use exact released main
+`a50f79defc425c74ad01bb7495a1dd74f4cec9ef`, not this historical application branch.
+
+- **Runtime-layout compatibility is now a reproduced source prerequisite.**
+  A disposable native Linux Git fixture with the released ignore rules shows
+  that the required secrets symlink makes both tracked examples appear deleted;
+  data/log/state/secrets links also appear as untracked paths. Preserving copies
+  elsewhere does not make the checkout clean. Moving the tracked examples outside
+  runtime inputs and ignoring the exact directory-or-symlink paths preserves
+  cleanliness across generation promotion while still detecting actual tracked
+  edits in the synthetic proof. The minimal source correction is locally committed
+  as `d4e4a259057607b92102f6598f28cc16f9f7286e` on the separate fresh-main
+  `Azure runtime layout fix` branch, based exactly on a50. The eight-path net
+  change preserves both template byte streams, relocates them to `examples`,
+  updates references and anchored ignores, and adds focused regression coverage.
+  The child reports four native Ubuntu3.12 Git/filesystem regressions passing
+  without skips; focused Windows checks passed48 with one explicit symlink
+  privilege skip. The parent independently reproduced the old conflict and
+  corrected-layout cleanliness in its own disposable native fixture. No guard,
+  Compose behavior, image, helper, risk or account default changed. Ordinary
+  CI/review/release remains pending: no push, PR, main or host mutation is
+  claimed. Do not bypass preflight or apply the live layout first.
+- **CAD new-entry admission needs an explicit reviewed policy/implementation.**
+  Released `portfolio_risk.py` and the IB adapter intentionally reject new
+  CAD-base entries even with valid FX/valuation evidence; the warmup regression
+  explicitly expects healthy/equity-ready but entry-not-ready. Fresh observations
+  at boot alone therefore cannot make unchanged a50 trade this account.
+  Focused exact-release offline checks passed 219 cases, with 12 existing
+  Windows native-filesystem skips; the additional nine synthetic integration
+  cases are not a completed full-account acceptance. An observed-total contract
+  and bounded account/cash/FX replay are being prepared without changing guards.
+  Fresh conversion FX does not prove freshness of marks embedded in broker
+  totals. B2 does not by itself mandate a new historical portfolio simulator;
+  unsupported independent CAD full-account parity remains separately recorded
+  before unattended arming.
+- **Flex memory quota remains unknown, not failed/zero/unlimited.**
+  At `2026-12-14T03:23:30Z`, the documented Microsoft.Web East US
+  locations/usages read returned 67 instance-unit records, no pagination and
+  no Flex-memory record. The CLI quota result likewise did not expose one.
+  Preserve the user's no-support-prerequisite decision: do not reopen a portal,
+  provider-registration, support-ticket or quota-increase campaign. Actual
+  service-specific quota verification remains during separately approved unarmed
+  commissioning before controller reliance; these reads do not constitute it.
+
+Bounded evidence is retained in session artifacts `azure-layout-a50`
+(`git-layout-result.json` and the synthetic reproduction),
+`parallel-currency-a50` (`result.json`, exact-release tests and clarification),
+and `parallel-flex-quota` (`locations-usages-evidence.json`). No secret/private
+broker values were used. Only read-only quota metadata was queried in Azure.
+The last verified VM deallocation remains the `02:31:16.9033993Z` observation
+below; this preparation is not a new live VM health check or a completed session.
+The session Plan contains only remaining launch work and preserves these
+prerequisites rather than silently treating released code as CAD-entry-enabled.
+
 **Approved private-manifest staging complete, December 14 02:31 UTC.**
 The user explicitly approved the bounded staging/layout-inspection batch after
 the configuration-reference/ARM-history and compute/daemon disclosures below.
@@ -3329,7 +3387,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Historical cold/foundation/scoped VM-MI/seven-vault-target/private HTTPS evidence retained, no repeated secret entry. Actual native helper/checkout maina50 migration complete with old release/private state/sudoers retained. Subsequent approved maina50 image4591802f/new full-release tag built and pinned December14T02:07:51Z; old images/local tag/helper/private state unchanged, zero containers/producers/policybootstrap. Original VM verified deallocated02:09:08Z/fresh02:09:32Z. Image prepared not activated, approval consumed. Operator paper-flat/order-free/settled/CAD/mapping attestations not API proof. Next genuine private root/cloud first-install policy/config/hydration, complete-set/mount/failure/FX/CAD/full replay and Functions quota/MI/activation/independent delivered alerts. Oracle import deferred, history preserved; no placeholder final ZIP/grant or repeat accepted-code audit. Further live/private batches need specific approval.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-14","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure","cicd-azure-main-image"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Actual helper migration, a50 image4591802f and exact943byte private manifest staging retained; last verified originalVM deallocation December14T02:31:16Z, no hydration/container/policybootstrap/start. Native Linux proof now establishes a real tracked-template/runtime-symlink compatibility blocker. Minimal isolated fresh-main fix d4e4a259 is locally committed, native4/no-skips and focusedWindows48/1-symlink-skip reported; no push/PR/CI/main/host claim. Release it normally before live layout. Exact a50 also intentionally blocks newCAD entries even with validFX/E0; reviewed observed-total admission policy/implementation is a separate real prerequisite, not resolved by healthy warmup. Offline219/12native-Windows-skips not full-account commissioning. Actual Flex memory quota still unobserved by CLI and documented locationusage read, not zero/pass; retain no-support-prerequisite decision and check during approved unarmedcommissioning before reliance. Existing private inputs/history/oldimages preserved, no repeatentry or broad audit; genuine rootcloud/session/hydration/MI/alerts/backupstop and actualbroker evidence remain.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-14","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure","cicd-azure-main-image"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
