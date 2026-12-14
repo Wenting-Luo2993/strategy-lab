@@ -335,11 +335,13 @@ do_azure_resume() {
   acquire_lock
   preflight change
   confirm "Perform the explicitly admitted daily Azure exact-set restore/start (no pull/build)?"
-  record azure-resume requested
   # The commissioned root helper writes the read-only root bootstrap binding;
   # its recovery/hydration/container children run as the deployment UID.
-  sudo -n -- /usr/local/sbin/strategy-lab-azure-resume \
-    || die "Azure resume failed; retain original/staged history, alert and do not retry automatically"
+  if ! sudo -n -- /usr/local/sbin/strategy-lab-azure-resume; then
+    record azure-resume failed
+    die "Azure resume failed; retain original/staged history, alert and do not retry automatically"
+  fi
+  record azure-resume completed
 }
 do_azure_session_check() {
   PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_resume.py" --check

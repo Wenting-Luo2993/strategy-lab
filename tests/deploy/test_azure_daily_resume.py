@@ -4,7 +4,10 @@ import hashlib
 import importlib.util
 import json
 import os
+import shlex
+import shutil
 import sqlite3
+import subprocess
 import sys
 from contextlib import closing
 from dataclasses import asdict
@@ -112,8 +115,8 @@ def restore(fixture, check=lambda: None):
     )
 
 
-@pytest.mark.parametrize("fault", [None, "no_authorization", "nonempty", "namespace", "generation", "interrupted"])
-def test_first_host_preparation_is_explicit_virgin_and_create_once(recovery, tmp_path, monkeypatch, fault):
+@pytest.fixture
+def first_host(recovery, tmp_path):
     r = recovery
     data = tmp_path / "virgin-disk"
     for path in resume.roots(data).values():
@@ -135,6 +138,13 @@ def test_first_host_preparation_is_explicit_virgin_and_create_once(recovery, tmp
         "admission": {"session": identity.session, "mode": "operator_session", "grant_id": auth["grant_id"]},
         "first_install": auth, "recovery": None, "gateway_sha": digest({}),
     }
+    return SimpleNamespace(recovery=r, data=data, identity=identity, auth=auth, owner=owner)
+
+
+@pytest.mark.parametrize("fault", [None, "no_authorization", "nonempty", "namespace", "generation", "interrupted"])
+def test_first_host_preparation_is_explicit_virgin_and_create_once(first_host, fault):
+    r = first_host.recovery
+    data, identity, auth, owner = first_host.data, first_host.identity, first_host.auth, first_host.owner
     old_history = r.commit.read_bytes()
     sentinel = data / "data" / "trading-bot" / "old-journal.db"
     if fault == "nonempty":
@@ -159,6 +169,105 @@ def test_first_host_preparation_is_explicit_virgin_and_create_once(recovery, tmp
     assert r.commit.read_bytes() == old_history
     if sentinel.exists():
         assert sentinel.read_bytes() == b"must-not-be-overwritten"
+
+
+@pytest.mark.parametrize("fault", [None, "nonempty", "helper-refusal"])
+def test_bash_resume_records_result_only_after_first_install_helper(first_host, tmp_path, fault):
+    """Execute the actual action; only host preflight/privilege and Git metadata are synthetic."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("Bash is required for deployment behavior validation")
+    host = first_host
+    deployment = host.data / "deployment"
+    deploy = tmp_path / "checkout" / "deploy" / "ibkr-docker"
+    deploy.mkdir(parents=True)
+    log = deployment / "deploys.log"
+    (deploy / "deploys.log").symlink_to(log)
+    sentinel = host.data / "data" / "trading-bot" / "retained.db"
+    if fault == "nonempty":
+        sentinel.write_bytes(b"retained-history")
+    context = tmp_path / "context.json"
+    context.write_text(json.dumps({
+        "data": str(host.data), "authorization": host.auth, "runtime": host.recovery.policy,
+        "owner": host.owner, "identity": asdict(host.identity),
+        "now": host.recovery.target.isoformat(), "fault": fault,
+    }))
+    helper = tmp_path / "helper.py"
+    helper.write_text(
+        "import json,sys\n"
+        "from datetime import datetime\n"
+        "from pathlib import Path\n"
+        f"sys.path[:0] = {[str(DIRECTORY.parents[1]), str(DIRECTORY)]!r}\n"
+        "import azure_resume as resume\n"
+        "from vibe.trading_bot.core.daily_lifecycle import Identity\n"
+        "context=json.loads(Path(sys.argv[1]).read_text())\n"
+        "data=Path(context['data'])\n"
+        "if context['fault']=='helper-refusal': raise SystemExit(37)\n"
+        "resume.prepare_first_install(data,context['authorization'],context['runtime'],context['owner'],\n"
+        "    Identity(**context['identity']),lambda:None,clock=lambda:datetime.fromisoformat(context['now']))\n"
+        "assert (data/'deployment'/resume.INTENT).is_file()\n"
+        "assert not (data/'deployment'/'deploys.log').exists(), 'launcher wrote before native intent'\n"
+    )
+    source = (DIRECTORY / "deploy.sh").read_text()
+    before, dispatch = source.rsplit('\ncase "$ACTION" in\n', 1)
+    seams = (
+        "\nacquire_lock() { :; }\npreflight() { :; }\n"
+        "git() { printf 'offline-revision\\n'; }\n"
+        "sudo() {\n"
+        '  [[ "$*" == "-n -- /usr/local/sbin/strategy-lab-azure-resume" ]] || return 99\n'
+        f"  {shlex.quote(sys.executable)} {shlex.quote(str(helper))} {shlex.quote(str(context))}\n"
+        "}\n"
+    )
+    script = deploy / "deploy.sh"
+    script.write_text(before + seams + '\ncase "$ACTION" in\n' + dispatch)
+    result = subprocess.run([bash, str(script), "azure-resume", "--yes"],
+                            capture_output=True, text=True, timeout=30)
+    recorded = log.read_text().splitlines()
+    assert len(recorded) == 1
+    if fault is None:
+        assert result.returncode == 0, result.stderr
+        assert "action=azure-resume result=completed" in recorded[0]
+        assert json.loads((deployment / resume.INTENT).read_bytes())["authorization"] == host.auth
+    else:
+        assert result.returncode != 0
+        assert "action=azure-resume result=failed" in recorded[0]
+        assert "do not retry automatically" in result.stderr
+        assert not (deployment / resume.INTENT).exists()
+        if fault == "nonempty":
+            assert "requires a virgin" in result.stderr
+            assert sentinel.read_bytes() == b"retained-history"
+
+
+def test_first_install_resume_checkpoint_requires_committed_application_genesis(first_host, monkeypatch):
+    host = first_host
+    identity = Identity(
+        host.identity.session, host.identity.vm_id, Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+        host.identity.release_sha, host.identity.config_sha, host.identity.calendar_sha,
+        host.identity.owner_generation, host.identity.image_sha,
+    )
+    clock = SimpleNamespace(now=lambda tz: host.recovery.target)
+    monkeypatch.setattr(resume, "datetime", clock)
+    resume.prepare_first_install(
+        host.data, host.auth, host.recovery.policy, host.owner, identity, lambda: None,
+    )
+    local = host.data / "data" / "trading-bot" / "local"
+    local.mkdir()
+    with closing(sqlite3.connect(local / "daily_lifecycle.db")) as connection:
+        connection.execute("CREATE TABLE daily_lifecycle(session TEXT PRIMARY KEY, identity_sha TEXT, phase TEXT)")
+        connection.execute("INSERT INTO daily_lifecycle VALUES (?,?,'resumed')", (identity.session, identity.sha))
+        connection.commit()
+    binding = {
+        "policy": host.recovery.policy, "session": identity.session, "boot_id": identity.boot_id,
+        "grant_id": host.auth["grant_id"], "first_install": host.auth,
+    }
+    reader = SimpleNamespace(_read=lambda: host.owner)
+    containers = SimpleNamespace(inspect=lambda name: {"state": {"Running": True}})
+    with pytest.raises(resume.InitializationPending, match="not committed"):
+        resume.session_initialized(DIRECTORY, host.data, binding, reader, containers)
+    resume.create_once(host.data / "deployment" / resume.COMMITTED, json.dumps({
+        "identity": asdict(identity), "authorization": host.auth, "status": "stores_initialized_entries_closed",
+    }).encode())
+    assert resume.session_initialized(DIRECTORY, host.data, binding, reader, containers) == identity
 
 
 def test_exact_restore_retains_late_receipt_controls_and_actual_database_history(recovery):
