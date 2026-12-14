@@ -3,6 +3,7 @@
 from typing import Optional, List
 from pydantic_settings import BaseSettings
 from pydantic import Field, model_validator
+from vibe.common.risk.valuation import ObservedCADAcceptance
 
 
 class TradingSettings(BaseSettings):
@@ -67,6 +68,9 @@ class BrokerSettings(BaseSettings):
 
     broker_type: str = Field(default="mock", description="Broker backend (mock, interactive_brokers)")
     mode: str = Field(default="paper", description="Broker mode (paper, live)")
+    observed_cad_acceptance: Optional[ObservedCADAcceptance] = Field(
+        default=None, description="Explicit supervised-paper observed-total policy; never an entry grant",
+    )
     ib_host: str = Field(default="127.0.0.1", description="IB TWS/Gateway host")
     ib_port: int = Field(default=4002, description="IB Gateway paper port 4002, live port 4001")
     ib_client_id: int = Field(default=1, description="IB client id")
@@ -95,6 +99,16 @@ class BrokerSettings(BaseSettings):
     )
     health_check_enabled: bool = Field(default=True, description="Enable IB broker health checks during warmup")
     health_check_symbol: Optional[str] = Field(default=None, description="Symbol used for IB warmup quote validation")
+
+    @model_validator(mode="after")
+    def validate_observed_cad_mode(self):
+        if self.observed_cad_acceptance is not None and (
+            self.mode != "paper" or self.ib_account_base_currency != "CAD"
+            or self.ib_account_id != self.observed_cad_acceptance.account_id
+            or not self.ib_account_id or not self.ib_account_id.startswith("DU")
+        ):
+            raise ValueError("Observed CAD acceptance requires its explicit CAD paper account")
+        return self
 
     class Config:
         env_prefix = ""

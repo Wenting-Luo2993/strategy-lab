@@ -1,9 +1,2341 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-07"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-14"}
 -->
 # Scheduled Azure paper-trading design
 
-## Current execution plan and release authorization (2026-12-08 UTC)
+## Supervised-paper observed CAD candidate (2026-12-14 UTC)
+
+**Local integration only:** exact completed CAD source
+`f07e6abba97fc592dbcfef363e5a5c8bc192d5bc`, based on released a5, is applied to
+corrected operator head `1b8e82f742b1ed78998f5bf4a53ac536059c69a2` while the
+coordinator performs substantive risk/code review. No source acceptance,
+release, settings activation or live session follows from this integration.
+The sole immutable-helper delta is `azure_runtime.py`, whose LF SHA256 is
+`dab681a2bd049b5d6952e8c85c73dfcb5e4aab5d604b14390b69467e2bdcd9b9`.
+The exact finished installed-a50 upgrade extension
+`cd5e90a61db5fe769335e2ab28dc55a4cf761470` is locally integrated as a separate
+source step. The older released legacy053-only migration alone was insufficient;
+no actual host upgrade is claimed.
+
+**Substantive review history:** the coordinator identified a close/protection
+race in `f07`: ownership could change between reads, causing a post-cancellation
+rejection after the protective stop was removed. The exact finished follow-up
+`caf0743b00040a3d65e67287a29ffd19d64d20c5` is now locally integrated and its
+correction/evidence are recorded below. The coordinator's focused follow-up
+review found that it addresses the finding, with no further CAD source issue
+identified. Final combined native validation and the separately approved actual
+installed-a50 upgrade remain pending; integration is not source acceptance or release.
+
+The user selected the recommended **broker-observed authoritative whole-account
+CAD totals, converted by causal FX to software USD**, for an MVP whose purpose
+is paper execution/slippage collection. This explicitly accepts unknown,
+presently unbounded timing/error in embedded native marks, not synchronized
+current equity. This bounded offline candidate starts at
+`a5ce5ebf88a103f300ef8c139a85f46581fda320`; it is not deployed, released,
+activated or evidence of any private policy acceptance.
+
+This decision replaces the blanket CAD-admission/observed-loss fence described
+in the historical sections below **only for an explicitly accepted supervised
+paper session**. It does not require full historical CAD simulation for the MVP:
+historical CAD/account parity remains honestly unsupported. No cash FX trade,
+USD sleeve, base-currency change, inherited-position adoption, forced order,
+real-money authority or unattended enablement is introduced.
+
+`broker.observed_cad_acceptance` defaults to absent. Its immutable fields are
+`policy`, `account_id`, `session_date`, `accepted_at` and `expires_at`. The exact
+policy is `SUPERVISED_PAPER_OBSERVED_CAD_V1_UNBOUNDED_MARK_ERROR`; the account must
+match the configured CAD paper account, the market-session date is
+America/New_York, and acceptance must already exist and remain unexpired.
+This is part of the existing settings hash/root-reviewed session identity,
+**not a new entry grant or authentication route**. Activation requires actual
+separately approved session settings; no checked-in configuration enables it.
+Missing, conflicting, expired or wrong-session/account acceptance stays closed.
+The existing lifecycle entry guard remains mandatory at the broker.
+
+Delivery uses one optional reviewed credential-manifest config key,
+`BROKER__OBSERVED_CAD_ACCEPTANCE`. Its single-line JSON template contains exactly
+`policy`, `session_date`, `accepted_at` and `expires_at`; it must not contain a
+private `account_id`. The hydrator adds that identity from the **same manifest's
+already pinned `ib-account` secret version** when rendering the owner-only
+`trading-bot.env`. The existing Azure Compose raw env-file and actual
+`AppSettings` consume the complete acceptance, which changes the existing
+settings hash. The other seven-version references, secret retrieval,
+authentication and start behavior are unchanged. Unknown config keys are still
+rejected. Absent acceptance remains closed; invalid semantics remain subject
+to the shared bot policy validator rather than a second host policy engine.
+
+**Unreleased host dependency:** the installed a50 `azure_runtime.py` rejects
+this new key. This candidate changes only that helper's one-key hydration
+contract; it does not install it. Existing installation rejects populated
+controls, and the released migration covers legacy053, not exact a50. A separate
+exact-a50 uncommissioned-upgrade extension is now locally integrated; it is not
+released or operationally proven here. The final approved bundle
+must install the reviewed helper through the separately completed upgrade
+path **before hydration**. Do not edit runtime env files or bypass the installed
+helper to activate this candidate.
+
+Acceptance travels with the original valuation in durable E0 and order decision
+evidence. Recovery retains original E0/FX/acceptance rather than reseeding,
+inventing approval or treating an old acceptance as current. Accepted CAD E0
+cannot be replaced. Existing pre-open E0, durable readback and management-only
+same-session recovery restrictions remain. Normal/bracket/OCA transmission
+revalidates acceptance and the original decision-time FX, including after
+qualification and evidence writes, and binds transmitted whole shares to the
+original USD sizing decision. Protection and exits do not require renewed entry
+acceptance.
+
+The account-input contract is deliberately small: the existing owning-client,
+bounded account-summary request must complete; capture only callbacks carrying
+that request ID, not rows left in the wrapper's cross-request cache. Account
+availability is recorded after the response, and an intervening connection
+generation change rejects the result. Account-scoped native NLV/AvailableFunds
+must remain finite, labeled and unambiguous. `All`/wrong-account rows cannot
+supply a missing account total; conflicting BASE/native totals reject instead
+of choosing the first row. Actual CAD/USD cash rows remain separate, with no
+BASE cash aggregate overwriting them or cash added to NLV. This completion/
+availability contract is **not a native-mark timestamp or a guessed mark TTL**.
+The owning-client real-time FX provenance, orientation, full precision,
+5-second market age, 10-bps spread and receipt-before-decision rules are unchanged.
+
+Five symbols and the actual `orb_resting_stop_paper_5sym` ruleset are unchanged:
+1% sizing risk, 20% symbol exposure, 1x gross leverage, five open/pending symbols,
+whole shares and 3% daily loss. Funds/headroom/pending OCA reservations retain
+their original arithmetic. The observed loss limit still halts and cancels
+pending entries and invokes the existing close/protection sequence, not a
+diagnostic-only substitute. Before a CAD close touches protection, native
+current-session journal fills must match broker exposure exactly and trace to
+the same account/client and an entry carrying this accepted policy. Ambiguous,
+inherited or mismatched exposure is left for operator reconciliation; it is
+not adopted or flattened. The check is repeated after the position reread.
+Protective orders remain independent of entry acceptance.
+
+Synthetic evidence, **not an experiment or private-account observation**:
+CAD 4,000 plus USD 6,000 gives native CAD 13,000 / software USD
+8,666.666666666666 at USDCAD 1.5. Consistent totals 13,600 at 1.6 and 16,000 at
+2 give USD 8,500 and 8,000. The unchanged daily loss threshold is USD 260.
+A stale-low total 13,000 at fresh 1.6 gives observed USD 8,125 and a false halt
+against the synthetic contemporaneous USD 8,500 reference. A stale-high total
+13,600 at 1.5 gives observed USD 9,066.666666666666 and can mask a synthetic
+current USD 8,400 loss. Neither fresh request completion nor fresh FX repairs
+those embedded marks; evidence leaves `account_market_as_of` unknown.
+Native CAD 450 AvailableFunds at 1.5 independently caps an entry at USD 300.
+
+Offline coverage uses the actual risk manager, unchanged ruleset, broker,
+exchange, executor and SQLite journal with synthetic broker/cloud boundaries.
+It covers admission and transmission paths, evidence-write/FX/acceptance
+failures, retained E0/policy/loss evidence, funds/cap/headroom boundaries,
+request scoping and ownership-safe close refusal. Native Ubuntu/WSL regression
+validation passed **750 tests with no skips**, including strict E0 durability
+and immutable expired-policy recovery. The repository-root selection was:
+`python -B -m pytest` over `vibe/tests/trading_bot/` files
+`test_software_usd_valuation.py`, `test_portfolio_risk.py`,
+`test_operational_data_requirements.py`, `test_interactive_brokers_api.py`,
+`test_execution.py`, `test_resting_stop_entry.py`, `test_azure_session.py`,
+`test_warmup_phase.py`, `test_parity_report.py` and `test_config.py`,
+with `-q --disable-warnings`. Existing USD behavior and the unsupported
+historical CAD parity path are retained. The final normal/bracket/OCA
+pretransmission rejection expansion then passed the complete focused
+`test_software_usd_valuation.py` file: **76 passed, no skips**. These overlap
+the regression selection and are not additive independent evidence.
+
+Hydrator/layout validation selected `tests/deploy/test_azure_runtime.py` and
+`tests/deploy/test_azure_runtime_layout.py` with the same pytest options.
+Native Linux passed **98**, with the eight existing actual-Compose-parser
+cases explicitly deselected (`-k 'not actual_compose_parser'`): WSL exposes a
+Docker Desktop stub but no usable Compose client, so an initial whole selection
+failed those eight infrastructure-dependent cases. The unchanged actual Compose
+parser cases, now also checking exact acceptance JSON preservation, passed on
+Windows in the **60 passed / 46 native-contract skips** selection. Native tests
+exercise actual manifest validation, atomic hydration, env parsing and settings
+hash binding for accepted, absent, malformed, wrong-policy/session and expired
+acceptance. All use synthetic secrets/transport; no live secret was retrieved.
+
+Operational boundaries remain separate: actual supervised policy settings,
+source release, manual controller route, exclusive host/broker ownership,
+private inputs, destination start and any collection session require their
+own approved execution. The sibling's source evidence above describes its standalone CAD candidate;
+this local integration includes that exact finished commit alongside the verified
+operator candidate, not source acceptance or release. No private services, accounts, credentials or Azure/Oracle resources
+were accessed, and no real order was submitted.
+
+Local f07 integration validation on Windows/Python3.12 selected the controller,
+Azure runtime/layout, software-USD valuation, operational-data requirements,
+settings and warmup test files: **295 passed, 47 explicit native-contract skips,
+40 warnings**. This is a bounded integration check, not the sibling's native
+suite or substantive review acceptance. Earlier operator-only native workflow
+evidence applies to exact `1b8e82f`, not this combined, unpushed candidate.
+
+Local CAF/operator validation on Windows/Python3.12 selected portfolio risk,
+software-USD valuation, execution, resting-stop entry, dashboard integration
+and the controller tests: **437 passed, 13 explicit native-contract skips,
+346 warnings**. This checks the locally integrated follow-up, not a new native
+qualification or completed live session.
+
+### Close/refusal correction (offline, December 14 UTC)
+
+Exact finished follow-up `caf0743b00040a3d65e67287a29ffd19d64d20c5`
+(parent `f07e6abba97fc592dbcfef363e5a5c8bc192d5bc`) is locally integrated
+as a separate source step. The hydrator LF bytes are unchanged. The coordinator
+reviewed the production correction, five journal-backed race tests and
+accepted/refused reporting assertions; no further CAD source finding was
+identified. The finished exact-a50 upgrade source is locally integrated.
+Actual host upgrade still requires separate approval/compatibility proof
+before activation. Final combined native
+validation remains required before source acceptance/release; no live operation
+or activation is implied.
+
+Review of candidate `f07e6abba97fc592dbcfef363e5a5c8bc192d5bc` found
+a change-induced protection gap: owned 3 shares could become broker 4 between
+reads, and the final ownership refusal occurred after confirmed stop
+cancellation. The pre-cancel reread now revalidates ownership before touching
+protection. After cancellation, refusal restores only the same-side,
+journal-proven quantity bounded by the cancelled stop's unfilled remainder
+and the current broker exposure. A sign flip, unprovable remainder or failed
+replacement emits the existing explicit unprotected/reconciliation alert.
+Protecting only a proven subset also alerts about the ambiguous remainder;
+restoration never turns a refused close into a successful close.
+
+Tracked closes now propagate their existing execution result, so a
+pre-submission refusal is not listed as a submitted close. The loss alert
+describes cancellation/close attempts and unconfirmed account flatness;
+its existing symbols field is displayed as **Close Orders Submitted**, not
+**Flattened**. No payload schema or notification framework was added.
+
+Five focused protection-race cases fail against the original committed f07
+methods and pass after the correction; the original loss-reporting methods
+also fail both updated accepted/refused reporting cases. The final Windows
+selection (`python -B -m pytest` over `test_portfolio_risk.py`,
+`test_software_usd_valuation.py`, `test_execution.py`,
+`test_resting_stop_entry.py` and `test_dashboard_orchestrator_integration.py`
+under `vibe/tests/trading_bot/`, with `-q --disable-warnings`) passed
+**377 tests / 13 native-contract skips**. This follow-up does not claim a fresh
+native Linux run, deployment or any operational observation.
+
+The source candidate's review evidence is consolidated into the existing
+`execution-azure-cad-admission` tracked task below, not a duplicate CAD task.
+
+
+
+## Exact-a50 helper integration and final native routing (2026-12-14 UTC)
+
+Finished source `cd5e90a61db5fe769335e2ab28dc55a4cf761470`, based exactly
+on released a5, is integrated only in the existing installer, package tests
+and README. The coordinator reviewed its complete installer delta, bounded
+tests, procedure and existing handover guards; no concrete source issue was
+identified. This extends the same uncommissioned migration to only exact
+legacy053 and exact a50 predecessors, with a forward-ancestor release check.
+Modern a50 requires all 19 original helper sources, independent Git/source
+and original requirements-lock proof, a trusted rebuilt native venv and the
+existing transaction/inactivity guards. It is not a repair/hot-upgrade route:
+daily policy and bootstrap binding must remain absent. Actual host migration,
+installed/native compatibility, matching released image and session activation
+remain separately approved operations, not completed by this source integration.
+
+Independent retained original-a50 artifact provenance comes from the
+coordinator's `azure-native-migration-a50f79d/artifact-review.json` and
+`migrate-result.json`, not a new host/private read. Both establish requirements
+SHA256 `6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae`,
+manifest `2e2ab7bc7ee6613676ab1d718c9ad4c01fba0ca606eae2f686c2697568daeeda`
+and bundle tree `c370ca76ac5507235e26f347a220789d0cc81ecf761f8adb432b935ff8266950`
+for actual a50, with 19 sources / 12 native wheels and recorded durable
+migration commit `2026-12-13T02:51:09.876103+00:00`. Its lock happens to equal
+legacy053's but is independently established for a50, not inferred from a
+current installation or borrowed predecessor approval.
+
+The helper child reported **68 native passes / no skips**, plus a postcommit
+predecessor selection of **4 passes / no skips** that overlaps the whole-file
+suite. The local Windows package selection passed **16 tests / 52 explicit
+native-contract skips**; it does not claim independent native helper acceptance.
+The existing native package job already selects the whole test file.
+
+The existing minimal guardrails job now deselects only
+`test_pinned_account_hydration_delivers_scoped_cad_policy_to_actual_settings`.
+Its six POSIX AppSettings cases instead run in the existing full-dependency
+runtime job, alongside affected software-USD valuation and operational-data
+tests; all earlier runtime selectors remain. Seven bounded production/test
+paths are added to both existing push/PR filters, without a new job, dependency,
+skip fallback or gate. An isolated WSL/Ubuntu Python3.12 venv restored the
+existing runtime requirements and executed the exact hydration node:
+**6 passed / no skips / 17 warnings**. Final combined exact-head native CI
+remains pending; earlier `1b8e82f` CI qualifies only the operator-only checkpoint.
+
+## Supervised MVP operator adapter candidate (2026-12-13)
+
+The current bounded candidate adds a separately named `azure_operator.py`
+workstation entrypoint over the existing guarded controller. Its
+[explicit invocation procedure](../../../deploy/ibkr-docker/README.md#explicit-supervised-operator-route-offline-candidate-2026-12-13)
+requires an already authenticated Azure CLI user plus the exact approved
+subscription/tenant/session and genuine existing unarmed operator grant.
+The operator-only delta adds no service-MI fallback, grant synthesis, unattended
+arming, policy/risk change or live operation. `dispatch` invokes the existing calendar-governed
+start/initialization/ordered-stop path; `observe` is read-only, including
+inspection of an otherwise matching paused owner after uncertainty. Unknown
+operations remain sticky, with no replay or receipt/backup adoption shortcut.
+
+The source base is approved PR7 merge
+`a5ce5ebf88a103f300ef8c139a85f46581fda320`, with no checkout drift.
+The operator source candidate is `0444c88787cc792efc7ad2a83c0da36cd9b8fcb2`;
+accepted-policy wording is `5a8638c6680e433cc0d0bca4fd1ec954d00453ed`.
+For that operator-only delta, none of the 19 installed immutable helper sources,
+installer or dependency specification changed. The combined CAD candidate above
+changes only `azure_runtime.py` among those helpers; the exact-a50 upgrade
+source is integrated above, but actual host migration remains pending.
+This is an offline candidate, not an installed/released
+operator tool or commissioned VM. Focused synthetic tests cover the explicit
+adapter, credentials/target/session authority, unsafe start window, observation,
+ordered receipt-backed shutdown, uncertain operations and unchanged core
+bounded retries. No real Azure credentials, private resources, boot/login,
+trade or Oracle operation supplied this evidence.
+
+Validation on Windows/Python3.12: the selected controller/operator, Functions
+and host-package test files passed **86 tests**, with **37 existing native
+Linux package/root-host cases skipped**. The controller/operator file alone
+has 60 passing cases with no native skips. The absent Functions test SDK and
+its transitive packages were restored only in a disposable session directory,
+not the shared Python installation or repository dependency specification.
+Taskboard validation/regeneration passed. For that operator-only validation,
+all 19 helper files, installer and dependency specification were compared
+against the base and remained unchanged;
+native host installation/migration and actual cloud authentication/operation
+were not qualified by this run.
+
+For this supervised paper-only MVP, Functions/Flex/publication, a scheduler,
+automated-alert/automated-DR qualification, three-session qualification and an
+independent historical CAD simulator are deferred, rather than prerequisites
+added to this candidate. The prior scheduled/unattended plan below remains
+historical scope context, not current permission. Genuine identity/ownership,
+the single original VM/account and exclusive login, real session/deadline,
+persistent UUID/UID1000 mount, exact release/image, native account/E0/FX inputs,
+durable history/usable complete backup and bot-before-Gateway stop still apply.
+The user has accepted observed-total CAD semantics for supervised paper-account
+slippage samples. Those semantics still require reviewed implementation and real
+entry-admission checks. The combined finished CAD source above adds default-closed,
+scoped admission, without activating configuration. No actual entry admission,
+source acceptance or release is claimed. The finished close/protection follow-up
+and exact-a50 upgrade source are locally integrated; final combined native
+validation and separately approved actual host upgrade remain pending.
+
+The original operator-candidate review record below is retained as historical
+source evidence, not a duplicate active task. The existing canonical
+`execution-azure-mvp-launcher` task now owns its current evidence/status.
+
+```json
+{"id":"azure-mvp-operator-adapter","title":"Review the offline supervised operator invocation candidate","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Separate CLI-user adapter and focused synthetic evidence only; no publication, installation, cloud authority changes or real operational qualification. All 19 immutable host helper sources remain unchanged.","acceptance":"Review the explicit selected-identity route, existing unarmed exact grant checks, read-only observation and original guarded ordered stop without service fallback or uncertain-operation replay.","reviewed":"2026-12-13","depends_on":[],"refs":["azure-scheduled-paper-design"]}
+```
+
+## Cross-device continuation: start here
+
+This canonical continuation is imported from committed document snapshot
+`675580a05292c6096b08710273686e0680f82240`, not the parent's application
+worktree. Its dated observations preserve actual operational history; they are
+not fresh checks or permission for this candidate to act. The selected supervised
+MVP scope and current tracked tasks govern the prior first-launch plans below.
+The verified operator candidate/procedure above remain the source frontier;
+no unfinished CAD sibling edits or older application code are imported.
+The complete newer released-source design/evidence body is retained from `5a`,
+including the exact access-control register, native acceptance evidence and
+implemented runtime-contract baseline; the parent supplied only continuation,
+operational history and selected current tasks, not a replacement design.
+Parent separately confirmed token-free Windows direct `az.CMD` invocation and
+compatible cached subscription/public-cloud/enabled-user context. That check
+requested no tokens and proves no live permission; no workstation workaround
+is needed.
+The parent's read at `2026-12-14T04:27:59.0280134Z` confirmed VM
+`PowerState/deallocated`; it was a fresh read, not a new deallocation event or
+a health/startup/admission approval. This candidate performed no VM operation.
+
+**User-selected first release: supervised paper-trading MVP.**
+The user explicitly selected **"Switch to the supervised paper-trading MVP and
+defer unattended features."** This replaces the earlier first-launch critical
+path, not its historical evidence or the future unattended design.
+The session Plan now has six remaining MVP tasks; the former tasks are
+archived, not falsely marked done.
+
+The MVP is actual signal-driven paper orders on the correct account, one active
+host, unchanged five symbols/numerical limits, secure credentials, durable
+journals/logs, an explicit CAD/USD risk contract, operator supervision and verified
+ordered shutdown. Functions/Flex/publication, scheduling/arming, independent
+automated-alert qualification, automated disaster-recovery commissioning,
+three-session qualification and independent historical CAD parity are deferred.
+They must not remain hidden prerequisites to the first supervised run.
+Underlying permissions required by the chosen manual route, basic persistence,
+real ownership, broker/account/FX/E0/risk checks and that route's required
+backup/stop protections are not waived.
+
+The user clarified the immediate goal: **collect actual paper-account
+fill/benchmark/timing data for slippage analysis**, choosing all recommended
+options. This is paper execution evidence, not proof of real-market fills or
+profitability; no forced trade is needed to manufacture a sample.
+
+The retained `azure_controller.py` CLI obtains only managed-identity credentials;
+the separately named operator adapter and its verified offline evidence are
+recorded above. The host wrapper still requires genuine root/cloud session
+authority. Neither the `operator_session` field nor the offline candidate is a
+commissioned standalone launch. A Functions deployment is not required merely
+to retain the host's ownership/session safety checks.
+
+Layout [PR7](https://github.com/Wenting-Luo2993/strategy-lab/pull/7) is now
+**merged**, separately approved at exact accepted head
+`d4e4a259057607b92102f6598f28cc16f9f7286e`, base a50, at
+`2026-12-14T03:47:27Z`. Actual main is
+`a5ce5ebf88a103f300ef8c139a85f46581fda320`.
+The ordinary [PR run](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49206309939)
+passed all three applicable jobs. Parent independently read exact head/base,
+the premerge OPEN/CLEAN/MERGEABLE state, no auto-merge and three completed
+SUCCESS checks. The user then explicitly approved ordinary merge, no deployment.
+The child used the exact-head guard with no bypass/auto-merge/branch deletion;
+merge parents are exactly a50/d4 and merge/accepted-head tree is
+`d96377c139c995633e6d7b266935e12e01bfac99`. Parent independently verified
+the actual remote main and merge object. Automatic postmerge
+[push run](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49207757054)
+was still in progress at the child's first postmerge read; no passed postmerge
+result was claimed at that checkpoint. The subsequent parent read confirmed
+that existing run completed successfully on exact merged a5ce5ebf, with all
+three jobs (`guardrails`, `azure-host-package`, `azure-runtime`) successful.
+This is source-validation evidence, not actual host/runtime acceptance.
+
+All 19 immutable helper source blobs, installer and host dependency specification
+are unchanged across this layout-only source delta. This comparison does not
+relabel the installed a50 helper or prove actual host acceptance, but does not
+introduce another source helper migration requirement. The existing VM helper,
+images, private inputs and last verified deallocated state remain unchanged;
+code release is not deployment.
+
+**Autopilot continuation:** the user requested autonomous completion of the
+supervised MVP. The minimal offline operator-route candidate was committed by
+fresh-default-main session `c33da4f4-4d25-4f40-a564-7a16e7b67232`, with exact
+source and test evidence above; it has no
+push/PR/merge/cloud/host/private/login/start/trading authority. The parent
+explained the CAD observed-total risk choice, including both false-positive
+and false-negative loss actions and unchanged configured ownership-safe
+halt/flatten. The user was initially unavailable, then explicitly selected
+**"everything go with your recommended option"** and the paper-slippage goal.
+Broker-observed whole-account native CAD/current-FX software-USD semantics,
+unknown embedded-mark age/error and the unchanged configured ownership-safe
+loss response are now accepted for this supervised-paper MVP. This does not
+make the current CAD fence entry-capable: the offline candidate is assigned to
+fresh-default-main session `3198a43d-1be6-4897-b62a-354d44139daf`. It retains
+supported response completion/availability and existing causal FX limits,
+without inventing a mark-age guarantee or arbitrary TTL. Both candidates need
+actual validation/review/release and real session checks before admission.
+Specific live-batch approvals and operator presence are not inferred.
+No new operational observations replace the earlier actual VM deallocation
+evidence, and no secret re-entry is needed.
+
+The CAD proposal/replay specification is ready in the retained session-only
+`parallel-currency-a50/cad-supervised-admission-proposal.json`. Its original
+unapproved status is preserved as historical proposal evidence; the later
+explicit decision above governs the bounded candidate. No VM start, credential
+retrieval, broker login or trading was authorized by that offline-policy question.
+
+The existing application already retains per-execution fill price/quantity/time/
+currency, correction revisions and commission/currency, plus versioned
+side/order-type-aware benchmarks and decision/submission times. Existing
+operational metrics preserve partial fills and omit invalid benchmark slippage.
+The parent ran the existing focused `slippage or benchmark or commission or
+correction` selector across broker, operational-data, IB exchange and parity
+tests: **17 passed, zero skipped, 146 deselected**, 26 warnings. Evidence:
+session-only `parallel-currency-a50/mvp-slippage-capture-evidence.json` and XML.
+This used the a50 export; Git source comparison confirms the layout delta did
+not change any `vibe` file and the approved merge tree equals its tested head.
+CAD full-account replay remains honestly unsupported; cooldown saves bars and
+error evidence, while raw execution/benchmark capture does not depend on
+successful historical parity. No actual broker fill or slippage was observed.
+
+**Parallel launch preparation, December 14 UTC; no startup authorization.**
+The user requested parallel agent-owned work targeting a three-to-four-hour
+preparation window. That is not a verified launch estimate or permission to
+start the VM, retrieve credentials, publish a controller or admit entries.
+The source findings below use exact released main
+`a50f79defc425c74ad01bb7495a1dd74f4cec9ef`, not this historical application branch.
+
+- **Runtime-layout compatibility is now a reproduced source prerequisite.**
+  A disposable native Linux Git fixture with the released ignore rules shows
+  that the required secrets symlink makes both tracked examples appear deleted;
+  data/log/state/secrets links also appear as untracked paths. Preserving copies
+  elsewhere does not make the checkout clean. Moving the tracked examples outside
+  runtime inputs and ignoring the exact directory-or-symlink paths preserves
+  cleanliness across generation promotion while still detecting actual tracked
+  edits in the synthetic proof. The minimal source correction is locally committed
+  as `d4e4a259057607b92102f6598f28cc16f9f7286e` on the separate fresh-main
+  `Azure runtime layout fix` branch, based exactly on a50. The eight-path net
+  change preserves both template byte streams, relocates them to `examples`,
+  updates references and anchored ignores, and adds focused regression coverage.
+  The child reports four native Ubuntu3.12 Git/filesystem regressions passing
+  without skips; focused Windows checks passed48 with one explicit symlink
+  privilege skip. The parent independently reproduced the old conflict and
+  corrected-layout cleanliness in its own disposable native fixture. No guard,
+  Compose behavior, image, helper, risk or account default changed. Ordinary
+  review/release remains pending. Subsequent authorized PR/CI acceptance is
+  recorded above; no main or host mutation is claimed. Do not bypass preflight
+  or apply the live layout first.
+- **CAD new-entry admission needs an explicit reviewed policy/implementation.**
+  Released `portfolio_risk.py` and the IB adapter intentionally reject new
+  CAD-base entries even with valid FX/valuation evidence; the warmup regression
+  explicitly expects healthy/equity-ready but entry-not-ready. Fresh observations
+  at boot alone therefore cannot make unchanged a50 trade this account.
+  Focused exact-release offline checks passed 219 cases, with 12 existing
+  Windows native-filesystem skips; the additional nine synthetic integration
+  cases are not a completed full-account acceptance. An observed-total contract
+  and bounded account/cash/FX replay are being prepared without changing guards.
+  Fresh conversion FX does not prove freshness of marks embedded in broker
+  totals. B2 does not by itself mandate a new historical portfolio simulator;
+  unsupported independent CAD full-account parity remains separately recorded
+  before unattended arming.
+- **Flex memory quota remains unknown, not failed/zero/unlimited.**
+  At `2026-12-14T03:23:30Z`, the documented Microsoft.Web East US
+  locations/usages read returned 67 instance-unit records, no pagination and
+  no Flex-memory record. The CLI quota result likewise did not expose one.
+  Preserve the user's no-support-prerequisite decision: do not reopen a portal,
+  provider-registration, support-ticket or quota-increase campaign. Actual
+  service-specific quota verification remains during separately approved unarmed
+  commissioning before controller reliance; these reads do not constitute it.
+
+Bounded evidence is retained in session artifacts `azure-layout-a50`
+(`git-layout-result.json` and the synthetic reproduction),
+`parallel-currency-a50` (`result.json`, exact-release tests and clarification),
+and `parallel-flex-quota` (`locations-usages-evidence.json`). No secret/private
+broker values were used. Only read-only quota metadata was queried in Azure.
+The last verified VM deallocation remains the `02:31:16.9033993Z` observation
+below; this preparation is not a new live VM health check or a completed session.
+The session Plan contains only remaining launch work and preserves these
+prerequisites rather than silently treating released code as CAD-entry-enabled.
+
+**Approved private-manifest staging complete, December 14 02:31 UTC.**
+The user explicitly approved the bounded staging/layout-inspection batch after
+the configuration-reference/ARM-history and compute/daemon disclosures below.
+Fresh original VM/disks/identity, reviewed main and disabled-controller checks
+preceded one temporary start. The actual native installed validator accepted
+the exact **943-byte / `d6efc7ff...`** manifest; root-owned mode **0600**
+staging and byte readback completed **02:30:09.509587 UTC** in the new
+root-private `/var/lib/strategy-lab-private-config/<full a50f79d SHA>` journal.
+This preparation copy is **not** an installed daily policy or readable
+deployment-user credential manifest. No secret values were requested.
+
+The actual metadata inspection established that persistent `data`, `logs`,
+`state`, `runtime`, bot/Gateway subdirectories and deployment data/log/state
+links are **absent**, not damaged or lost. The deployment `secrets` path is
+the original UID/GID1000 mode0755 directory containing only the two tracked
+example templates. No links or template files were changed. Consequently the
+released hydrator's mount/layout/symlink prerequisites are **not yet met**;
+do not invoke it, treat staging as hydration, replace tracked templates
+ad hoc, or ignore a dirty-source preflight. The next agent-owned preparation is
+a source-backed, template-preserving initial runtime-layout procedure; determine
+any actual source compatibility change before seeking its separate live approval.
+Full daily/root-cloud identity/calendar/session/first-install policy remains
+separate; no placeholder owner/grant was created.
+
+Current/legacy helpers, clean checkout, templates, all image tags including
+the preserved old production-local tag, private state and zero-container/
+producer/policy/bootstrap conditions were verified unchanged. Fresh source,
+controller and exact original VM checks preceded safe deallocation, verified
+**2026-12-14T02:31:16.9033993Z**. This staging approval is consumed; no
+hydration, credential retrieval, runtime-link creation, image activation,
+bot/Gateway/controller/broker/Oracle/account action or arming occurred.
+An initial local runner initialization error (`PSScriptRoot` inside
+`Invoke-Expression`) stopped before any cloud action or intent; the corrected
+explicit script-root binding was validated before the single actual batch.
+No live mutation was replayed. Bounded actual metadata/result is retained in
+session stage `azure-config-stage-a50f79d`; raw configuration references and
+payload remain in the protected operator input area, not Git/chat/Library.
+
+**Local private configuration prepared, December 14 02:24 UTC.** Following
+the user's continuation request, a create-only credential manifest was assembled
+inside the existing operator-private input area, with inheritance disabled and
+access limited to the operator, SYSTEM and local Administrators. It reuses the
+seven retained explicit vault-version references and saved HTTPS endpoint.
+The released `a50f79d` validator accepted explicit CAD base, empty account-wide
+model, unchanged five symbols / 5m and 1d dashboard collection, enabled existing
+Supabase persistence and matching reporting/operational endpoints. No account
+numbers or secret values were read or displayed.
+
+The private manifest is **943 bytes**, SHA256
+`d6efc7ff1a7c0477806df6bc7e416946789b5359dc0b5227f8aeac59b9a8e3c4`;
+the exact released validator SHA256 is
+`fe349a047f6898ec04cfd20480dad4de8ac5d826d8b952458ffe53aaef124ea0`.
+Only a bounded redacted result is retained in session evidence. The manifest,
+version references and endpoint are not in Git/chat/Library. Existing private
+inputs were not overwritten. Original December 8 metadata establishes the
+retained version selection, **not fresh activation or actual secret retrieval**.
+No new cloud/host action occurred; no manifest was installed, settings/runtime
+policy fingerprint claimed, first-install authorization/session/grant fabricated,
+Functions package prepared, private hydration or broker/service startup invoked.
+
+**Next proposed approval boundary, not yet approved/executed:** temporarily
+start only the existing intended VM, after fresh original identity/disks/MI/
+controller/reviewed-main/inactivity checks, stage this exact validated manifest
+in a new root-private preparation location and inspect the actual data/runtime/
+deployment-link layout. Compare native manifest bytes/validator and metadata
+readback, preserve all original source/templates/private state/images, and
+deallocate after successful fresh nonproducing verification. Configuration/
+version references, but **not secret values**, would traverse Azure Run Command
+and may be retained in ARM history; disclose this before approval along with
+compute charges and possible existing-daemon autostart. This is not permission
+to retrieve vault values, hydrate credentials, create runtime links, install
+daily/root-cloud owner policies, repoint the old production-local image tag,
+start containers/broker, publish/enable Functions or arm schedules. Unexpected
+state/errors/uncertain operations preserve the allocated host and evidence
+without mutation replay. Actual layout findings determine the subsequent
+bounded hydration procedure; do not assume prerequisites or bypass checks.
+
+**Latest verified frontier, December 14 02:09 UTC: the specifically approved
+image-only preparation is complete; the original VM is deallocated.**
+Fresh original VM/image/disks/managed identity, restricted-hours, live main,
+disabled timer/heartbeat-only and zero-published-function checks preceded the
+temporary start at **02:05:32 UTC**. The guest verified the approved data UUID,
+UID/GID/mode and capacity, clean deploy-user main, exact reviewed build/control
+bytes, unchanged committed helper and preserved legacy tree, absent private
+policy/bootstrap/credentials and no application containers/producers/listening
+broker ports before building. The reviewed Dockerfile ran **build-only** as
+the deploy user with `SOURCE_REVISION` set to the full main SHA.
+
+| Actual existing-host image evidence | Verified value |
+| --- | --- |
+| Reviewed main and OCI revision label | `a50f79defc425c74ad01bb7495a1dd74f4cec9ef` |
+| New nonoverwriting release tag | `strategy-lab-trading-bot:a50f79defc425c74ad01bb7495a1dd74f4cec9ef` |
+| Actual immutable local image ID | `sha256:4591802fbaba10b46ed11e0e9a511b64350619e2714d06da634128467e9629b4` |
+| Image size / platform / runtime user | **285,640,223 bytes / linux amd64 / trading** |
+| Build and complete nonproducing readback | **2026-12-14T02:07:51.579177Z** |
+| Verified original VM deallocated | **2026-12-14T02:09:08.7898425Z** |
+| Separate fresh exact-VM identity/deallocated read | **2026-12-14T02:09:32.0923279Z** |
+
+All prior image IDs/tags, the old immutable helper release/private state and
+the installed current helper tree remained unchanged. In particular,
+`strategy-lab-trading-bot:local` deliberately still identifies the old
+`053ce752` image. **The new release image is prepared, not deployed or bound
+to Compose.** Fresh post-build source, controller, nonproducing and exact VM
+checks preceded the approved deallocation. Available OS filesystem space was
+**58,137,227,264 bytes** after the build; old images were not pruned.
+Create-only intent, private build log and completed result remain under
+`/var/lib/strategy-lab-image-preparation/<full a50f79d SHA>`.
+No no-argument resume, application container creation/start, Gateway pull/start,
+private policy/hydration, controller publication/timer change, broker/account/
+Oracle action or arming occurred. This exact image-only approval is consumed.
+
+**Next boundary:** prepare/review the genuine operator-private configuration
+and root/cloud clean-first-install binding using the existing saved seven vault
+entries, private HTTPS input, CAD base and unchanged independent reporting
+mapping, now with the actual prepared image ID above. Do not request secret
+re-entry or invent a final placeholder policy/package/grant. Private hydration,
+image activation and unarmed commissioning require their separately bounded
+approvals; a new release tag alone does not update the production-local tag.
+Actual Functions quota/MI/activation/privacy and independently delivered alerts,
+fresh exclusive broker evidence, native CAD/decision-time FX/E0/full mixed replay,
+complete backup/safe stop, **0/3 eligible sessions** and separate unattended
+arming remain open. No repeat accepted-code audit or generic quota campaign.
+
+**Guided operator review, December 14 UTC / December 13 North America:** the
+user requested guided intervention and privately confirmed the intended paper
+account, no stock positions, no working/attached/conditional orders, and no
+pending settlement. The user independently confirmed the actual account
+**Base Currency remains CAD**, not merely a cash-holding/display currency,
+and confirmed the previously saved paper-account and independent unchanged
+dashboard-account mappings. No account numbers, balances, credentials or
+screenshots were collected; no saved secret re-entry or vault access change
+was requested.
+
+These are **operator attestations**, not actual API account/all-client-order/
+execution-commission settlement, identity/generation/owner, native CAD
+freshness, decision-time FX, warmup E0 or mixed-replay commissioning evidence.
+They do not authorize a broker login, order action, account reset, currency
+conversion or trading session. Main remains `a50f79d` on the fresh remote
+read; no new VM/guest/controller/account action occurred during these checks.
+
+**Next proposed step: separately approved build-only image preparation.**
+The helper/checkout migration is complete, but the cached bot image remains
+the old release. The proposed batch temporarily starts only the existing
+intended VM after fresh identity/disk/mount/UID/controller/main/inactivity
+guards, builds the reviewed-main bot Dockerfile under a new release-specific
+tag, pins its actual image ID/revision, preserves the old images/private state
+and safely deallocates after verified nonproducing readback. Compute/storage
+charges and possible existing-daemon autostart must be disclosed. It does
+not invoke `deploy.sh bot`, Compose startup, no-argument resume, image pruning,
+private policy/hydration, controller publication, broker/Oracle/account
+actions or arming. Unknown state/errors/uncertain operations preserve
+evidence and the allocated host; no blind mutation replay. This new batch
+was **not yet approved or executed** at the initial checkpoint.
+
+**Subsequent specific approval:** the user selected **approve** for exactly
+this existing-VM image-only batch, including temporary compute/storage charges,
+possible existing-daemon autostart, new nonoverwriting full-release image tag,
+old-image/private-state preservation and verified nonproducing deallocation.
+This does not authorize service startup or private commissioning. The original
+`strategy-lab-trading-bot:local` tag must remain unchanged at the old image:
+preparing a new release-tagged image does not bind or activate Compose.
+The create-only local/root intent and private build logs prevent blind replay
+after a failed or uncertain response. No actual new VM start/build has occurred
+at this approval-record checkpoint.
+
+A read-only quota CLI script returned App Service SKU-count records, not the
+required Functions Flex regional memory quota; its wildcard invalid usage is
+not headroom evidence. The earlier portal search was already exhausted.
+Opening the existing quota tab did not establish a new observation, and no
+repeated sign-in/filter/support/request/provider change is needed for this
+image-only step. Actual Flex quota remains a before-controller-reliance gate;
+do not confuse generic counts or prior provisioning with that acceptance.
+
+**Latest verified frontier, December 13 02:52 UTC: the approved native
+host-helper migration is complete and the VM is deallocated.** The existing
+destination was temporarily started at **02:47:15 UTC**, after fresh original
+VM/image/disks/managed-identity, restricted-hours and disabled-controller
+checks. No new VM/resource, reboot, formatting, IAM or networking change
+occurred. Actual native preparation completed **02:48:14 UTC**, supported
+migration/readback **02:51:09 UTC**, and fresh verified deallocation
+**02:52:39 UTC**.
+
+The deploy-user checkout and root helper now match reviewed main
+**`a50f79defc425c74ad01bb7495a1dd74f4cec9ef`**. The old immutable `053ce752`
+release, its private state/original preparation bundle and the exact original
+sudoers grant were retained. The fixed root wrapper now points to the new
+release; no-argument resume was **never invoked**. Actual Ubuntu 24.04 /
+Python **3.12.3**, deploy UID/GID **1000**, the approved persistent data UUID,
+zero containers/producers, and absent daily policy/bootstrap were verified.
+The cached bot/Gateway images were not built, pulled or started in this
+batch; the cached bot image remains last observed at `053ce752`.
+
+| Actual native artifact/result | Verified value |
+| --- | --- |
+| Finite source / retained native wheels | **19 source files / 12 original approved wheels** |
+| Complete bundle size | **6,845,730 bytes** |
+| Prepared manifest SHA256 | `2e2ab7bc7ee6613676ab1d718c9ad4c01fba0ca606eae2f686c2697568daeeda` |
+| Prepared complete bundle-tree SHA256 | `c370ca76ac5507235e26f347a220789d0cc81ecf761f8adb432b935ff8266950` |
+| Preserved old installed-tree SHA256 | `42c269d9f02929109acae8b11fb4dad6c7a99bc9b80f5c63e8811f534a443f5e` |
+| Committed new installed-tree SHA256 | `e4c9cecc74f5691bb4c3c50864d49981b535bfec5b27855534633e9262b54aaa` |
+
+The coordinator independently compared actual prepared source/control identity
+with reviewed Git objects and pinned the complete artifact before invoking
+the unchanged released installer with explicit legacy SHA and the known
+original `6d527198...` lock authority. The retained twelve-wheel closure
+was reused, not replaced by new dependency downloads. The actual installer
+then passed trusted reconstruction/byte comparison of the original installed
+venv/package and native ensurepip compatibility, offline new installation,
+pipcheck and imports. This closes the earlier **actual old-artifact/runtime
+compatibility** gate, not merely the public-wheel CI approximation.
+
+The actual durable migration record is **committed** with the expected
+old/new identities and target tree. Readback verified unchanged old tree and
+sudoers, new root-owned wrapper/launcher/source, shell/visudo validation and
+argument rejection before Python. Isolated helper/SDK/native imports came
+from the installed release: Blob **12.30.3**, cryptography/native extension
+**51.0.1**. Fresh nonproducing, source, controller and original VM guards
+preceded the approved deallocation; fresh exact VM readback confirmed
+deallocated. Complete root-private intents/results/artifacts/logs remain under
+`/var/lib/strategy-lab-host-migration/<a50f79d full SHA>` and the installed
+migration journal, while `/var/lib/strategy-lab-runtime-install` remains
+preserved. The specific temporary-start/migration approval is **consumed**,
+not standing permission for further starts, private commissioning or trading.
+
+**Next boundary:** operator-private configuration/account-readiness review
+and a separately approved unarmed commissioning batch. Genuine private
+policy/hydration, the matching new reviewed-main bot image, actual Functions/
+MI/independent delivered alerts/quota, CAD/FX/E0/full mixed replay, complete
+backup/safe-stop evidence and **0/3 eligible sessions** remain. The operator
+reported the reset posted; this is not fresh account/flatness/orders/settlement/
+ownership/E0/FX evidence. No secrets were entered/read, private policy created,
+Functions published/timer enabled, broker login or account/order/Oracle action,
+bot/Gateway start, eligible session or unattended arming occurred. Oracle import
+remains deferred; its disk and published historical records are untouched.
+
+**Verified release frontier, December 13 01:42 UTC:** the user-authorized
+supported host migration is **released to main**, not installed or
+commissioned. [PR #6](https://github.com/Wenting-Luo2993/strategy-lab/pull/6)
+merged at **2026-12-13T01:42:01Z**. The coordinator independently verified
+live PR state, every applicable check and job step, actual native log
+summaries, merge objects, accepted ancestry and exact remote refs.
+
+| Migration release identity | Verified value |
+| --- | --- |
+| Previous main / first parent | `d0b750f55439bcb1f914a847af3c31d194200ac6` |
+| Accepted final feature / second parent | `f3e4c90b74ae7500725ca0076de668c5e1792caa` |
+| Merge / actual remote main | **`a50f79defc425c74ad01bb7495a1dd74f4cec9ef`** |
+| Merge and accepted feature tree, identical | `eff4119e08581f5a4ed250f09d132016a6e659c6` |
+| Accepted implementation ancestor | `7f3051319cde635158b8e0cfc04dc442bb24f74b` |
+
+The normal exact-head
+[PR run 49051947128](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49051947128)
+completed successfully in all three jobs: native host **49 passed, no skips**;
+runtime **1330 passed, no skips**; deployment **457 passed, 37 explicit native
+skips**. The host job separately passed the Functions selector **4 passed /
+10 deselected**, actual packaged imports and candidate-install refusal. The
+native legacy migration step used disposable root-owned test paths, not the
+Azure installation. The runtime image was built, never started. Existing
+source-level acceptance `49001341864` remains separate. The release session
+reports an ordinary exact-head guarded merge without admin/bypass, auto-merge,
+assessment, source changes or branch deletion; the feature remains at `f3e4c90`.
+
+The automatic
+[main push run 49052470027](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49052470027)
+was **in progress** at the independent post-merge read, at exact merge `a50f79d`.
+Do not claim post-merge success or dispatch a redundant acceptance campaign.
+This supersedes the pending migration-release status below, not the retained
+historical clean-install release evidence.
+
+**Next human boundary: approve the exact non-trading native host batch.**
+The actual installed helper/checkout was last observed at `053ce752`; actual
+legacy private wheelhouse/runtime compatibility and root handover are still
+unverified. The batch would temporarily start only the existing intended Azure
+VM, incurring compute charges; its existing Docker daemon may auto-start.
+Fresh identity/disk/UID/mount, controller inactivity, absent daily policy and
+bootstrap (including aliases), and no producing workload must be established.
+Use only a clean native deploy-user fast-forward to reviewed main `a50f79d`.
+Prepare an actual native installable bundle in a new root-private journal and
+independently compare its finite source/control/native-wheel/lock/tree identity
+before running the released supported installer:
+
+```sh
+cd /opt/strategy-lab
+sudo /usr/bin/python3.12 -B deploy/ibkr-docker/install_azure_host.py \
+  --bundle "$BUNDLE" \
+  --release-sha a50f79defc425c74ad01bb7495a1dd74f4cec9ef \
+  --migrate-from 053ce752f1a0ef21d15436724a46e71013ab3ce0 \
+  --previous-lock-sha256 6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae
+```
+
+`BUNDLE` must be the actual independently verified native bundle, not an old
+bundle, feature artifact or CI candidate. The original lock authority is
+already known; no new secret/hash input is needed. Preserve the old immutable
+release, root controls, private original bundle/state and all failure records.
+Only complete unchanged `ready`/`committed` migration records support reviewed
+same-command reconciliation; never force a partial retry, delete/rename
+controls, rebuild over partial state or automatically roll back.
+
+Verify installed source, wrapper/launcher, native imports and argument refusal
+without invoking no-argument resume. Deallocate only after complete successful
+readback and fresh verified nonproducing state; unexpected workloads, errors or
+uncertain responses preserve evidence and the allocated host for review.
+This proposed batch does not authorize private policy/hydration, Functions
+publication/timers, bot/Gateway start/login, account/order/reset actions, Oracle,
+new resources/IAM/network, disk formatting, reboot or unattended arming.
+**Subsequent specific approval:** the user selected **approve this exact
+existing-VM non-trading migration batch**. No VM start or guest mutation had
+occurred at the initial approval/preparation checkpoint. Fresh read-only
+destination GUID/image/disk/deallocated-state checks matched the original
+approved VM. Controller settings remained disabled/heartbeat-only; the
+supported explicit count query confirmed **zero published functions** at
+**December 13 02:40 UTC**. An initial local PowerShell empty-array guard
+incorrectly stopped before any start; explicit `length(@)` established the
+actual empty list without relaxing the inactivity condition.
+
+The ordinary main run `49052470027` is now **completed success**, all three
+jobs at exact `a50f79d`; this supersedes its earlier pending observation.
+Independent public Git maps cover **19 new / 18 legacy source files**.
+The new finite-source digest is
+`faed2f9588e6cf69e6340304f2f0212d1c6f8c6f8103998176f73a683d5a46aa`;
+released installer/preparer hashes and local shell/Python/PowerShell syntax
+were verified before start. The actual native preparation will reuse only
+the retained original twelve-wheel closure after verifying the independently
+approved original lock, not download unreviewed replacements. Preparation
+and migration have separate durable intents and artifact identity readback;
+unknown/partial results remain refused and preserved.
+
+Approval includes only the stated temporary start/compute/daemon-autostart
+boundary, genuine verified native bundle, supported legacy migration,
+preserved state, controlled readback and safe nonproducing deallocation.
+Private configuration, broker/service/controller/Oracle/account/arming
+exclusions remain unchanged. Actual guest/runtime compatibility and migration
+are **not yet established** at this checkpoint. Genuine CAD/FX/E0,
+private/MI/alert/backup/safe-stop commissioning and **0/3 eligible sessions**
+remain distinct.
+
+**Handoff resumed December 12 UTC / December 11 North America.** The user did
+not continue from the laptop and has resumed work on this PC. Either device is
+an operator and development workstation, **not a new trading host**. Azure
+remains the selected destination; do not revive the historical PC/WSL
+deployment plan.
+
+**Current frontier, user decision December 9 01:43 UTC:** the user **accepted
+the new-history boundary** and selected a clean Azure installation. Oracle
+recovery and automatic inherited-carryover closure are **no longer launch
+prerequisites**. Preserve the stopped source/disk and published Supabase history;
+do not retry Oracle or erase old history. A supported explicit first-install
+path is now **implemented, accepted offline and merged to main**, as pinned
+below; it is **not installed, deployed or commissioned**.
+**Update December 9 02:11 UTC:** the operator reports the paper-balance reset
+request was received but remains **pending execution**, expected next day.
+Request acceptance is not completion, flatness or a new equity baseline.
+Offline implementation can continue; actual admission must wait for the chosen
+reset to post and fresh broker/account checks. No account action by the agent.
+Actual account reconciliation and commissioning remain open. The subsequent
+release is recorded below; the December 9 pending-reset report is historical.
+Clean-install code **`f861baf196b5f17ded696424abc9b17e8752ba50`** passed
+[native run 48211727098](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48211727098).
+Its docs-only successor **`2f667fc2a07301b2e9ac9cbc8e342be546fc556b`**
+is the verified remote feature head. Prior carryover `297dbe7` acceptance is
+preserved separately, not reused as clean-install credit.
+
+**Resumption, December 12 UTC:** fresh remote reads confirmed coordination
+`cf5f041`, clean-install head `2f667fc` and released main `053ce752` unchanged.
+Native run `48211727098` still reports success at exact code `f861baf`.
+Azure instance view at **05:40:25 UTC** again showed **PowerState/deallocated**;
+controller flags and guest state were not refreshed. No power mutation occurred.
+The user now **confirms the chosen reset has posted**. This supersedes the
+pending operator status above, not the need for fresh actual-account
+positions/orders/settlement, effective reset details and new E0/FX proof.
+No private account observation or account action was performed.
+
+The user explicitly approved **opening the clean-first-install release PR and
+merging after applicable checks pass**. The existing runtime session opened
+[PR #5](https://github.com/Wenting-Luo2993/strategy-lab/pull/5), exact feature
+head `2f667fc`, targeting main. Initial independent GitHub read found native
+[PR run 48937783907](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48937783907)
+with `guardrails` and `azure-host-package` successful and `azure-runtime` still
+running. No merge was claimed at that initial checkpoint, pushed as `bb2202c`.
+The code-release result below supersedes that pending state; the approval
+included no VM, bot, Gateway, account or unattended-arming action.
+
+**Verified release, December 12 05:48:55 UTC:** PR #5 is **merged**. The
+coordinator independently read live PR/check metadata, actual PR log summaries,
+GitHub commit objects and exact remote refs:
+
+| Release identity | Verified value |
+| --- | --- |
+| Previous main / first merge parent | `053ce752f1a0ef21d15436724a46e71013ab3ce0` |
+| Released feature head / second merge parent | `2f667fc2a07301b2e9ac9cbc8e342be546fc556b` |
+| Merge and actual remote main | **`d0b750f55439bcb1f914a847af3c31d194200ac6`** |
+| Main and feature tree, identical | `e5e325af85f4e011587a9097588490c58c6779a2` |
+| Successful PR workflow | `48937783907`, event `pull_request`, exact head `2f667fc`, completed **05:47:56 UTC** |
+
+All three applicable PR jobs passed: runtime **1330 passed, no skips,
+34 warnings**; deployment **457 passed, 4 skipped, 1 warning**; host package
+**4 passed, 10 deselected, 1 warning**, with real packaged imports and
+candidate-install refusal. The runtime image was built, never started;
+its actual PR log records digest
+`sha256:4c7c45e4a6104c7987caf1ad8706e08e9a38b189fb94d2e414ac4fed4725753a`.
+The merge preserves tested-code `f861baf` ancestry and all four feature
+commits; the feature branch remains at `2f667fc`. The runtime session reports
+using an exact-head matched normal merge without admin bypass, auto-merge or
+branch deletion, and its worktree remains clean. No implementation or feature
+documentation was changed for this release.
+
+The ordinary automatic
+[main push run 48938221618](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48938221618)
+targets exact merge `d0b750f`; on the first independent post-merge read its
+package/guardrail jobs passed and runtime was still running. This is separate
+from the successful pre-merge PR acceptance; no post-merge success was claimed
+on that read. No new workflow was dispatched.
+
+**Deployment-blocker refresh, December 12 16:39 UTC:** exact remote main still
+matches `d0b750f`; the retained feature remains `2f667fc`. The coordinator
+re-read the ordinary main push run `48938221618`: it is now **completed success**
+at exact merge SHA, with all three native jobs successful. This closes the
+previously pending post-merge CI state; no code-release/CI blocker remains.
+The read-only Azure instance view at **16:39:01 UTC** again confirms
+**PowerState/deallocated**. No guest, controller flags, Oracle or account
+state was refreshed, and no cloud mutation occurred. Local Azure CLI
+authentication succeeded; the app's disconnected Microsoft account is not
+evidence that this CLI access is blocked.
+
+The immediate **installation** blocker remains the supported migration of
+the existing root helper described below. The separate **trading/scheduling**
+gates remain genuine private policy/hydration and Functions/MI/alert
+commissioning, fresh exclusive flat/order-free/settled account and CAD/FX/risk
+admission, and real backup/safe-stop evidence. The operator's posted-reset
+confirmation is retained, not a substitute for those checks. Oracle import
+is not a launch blocker under the selected history boundary.
+
+**Released does not mean installed:** native root helper, deploy checkout and
+cached bot image still have their last observed `053ce752` installation
+identity. No host install/migration, private hydration, cloud/Oracle/IBKR
+action, account reset, VM/container/Gateway start, trading session or arming
+occurred during this release.
+
+**Next host boundary:** the installed helper is still release `053ce752`.
+The accepted initial-only `install_azure_host.py` explicitly refuses if the
+release, fixed root wrapper or sudoers rule already exists, reporting
+`Existing helper installation requires separately reviewed migration`.
+An ordinary fresh install therefore cannot upgrade this existing host. A
+supported separately reviewed migration is required before installing the new
+release; do not remove/rename controls, bypass the refusal or invoke resume as
+an installation check. This is a concrete deployment prerequisite, not a
+reason to repeat the accepted clean-genesis code review or require Oracle data.
+
+**Migration implementation was completed offline** at the code/documentation
+pins below and has now been released through PR #6, as recorded above.
+This closes the unsupported-procedure engineering and code-release gaps, not
+actual installation. The next human boundary is separate approval of the
+exact non-trading host-install batch at reviewed main `a50f79d`.
+
+### Owned unblock work: December 12 continuation
+
+The user directed completion of the technical blockers **until human
+involvement is needed**. The coordinator owns implementation, validation,
+nonsecret commissioning preparation and portable checkpoints. The operator
+owns required private interactions/reviews and specific live installation/
+start approvals. No new secrets, Oracle recovery or account reset is requested.
+This continuation does not authorize bypassing production, private publication,
+account/owner/risk or permanent-arming gates.
+
+An isolated main-based **Azure host migration** session
+(`4ec29914-9d3b-4d62-a40b-5e7d909f0bc1`,
+`wenting-luo2993-azure-host-migration`) is implementing the bounded **offline**
+correction from actual main `d0b750f`. Its scoped design uses explicit
+`--migrate-from` with the full legacy SHA, validates the known uncommissioned
+`053ce752` release/package/controls, preserves old release/state and provides
+recoverable wrapper handover. It refuses existing daily policy or bootstrap
+binding, including aliases; **install private daily policy only after the
+separately approved migration**. This is not a commissioned-host hot upgrade.
+No implementation acceptance, published code SHA, release or real migration
+is claimed at this initial design checkpoint. The implementation session owns
+only its source/tests/operator contract; this coordinator owns operational
+handoff/registry. Neither writes the other's checkout.
+
+**Published migration WIP checkpoint, December 12 UTC:**
+**`5d5355b74e97f00b2657d7518cc6c4545b19bfe0`** on
+`origin/wenting-luo2993-azure-host-migration`, independently matched to the
+actual remote head by the coordinator. Main remains `d0b750f`; this one-commit
+delta changes only the installer, its existing host-package test file and the
+existing Deploy Guardrails workflow. It is **not accepted, released or
+installed**. Operator documentation/final evidence is still forthcoming.
+The actual existing-workflow
+[native run 49000199542](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49000199542)
+is `workflow_dispatch` at exact `5d5355b`; on the first independent read
+guardrails passed while host-package/runtime jobs were still running.
+No second workflow/run or generic source audit was started by the coordinator.
+
+The implementer reports retry is deliberately bounded to the same command
+after a complete durable ready stage or atomic wrapper handover. A partial
+package/preparing intent remains preserved and refused for operator review,
+never erased or rebuilt over. This is the recorded WIP contract, not final
+native or operational recovery acceptance. No host/cloud/private/account
+operation, PR/main promotion, install or startup occurred.
+
+**Native WIP failure and correction retained, December 12 UTC:** the coordinator
+verified run `49000199542` at `5d5355b` completed **failure** in the native
+host-package job: **6 failed / 37 passed / 1 warning**. Guardrail and runtime
+jobs succeeded. The six failures include the actual legacy053 migration and
+interrupted-handover cases; that initial checkpoint is **not acceptance**.
+The implementer reproduced a new verifier defect in inline compiled-code
+marshal reference flags, not evidence that the genuine legacy artifact is bad.
+The correction retains a code object before serialization, without decoding/
+executing legacy bytecode or weakening the comparison; this cause/correction
+is implementer-reported pending final native validation.
+
+Correction **`2bec46143eac250a1fbf3e83fbbdff8715d7ead7`** is independently
+matched to the actual migration remote. Its
+[native run 49000663579](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49000663579)
+is at that exact head; first read showed guardrails passed and package/runtime
+still running. The original host-only **12-wheel** legacy fixture is also
+being tightened instead of using the Functions 15-wheel closure. Neither this
+pending run nor later unvalidated fixture changes are credited as accepted.
+Main remains `d0b750f`; no private input, real host action, release or install
+occurred. Preserve the failed run and test evidence rather than retrying the
+same broken implementation or blaming the production artifact.
+
+**Final verified offline migration acceptance, December 12 17:08:31 UTC:**
+the coordinator independently matched accepted code
+**`7f3051319cde635158b8e0cfc04dc442bb24f74b`** and its completed
+[native run 49001341864](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49001341864).
+All three jobs and their actual steps succeeded. The final published
+documentation successor **`f3e4c90b74ae7500725ca0076de668c5e1792caa`** is
+the verified migration remote head, with accepted code as its direct parent.
+Its complete delta changes only the existing deployment README and reliability
+contract. Main remains **`d0b750f`**; no migration PR/release exists yet.
+
+| Actual native evidence | Result |
+| --- | --- |
+| Native host-package / historical053 installer-to-new-artifact cases | **49 passed, no skips, 1 warning**; real old host-only 12-wheel closure and short/long native install paths, mismatch/preservation/preparation/interrupted handover/retry cases. |
+| Deployment guardrails | **457 passed, 37 explicit skips, 1 warning**; 32 native/root migration cases, one CPython3.12 bytecode case and four native Functions controls are exercised in the separate host job, not credited as passes here. |
+| Runtime / broker guardrails | **1330 passed, no skips, 34 warnings**. |
+| Earlier Functions package selector in the same native job | **4 passed, 10 deselected, 1 warning**, plus actual packaged imports/candidate-install refusal. |
+
+The build-only runtime image, never started, is
+`sha256:1db05f727f327f6d9d4dc674c747edcab5f699bc9b66d577fdec792c1facfda6`.
+The coordinator read the bounded new installer/state-transition delta, actual
+legacy/native refusal/retry tests, workflow changes and final
+[operator procedure](https://github.com/Wenting-Luo2993/strategy-lab/blob/f3e4c90b74ae7500725ca0076de668c5e1792caa/deploy/ibkr-docker/README.md#explicit-uncommissioned-legacy053-helper-migration).
+That integrated review established no blocking finding; it is not another
+generic clean-genesis audit or a second test campaign.
+
+The intermediate corrected `2bec461` / `49000663579` and host-only-fixture
+`d54e3f6` / `49000880577` both failed the host job (**5 failed / 42 passed**).
+They are historical, not acceptance. In addition to marshal reference flags,
+native verification exposed path-length-dependent pip wrappers; the trusted
+reconstruction now matches native path length before comparing normalized
+path bytes. No code/package comparison was waived. Final short/long real
+installer cases passed. The
+[published reliability contract](https://github.com/Wenting-Luo2993/strategy-lab/blob/f3e4c90b74ae7500725ca0076de668c5e1792caa/docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#explicit-legacy053-host-helper-migration)
+retains exact commands, failures, Windows supporting **16 passed / 33 skips**
+and the failed/cleaned disposable WSL validation attempt (missing ensurepip/
+pytest). The worker reports a clean retained feature worktree, taskboard
+**5 projects / 53 tasks / 18 documents** and successful diff check.
+
+The supported operator command uses the existing known original lock pin,
+explicit legacy full SHA and an actual newly released main/native bundle.
+No commissioned daily policy/bootstrap may exist. Old immutable release,
+sudoers/private state remain preserved. Only complete unchanged `ready` or
+`committed` records permit the identical-command reconciliation; `preparing`,
+partial, `.new`, unknown or tampered artifacts require preserved operator
+review. There is no force/delete/control-renaming/automatic rollback path.
+Never invoke no-argument resume to check installation.
+
+**User-authorized next step:** the user selected **open the migration PR and
+merge after applicable checks pass**. The existing coordinated migration
+session is executing that bounded code release from final head `f3e4c90`;
+no new PR URL or merged revision is established at this checkpoint. Preserve
+normal exact-head checks, accepted ancestry and the feature branch; no
+assessment, bypass or production authorization is implied. Then prepare the
+exact reviewed-main non-trading native host migration batch for separate live
+approval.
+The actual legacy artifact/interpreter/ensurepip compatibility and root
+handover still need real evidence; native CI uses genuine public wheels, not
+the private installed wheelhouse. No actual host/private/cloud/Oracle/IBKR
+action, reset, VM/container/Gateway start, deployment, session or arming
+occurred. Genuine private policy/identity/hydration/Functions/MI/alerts/CAD/
+E0/FX/backup/safe-stop and **0/3 eligible sessions** remain.
+
+**Independent nonsecret commissioning preflight, 16:44 UTC onward:** fresh
+ARM read confirms the existing Functions app is Linux/Python **3.12**, **512 MB**,
+max **one**, no always-ready instances, system-assigned identity and private
+dedicated-package managed-identity storage. HTTPS remains required and public
+network access disabled. The actual settings remain
+`AzureWebJobs.PaperLifecycle.Disabled=true` and
+`SL_CONTROLLER_MODE=heartbeat-only`. The corrected supported
+`functionapp function list` returns **no functions**. Platform site state
+`Running` is not a published controller, heartbeat, VM/broker job or trading
+readiness. Existing scoped controller role assignments were read back; this
+does not establish Functions-MI execution/denial, delivered alerts or quota.
+No setting, token, package, timer, identity or resource was changed.
+
+Initial CLI `functionapp show` projected nested properties as null; the ARM
+`properties` read corrected that query without assuming configuration loss.
+The initial unsupported `list-functions` spelling was corrected to
+`functionapp function list`. A regional Microsoft.Web `GET .../usages` returned
+**405 MethodNotAllowed**, not exhausted quota. The supported CLI command list
+and public documentation lookup did not establish an actual regional-memory
+usage record. Regional Flex quota remains an explicit **before-reliance**
+commissioning gate, not a demand for generic support/resource creation or a
+claimed pass from generic resource counts. No quota request/change occurred.
+
+The remaining bounded order is: finish/test/push the supported migration,
+prepare its reviewed release, obtain the exact non-trading host-install batch
+approval and migrate before private daily policy; then privately review genuine
+seven-version credential/configuration, actual settings/ruleset/calendar,
+new lineage/owner/session bindings and build identity. Use the existing
+all-or-nothing hydration and noncandidate native builders. Do not prepare a
+final-looking Functions ZIP from placeholder policy or fabricate a grant/E0.
+The existing `publish_azure_functions.py` defaults to an offline plan; actual
+publication is operator-only in a private unrecorded terminal after its
+specific approval. Keep the timer disabled and controller unarmed through
+package/privacy/identity/diagnostics and independently delivered-alert
+commissioning. Fresh actual account/E0/CAD/FX and stopped-writer backup/safe-stop
+proof precede an approved eligible first session; **0/3** observations and
+separate permanent arming remain.
+
+**Legacy migration authority is already retained:** the original installer
+did not preserve `manifest.json` in the installed release. The migration design
+therefore also requires `--previous-lock-sha256`, independently pinned to the
+**original preparation bundle's `requirements.lock`**, not newly hashed current
+installed bytes. This coordinator's approved December 8 installation record
+already pins **`6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae`**.
+That nonsecret value was sent to the migration session. Do not ask the user to
+reconstruct/re-enter it or mistake the separate source/manifest/hash-map digests
+for that lock. Later approved native preflight must match the retained original
+bundle and actual installed release to this reviewed evidence; no private
+bundle was read on this PC.
+
+**Live aggregate-only monitoring check, December 12 16:50 UTC:** actual
+`bounded-job-diagnostics` retains enabled `FunctionAppLogs` to
+`log-strategylab-paper-eus`; the configured paper action group is enabled with
+one email receiver, whose address was not displayed. A data-plane query against
+the actual selected app returned **259 platform log rows over seven days,
+zero `SL_HEARTBEAT` rows, zero `SL_FAILURE` rows and no last heartbeat**.
+Only counts/timestamps were requested; no raw messages/private account values
+were exposed. This proves actual log-query/table access and retained platform
+ingestion, **not controller execution or absence/failure delivery**.
+
+The exact released table-first 90-minute absence/failure predicate was evaluated
+read-only through Log Analytics and returned **one matching absence row**.
+This removes the earlier missing/unknown table/query prerequisite; it does not
+prove scheduled-query-rule API creation, startup, heartbeat emission or alert
+receipt. Actual ARM rule enumeration returns **zero scheduled query rules** in
+the dedicated group. Keep the existing alert gated until separately approved
+heartbeat-only publication/diagnostics and actual delivery commissioning.
+No alert, email test, package, function, timer or cloud resource was created.
+The first query failed because local CLI lacked `log-analytics`; after that
+missing-dependency error the extension was installed and the exact aggregate
+query succeeded. The scheduled-rule CLI also lacked an extension; a supported
+ARM read confirmed rule absence instead, without installing more tools.
+
+### Remote sources of truth
+
+| Purpose | Branch or source | How to continue |
+| --- | --- | --- |
+| Current decisions, actual operations and this handoff | `origin/wenting-luo2993-backtest-continuation` | Read this file from its latest remote revision. This coordination branch contains older application files; do not implement or deploy Azure runtime changes from its working tree. |
+| Clean-first-install runtime and operator contract | `origin/wenting-luo2993-azure-clean-first-start`, retained head `2f667fc2a07301b2e9ac9cbc8e342be546fc556b` | Accepted offline code is its parent `f861baf196b5f17ded696424abc9b17e8752ba50`; the successor changes only both READMEs and the reliability spec. Merged through PR #5 with identical tree and preserved ancestry. Runtime work uses this released source/main, not older coordination application files. |
+| Prior carryover integration, deferred | `origin/wenting-luo2993-azure-carryover-recovery` | Preserve tested code `297dbe7` and docs `8441e429`; automatic adoption is not required for the selected stock-flat clean-start route. Do not merge this whole feature merely to seed blank stores. |
+| Released source | `origin/main` at `d0b750f55439bcb1f914a847af3c31d194200ac6` | Verified normal PR #5 merge of accepted clean-first-install source. Recheck actual main before building/installing; no feature-branch deployment. |
+| Last installed host source | `053ce752f1a0ef21d15436724a46e71013ab3ce0` | Existing native helper/checkout/image were not updated by the GitHub merge. Supported reviewed migration is the next deployment prerequisite. |
+| Supported host migration, offline accepted / unreleased | `origin/wenting-luo2993-azure-host-migration` at `f3e4c90b74ae7500725ca0076de668c5e1792caa` | Accepted code parent `7f3051319cde635158b8e0cfc04dc442bb24f74b`, native `49001341864`; successor changes only README/reliability evidence. Prepare its reviewed release before actual native migration. Preserve this branch; do not deploy feature source or older WIP. |
+| Mandatory operational/documentation rules | `.claude/skills/deploy-trading-bot/SKILL.md`, `.claude/skills/document-project-work/SKILL.md`, `docs/taskboard/README.md` | Keep normal deployment, private-input, market-time and taskboard boundaries. Historical approvals in this document do not certify new runtime state. |
+
+The coordination, prior carryover and clean-first-install branches are remote,
+not PC-only. Resolve current heads before continuation; exact tested code and
+docs-only successors remain different evidence.
+The first verified carryover
+checkpoint is **`10b34dfbbf3bfbdb5ecef84ef1fa32c94abf8968`**, based on released
+main. It contains three synthetic refusal regressions and two documentation
+updates, **no production Python behavior change**. The parent inspected that
+three-file diff; the implementer reported **58 selected checks passed, 294
+deselected, no skips**, including the three new cases. Its initial test-fixture
+clock error was corrected without changing runtime guards. That result proves
+retained refusal behavior, not a working automatic-close path.
+
+Recorded commands for that checkpoint, run in the **carryover worktree**, not
+the older coordination worktree:
+
+```powershell
+python -B -m pytest -q -p no:cacheprovider vibe\tests\trading_bot\test_azure_session.py -k cold_owner_cannot_infer_position_origin --tb=short
+```
+
+Result: **3 passed, 197 deselected, 22 warnings**. The wider selected command was:
+
+```powershell
+python -B -m pytest -q -p no:cacheprovider vibe\tests\trading_bot\test_azure_session.py vibe\tests\trading_bot\test_interactive_brokers_api.py vibe\tests\trading_bot\test_daily_lifecycle.py -k 'cold_owner_cannot_infer or initialization_reconciliation_does_not or actual_initialization_rejects or inherited_working_entry_is_not or owned_intraday_exposure_recovers or recovery_faults_never_restore or connection_loss_revokes or final_sdk_recheck or unsafe_preflight or first_stop_preserves_original_management or fresh_shutdown_blocks or shutdown_queries_fail_closed or own_completed_request or nonflat_terminal_request or admission_requires_own_fresh' --tb=short
+```
+
+Result: **58 passed, 294 deselected, 69 warnings, no skips**. These are the
+implementer's recorded results, not a second run by the coordinator. The first
+new-fixture attempt had two failures/one pass from a mocked datetime type; the
+test-only frozen subclass correction preceded these passing results. The
+checkpoint's taskboard check/build reported **5 projects, 52 tasks, 18
+documents**, versus **51 tasks** on the coordination branch before importing
+its additive attribution task. Regeneration is branch-specific.
+
+**Intermediate published implementation checkpoint (2026-12-09 00:19 UTC):**
+`251e1fa6e7166bd1b3da8abce863902ab5244594` on the carryover branch, independently
+matched to its actual remote head by the coordinator. This retains `10b34df`
+and adds **incomplete, non-release WIP**, not a reviewed or deployed correction.
+The ten-file checkpoint includes the private-confirmation/exit-only integration,
+synthetic tests and its existing
+[code-contract frontier and commands](https://github.com/Wenting-Luo2993/strategy-lab/blob/251e1fa6e7166bd1b3da8abce863902ab5244594/docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#private-confirmation-implementation-checkpoint-not-release-ready).
+
+The implementer reports **14 synthetic confirmation/real-adapter/executor
+close/refusal cases** and **32 selected existing invariant cases** passing.
+The coordinator verified publication and read the checkpoint documentation,
+not the unfinished runtime implementation or an independent test rerun. Its
+private review/confirmation uses the existing container `/tmp` tmpfs,
+root-owned read-only confirmation and finite process/owner/session/broker
+generation binding; it adds no service/IAM/secret/mount. This is the recorded
+WIP contract, not final security or operational acceptance.
+
+**Incomplete at `251e1fa`:** partial fills, pending cancellation, retries/restarts,
+final SDK permission hardening, the complete operator-private review procedure
+and coupled regression acceptance. Those were the carryover branch's remaining
+tasks at that checkpoint; see the completed implementation below.
+No real review/confirmation/input, source transfer, broker/cloud action,
+PR, main change, release or deployment was performed. The next agent must not
+deploy this checkpoint, create a real confirmation from synthetic fixtures or
+treat a changed process/generation as authorized by an old confirmation.
+
+**Latest published implementation (2026-12-09 00:43 UTC):**
+`297dbe720367c3f96a87cf6dab774a19608d9ee4`, independently matched to the
+carryover branch's actual remote head; live main remained `053ce752`.
+The implementer reports the bounded **offline implementation complete**, with
+the initial evidence and incomplete WIP retained in history. This does **not**
+mean release-ready, deployed or commissioned. The coordinator read the bounded
+production delta, its existing replay/task scopes and the private-review
+procedure; that bounded review established no blocking finding. Native
+offline acceptance subsequently completed as recorded below.
+
+The final local combined command is recorded in the code branch's existing
+[private-review procedure and evidence](https://github.com/Wenting-Luo2993/strategy-lab/blob/297dbe720367c3f96a87cf6dab774a19608d9ee4/docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#private-confirmation-implementation-and-real-review-procedure).
+It covers `test_azure_session.py`, `test_daily_lifecycle.py`,
+`test_interactive_brokers_api.py`, `test_execution.py` and
+`test_resting_stop_entry.py`: **420 passed, 93 native-POSIX cases skipped,
+236 warnings on Windows**, no failures. The skipped cases are not passes.
+Partial/pending cancellation, late/ambiguous acknowledgement, retry/restart,
+residual reprotection, upstream/socket loss and same-day recovery now have
+reported local coverage; actual private inputs and broker behavior remain
+unobserved.
+
+Important supported-contract limits for continuation:
+
+- The **entire initial carryover day is exit-only**, even after closure.
+  No new-entry/full-session admission is earned and that day is not one of the
+  three complete validation sessions.
+- Selected old orders need supported prior-session durable `sl:` identities,
+  roles and permanent-ID lifetimes. Broker-only/role-less old orders remain
+  blocked. No actual source history establishes whether this prerequisite
+  passes; do not infer failure or success before the private recovery.
+- A confirmed close is never automatically cancelled/resubmitted on timeout
+  or a partial fill. A reconciled residual may receive one original-price
+  protective attempt, not a second market close. An ambiguous send after
+  legitimate protective cancellation can leave uncertain protection; preserve
+  the alert/evidence and do not invent a successful fallback.
+- Private proof cannot survive process/owner/generation/connectivity changes
+  or expiry. Normal boot/history/identity gates still apply to a new review.
+  Original E0/FX/risk and whole-account flat/settled shutdown remain required.
+
+**Native offline acceptance completed, 2026-12-09 00:49:41 UTC:** the coordinator
+dispatched the unchanged
+existing **Deploy Guardrails** workflow on this exact feature head:
+[run 48198955436](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48198955436),
+event `workflow_dispatch`, head `297dbe720367c3f96a87cf6dab774a19608d9ee4`.
+The source workflow supports manual dispatch; ordinary pushes to a non-main
+feature branch do not trigger it. This is the normal offline shell/Compose/
+Python/native-host-package/runtime-test/image-build workflow, **never a service
+start or cloud deployment**; no new workflow or probe infrastructure was added.
+The first run-list query was empty during indexing, but dispatch returned the
+run URL and subsequent metadata confirmed the exact run; it was not dispatched
+twice.
+
+Initial metadata showed the first two jobs passing while the runtime job was
+still building/testing. The bounded watcher subsequently exited successfully;
+the coordinator inspected the completed exact-head metadata, all step
+conclusions, real log summaries and the workflow source at `297dbe7` (not the
+older workflow in the coordination checkout). **All three jobs succeeded:**
+
+| Job | Actual native evidence |
+| --- | --- |
+| `azure-runtime`, Python 3.11 | **1346 passed, no skips, 34 warnings**. Includes all five files in the Windows command above, with native POSIX cases executed rather than credited as skips. Actual Docker runtime image built, never started. |
+| `guardrails` | **438 passed, 4 skipped, 1 warning**; shell/ShellCheck/dummy-secret Compose checks passed. The four skips explicitly delegate Linux Python 3.12 package controls to the separate packaging job. |
+| `azure-host-package`, Ubuntu 24.04 / Python 3.12 | **4 passed, 10 deselected, 1 warning**, plus locked packaged imports, actual candidate artifact construction and the negative candidate-install gate. No host install or service/cloud call. |
+
+This closes the recorded **offline native test/package acceptance**, not
+actual mounted/private file controls, supported real source history, actual
+approval or market-open closure. Do not repeat the same accepted code review
+or dispatch another run merely because work moves to the laptop. Later code
+changes need appropriately scoped fresh acceptance; a documentation-only
+descendant does not change the tested implementation SHA.
+No PR, main promotion, Azure/Oracle/broker action, real private confirmation
+or deployment occurred during this stage.
+
+**Portable code-branch documentation checkpoint:**
+`8441e4299a6e87e2b1e60df2c031dcf4e7876d94`, independently matched to the
+remote carryover branch. Its direct parent is tested implementation `297dbe7`;
+the coordinator verified the complete intervening diff changes only the bot
+README and reliability product spec. Both record this native outcome and the
+remaining real gates; their existing attribution task remains waiting.
+The child reported its worktree clean and taskboard check/build successful
+(5 projects, 52 tasks, 18 documents), then stopped at this checkpoint.
+The tested code remains **`297dbe720367c3f96a87cf6dab774a19608d9ee4`**;
+do not relabel CI as having tested the newer docs-only commit.
+Released remote main was rechecked unchanged at `053ce752`.
+
+Resolve the latest remote heads before continuing; `10b34df` is an evidence
+checkpoint, `251e1fa` is incomplete WIP and `297dbe7` is native offline-accepted
+implementation awaiting release/operational acceptance, not a promise any
+remains the newest revision. Treat later commits according to their recorded
+validation status, never as release approval. Local uncommitted edits and
+running agent processes do not travel
+through Git. Do not merge this older coordination branch wholesale into the
+runtime branch; transfer only reviewed, relevant documentation changes when
+needed.
+
+### Latest decision and implementation frontier
+
+**Current direction:** the user has accepted a new execution/performance
+period requiring a freshly verified stock-flat/order-free broker boundary. This replaces
+the initial Oracle-import/automatic-carryover requirement, not the same bot,
+strategy, five symbols, risk/currency checks, single ownership or safe-stop
+rules. The following carryover investigation is retained historical evidence;
+it must not be reintroduced as a clean-launch prerequisite.
+
+The user previously wanted the **same bot**, unchanged strategy, five-symbol scope, risk
+limits and history. Only bot-owned stock carryovers and associated orders may
+be closed automatically at regular market open; unknown ownership blocks and
+unrelated holdings/FX cash remain untouched. Requiring manual liquidation is
+not the selected solution.
+
+The bounded source check found that retained order identities/current net
+quantities alone do not certify position origin through downtime. This is a
+supported-contract limitation, **not evidence that actual Oracle history is
+incomplete**. After that finding, the user explicitly selected **initial private
+exact-cutover confirmation**, rather than reconstructing an authoritative
+opening inventory and complete execution coverage.
+
+That narrow trusted confirmation and first-owner exit-only flow was implemented
+and native offline-accepted at the revision above. Its then-next steps were
+actual supported source recovery, private attribution, reviewed-main release
+and operational acceptance. Those carryover-specific steps are now deferred,
+not clean-launch prerequisites or a new speculative implementation cycle.
+The eventual operator must privately review the **actual** account, stock
+contracts, quantities and associated order lifetimes; confirmation must bind to
+fresh state and the intended owner/broker generation. The choice of approach is
+**not** an actual position review, a generated approval or authority to submit
+orders now. Changed/stale/foreign state blocks; do not invent ownership, reuse a
+stale confirmation or quietly weaken the entry fence.
+
+The implementation session on the PC was instructed to continue on its existing
+branch and publish meaningful checkpoints. At `10b34df` the new runtime path
+was **unimplemented**; `251e1fa` was partial WIP and `297dbe7` is the completed,
+native offline-accepted implementation awaiting release/operational acceptance. Consult
+later branch notes for current state. Preserve original E0/decision-time FX/risk/calendar,
+same-session recovery, protective orders, idempotent partial-fill/retry handling
+and shared flat-and-settled shutdown/backup/deallocation checks. Offline
+implementation, reviewed-main release, installation and observed operation
+remain separate milestones.
+
+### Actual operational checkpoint
+
+| Area | Latest recorded evidence and limitation |
+| --- | --- |
+| Azure VM | Fresh **2026-12-12 05:40:25 UTC** read-only instance view: `vm-strategylab-paper-eus` in `rg-strategylab-paper-eus` is **PowerState/deallocated**; no VM mutation occurred. Earlier December 9 observations remain historical; the successful CLI projection is `instanceView.statuses`. |
+| Controller | Fresh December 12 nonsecret reads retain disabled timer / `heartbeat-only`, Linux3.12/512MB/max1/noAlwaysReady, system-assigned private package storage, HTTPS and disabled ingress. Supported function list returns empty. Scoped role assignments read back, not MI execution/alert proof. Platform site `Running` is not a published controller. No package/publication/activation or trading job performed. |
+| Code release | Clean-first-install PR #5 merged **December 12 05:48:55 UTC**, verified remote main `d0b750f`; all three PR jobs in `48937783907` succeeded at actual head `2f667fc`. Main tree equals feature tree. This updates GitHub source only, not the installed host. |
+| Destination preparation | Cold resources/IAM, data mount, native reviewed-source host helper, seven vault entries, actual bot image and pinned Gateway image, and scoped VM-MI positive/negative checks completed as recorded below. No destination bot/Gateway container or broker start has occurred. |
+| Oracle and account | Last Oracle native UI showed **Stopped** after the operator's Start returned HTTP 500 **InternalError / Out of host capacity**; not refreshed on December 12. No retry. User accepted fresh Azure history and now **confirms the chosen cash reset posted**. Actual account/effective amount/currency/time, positions/orders/settlement and new E0/FX remain unverified. No agent reset, liquidation, cancellation/adoption or trading action. |
+| Private input | Existing Supabase HTTPS endpoint saved and shape-validated **December 8 23:05:26 UTC** without displaying it. Root private policy/configuration/hydration is not installed. Do not request the seven vault values again. |
+| Remaining operational gates | Separately reviewed migration of the existing initial-only host helper to released main, genuine private genesis authorization and final host settings/ruleset/calendar/hydration/mount/failure checks; operator-private Functions publication, actual quota/MI/activation and delivered alerts; fresh exclusive paper-account flat/order-free/settled proof, reset details and CAD/full mixed-currency replay/admission. Initial Oracle import/carryover attribution is deferred; subsequent complete recovery/backup is not waived. |
+| Observation and budget | **0/3 complete eligible Azure sessions**; permanent unattended arming separate. Conditional **$49.85510080** launch forecast is not a cap or a guaranteed schedule. Preserve history and unsafe-stop priority; disks/IP remain billable. |
+
+Task-scoped commissioning/cutover and controlled Oracle recovery are already
+user-authorized; do not restart generic permission, quota/support, installation
+or accepted-code audit loops. Private operator publication, possible IBKR
+verification and actual alert receipt still require the human when reached.
+No late ORB catch-up, fabricated clocks/grants, new symbols or real-money trading.
+
+**Earlier Oracle access clarification, December 9 UTC:** after initially selecting
+SSH-only access, the user confirmed that Oracle Cloud Console can also be
+opened on the PC. The coordinator opened its public sign-in page; private
+operator sign-in and an actual source console connection are still pending.
+No Oracle power, connection-resource, key, network or guest change occurred.
+SSH remains disconnected and does not itself provide pre-boot control.
+
+The next operator action is to sign in privately and open the stopped source
+instance's details, **without Start/Reboot**. Inspect its actual image/platform
+and console options before selecting a recovery method. Oracle's supported
+[Cloud Shell serial-console procedure](https://docs.oracle.com/en-us/iaas/Content/Compute/References/serialconsole.htm#creating-instance-connection-cloud-shell)
+is under **OS Management / Resources -> Console connection -> Launch Cloud
+Shell connection**. It automatically creates a console connection and
+temporary key; the agent does not need the operator's VM private key.
+This procedure has not yet been executed or shown available for this instance.
+Do not delete an existing console connection, grant permissions, change the
+VM's SSH credentials or boot it merely to force an unavailable option.
+A separately supported local-console connection requires operator-owned private
+key handling and specific approval before any agent creates access.
+An attached console
+alone does not prove that the next boot cannot autostart application services;
+establish the actual nonproducing recovery path before starting it.
+
+**Subsequent actual console inspection, December 9 UTC:** the operator signed
+in privately and opened the source instance. Read-only inspection confirmed
+**Stopped**, shape `VM.Standard.E2.1.Micro`, 1 OCPU / 1 GB, UEFI64,
+paravirtualized boot/data volumes and Secure Boot disabled. The actual
+distribution/bootloader and guest startup coverage remain unverified.
+
+Under **OS Management -> Console connection**, **Launch Cloud Shell connection**
+is disabled; its cause has not been established. **Create local connection**
+is enabled. The coordinator opened that preparation panel only, following the
+supported local alternative in the Oracle reference. It defaults to generating
+a console key pair and requires private-key download before **Create console
+connection** enables. The agent downloaded/read no key, submitted no creation,
+and changed no permission, guest setting or VM power state. Do not interpret
+the disabled Cloud Shell button as proof of a particular IAM/region/state cause.
+
+The next step at that checkpoint was a supported diagnostic console with the
+operator handling its private key privately. This is separate from changing the
+VM's ordinary SSH keys, authorizing a recovery boot or proving that application
+autostart is prevented. That attempt failed as recorded below.
+
+**Actual local-console refusal, December 9 UTC:** the operator attempted
+creation and reported the API error, independently confirmed in the native UI:
+
+> Cannot create an instance console connection for a stopped instance detached
+> from a hypervisor
+
+The remainder directs starting the instance to reconnect it to a hypervisor,
+then restarting for debugging, and explains that long-stopped instances may be
+detached. **Do not follow that normal-start suggestion:** preventing the old
+bot/Gateway from autostarting is precisely the unresolved prerequisite.
+This rules out the proposed pre-boot-console route for this actual state.
+The agent did not retry creation through another tool, download/read a key or
+start the VM. After closing the failed preparation panel, the console table
+explicitly showed **no console connection**. Any key downloaded privately by
+the operator is not an established console credential and must stay out of Git.
+
+Further read-only inspection found the original **47 GB boot volume Attached**
+and **no attached data/block volumes**. The selected root compartment's San Jose
+instance list contained **one instance total**, the stopped Always Free source;
+there is no existing helper in that inspected list. This does not inventory
+other compartments/regions or establish total unused storage/capacity.
+
+**Proposed fallback, not yet approved or executed:** keep the original VM off,
+use one clean stock-image helper in the **same availability domain**, and attach
+a **clone** of the original boot volume as a data disk, never as the helper's
+boot disk. No bot/Gateway installation or broker credentials are needed on the
+helper. Never boot the copied bot disk or reboot a helper with unresolved
+source/clone filesystem-identity ambiguity.
+
+Oracle documents [boot-volume cloning](https://docs.oracle.com/en-us/iaas/Content/Block/Tasks/create-clone-bv-boot-volume.htm)
+as a same-region/availability-domain/tenant point-in-time deep copy and
+[boot-volume data attachment](https://docs.oracle.com/en-us/iaas/Content/Block/Tasks/attach-compute-boot-volume-attachment.htm)
+for offline recovery. Preserve the original and account for crash consistency:
+do not assume that mounting an unclean filesystem without journal recovery
+shows every durable record. Any required filesystem recovery belongs on the
+copy, never the original, before validating/copying the complete durable trees
+and SQLite WAL/SHM evidence. Do not execute code or export credentials from the
+copied filesystem.
+
+This fallback needs approval for the helper/copy and private operator SSH
+handling. Check the actual **Always Free eligibility, home region, existing
+boot/block allocations and available capacity** before any creation.
+[Oracle's published allowance](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+includes up to two E2.1.Micro instances and 200 GB combined boot/block storage
+in the home region; that is not proof this account can allocate them now or
+that a generic cost estimate is zero. No paid upgrade/resource, new IAM,
+deletion or normal source boot is authorized by this proposal. Once a clean
+helper is available, make the source copy rather than allocating a stranded
+copy first; retain explicit cleanup/restore evidence for any actual resources.
+
+**Superseding operational decision, 2026-12-09 01:28 UTC:** the user cancelled
+the helper/copy approval form and proposed starting the original VM, connecting
+over SSH and exporting. The coordinator acknowledged that requiring a
+zero-autostart helper was more restrictive than a controlled recovery requires.
+Market closure reduces ordinary strategy activity but does not guarantee no
+broker connection, order cancellation/queuing or local journal writes.
+
+After that explanation, the user explicitly approved **one controlled
+off-hours start of the original Oracle VM**, accepting that existing containers
+may autostart and connect to IBKR. This approval is not permission to bypass
+ownership, risk or shutdown guards, force-stop an unsafe process, change code
+or submit orders against an unseen inventory. The helper/copy proposal is
+**not selected or authorized**, and no such resource was created.
+
+The earlier blanket no-normal-boot instructions describe the abandoned
+zero-autostart route, **not the newly approved controlled-start mode**.
+Never describe this new mode as read-only or guaranteed nonproducing.
+At **2026-12-09 01:28:05 UTC / December 8 20:28:05 ET**, a fresh read-only check
+verified Azure `vm-strategylab-paper-eus` **PowerState/deallocated** and confirmed
+the clock was outside weekday 09:25-16:05 ET. Controller flags were not read;
+no Azure start/activation occurred.
+
+Native Chrome navigation reached the correct source detail page and freshly
+confirmed **Stopped** with **Start** available. The committing Start clicks
+were interrupted by physical user input. Fresh observation after the attempts
+still showed **Stopped**; **no completed agent Start or Running state was
+observed**. Yield to the operator rather than competing for Chrome: the next
+step **at that checkpoint** was for the operator to complete the approved Start once, wait for
+**Running**, then connect their own SSH terminal as `ubuntu` and
+`cd /opt/strategy-lab`. Reuse terminal canvas `oracle-storage-metadata`;
+the agent has not acquired/read an SSH key. Do not infer guest or broker
+readiness from the cloud Running label.
+
+Use read-only stack/source/broker checks first; obtain the required fresh
+broker review and action approval before stopping writers through the supported
+harness. Export complete durable state consistently, not live-copy individual
+SQLite files while writers continue. Record the actual power/stack result next;
+an interrupted or uncertain Start must be inspected, never blindly repeated.
+
+**Subsequent operator start failure and clean-start question, December 9
+01:36 UTC:** the operator attempted Start and reported HTTP 500:
+
+```json
+{"code":"InternalError","message":"Out of host capacity."}
+```
+
+Fresh read-only native inspection after the report still showed the correct
+Oracle instance **Stopped** with Start available. The error concerns host
+allocation, not evidence that the original disk/data was deleted or corrupted.
+No SSH, export, guest/broker activity or successful start is verified.
+The one approved attempt has now been taken by the operator; **do not retry
+automatically**, create the unselected helper/copy or delete any source resource.
+
+The user asked whether Oracle data recovery can be skipped and Azure run fresh.
+**This is a scope question, not a selected clean-start decision.** A new
+execution/performance history can be designed independently of Oracle recovery,
+while leaving the original instance/disk untouched for later recovery. It is
+not the same as continuing the old journal and cannot claim uninterrupted
+execution, risk-state or unpublished-outbox/reporting continuity. Existing
+published Supabase history must remain intact and distinguishable from the new
+period; do not overwrite it or manufacture missing history.
+
+The clean boundary must include a fresh complete broker reconciliation:
+**no open stock positions, no working orders and no unresolved executions**
+in the selected paper account, with Oracle still inactive. Existing FX cash
+need not be erased, but normal currency/equity/risk checks still apply.
+Starting with empty local files does not remove IBKR-held positions/orders.
+If carryovers remain, the blank bot must not infer ownership, cancel/adopt them,
+or open overlapping exposure. Their resolution needs a separately agreed
+supported route; the previous automatic-close requirement is not silently
+waived and no manual liquidation/account reset is authorized by this question.
+
+Source inspection, not a runtime experiment, confirms this is **not currently
+a turn-on-with-empty-directories option**. Released `053ce752` and tested
+`297dbe7` retain authenticated recovery adoption and inherited-store checks:
+`deploy/ibkr-docker/azure_resume.py` restores an exact adopted set;
+`vibe/trading_bot/core/azure_session.py` verifies it and
+`assert_pre_store_current()` refuses a missing inherited durable store with
+**"a fresh journal is forbidden"**. A clean installation therefore needs an
+explicit supported initialization/identity boundary and appropriate acceptance,
+not disabled checks, a fabricated recovery set or deleting fences/journals/E0.
+No such implementation or deployment was performed.
+
+Even if a clean start is selected, existing host-policy/private hydration,
+controller publication/quota/MI/alert, currency/risk and eligible-session
+commissioning gates remain. No claim is made that choosing this route makes
+Azure ready for the next open. **0/3 complete validation sessions** still stands.
+Next agree whether to retain migration/automatic carryover continuity or begin
+a genuinely new period from a verified clean broker boundary; leave both
+trading hosts unchanged while that direction is unresolved.
+
+**Subsequent confirmed direction, December 9 01:43 UTC:** the user agreed to
+the history boundary and offered to reset paper balance for a cleaner start.
+The choice is now **clean Azure first installation**, not still an unresolved
+migration choice. Oracle recovery can be pursued separately later; retain its
+original instance/disk and published Supabase history. Do not start/delete
+Oracle, treat old account exposure as adopted, or keep automatic carryover
+recovery as a launch prerequisite. The prior carryover implementation and
+its acceptance remain useful preserved work, not the active launch dependency.
+
+Balance reset is **optional and operator-owned**, not needed to authorize
+writing the offline initializer. No amount has been selected, no request has
+been submitted and no reset/position close/cancellation has been observed.
+Do not change base currency, erase FX cash, scale risk or interpret the offer
+as permission to operate the account.
+The [official IBKR Client Portal guide](https://www.ibkrguides.com/clientportal/accountmanagementforpapertradingaccount.htm#reset)
+explicitly states **resetting does not close existing positions**.
+Its [regular-account FAQ](https://www.interactivebrokers.com/support/faq/content/reset-dollar-amount-paper-trading-32644862)
+says requests should be submitted before **16:00 EST** to take effect next
+business day. The user is already past that cutoff; do not promise an immediate
+reset or its effect by the next market open. Verify the actual broker-reported
+amount, currency and completed status if the operator chooses this option.
+
+Before any entries, obtain a fresh complete actual-account reconciliation of
+stock-flat inventory, no working orders and no unresolved executions, under
+the correct paper account/client/connection generation and exclusive owner.
+A reset confirmation, screenshot or operator statement alone is not the runtime
+broker proof. Any remaining holdings/orders block the clean route; do not
+silently liquidate, cancel, classify them as unrelated or bypass the gate.
+The new period's normal warm-up establishes its actual equity/FX baseline;
+never reset an existing session's E0 or daily fence to gain admission.
+
+The coordinator started **Azure clean first start** in its own main-based
+worktree, session `1946f268-519c-450a-b09a-711e12ca020c`, initially assigned
+`wenting-luo2993-redesigned-system`. The worker must verify its actual clean
+base and publish meaningful feature checkpoints, then report exact remote/code/
+docs SHA and acceptance. **At assignment there is no verified remote checkpoint
+or completed implementation.** Do not read/write its worktree from this older
+coordination checkout; use its reports and eventual verified remote revisions.
+
+The offline objective is a minimal explicitly authorized genesis/identity
+boundary integrated with current host/controller/owner/store lifecycle:
+initialize the real required stores default-closed, preserve old reporting,
+refuse nonvirgin/ambiguous/replayed initialization and keep normal recovery
+default. Missing/corrupt recovery must never select fresh initialization.
+Subsequent backup/restore, partial/crash handling, broker/risk/FX/session entry
+and flat-settled ordered stop/deallocation rules remain unchanged.
+No new cloud service/IAM/resource, live private input, reset, broker/cloud start
+or release is part of this offline assignment. Actual commissioning and
+**0/3 full eligible sessions** remain separate.
+
+**Operator reset request pending, December 9 02:11 UTC:** the operator now
+reports having submitted the paper-balance reset; the request was received but
+will execute next day. This supersedes the earlier "not submitted" observation,
+not the clean-history choice. The exact broker-effective time, chosen amount/
+currency and completion have **not** been independently verified.
+
+Continue the bounded offline first-install implementation; do not wait on the
+reset to write/test code. Before any real first-session admission, verify that
+the chosen reset has actually posted, then reconcile the actual account,
+positions, working orders and executions and establish the new period's normal
+warm-up equity/FX baseline. Do not initialize trading against the old balance,
+assume request acceptance is completion, promise a particular market open,
+or later rebase an already-admitted session to accommodate the reset.
+No need to re-request or retry the reset or the failed Oracle start.
+The worker's published operator contract now incorporates this pending-reset
+gate. That is documentation acceptance, not proof the reset has posted.
+
+**Clean-first-install offline acceptance, December 9 UTC:** the coordinator
+verified actual remote main is still
+`053ce752f1a0ef21d15436724a46e71013ab3ce0` and the clean-install feature head is
+**`2f667fc2a07301b2e9ac9cbc8e342be546fc556b`**. Its direct parent is accepted
+code **`f861baf196b5f17ded696424abc9b17e8752ba50`**; the complete intervening
+diff changes only the bot README, deployment README and reliability spec.
+The new branch is **`origin/wenting-luo2993-azure-clean-first-start`**, not its
+initial app-generated name. The worker reports its worktree clean and has
+stopped at this pushed checkpoint; no background trading/service was started.
+
+The coordinator read the bounded integrated production delta, the actual
+first-install/normal-restore and broker refusal tests, and the
+[operator procedure](https://github.com/Wenting-Luo2993/strategy-lab/blob/2f667fc2a07301b2e9ac9cbc8e342be546fc556b/vibe/trading_bot/README.md#explicit-new-history-first-install).
+That review established no blocking finding. Identical reviewed root/cloud
+authorization binds the new lineage/namespace, selected account, unchanged
+reporting identity, client201, policy/release/image and owner generation/session/
+grant. Create-only cloud claims and durable local intent/start/commit records
+initialize the real six stores, existing fence and risk schema default-closed,
+without fabricated recovery or E0. Existing actual-account flat/settled,
+generation, owner and entry guards remain before management/entry producers.
+Prior-period fills remain settlement evidence, not new performance replay.
+Normal complete recovery retains genesis and is still the default; missing
+recovery never selects fresh initialization.
+
+The full first-install-to-normal-restore test exposed a coupled SQLite backup
+issue: a copied WAL-mode header caused read-only restore to create unmanifested
+sidecars. Only **backup copies** are now sealed in standalone DELETE mode before
+hashing; source databases/rows and exact-set guards are not reset or weakened.
+The native test goes through actual seven-database/Gateway/log snapshot,
+manifest, host archive/promotion and subsequent normal runtime.
+
+The coordinator independently inspected the exact-head metadata, all job/step
+outcomes, actual log summaries and source workflow for
+[Deploy Guardrails run 48211727098](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/48211727098),
+completed **2026-12-09 02:20:38 UTC**, event `workflow_dispatch`, code `f861baf`:
+
+| Job | Verified native outcome |
+| --- | --- |
+| `azure-runtime` | **1330 passed, no skips, 34 warnings**. Actual image built, never started: `sha256:9aa7ca3b3c486a7fcd7c5513fe75836f3412adb0cd3c53012046b8c472ca3f9f`. |
+| `guardrails` | **457 passed, 4 skipped, 1 warning**, with successful shell, ShellCheck and dummy-secret Compose checks. Packaging controls run separately. |
+| `azure-host-package` | **4 passed, 10 deselected, 1 warning**, plus real Python3.12 packaged imports and candidate-install refusal; no host install or service/cloud call. |
+
+Earlier code/run `754fff7`/`48209647294` had two runtime failures;
+`3b3c815`/`48210559814` had five. Neither is acceptance. Their fixture corrections,
+the real backup-copy fix, exact commands and supporting Windows/WSL results
+remain in the
+[published reliability contract](https://github.com/Wenting-Luo2993/strategy-lab/blob/2f667fc2a07301b2e9ac9cbc8e342be546fc556b/docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#new-history-first-install-contract-december-9).
+Windows **190 passed / 179 native skips** and the narrow WSL backup reproduction
+are supporting evidence, not native substitutes. The worker's broader local
+deployment collection lacked `azure.functions`; native deployment CI supplied
+that environment. Its taskboard check/build reports **5 projects/52 tasks/18
+documents**, versus this coordination branch's **51 tasks**; do not confuse
+branch-specific task records or credit the docs successor with code CI.
+
+**Next frontier:** reviewed-main release of the accepted clean-install code,
+then genuine root/package/UID/mount/image/private configuration, independent
+alert/MI and controller/Functions commissioning. Verify the selected reset has
+actually posted before first-session equity/FX and fresh correct-account/client/
+generation/exclusive-owner stock-flat/no-orders/settled proof. CAD observed-total
+freshness/full mixed-currency replay remains uncommissioned; choosing genesis
+does not bypass it. Classify new Gateway settings and verify complete stopped-
+writer backup and bot-before-Gateway stop before trusting daily recovery.
+No new PR/main promotion, installation, reset, private/cloud/Oracle/IBKR action,
+container/service start or eligible Azure session occurred in this work.
+**0/3 full eligible sessions** and separate permanent-arming approval remain.
+Do not restart the accepted offline review merely because devices change.
+
+### What Git does not transfer
+
+- **Authentication:** sign into Azure privately on the laptop and verify the
+  approved subscription. Do not copy token caches or put credentials in Git/chat.
+  Oracle access must use the operator's own securely available key or supported
+  private console access; agents do not acquire/read the private key.
+- **PC-private inputs:** the protected operation directory under the PC's
+  `%LOCALAPPDATA%\StrategyLab\AzureInputs` contains local private input/metadata,
+  including `host-endpoint-input.json`. The operator may transfer needed files
+  through their own encrypted device-to-device channel, not this public
+  repository. Otherwise reconstruct metadata from fresh approved Azure reads
+  and collect only missing nontransferable input privately. Adapt local pointers
+  to the new device; do not assume PC absolute paths work on the laptop.
+- **Session artifacts:** local SQL, `plan.md`, terminal/browser tabs, raw logs,
+  private ARM exports and one-off completed scripts are not the handoff source
+  of truth. Sanitized outcomes, hashes, dates and canonical source locations are
+  recorded here. Cloud disks/root intent journals persist independently of the
+  PC; missing required proof must be re-established, not guessed from prose.
+  Never blindly replay a consumed installation/preparation intent or reset it.
+- **Runtime/package inputs:** rebuild or inspect from the actual reviewed Git
+  revision and existing native tooling. Do not substitute Windows-built wheels,
+  placeholder settings, a candidate ZIP, empty journals or fake history.
+  Actual position snapshots, confirmations, SAS URLs and private publication
+  material stay private and are never checkpointed into Git.
+
+Before handing control to the laptop, stop PC work cleanly after its latest
+checkpoint is pushed. Do not let two agents concurrently commission the same
+cloud/account state. Stopping the PC does **not** stop cloud resources; refresh
+actual state before acting. Recreate local tools as needed, not cloud resources
+or the seven vault entries merely because the operator changed devices.
+
+### Checkpoint rule for the rest of this work
+
+At each meaningful implementation/operation/decision checkpoint, record the
+exact source revision, nonsecret procedure, observed result including failures
+and corrections, validation performed, remaining blockers and next action.
+Keep planned, locally implemented, released, installed and operationally observed
+states distinct. Commit focused changes, push the appropriate feature branch
+and verify its actual remote SHA. Label incomplete/untested WIP explicitly;
+never force-push, include unrelated dirty files or publish sensitive artifacts.
+The carryover branch maintains its implementation frontier; this coordination
+branch maintains operational decisions and the device handoff.
+
+Suggested laptop kickoff:
+
+```text
+Continue the existing Azure paper-bot work. Fetch the latest
+wenting-luo2993-backtest-continuation branch. First read
+"Cross-device continuation: start here" in
+docs\trading-bot-mvp\ibkr-integration\2026-12-05-azure-scheduled-paper-bot-design.md
+on that branch, then resolve the recorded clean-first-install runtime branch
+and verified published checkpoint. The user accepted a new history period;
+Oracle import/automatic carryover recovery is not a launch prerequisite.
+Keep the prior carryover branch as evidence, not the active runtime task.
+Preserve the recorded approvals, private-input and trading safety boundaries.
+Refresh actual state and keep meaningful checkpoints documented and pushed.
+```
+
+## Historical operational release and host observations
+
+The following dated parent records preserve actual release, resource, host,
+private-input and observation history. They are imported from the same committed
+document snapshot, without its older lower technical baseline. Statements about
+then-next permissions, images, account decisions, quota or qualification apply to
+the recorded checkpoint; the current supervised-MVP scope/accepted policy and
+tracked dependencies govern now. This import performs no operational check and
+does not relabel the operator candidate deployed or the live session approved.
+
+### Authorized release promotion completed (2026-12-08 UTC)
+
+The user explicitly approved the existing Azure release PR **and merge** after
+documentation synchronization and normal release checks, not cloud operations.
+The existing implementer's docs-only `233f913b7d1117fc644b81ad3b5d8dc29c0f338a`
+synchronized the per-resource access register, genuine-input/actual-preview
+evidence and quota correction while retaining the detailed budget/acceptance
+history; no accepted implementation/IaC/builders/wheels changed.
+
+[Release PR #4](https://github.com/Wenting-Luo2993/strategy-lab/pull/4)
+was squash-merged at **2026-12-08 02:49:05 UTC** to
+**`053ce752f1a0ef21d15436724a46e71013ab3ce0`**, parent `dfaca74d`.
+The coordinator independently fetched live main, checked GitHub's MERGED
+state/exact head and merge SHA, and verified the released PR head and main
+have the identical full tree `df4bc4ee0bd91f98000dde65ef0a550f49f02511`.
+Original source-commit ancestry is not expected after squash.
+
+Actual [PR CI47973237976](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47973237976)
+and [main CI47973873520](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/47973873520)
+both completed successfully on their exact respective head SHAs.
+The implementer inspected all3jobs/27steps and relevant logs, including native
+artifact checks/runtime tests and build-only images; the coordinator separately
+verified live run identities/conclusions. No manual audit/scan/CI rerun, bypass,
+branch deletion, application start or automatic production deployment occurred.
+
+**Then-next approval, now completed below:** one cold additive deployment from this pinned main into the
+dedicated group, with documented identities/roles/network trust unchanged.
+Revalidate genuine inputs and fresh create-only what-if without displaying
+private values; any unexpected scope/change stops. Actual VM creation boots
+Ubuntu and incurs charges; it is not permission to install/start the paper
+stack. A separate exact-action approval will specify whether to deallocate
+only that new, still-unconfigured VM after read-only verification, retaining
+disks/IP and their charges. Controller publication/jobs, host/private imports,
+Oracle changes, broker login, cutover and arming remain excluded.
+
+### Approved cold Azure deployment completed (2026-12-08 UTC)
+
+The user explicitly selected `approve_cold_creation=true`: one reviewed
+39-object deployment from released main
+`053ce752f1a0ef21d15436724a46e71013ab3ce0` into
+`rg-strategylab-paper-eus`, including the documented MI/RBAC, budget/email
+configuration, new VM boot/charges and deallocation of only that new,
+verified still-unconfigured VM. This was not application, private-import,
+controller-job, Oracle, broker or arming permission.
+
+The exact released IaC was exported into session staging, not deployed from
+the feature branch. Private parameters were validated and snapshotted without
+displaying their values. Bicep compiled to the previously accepted SHA256
+`1bc9d2732d1c2da97f6ca0c7938215c096386914f7d0e94ca6accd4c151fec4e`;
+live main and template/input identities were rechecked before submission.
+The expected enabled subscription and initially absent dedicated group were
+confirmed. Required providers were registered; storage/vault names were
+available at observation. ARM validation succeeded. Both fresh previews,
+including the final immutable-input preview, succeeded with **39 Create,
+0 Modify/Delete/other and 0 outside the dedicated group**.
+
+Subscription deployment **`sl-paper-cold-20261208t030103z`** was submitted
+at **03:05:16 UTC** and returned **Succeeded at 03:07:29 UTC**.
+Subscription/nested-group operation records provide successful evidence for
+all 39 preview objects. No fallback SKU, region, hosting, template, quota
+increase or provider registration was used. **Microsoft.App remained
+NotRegistered after the successful non-VNet ARM deployment.** This is evidence
+for this actual route, not a promise about other creation tools or VNet routes.
+
+| Cold readback | Observed result |
+| --- | --- |
+| New VM identity/image | Created 03:06:22 UTC from pinned Canonical Ubuntu 24.04 server `24.04.202612030`, D2as_v5; no VM extensions/gallery applications and no guest bootstrap/Run Command in the deployed template. No guest command or application installation was performed. |
+| VM security and retained disks | Encryption at host, Trusted Launch, Secure Boot and vTPM enabled; two 64-GiB StandardSSD_LRS disks retained. Mount/filesystem/UID/free-space/restore behavior is not commissioned. |
+| Approved VM end state | Only this verified new, unconfigured VM was deallocated. `PowerState/deallocated` observed at 03:09:36 UTC and reconfirmed at 03:16:23 UTC. This was not a trading safe-stop/receipt exercise. |
+| Runtime identities and grants | Distinct VM/Functions system identities; all 10 declared assignments match the intended principals, exact resource/container scopes and roles. Both custom definitions' complete action sets and sole dedicated-group assignable scope read back. No inherited-access or actual MI execution proof claimed. |
+| Custom-role ARM identifiers | Azure canonicalizes the two custom-role definition references into the subscription's `roleDefinitions` namespace, retaining the same GUIDs. Actual assignable scope remains only the dedicated group; the lifecycle assignment remains VM-only and async-status assignment group-only. This is not a subscription-wide assignment or added permission. |
+| Functions hosting/configuration | Actual Linux FC1, Python 3.12, 512 MB, max one, zero always-ready. Exact `AzureWebJobs.PaperLifecycle.Disabled=true`, mode `heartbeat-only`, managed-identity host storage. No controller package uploaded/published or job invoked. |
+| Ingress/publishing/TLS | App ingress disabled; HTTPS required; actual site/SCM TLS minimum 1.2; SCM and FTP basic-publishing policies both `allow=false`. Actual endpoint-denial/activation behavior remains uncommissioned. |
+| Storage/vault/network | Both accounts reject Shared Key/anonymous Blob access and require HTTPS/TLS 1.2. Vault uses RBAC, default-deny/no-bypass firewall, one approved subnet and no IP rules. NSG has zero custom inbound allow rules; no SSH or application ingress was added. |
+| Monitoring/budget | Planned monitoring, action group and budget have successful deployment-operation evidence. No independent notification, diagnostic table/query, missing-heartbeat alert or billing-cap proof follows. Conditional heartbeat query rule remains absent. |
+
+Two local readback guards initially stopped on tooling representation, not
+cloud control failures: PowerShell's wrapped JSON array, then native CLI
+quoting of a dotted settings key. Saved responses/exact-key selection resolved
+them without a configuration change. Comparing custom-role IDs also required
+the documented canonical-ID distinction above; GUIDs, actual scopes, complete
+permissions and principals were then checked, not ignored.
+
+**Cold infrastructure is created; the trading migration is not complete.**
+The VM incurs no allocated-compute charge while deallocated, but retained
+disks/public IPv4 and other used services remain billable. The conditional
+**$49.85510080** launch-month forecast is unchanged, not an actual bill or cap.
+No destructive cleanup/pruning, private Key Vault import, bot/Gateway install,
+package/token/publication, controller invocation, Oracle/source transfer,
+broker login, trading or arming occurred. Raw CLI/private-input evidence
+remains operator-private outside Git/Library; only sanitized observations are
+recorded here. Accepted source and CI evidence were not rerun or changed.
+
+**Boundary at this cold handoff (subsequent approval below):** separately authorize the existing unarmed commissioning
+scope before any VM restart/guest work, private import or publication/job.
+Actual Flex memory quota/configuration before controller reliance, inherited
+access/MI positive-and-denied operations, mount/root/UID, complete restoration,
+activation/privacy and independently delivered failure/absence alerts remain
+open. CAD/native-total freshness/full mixed-currency replay, exclusive cutover,
+**0/3 complete Azure sessions** and explicit unattended arming remain unchanged.
+
+### Approved unarmed guest inspection completed (2026-12-08 UTC)
+
+After the user approved beginning unarmed commissioning, the separate
+`approve_guest_inspection=true` decision authorized exactly one start of
+`vm-strategylab-paper-eus`, bounded metadata-only guest inventory through
+operator Azure Run Command, and deallocation after confirming the destination
+was still unconfigured. Compute charges while allocated were explicit.
+Installation, disk formatting, credential access, role changes, controller
+invocation and Oracle/broker activity were excluded.
+
+The local metadata script passed syntax checks without execution. Fresh
+preflight confirmed the expected deallocated VM/data-disk attachment outside
+the restricted market window. The start intent was recorded at **03:33:46 UTC**;
+one operator/root `RunShellScript` invocation returned successful platform
+status and its complete bounded JSON markers. Guest observation was
+**03:34:17 UTC**:
+
+| Guest metadata | Actual observation |
+| --- | --- |
+| OS and interpreter | Ubuntu 24.04; Python 3.12.3. No application/prerequisite installation was performed. |
+| Deploy user | `ubuntu` UID 1000/GID 1000; this is identity metadata, not an installed runtime/permissions pass. |
+| OS filesystem | Root ext4; 65,445,814,272 total filesystem bytes and **63,465,099,264 available bytes** (about 59.11 GiB free). This is a point-in-time destination observation, not a future usage bound. |
+| New data disk | Azure SCSI LUN 0 resolves to a distinct 68,719,476,736-byte block device (64 GiB), with no reported partition, filesystem or mount. No formatting/mounting occurred; usable data-filesystem capacity remains unmeasured. The transient `/dev/sd*` name is not a persistent device identity. |
+| Existing prerequisites | Git, sudo, Python 3.12, `visudo` and `runuser` present. Python venv/pip, Docker Engine/Compose and Java not installed/detected by the selected package/tool checks. |
+| Application markers | All six selected bot/host/config/root-wrapper/Docker/runtime paths absent. No checkout, Docker daemon/container or trading application was installed/started by this batch. These bounded checks are not a complete filesystem/process audit. |
+
+With the expected unconfigured guard and blank/unmounted data-disk checks
+satisfied, the same approved VM was deallocated. Fresh instance-view readback
+confirmed **`PowerState/deallocated` at 03:35:06 UTC**. Retained disks/IP remain
+billable. This was an operator action against an unconfigured destination,
+**not** a Functions managed-identity test, trading safe-stop/receipt exercise,
+restore, controller invocation or completed unarmed commissioning. Azure
+guest-agent Run Command handling can leave platform cache/execution records;
+it is not application installation.
+
+The compact script/hash, timestamps and sanitized inventory are retained in
+session artifacts; raw Azure responses remain operator-private outside
+Git/Library. Released main, accepted application/IaC/builders and CI were not
+changed or rerun. No credentials/file contents from runtime stores, private
+import, token/upload/publication, source stop/transfer, broker login/order or
+arming occurred.
+
+**Boundary after this inspection (subsequent approval below):** obtain specific approval for non-trading host
+foundation work before another start: initialize only the reverified blank
+data disk, UUID-mount it and install the missing prerequisites. That approval
+must describe persistent guest changes and any guest privilege grant; it does
+not follow from this consumed inspection approval. The released host bundle/
+root-wrapper/sudoers installation, private configuration/restore and controller
+publication/invocations retain their own exact scope/approval requirements.
+App-specific Flex quota remains unobserved, not zero/pass; the portal
+diagnostic navigation did not expose a quota record. It is still required
+before controller reliance, not a reason to repeat generic quota/support
+queries or block independent host work. Actual mounted capacity/ownership,
+MI positive-and-denied operations, activation/privacy, delivered independent
+alerts, CAD/full replay, exclusive cutover, **0/3 sessions** and explicit arming
+remain open.
+
+### Approved non-trading host foundation completed (2026-12-08 UTC)
+
+The user separately selected `approve_host_foundation=true`: start the same
+new destination, reverify/format only its blank 64-GiB data disk, UUID-mount
+it at `/srv/strategy-lab`, install Ubuntu-packaged Docker/Compose and Python
+venv, grant `ubuntu` root-equivalent Docker access, reboot once to verify the
+mount and deallocate. Compute charges, persistent guest changes and an empty
+Docker daemon starting were explicit. Bot/Gateway installation/start, the
+resume root-helper/sudoers, credentials/private import, controller publication/
+jobs, Oracle, broker login and arming were excluded.
+
+An initial local guard stopped **before any start** because the VM model
+omitted disk sizes. Reading the actual managed-disk resources established both
+64-GiB StandardSSD_LRS sizes/attachments; no guard was waived or cloud setting
+changed. Fresh VM GUID/image/SKU/disk identities and deallocated power state
+matched the approved destination. Inside the guest, LUN 0 was separately
+verified writable, unmounted, without partitions/filesystem/signatures and
+not backing the OS before formatting. Existing/partial setup would stop,
+not replay formatting or delete history.
+
+Start intent was **03:54:26 UTC**. The pre-reboot result completed at
+**03:55:53 UTC**; one approved reboot was submitted at **03:56:12 UTC**.
+Post-reboot observation at **03:58:03 UTC** verified:
+
+| Foundation result | Actual observation |
+| --- | --- |
+| Persistent data mount | ext4 at `/srv/strategy-lab`; exact new UUID and UID/GID 1000 match before/after a changed boot ID. Fstab uses UUID with `defaults,nofail,nodev,nosuid`; mount root mode 0750. |
+| Data capacity | 67,049,664,512 total filesystem bytes; **63,596,892,160 available bytes** (about 59.23 GiB). This exceeds the existing planned 48-GiB local footprint at this empty-filesystem observation, not after future restored history/growth. |
+| OS capacity | 65,445,814,272 total filesystem bytes; **62,741,794,816 available bytes** (about 58.43 GiB). Total filesystem capacity exceeds the existing planned 42-GiB OS footprint; future images/packages/temporary usage still need comparison. |
+| Prerequisites | Docker client/server **29.1.3**, Compose **2.40.3+ds1-0ubuntu1~24.04.1**. Python 3.12 venv creation and its isolated pip invocation succeeded; the temporary smoke environment was removed. No global-pip or released-runtime installation claim. |
+| Guest privilege and absence checks | `ubuntu` Docker group membership and actual daemon queries as that user succeeded before/after reboot. **Zero containers and zero images**; selected trading checkout/config/resume-helper paths absent. No bot/Gateway install or login occurred. |
+
+Fresh instance-view readback confirmed **`PowerState/deallocated` at
+03:59:04 UTC**. Retained disks/IP remain billable. Root-private setup intent,
+format/mount records, pre/post-reboot results, original fstab and package log
+remain in `/var/lib/strategy-lab-foundation`; no credentials were requested or
+printed. Compact scripts/hashes/results are retained in session artifacts;
+raw control-plane evidence remains operator-private outside Git/Library.
+No accepted application/IaC/builders/wheels or CI were changed/rerun.
+
+**Boundary after foundation (subsequent approval below):** prepare the genuine clean reviewed-main installable
+host bundle and obtain the exact runtime-installation approval, including the
+restricted root resume wrapper/sudoers grant, before installing it. No fake
+Git metadata or noninstallable CI candidate. This foundation approval is now
+consumed, not standing VM/reboot/guest authority. UUID persistence on this
+reboot is not the application's missing/wrong-mount refusal test, completed
+private restore or safe-stop proof. Actual Flex quota before controller
+reliance, runtime-MI positive/denied access, activation/privacy, independent
+delivered alerts, CAD/full replay, exclusive cutover, **0/3 sessions** and
+unattended arming remain open. No new Oracle metadata collection, audit,
+generic quota/support loop, credential/source transfer or controller job is
+selected by this result.
+
+### Approved reviewed-main host runtime installed (2026-12-08 UTC)
+
+The user explicitly approved installation after the handoff named the reviewed
+runtime bundle and restricted root helper. This authorized the initial
+operator installation, not credentials/private import, an actual no-argument
+resume, controller publication/invocation, source/Oracle changes, broker login
+or arming. Fresh identity/image/SKU/disk and deallocated-state checks preceded
+the approved VM start intent at **05:10:56 UTC**.
+
+The repository was verified **public**, and live main was still
+`053ce752f1a0ef21d15436724a46e71013ab3ce0`. A genuine native Git clone on the
+destination, not an archive, fabricated Git metadata, feature checkout or CI
+candidate, established actual clean `main == origin/main` at that release.
+No SSH, GitHub credential, private upload, SAS, new resource/network/IAM or
+Microsoft.App registration was needed. Ubuntu 24.04/Python 3.12.3/x86_64 built
+the finite host bundle with the **unchanged released preparer**; it completed
+at **05:11:52 UTC**.
+
+The coordinator compared all **18 source hashes** against an independently
+calculated map from actual reviewed-main Git objects, plus the installer/
+preparer/direct-requirements hashes. Native/pure wheel tags, the Blob 12.30.3
+pin and all 12 transitive wheel hashes were locked by the accepted preparer.
+The exact **6,836,389-byte** bundle was pinned before installation:
+
+| Artifact identity | SHA256 |
+| --- | --- |
+| Finite source-map digest | `2f664d3aebc61158db9d4cb041bf2254859253c36820b5717b9500409da06fee` |
+| Manifest bytes | `411e7c4ce85ddf27636fa557094cf9838e369fc882d1d6ca08332ee1dca24d52` |
+| Complete bundle file-hash map | `084f75766faf09b158d73f19578ae05074b685f2ee444bda7be1b65256820025` |
+| Hash-locked requirements bytes | `6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae` |
+
+The **unchanged released installer** then installed
+`/opt/strategy-lab-host/releases/053ce752f1a0ef21d15436724a46e71013ab3ce0`
+offline with `--no-index --require-hashes`, verified source against actual
+Git and passed pipcheck/imports. The actual installation result at
+**05:13:19 UTC** also established:
+
+- The exact root-owned fixed wrapper at
+  `/usr/local/sbin/strategy-lab-azure-resume` and helper-specific sudoers file
+  at `/etc/sudoers.d/strategy-lab-azure-resume` match released bytes/permissions;
+  visudo and shell syntax passed. The wrapper rejected an argument with exit
+  2 **before Python**. Its actual no-argument start path was **not invoked**.
+- Additional isolated `-I -S` imports used only explicit installed source/
+  site-package paths: helper modules came from the release; Blob **12.30.3**,
+  cryptography **51.0.1** and the native Rust extension came from its pinned
+  venv, not ambient packages.
+- The source checkout was assigned to deploy UID/GID 1000; actual `ubuntu`
+  Git checks still showed clean `main == origin/main` at the reviewed SHA.
+  Sudo authorization was listed without invoking resume. Other existing
+  `NOPASSWD: ALL` and Docker-root authority were observed, not revoked or
+  represented as a new least-privilege boundary.
+- **Zero containers and zero images**; private daily policy/bootstrap paths
+  absent. Data available bytes stayed **63,596,892,160**; OS available bytes
+  were **62,606,741,504** (about 58.31 GiB). No empty replacement journals or
+  fake restoration evidence were created.
+
+Fresh instance-view readback confirmed **`PowerState/deallocated` at
+05:14:15 UTC**. Retained disks/IP remain billable. Actual source, wheel lock/
+bundle, installation journal and logs are preserved root-private under
+`/var/lib/strategy-lab-runtime-install`; the deploy checkout is user-owned,
+while the installed release/wrapper/rule remain root-owned. Compact identity/
+result/script records remain session artifacts; raw Azure exports stay
+operator-private outside Git/Library. No accepted source, IaC, builder, wheel
+contract or CI was changed/rerun.
+
+**Installation is complete; operational commissioning is not yet complete.**
+The next boundary is operator-private configuration and its scoped
+access/recovery/alert rehearsal, not another installation/code/audit batch.
+Actual Flex quota before controller reliance, managed-identity positive/
+denied operations, private complete-set restore, policy/activation/privacy
+and independently delivered failure/absence alerts still need their own
+evidence. Controller publication/test invocations, source ownership/cutover,
+CAD/full replay, **0/3 complete sessions** and unattended arming are not
+authorized or passed by this installation. The installation approval is
+consumed; do not invoke resume just to demonstrate installation.
+
+### Operator-private vault import completed (2026-12-08 UTC)
+
+The user separately approved guided private entry of the seven existing
+runtime secret targets. The narrowly scoped permission allowed a temporary
+current operator IPv4 `/32` and, only if needed, a temporary **Key Vault
+Secrets Officer** assignment for the signed-in operator on this vault alone.
+It did not authorize broader roles, credential rotation, overwriting existing
+entries, SSH/VM starts, Oracle changes, broker login, controller activation or
+arming. The operator used their own private portal window, not the shared
+browser, and confirmed **all seven entered and temporary access removed**.
+
+The coordinator subsequently verified **metadata only through ARM**, not the
+data-plane secret-value API. Three bounded metadata pages completed at
+**05:53:00 UTC**, covering exactly the seven required names with enabled,
+not-future/not-expired current-version references:
+`ib-username`, `ib-password`, `ib-account`, `dashboard-account`,
+`supabase-service-key`, `discord-webhook` and `metrics-anon-key`.
+Version identifiers and raw metadata remain operator-private outside
+Git/Library; no secret values were requested or displayed. The ARM
+[management model](https://github.com/Azure/azure-rest-api-specs/blob/dc6d6b20eef61d11208d2ea9925f66e37f5f4a0c/specification/keyvault/resource-manager/Microsoft.KeyVault/KeyVault/models.tsp)
+explicitly states that its secret `value` is never returned.
+
+Actual access readback showed **RBAC enabled, default Deny, bypass None,
+zero IP rules, one subnet rule, one direct vault assignment and zero direct
+Secrets Officer assignments**. This verifies the selected access pattern
+after cleanup, not absence of inherited operator privileges or runtime
+managed-identity authorization. Local CLI argument/Windows command-wrapper
+continuation issues were corrected without changing Azure permissions;
+pagination retained the exact management host/resource boundary.
+
+**The private-entry step is complete, not complete host configuration.**
+The observed references are inputs for a later version-pinned manifest, not
+an installed/approved manifest, proof of correct values, successful VM
+hydration or preservation of the reporting-account mapping. Root-owned host
+policy/configuration, actual MI allow/deny and activation checks, private
+complete-set recovery and delivered failure/absence alerts remain open.
+There was no agent cloud mutation, VM/Oracle/broker/controller operation,
+source transfer or arming. The last VM-state observation remains the earlier
+05:14:15 UTC deallocation; this metadata batch did not start or inspect the
+guest. The one-time import permission is consumed, not standing access or
+approval for another import/rotation.
+
+### After-close non-trading images and VM-MI checks (2026-12-08 UTC)
+
+The user authorized task-scoped commissioning while preserving the existing
+risk, history, privacy and single-owner boundaries. One scheduled after-close
+batch ran against the existing destination only. Fresh live `main` remained
+`053ce752f1a0ef21d15436724a46e71013ab3ce0`; the actual VM/disk identities,
+deallocated baseline and disabled/heartbeat-only controller matched. Guest
+guards rechecked clean deploy-user `main`, the installed root-owned finite
+18-source runtime, wrapper/launcher/specific sudoers rule, exact data UUID,
+ownership and capacity. No resume wrapper was invoked.
+
+Start intent was **21:19:14 UTC**. The guest completed at **21:24:51 UTC**,
+after using the released CI's non-starting `docker build` pattern with the
+actual `SOURCE_REVISION`, source Dockerfile and Docker ignore rules. It then
+prefetched the released Gateway digest, without creating an application
+container:
+
+| Artifact | Actual retained identity |
+| --- | --- |
+| Bot image | `sha256:a133e407bd936fc7d0cdcbc1d06ff8e45e8652c86724bf36a54cb11e21dca5f3`; 285,630,657 bytes; Linux/amd64, user `trading`, revision label matches full main053ce752 |
+| Gateway image | `ghcr.io/gnzsnz/ib-gateway:10.50.1f@sha256:1e2236804ac949b789197c225a048c0c891c9958f948c87166226e5b647ff581`; 497,881,894 bytes; Linux/amd64, actual repository digest matches |
+| Actual VM SDK | Installed artifact's Blob **12.30.3**, imported from the explicit finite runtime paths, not a global SDK or developer credential |
+
+These are real local images, not running services or observed bot behavior.
+Three local image IDs were counted after the build/prefetch; **zero containers**
+and **zero broker listening ports** were observed. No application credentials,
+private policy or bootstrap were installed.
+
+The same native VM identity performed these actual scoped operations:
+
+| Probe | Observed result |
+| --- | --- |
+| Paper-storage `control` container properties and bounded namespace listing | Allowed |
+| `receipts` nonsecret commissioning Blob create and exact byte readback | Allowed |
+| `backups` nonsecret commissioning Blob create and exact byte readback | Allowed |
+| A uniquely named `control` Blob write | HTTP 403, `AuthorizationPermissionMismatch` |
+| Dedicated Functions-storage `packages` container read | HTTP 403, `AuthorizationPermissionMismatch` |
+| Key Vault **list metadata only** | Exact seven expected names, all enabled; no secret-value request |
+
+The two small probe Blobs remain in their unique `commissioning/` namespace.
+They are **not** a shutdown receipt, an execution journal, a valid recovery
+manifest, a snapshot or a complete database backup. No history was deleted or
+pruned. No secret value, token or version identifier was returned to chat,
+Git or Library. Listing metadata does not prove actual version-pinned secret
+retrieval, correct values, all-or-nothing hydration or reporting-ID mapping.
+These VM checks also do not establish Functions-MI execution or overall
+operator privilege isolation; the previously observed sudoALL/Docker-root
+rights remain unchanged.
+
+Known-complete command output and a fresh nonproducing check preceded the
+single deallocation. Final deallocated state was verified at
+**21:25:38 UTC**, then independently re-read at **21:27:11 UTC**. The controller
+still had its timer disabled and mode `heartbeat-only`. OS available space was
+**58,222,948,352 bytes (54.2243 GiB)**; data available remained
+**63,596,892,160 bytes (59.2292 GiB)**. The start-intent to deallocation-
+verification interval was **6.39 minutes**, an observation envelope rather
+than a metered bill; it consumes the existing commissioning allowance.
+No new cloud resource or role was created.
+
+Root-private intent/completion records and build logs are retained under
+`/var/lib/strategy-lab-unarmed-prep-20261208`. Sanitized session evidence is
+`nontrading-preparation-context.json` and `nontrading-preparation-result.json`,
+with the exact guest/driver script hashes. Raw ARM metadata/diagnostics remain
+operator-private. The one-time conversation schedule is consumed; no automatic
+continuation, application start or trading timer is armed.
+
+**Remaining frontier:** privately supply the existing Supabase HTTPS endpoint,
+finalize actual settings/ruleset/calendar and version-pinned host policies,
+hydrate through the reviewed mechanism, restore and reconcile the complete
+source history, and finish actual Functions quota/MI/private activation,
+failure/absence delivery and CAD/full mixed-currency acceptance. The final
+Functions builder requires the real validated policy; no placeholder policy,
+candidate or installable-looking final ZIP was produced.
+
+Controlled Oracle recovery still needs an established operator connection;
+a normal power-on may restart old `unless-stopped` containers and is not a
+safe substitute. In exact main, `warmup.py` explicitly excludes a new Azure
+owner from legacy carryover auto-flattening; the cold broker assertion requires
+a fresh **flat-and-settled** account/orders/journal observation. Do not rely on
+Azure warmup to resolve inherited exposure, confuse same-Azure-session
+management recovery with source adoption, or cancel protection implicitly.
+No Oracle boot, private transfer, broker login/order, controller publication/job,
+paper session or unattended arming occurred in this batch. The three-session
+count remains **0/3**.
+
+### Operator return and existing-bot carryover requirement (2026-12-08 UTC)
+
+The user subsequently saved the existing Supabase HTTPS endpoint with the
+private collector. Actual local validation at **23:05:26 UTC** confirmed the
+expected schema and HTTPS project-root shape, without credentials, query or
+fragment. The URL was not displayed and no vault values were requested. This
+resolves the endpoint-input item above, not host policy installation, private
+hydration, reporting-identity readback or Functions publication.
+
+The user confirms Oracle is still stopped and paper positions and/or working
+orders remain. They expect **the existing bot**, not a replacement, to close
+its carryovers automatically at market open. Asked to define the scope, they
+selected **only the existing bot's five-symbol stock positions and associated
+orders; unknown ownership blocks automation; unrelated holdings and FX cash
+remain untouched**. This supersedes waiting for a manual-flatten decision.
+It is not authority for blanket account liquidation, cancelling unknown
+protection or submitting orders before recovery/reconciliation.
+
+The released `053ce752` source does not yet satisfy that expectation:
+`warmup.py:114-137` excludes a new Azure owner from the existing non-Azure
+carryover path, while `azure_session.py:575-596` requires a fresh cold broker
+observation and `interactive_brokers.py:1755-1761` requires it to be flat and
+settled. "Legacy" in the earlier explanation meant this same bot's non-Azure
+startup path, not a separate bot or a request to replace the execution engine.
+
+A bounded **offline Azure integration correction is in progress** from the
+reviewed main source in an isolated worktree. It must restore/reconcile real
+durable provenance, permit only correctly attributed carryover management,
+coordinate the associated protective/working orders, and keep new entries
+fenced until every existing admission condition passes. Preserve original
+E0/decision-time FX/risk/calendar semantics, same-session recovery and shared
+flat-and-settled shutdown/deallocation checks. Symbol membership alone is not
+proof of bot ownership; missing or ambiguous history must not be guessed away.
+This is a user-directed B1/B6 correction, not a generic accepted-code review
+campaign or a new strategy. The unchanged five-symbol scope and risk limits
+remain in force.
+
+No corrected revision has been released or deployed, and no actual journal
+restoration or broker ownership/closure proof follows from assigning the work.
+The latest Azure VM observation remains **22:59:44 UTC, deallocated**; no fresh
+cloud observation, Oracle boot, private transfer, broker/container start or
+order action occurred in this return handoff. Source access/history recovery,
+remaining private host configuration and actual operational commissioning
+remain open. The next eligible full session is not guaranteed; **0/3 observed**.
+
+### User-approved quota gate correction (2026-12-08 UTC)
+
+The user accepted skipping Help + support rather than treating an empty
+generic My quotas search as a mandatory support-ticket prerequisite.
+[Microsoft's Flex quota documentation](https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan#regional-subscription-memory-quotas)
+states that memory quota constrains execution/scaling/deployments but new apps
+can still be created, and identifies the app's **Diagnose and solve problems ->
+Flex Consumption Quota** tool. Published defaults are not this subscription's
+measured entitlement or a capacity reservation.
+
+**Selected gate:** after specifically approved cold creation, verify actual
+regional quota/configuration in the existing unarmed commissioning batch
+**before controller reliance**. Stop on concrete quota, offer/eligibility or
+provider errors; escalate only that actual problem. No automatic quota increase,
+registration, broader hosting, paid support or probe deployment. The existing
+conditional Microsoft.App permission is unchanged. No support question/ticket
+was sent; the initial question remains unsent. This is a gate correction,
+not new research, a quota pass or waiver of operational proof.
+
+The user's available **$150 monthly credit** pays eligible charges; it is not
+compute quota and does not silently replace the selected **$50 forecast**
+policy. Retain the $49.85510080 conditional three-session scenario, explicit
+growth/copy assumptions, preserve-history priority and admission reforecast.
+
+A GitHub fetch **before the separately authorized release promotion above**
+confirmed `origin/main` was
+`dfaca74d6b75db7c92d1fbe68d4703d81e55ac81`: accepted Azure packaging/publication
+commits are not ancestors. There is no open PR from
+`wenting-luo2993-azure-paper-deployment`; its latest reviewed documentation head
+is `c4bdb191eb04b3f186fbd9977465ac1b10a71d7a`.
+At that observation, the **next permission was release PR/main promotion**,
+now completed above, followed by exact
+additive cold-resource/IAM approval. No feature-branch deployment, main update,
+resource/provider/IAM mutation, private import, publication/job, Oracle stop,
+broker login or arming has occurred. Prior code/CI/security acceptances remain
+closed; no new implementation/audit stage is selected.
+
+### Operator metadata and portal observations (2026-12-07)
+
+The user approved one operator-run source metadata report, then separately
+approved `sudo -n` solely to complete metadata traversal of the already
+verified bot-data directory after a permission error. The operator established
+SSH as the existing deploy user. Commands ran through that terminal, not an
+agent-owned SSH key. No source file contents, credentials, broker requests,
+new backup/checkpoint, ownership/permission changes or stop/restart occurred.
+
+The report first verified the three expected public Compose mount bindings.
+At **2026-12-08 01:44:19 UTC**, logs/Gateway/legacy history were measured;
+bot data returned one `EACCES` and the report correctly exited 1.
+The narrowly approved bot-data-only completion at **01:47:02 UTC** exited 0,
+with no metadata errors, skipped symlinks or special files:
+
+| Observed source | Logical bytes | Regular files | Qualification |
+| --- | ---: | ---: | --- |
+| Bot data | 164,840,037 | 96 | Completion replaces only the earlier incomplete subtotal; 9 DB and 16 WAL/SHM files by filename extension, not seven-target-store identity proof. |
+| Bot logs | 60,657,018 | 6 | First observation. |
+| Whole configured Gateway settings tree | 18,409,706 | 46 | Conservative size only; no non-secret classification or restore proof. |
+| Known legacy backup location | 9,494,869 | 1 | One existing archive. |
+| Compose `backups` candidate | N/A | N/A | Absent at observation; not proof that no other external history exists. |
+
+The active three roots total **243,906,761 bytes**; including known legacy
+history gives **253,401,630 bytes (241.66 MiB)**. The shared source filesystem
+had 15,437,115,392 available bytes out of 48,274,628,608 at the first
+observation. This is source headroom, not commissioned destination headroom.
+The observations are not simultaneous or a consistent backup.
+The increase from the incomplete bot subtotal is **not a growth measurement**.
+Historical daily growth and other external history remain explicitly
+unverified, not zero; no new monitoring/research stage or further source
+collection is selected. Aggregate-only evidence is retained in the session.
+The existing owner's completed copy/growth/local-staging planning result is
+integrated above under the unchanged $50/reduced-admission/preserve-history
+policy; no additional implementation batch is authorized.
+
+The user initially authenticated only Azure CLI, then opened and authorized
+checks in the signed-in shared portal. The actual **My quotas** UI was inspected
+under its displayed existing-subscription filter, **App Service (Public
+Preview)** provider, **All regions / Show all usage**. Searches for **`Flex`**
+and **`memory`** each displayed **"No data to display for the selected filters."**
+The informational **Total Regional VMs** banner is not a Functions memory
+capacity confirmation. No memory limit, usage, headroom or exact-configuration
+quota requirement was exposed; this does **not** mean zero quota or no quota
+requirement. Browser inspection required the rendered cross-origin view;
+no token/cookie inspection, hidden API, generic CLI quota rerun, quota request,
+provider registration, resource/IAM change or support-ticket submission was
+performed. Native interruptions were respected before continuing read-only
+filtering. Authentication is complete; do not request sign-in again.
+
+**Historical next action, superseded by the quota gate correction above:**
+the precise Microsoft confirmation request above,
+for the selected subscription and East US FC1 memory/configuration/provider
+requirements. Drafting is not submission permission. No paid support purchase,
+quota increase, probe resource or broader diagnostics/private attachments are
+authorized. Resource creation remains NO-GO; the separate reviewed-main,
+unarmed-commissioning and later source/broker/arming gates are unchanged.
+
+## Historical first-launch execution plan and release authorization (2026-12-08 UTC)
+
+This prior first-launch plan and its dated readiness/launch-blocker sequence are
+preserved source-era history, governed by the supervised-MVP continuation and
+current tracked task records. Functions/Flex/publication, a scheduler, automated
+alert/DR qualification, three-session qualification and independent historical
+CAD parity are deferred, not hidden first-session prerequisites. Accepted
+technical contracts/evidence below remain intact; permissions and the underlying
+manual route's genuine ownership/account/session/mount/image/FX/E0/backup/stop
+protections are not waived.
+
 
 The user explicitly approved `release_to_main=true`: synchronize this
 documentation, open the existing Azure release PR as review-ready and merge
@@ -546,7 +2878,7 @@ Gateway/paper start, three complete eligible sessions (currently0/3) and
 unattended arming all retain separate approvals. Stop at this readiness
 handoff, not another code audit, cloud action or research stage.
 
-## Frozen launch blockers (2026-12-06)
+## Historical frozen launch blockers (2026-12-06)
 
 **User-directed scope freeze, version 1.1:** finish the implementer's current
 task, give it one proportionate integrated review, then work only on the six
@@ -4781,31 +7113,63 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-lifecycle","title":"Implement guarded daily resume and shutdown receipts","project":"live-reliability","status":"waiting","milestone":"Safe daily lifecycle","note":"Completed dfaca74 main squash untouched. Prior bounded root/risk/indicator/logging acceptances and failures, user-approved stopped_writer_backup v1.1 and historical6a1063b blocker remain in canonical evidence. Bounded offline B3 source28325a250c1cd6122339bf10534a159460c77f05 accepted after one17-file/caller review; independent71 native cases and exact47737004660 success325/1304/no skips/build-only remain separate from local74 and earlier cached Blob12.31.1 run271/1 unchanged fixture failure. B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14 accepted after one18-file/caller review; exact47744353754 success367/1304/no skips/build-only and coordinator113 native controls remain distinct/overlapping evidence. User-selected FunctionsPython3.12 replaces retired Automation3.10 in B5 preparation; VM execution and dedicated-RG status-only read are unchanged. Exact restore preserves late receipt/control/deploy history and refuses current-day reset; failures never auto-resume. Waiting for existing production UID/private Gateway/live SDK/MI/alerts, CAD freshness/full mixed replay and B1-B6 commissioning/permissions, not another ownership audit. No main/resource/private/source/broker/host/session/arming action.","acceptance":"Offline fault tests prove immutable resume, mount/identity/calendar checks, configured paper-account visibility and explicit regular/bracket/OCA order binding, all-or-nothing Key Vault retrieval/configuration precedence/redaction/reboot ordering, SOFTWARE_USD risk with immutable native/current-FX evidence and honest replay/report labels, durable admission fencing, fresh pre-disconnect broker reconciliation, identity-bound Supabase acknowledgements/outbox replay/dead-letter handling, provisional bot checkpoint followed by actual ordered stop and verified complete stopped-writer backup before successful receipt/deallocation, and receipt expiry/replay/fresh guest rejection without touching a broker or VM.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-lifecycle","title":"Qualify the complete unattended daily lifecycle","project":"live-reliability","status":"backlog","milestone":"Deferred unattended operation","note":"User-selected supervised MVP defers full daily controller/recovery/monitoring qualification, not basic host ownership, persistence or safe-stop checks reused by the manual route. Historical accepted B3/B4, released clean-first-install/migration and actual installed-host evidence remain preserved above. Do not restore Functions/quota/full automated recovery as hidden first-MVP prerequisites. No unattended arming or complete eligible-session evidence is claimed; original sudoALL/Docker-root limitations remain.","acceptance":"Retain accepted immutable-resume/mount/identity/calendar, explicit account/order binding, all-or-nothing configuration, entry fencing, reconciliation and ordered backup/receipt evidence. Before later unattended operation, qualify genuine daily host/controller identity, complete normal recovery, independent monitoring and safe flat-settled stops with authentic sessions and no missing-store fallback or fabricated E0/FX. Existing protections required by the selected MVP route remain mandatory now.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Implement and fault-test the external lifecycle controller","project":"deployment-cicd","status":"waiting","milestone":"Idempotent cloud scheduling","note":"Bounded offline B3 source28325a2 and B4 sourceb1f6a80b1625c4ee8e96b456ba796644855ecb14 accepted after their single integrated reviews. Exact47744353754 success367deployment/1304runtime/no skips/1+34warnings/build-only74c20e and independent113 native controls remain recorded, not new live execution. User approved only dedicated-RG Microsoft.Compute/locations/operations/read separately from single-VM execution and external FunctionsPython3.12 instead of retired Automation3.10. B5 timer/native package/identity adapter reuses accepted calendar/lease/receipt/ARM/no-POST-replay/deadlines; initial timer disabled and heartbeat-only. Completed stop is still required, exact restore preserves late receipt/control history and no failure auto-resumes. Waiting for actual minimum-scope MI/private package activation, independent FunctionAppLogs/query/email commissioning and original lifecycle/CAD gates. No cloud job, host/private/broker/source/main/resource action or arming.","acceptance":"Simulated ARM/storage tests cover lease ownership, DST/calendar/early-close skip, duplicate jobs, late start, receipt claims, timeout reconciliation, pause/cost policy and missing-heartbeat alerts; job runtime and root-capable Run Command permissions are bounded.","reviewed":"2026-12-06","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Commission the external unattended lifecycle controller","project":"deployment-cicd","status":"backlog","milestone":"Deferred unattended operation","note":"User selected supervised MVP: Functions package/publication/activation, actual Flex quota, Functions-MI scoped allow/deny and independent automated diagnostic/absence/delivered-alert qualification are later work, not first-MVP prerequisites. Accepted B4/B5 code/native CI and historical FC1/settings/role/foundation evidence remain preserved; none proves runtime activation or identity. No controller package/job/schedule is commissioned by this scope change. Do not repeat accepted-code or portal campaigns.","acceptance":"Before future controller reliance, verify actual service-specific quota, exact private package activation/privacy, minimum-scoped identity execution, independent diagnostics/query/failure/absence alerts and bounded ARM/storage/runtime controls. No quota/provider/support changes, publication or scheduling without specific authority.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-infrastructure","title":"Prepare and validate the bounded Azure infrastructure","project":"deployment-cicd","status":"waiting","milestone":"Infrastructure readiness","note":"Accepted B3/B4/correctedB5/publication exactsource/CI evidence unchanged;10risks/five static dispositions/full38bindingaccessregister/genuineinputs/actual39createonlywhatif retained. Parentc6df17b documentation synchronized without dropping c4budget assumptions/history. Approved metadata253401630initialbytes notconsistentbackup/growth/targetidentity;no further source collection. Conditional49.85510080USD underretained50:3sessions24h+12commission+12extra=48VMh;1552Functions600s;2GBlogs;256decimalGB-month;100Kwrites/500Kreads;34GBegress;KV/email/3USDcontingency. Assumptions1GiBseed+4growth,40recoverycopiesat5GiB+16hostpackage=216GiB;local48GiB/OS42GiB,notcaps/local14retention;history/safe-stop priority. User quota correction:skip supportprecreation prerequisite;actualFlexquota/config via appDiagnoseandSolve during specifically approved unarmedcommissioning BEFOREcontrollerreliance;NoData notzero/pass,contactMicrosoft onlyconcreteerror,noescalation. Conditionalrequired/stillunregisteredApp permission unchanged;150USDcredit not50forecastincrease. Userrelease_to_main=true authorizes readyPR/mainmerge afterdocs/normalchecks only;actualPR/check/mergeSHA goinhandoff. Waiting for exactcoldresource/IAM andactualMI/activation/root/mount/restore/independentalerts commissioning,notanotheraudit. Private/CADfullreplay/cutover/session/armingapprovals unchanged;no cloud/provider/resource/IAM/private/source/broker/startaction.","acceptance":"Secure Bicep passes build/security checks and approved additive what-if; verify prices/terms/names/quota/image, Key Vault RBAC/soft delete/purge protection/subnet firewall/audit, no secret values in artifacts, existing Supabase reference and monitoring query without resource creation. Honest Azure estimate stays below $50, with actual Flex quota/configuration checked during specifically approved unarmed commissioning before controller reliance.","reviewed":"2026-12-07","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-infrastructure","title":"Close remaining unattended infrastructure qualification","project":"deployment-cicd","status":"backlog","milestone":"Deferred unattended operation","note":"Actual39-object cold deployment and historical10assignments/two-definitions/settings evidence remain preserved above; resources are not being recreated. Remaining Flex quota/complete unattended commissioning is deferred by the user's supervised-MVP selection, not passed or a first-MVP dependency. Retain the no-support-prerequisite decision and unchanged conditional budget evidence; disks/IP remain retained/billable. No new resource, role, provider or policy action is authorized.","acceptance":"Before future external-controller reliance, close actual service-specific quota and remaining approved infrastructure/IAM execution evidence without claiming generic SKU counts, created roles or historical forecasts prove runtime readiness. Preserve original approved resource identities, privacy and budgets; selected MVP route still verifies its genuinely required access and original host/disk.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"execution-azure-prepare","title":"Prepare the Azure VM without starting paper trading","project":"execution-quality","status":"waiting","milestone":"Cold destination preparation","note":"Await offline gates and separate creation/secret-import approvals. Preserve Oracle and existing Supabase; no paper login/private source transfer during preparation.","acceptance":"Approved resources and pinned reviewed-main images exist; privately populate Key Vault and verify metadata-only least-privilege retrieval/failure/redaction, correct mount/ownership, reboot and non-trading restore evidence, unarmed schedule, priced alerts and clean preflight; stop before broker login.","reviewed":"2026-12-05","depends_on":["reliability-azure-lifecycle","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-prepare","title":"Prepare the host for the supervised paper MVP","project":"execution-quality","status":"waiting","milestone":"Supervised paper MVP","note":"Functions/quota/controller/automated-DR qualification excluded from first-launch chain. Existing helper migration, a50 image/private manifest and last verified December14T02:31:16Z deallocation retained, not new live proof. LayoutPR7 now releaseda5ce5ebf, both PR/main CIall3success. Manual-route and accepted-CAD offline candidates underway, not released/deployed. Reuse seven saved versions/endpoint; preserve source/private/history/oldimages, no secret re-entry. Prepare only specifically approved persistent layout/complete credentials/matching image/config and genuinely required manual-route permissions. No login/entry authority implicit.","acceptance":"After reviewed layout release and supported operator route, an explicitly approved bounded batch verifies intended host/disk/MI/UID/mount/source/helper, minimal template-preserving runtime layout, atomic restricted hydration and matching image/config fingerprints. Retain durable storage/basic recovery/safe-stop prerequisites without demanding the full unattended platform. Stop before broker login unless a separate bounded observation is specifically approved.","reviewed":"2026-12-14","depends_on":["cicd-azure-native-migration","cicd-azure-runtime-layout-release","execution-azure-mvp-launcher"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cutover","title":"Move paper ownership to Azure while retaining Oracle","project":"execution-quality","status":"waiting","milestone":"Exclusive host cutover","note":"Await destination readiness and separate approvals for source stop, complete consistent private-state transfer and destination startup. Old account-flat/liveness observations are not current evidence.","acceptance":"Fresh source/account checks, verified approved Oracle stop, integrity-checked complete journals/identity restoration and separately approved Azure paper start establish one active owner without deleting Oracle or losing execution history.","reviewed":"2026-12-05","depends_on":["execution-azure-prepare"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
+{"id":"execution-azure-cutover","title":"Run and safely close the first supervised Azure paper session","project":"execution-quality","status":"waiting","milestone":"Supervised paper MVP","note":"Current user-selected first-release endpoint is actual unchanged five-symbol signal-driven paper operation under operator supervision, not full unattended collection. Source preparation and reviewed CAD contract/implementation precede exact session approval. Preserve Oracle/Supabase history and original private mappings, actual ownership/calendar/newhistory/E0/FX/risk checks. No Functions/Flex/scheduled-alert/fullhistorical-parity qualification is required for this first run. No entry, reset, cancellation, liquidation, broker login or VM start has been authorized by the scope decision.","acceptance":"With specific session/login/conditional-entry/stop approval, verify exclusive source inactivity and actual correct paper account/allclient flat/orders/reconciliation, genuine session/lineage, fresh data/native totals/decisionFX/E0 and unchanged limits. Observe actual strategy/orders when signaled, journals/logs/Supabase through EOD, then retain usable credential-excluding backup and required guarded bot-beforeGateway stop evidence and verified intended VM deallocation. Do not force a trade or claim an unexercised fill path; failures preserve history. No unattended arming is implied.","reviewed":"2026-12-14","depends_on":["execution-azure-prepare","execution-azure-cad-admission"],"refs":["azure-scheduled-paper-design","gateway-evidence","laptop-paper-handoff"]}
 ```
 
 ```taskboard-task
-{"id":"execution-azure-shakedown","title":"Observe three complete daily-cold-start Azure sessions","project":"execution-quality","status":"waiting","milestone":"Forward collection readiness","note":"Not observed. Keep five symbols/full-day risk settings and existing Supabase identity; skip half-days initially. More compute and liveness do not close upstream/parity incidents.","acceptance":"Retain three consecutive complete eligible sessions with approved Key Vault bootstrap, cold login, warm-up/E0, fresh data, reconciled fills/commissions/benchmarks, verified Supabase persistence and explained outbox backlog, EOD/cooldown, recovery backup, guarded stop and deallocation; explain every exclusion.","reviewed":"2026-12-05","depends_on":["execution-azure-cutover"],"refs":["azure-scheduled-paper-design","portfolio-paper","gateway-evidence"]}
+{"id":"execution-azure-shakedown","title":"Observe three complete daily-cold-start Azure sessions","project":"execution-quality","status":"backlog","milestone":"Deferred unattended qualification","note":"Not observed. User explicitly deferred three-session qualification from the first supervised MVP;0of3 is preserved, not treated as a first-run prerequisite. Keep five symbols/full-day risk settings and existing Supabase identity; skip half-days initially. More compute/liveness is not evidence of replay or complete sessions.","acceptance":"After the supervised MVP, retain three consecutive complete eligible sessions with approved Key Vault bootstrap, cold login, warm-up/E0, fresh data, reconciled fills/commissions/benchmarks, verified Supabase persistence and explained outbox backlog, EOD/cooldown, recovery backup, guarded stop and deallocation; explain every exclusion.","reviewed":"2026-12-14","depends_on":["execution-azure-cutover"],"refs":["azure-scheduled-paper-design","portfolio-paper","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"reliability-azure-arming","title":"Approve and verify scheduled daily operation","project":"live-reliability","status":"waiting","milestone":"Unattended collection authorization","note":"No schedule is armed. Manual shakedown, complete failure evidence and explicit operator authorization for the exact lifecycle policy are prerequisites; no automatic Oracle failover.","acceptance":"Operator approves the named VM/account/release, calendar/boot/shutdown/failure/budget policy and maintenance boundaries; controller dry runs and observed scheduled starts/safe stops prove monitoring and pause work. Retain the actual observed release and costs.","reviewed":"2026-12-05","depends_on":["execution-azure-shakedown"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"reliability-azure-arming","title":"Approve and verify scheduled daily operation","project":"live-reliability","status":"backlog","milestone":"Deferred unattended authorization","note":"No schedule is armed. User selected supervised MVP and deferred permanent scheduling/arming. Future manual shakedown, complete failure evidence and explicit operator authorization remain prerequisites; no automatic Oracle failover or inferred acceptance from MVP completion.","acceptance":"Before future unattended operation, operator approves named VM/account/release, calendar/boot/shutdown/failure/budget policy and maintenance boundaries; complete controller/identity/monitoring/recovery and observed scheduled starts/safe stops prove the policy. Retain actual observed release/costs, not just liveness.","reviewed":"2026-12-14","depends_on":["execution-azure-shakedown","cicd-azure-controller","cicd-azure-infrastructure"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-runtime-layout-release","title":"Release the source-clean runtime layout fix","project":"deployment-cicd","status":"done","milestone":"Supervised paper MVP","note":"Separately user-approved ordinary PR7 merged2026-12-14T03:47:27Z. Main a5ce5ebf88a103f300ef8c139a85f46581fda320, parents exact a50/d4, tree d96377c139c995633e6d7b266935e12e01bfac99 equals accepted head. Parent independently verified remote main/merge object. PR49206309939 all3success; automatic postmerge49207757054 initiallyinprogress, subsequent parentread confirms all3success on actual merge. Source branch retained, no bypass/assessment/auto/deletion. All19 immutable-helper source blobs plus installer/dependency spec unchanged. No deployment/private/broker/start action.","acceptance":"Obtain explicit merge approval, retain ordinary exact-head CI/review evidence, merge without bypass and verify actual main/source identity before live layout. A release is not deployment or CAD admission.","reviewed":"2026-12-14","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"execution-azure-mvp-launcher","title":"Establish the minimal operator-controlled MVP launch route","project":"execution-quality","status":"review","milestone":"Supervised paper MVP","note":"Offline fresh-a5 operator source0444c887 and accepted-policy docs5a8638c verified: controller/operator60pass/no skips; selected regressions86pass/37 existing native skips. Explicit CLI-user adapter reuses guarded core, retains genuine exact unarmed grant, read-only observation and original ordered stop; all19 immutable helpers/installer/spec unchanged. Parent inspected adapter/tests; integrated source/release and real host/session checks remain distinct. No push/PR/merge/cloud/host/private/login/start/trading authority delegated.","acceptance":"One reviewed source-backed start/observe/stop route works without a published Functions app and retains actual VM/account/exclusivity/calendar/mount/image/owner/FX/risk checks, durable uncertain-response handling and ordered stop. Any source adapter requires focused tests and normal reviewed-main release. No operational authority inferred.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review","cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
+
+```taskboard-task
+{"id":"execution-azure-cad-admission","title":"Resolve supervised-paper CAD admission without a risk bypass","project":"execution-quality","status":"review","milestone":"Supervised paper MVP","note":"Finished f07e6abb, separate caf0743b protection/reporting and exact-a50 helper cd5e90a6 locally integrated. User accepted broker-observed native CAD/currentFX softwareUSD semantics and unbounded embedded-mark error. Parent reviewed protection/reporting and helper corrections; no further concrete source issue identified. Local CAF/operator437pass/13native skips, helper16pass/52native skips, exact native hydration6pass/no skips. Prior f07 integration295pass/47native skips and child native750/host98/helper68 evidence overlap, not additive acceptance. Optional template binds account only from pinned ib-account; sole helper delta azure_runtime.py. Original-a50 lock independently retained. Final combined exact-head native CI and actual specifically approved host upgrade remain pending. No activation, source acceptance, release or collection session.","acceptance":"Explicitly settle supervised-paper semantics and any bounded approved entry-blocked observations, actual response-availability/failure/loss-response policy and offline acceptance. Implement only that default-closed contract with unchanged numerical risk/five symbols, shared risk and broker checks, immutable evidence and focused synthetic portfolio coverage; normal review/CI/release before admission. Independent historical CAD parity remains deferred/unsupported, not falsely passed.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence","execution-roadmap"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-clean-release","title":"Release accepted clean-first-install code through main","project":"deployment-cicd","status":"done","milestone":"Reviewed clean-history release","note":"User-approved PR5 merged2026-12-12T05:48:55Z. Parent independently verified exact remote maind0b750f55439bcb1f914a847af3c31d194200ac6, parents053ce752/2f667fc and tree equality with accepted featurehead, preservingf861baf ancestry. Native PR48937783907 all3jobs success athead2f667fc, runtime1330/no skips; logs verified. Feature retained, no source changes or bypass reported. Automatic main push48938221618 separate, initially running. No cloud/install/service/account/arming action.","acceptance":"The accepted clean-first-install branch is merged to main after applicable PR checks pass; retain actual PR/head/base/merge identity and verify exact remote main. Preserve native code acceptance separately from docs-only successor and post-merge evidence. No production start or commissioning inferred.","reviewed":"2026-12-12","depends_on":[],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-host-migration","title":"Establish supported migration of the installed Azure helper","project":"deployment-cicd","status":"done","milestone":"Reviewed existing-host update","note":"Offline engineering acceptance only: verified code7f3051319cde635158b8e0cfc04dc442bb24f74b/native49001341864 all3success, nativehost49/no skips, runtime1330/no skips, guardrails457/37explicitnativeskips. Finaldocs-onlyf3e4c90b74ae7500725ca0076de668c5e1792caa remoteverified/directparent7f, onlyREADME+reliabilitydelta; bounded integrated review no blocking finding. Explicit legacy053/knownlock/nativepackage/controls checks, old release/private preservation, complete unchangedready/committedretry, partialpreparingrefusal. Initialinstallrefusal preserved; nohotupgrade/policybootstrapallowed. Main d0 unchanged, no PR/release/realmigration/VM/private/cloud/account/startaction. Next release and separately approved actual host migration.","acceptance":"A bounded reviewed supported migration procedure or implementation handles the actual existing installation, preserves prior release/private state and fail-closed controls, verifies the new reviewed-main artifact and installed wrapper/runtime, and defines failure recovery without invoking broker/startup. Production execution needs its specific approval and actual evidence.","reviewed":"2026-12-12","depends_on":["cicd-azure-clean-release"],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-migration-release","title":"Release supported legacy host migration through main","project":"deployment-cicd","status":"done","milestone":"Reviewed migration release","note":"User-approved PR6 merged 2026-12-13T01:42:01Z. Independently verified actual remote main a50f79defc425c74ad01bb7495a1dd74f4cec9ef, parents d0+f3e4c90, tree eff4119 identical to accepted feature, source7f ancestry and retained feature. Exact-head normal PR49051947128 all3 jobs/steps succeeded; actual logs host49/no skips, runtime1330/no skips, guardrails457/37 native skips, Functions4/10 deselected plus imports/candidate refusal. Automatic main49052470027 in progress, not credited. No assessment/bypass/new implementation or host/private/account/install/start/arming action.","acceptance":"User-authorized migration PR merged through normal applicable checks, exact head/base/merge and remote main verified, accepted source ancestry/tree retained and final docs evidence distinguished from tested code. No feature deployment or production action inferred.","reviewed":"2026-12-13","depends_on":["cicd-azure-host-migration"],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-native-migration","title":"Perform approved non-trading native host migration","project":"deployment-cicd","status":"done","milestone":"Actual installed-host update","note":"Specifically approved actual batch completed: original VM/image/disks/MI/controller/inactivity guards, temporary start02:47:15Z, native clean maina50 bundle02:48:14Z, actual released legacy053/known-lock migration/readback02:51:09Z, exact VM verified deallocated02:52:39Z. Actual19-source/12-original-wheel/6845730-byte bundle independently pinned manifest2e2ab7/treec370; original venv/package/native compatibility passed. Durable committed targete4c9cecc/oldtree42c269 unchanged, original sudoers/private state preserved, new root wrapper/launcher/source/nativeBlob12.30.3/crypto51.0.1/argument refusal verified, zero containers/producers/policybootstrap and no resume. No private configuration/broker/bot/Gateway/controller/Oracle/account/image/new-resource/format/reboot/arming action. Approval consumed, operational commissioning separate.","acceptance":"Specifically approved intended-host batch verifies actual identity/exclusive inactivity/UID/mount/cleanmain/legacyartifact/runtime/control/pin, builds and independently verifies native reviewed-main bundle, completes supported durable migration/readback with old state preserved, never invokes resume/start, and safely returns verified nonproducing destination to deallocated state. Any failure preserves evidence without forced retries, deletion or rollback.","reviewed":"2026-12-13","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-main-image","title":"Prepare the matching reviewed-main bot image without startup","project":"deployment-cicd","status":"done","milestone":"Non-trading image preparation","note":"Specifically approved actual intended-VM batch passed December14: start02:05:32Z, actual reviewed maina50 full-release-tag build/readback02:07:51Z, exact original VM verified deallocated02:09:08Z and independently refreshed02:09:32Z. Image sha256:4591802fbaba10b46ed11e0e9a511b64350619e2714d06da634128467e9629b4,285640223bytes, correct OCI revision/linuxamd64/trading. Fresh identity/mount/UID/helper/source/controller/inactivity gates passed. Old images/tags including old053/local, immutable/helper/private state preserved; zero containers/producers/policybootstrap. Root intent/private log/result retained. No prune/Compose/deploy/resume/private hydration/controller/broker/Oracle/account/arming; approval consumed. Image prepared not activated.","acceptance":"Specifically approved intended-VM batch freshly verifies exact inactive baseline/controller/reviewed main/mount/helper, builds actual reviewed Dockerfile under a new nonoverwriting release tag with SOURCE_REVISION=a50f79defc425c74ad01bb7495a1dd74f4cec9ef, pins actual local image ID and revision, preserves old artifacts, verifies no application containers/producers/private policy/bootstrap and returns the original VM to verified deallocated state without startup. Failures/uncertain mutations retain evidence for review.","reviewed":"2026-12-14","depends_on":["cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ## Sources

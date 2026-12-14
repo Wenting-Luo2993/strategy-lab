@@ -178,8 +178,92 @@ pull/build, restart intraday, create a competing login or arm schedules.
 
 ### Azure daily controller: offline implementation, not deployment
 
+#### Explicit supervised operator route (offline candidate, 2026-12-13)
+
+`azure_operator.py` is a separately named operator-workstation adapter, not a
+service credential fallback or a commissioned launch. It reuses the guarded
+controller and guest lifecycle. It requires an already logged-in **Azure CLI
+user** in AzureCloud and explicit approved subscription, tenant, session and
+existing grant. It checks the selected CLI account and both Storage/ARM token
+audiences; it never runs `az login`, uses MI/environment/developer credentials,
+changes IAM, creates a grant, arms an owner or widens the fixed VM target.
+Use only separately approved operator rights for the existing exact controller
+resources; no Contributor/Owner or secret-access expansion is implied.
+
+After separately approved host/cloud commissioning and exclusive-source
+cutover, select the reviewed non-secret controller policy and genuine
+operator-session grant privately. The root-reviewed daily/stop policy,
+actual boot, calendar/pre-open deadline, UID1000/mount UUID, exact release and
+images, private account/E0/FX inputs, durable journals/logs and complete recovery
+set remain mandatory. A candidate branch is not an operational release.
+From the approved operator checkout, with these variables already selected:
+
+```powershell
+python deploy\ibkr-docker\azure_operator.py --policy $Policy --subscription $Subscription --tenant $Tenant --session $Session --grant-id $Grant --action dispatch
+python deploy\ibkr-docker\azure_operator.py --policy $Policy --subscription $Subscription --tenant $Tenant --session $Session --grant-id $Grant --action observe
+```
+
+Each command is one bounded, foreground invocation, not a loop or scheduler.
+`dispatch` **may mutate**: during 08:30-09:15 ET it starts the single deallocated
+VM under the existing unarmed `operator_session` grant, then calls the real
+root launcher. Later invocations check the same-session initialization fence
+at/after 09:15 and, at/after regular close +30 minutes, request ordered
+bot-before-Gateway stop, full stopped-writer backup and receipt confirmation
+before deallocation. Use that same explicit `dispatch` command for the guarded
+end-of-session stop; this adapter does not add an early-stop or force-stop
+override. Outside the boot window it cannot start a new session. Half-days
+and other/wrong sessions are refused. Initialization is **not** entry/broker
+readiness. The user accepted observed-total semantics for supervised paper-account
+slippage samples; those semantics still require reviewed implementation and real
+entry-admission checks. The integrated CAD source candidate adds default-closed,
+scoped paper admission, but no configuration is activated. Its finished
+close/protection follow-up and exact-a50 upgrade source are locally integrated;
+final combined native validation and actual host upgrade remain pending.
+Integration is not source acceptance,
+release or permission to admit entries.
+
+`observe` reads the exact owner, dispatcher state and ARM power only. It never
+creates state, runs a guest command, invokes `azure_resume`, adopts a backup or
+repairs authority. A paused but otherwise matching owner can be inspected;
+that exception applies only to observation, never dispatch. Missing dispatcher
+state is an explicit failure, not synthesized readiness. The bounded
+`SL_OPERATOR` output reports phase, pending action/uncertainty and power without
+raw owner/account/token data; retain it in the approved operator evidence
+location. It does not prove broker reconciliation or actual backup usability.
+
+On `pending`, observe and retain the original operation/history; a later
+explicit dispatch may finish a known pinned deallocation without another POST.
+Lost/uncertain start, guest or deallocation results remain sticky and require
+separate operator reconciliation. Observation does not clear pauses, pending
+records, failure markers or receipt claims. Never delete/edit those records to
+force retry; failed/unknown stop retains disks/history and cannot authorize
+deallocation. Do not use no-argument `azure_resume.py` as a readiness probe:
+it prepares and starts children. Use `observe` or the already supported
+read-only `azure-session-check`, not an accidental startup command.
+
+No installed immutable helper source, installer, dependency specification,
+template or image is changed by this adapter. It is not added to the host
+bundle; the operator workstation needs the existing tested Blob SDK
+(`azure-storage-blob==12.30.3`, with its dependencies) and Azure CLI, not
+`azure-identity`. Service/Functions MI behavior is unchanged. Functions
+publication/Flex quota, scheduler, automated alerts/DR qualification,
+three-session qualification and the independent historical CAD simulator are
+deferred for this supervised route; no real cloud/host/broker operation was
+performed to validate this candidate.
+
+That unchanged-helper statement applies only to the operator adapter. The
+combined CAD candidate changes `azure_runtime.py` to deliver its optional
+four-field acceptance template, binding the account only from the same pinned
+`ib-account` secret during hydration. The installed-a50 helper cannot consume
+the new key. The locally integrated exact-a50 migration extension uses only
+the two reviewed predecessor identities and the existing guarded transaction;
+it has not upgraded the actual host. The separately approved native upgrade and
+actual compatibility checks remain required before activation. Do not edit
+runtime env files or bypass installed controls.
+
 `azure_controller.py --policy <reviewed-local-policy>` retains the historical CLI
-adapter; the user-selected external host is now Functions/Python3.12.
+adapter. The existing Functions/Python3.12 host remains deferred for the
+user-selected supervised MVP; the explicit operator route does not publish it.
 Its strict policy is `schema=1`, `storage`, `runtime_policy` (the existing exact
 bootstrap policy), and `job_seconds` (60-600 CLI;60-570 Functions). Functions uses only its
 system-assigned platform identity endpoint/API2019-08-01, existing Storage/ARM
@@ -278,23 +362,33 @@ The sole sudoers grant is `ubuntu` invoking that wrapper with no arguments;
 it does not permit arbitrary root Python/env/paths. User-level preparation
 uses the same installed interpreter and restricted source paths, not system
 Python or inherited root credentials. **Initial mode still refuses and preserves
-existing/partial installations.** The explicit legacy migration below is a
+existing/partial installations.** The explicit predecessor migration below is a
 separate preparation action; routine operations remain through reviewed
 `deploy.sh`. No migration implementation or CI result commissions a real host.
 
-#### Explicit uncommissioned legacy053 helper migration
+<a id="explicit-uncommissioned-legacy053-helper-migration"></a>
 
-The supported source installation is exactly
-`053ce752f1a0ef21d15436724a46e71013ab3ce0`, produced by its original installer:
-18 helper sources, retained wheels/lock, native venv, launcher, fixed wrapper
-and exact no-argument sudoers grant. This is not a generic upgrade, repair or
-hot swap of a commissioned host. **Do not install the daily policy first.**
+#### Explicit uncommissioned legacy053/a50 helper migration
+
+The supported source installations are exactly:
+
+- Legacy `053ce752f1a0ef21d15436724a46e71013ab3ce0`, produced by its original
+  installer: 18 helper sources, retained wheels/lock, native venv and launcher,
+  without `manifest.json`.
+- Modern `a50f79defc425c74ad01bb7495a1dd74f4cec9ef`, produced by its original
+  installer: all 19 helper sources, retained wheels/lock, native venv, launcher
+  and `manifest.json`.
+
+Both require the fixed wrapper and exact no-argument sudoers grant. The target
+must be a later reviewed-main descendant of the selected predecessor.
+This is not a generic upgrade, repair or hot swap of a commissioned host.
+**Do not install the daily policy first.**
 Both `/etc/strategy-lab/azure-daily.json` and
 `/run/strategy-lab/bootstrap.json` must be absent, including dangling aliases.
 `ubuntu` must remain UID1000. External control must remain unarmed, with no
 concurrent installation, policy preparation or resume attempt.
 
-The independently approved original `requirements.lock` SHA256 is already
+For legacy053, the independently approved original `requirements.lock` SHA256 is already
 recorded in the coordinator's December 8 host-install evidence:
 `6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae`.
 It is a non-secret artifact pin, not a request for new private input. It is
@@ -317,6 +411,29 @@ sudo /usr/bin/python3.12 -B deploy/ibkr-docker/install_azure_host.py \
   --migrate-from 053ce752f1a0ef21d15436724a46e71013ab3ce0 \
   --previous-lock-sha256 6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae
 ```
+
+For an a50 installation, use the same command with
+`--migrate-from a50f79defc425c74ad01bb7495a1dd74f4cec9ef` and
+`--previous-lock-sha256 "$REVIEWED_A50_LOCK_SHA256"`. Obtain that pin from the
+independently reviewed original a50 bundle; the legacy053 pin above is not
+an a50 approval. Do not derive trust from today's installed manifest or lock.
+The installed modern manifest must be complete and consistent, but every
+source is also compared against the exact a50 Git object, and the wheel lock
+against the separately supplied original pin. Only these two exact
+predecessors are supported; unknown, partial or current-target installations
+are not adopted.
+
+The coordinator supplied retained independent **a50** artifact evidence:
+`artifact-review.json` and `migrate-result.json` both establish original
+requirements-lock SHA256
+`6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae`,
+manifest `2e2ab7bc7ee6613676ab1d718c9ad4c01fba0ca606eae2f686c2697568daeeda`
+and bundle tree `c370ca76ac5507235e26f347a220789d0cc81ecf761f8adb432b935ff8266950`
+with 19 sources/12 native wheels. The a50 migration record was committed at
+`2026-12-13T02:51:09.876103+00:00`. Equality with the legacy053 lock hash is
+incidental, not inferred approval. No new user pin request is needed; this
+historical artifact evidence does not replace actual installed/native
+compatibility checks or the separate host-upgrade approval.
 
 The migrator checks root ownership/restricted original paths and files, exact
 historical source/launcher/wrapper/sudoers bytes, the independently pinned old
@@ -352,9 +469,11 @@ wrapper remains untouched if handover did not occur. A failure after the atomic
 switch may already select the new helper, but absent policy/binding still
 prevents commissioning. Do not remove those gates to obtain a successful retry.
 
-Native migration acceptance is recorded in the
+Legacy native migration acceptance is recorded in the
 [reliability contract](../../docs/trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md#explicit-legacy053-host-helper-migration).
-It exercises the actual historical installer and native package path in
+The host-package suite additionally exercises the actual a50 installer,
+offline handover/retry and source/lock/commissioning/interruption refusals.
+These fixtures exercise historical installers and native package paths in
 disposable root-owned test directories, not the live installation or private
 original wheelhouse. No VM, container, broker, timer, service or managed identity
 is started or called. Actual retained-artifact/runtime compatibility, root

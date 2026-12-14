@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"execution-roadmap","title":"Execution-quality measurement roadmap","projects":["execution-quality"],"status":"current","kind":"roadmap","reviewed":"2026-12-05"}
+{"id":"execution-roadmap","title":"Execution-quality measurement roadmap","projects":["execution-quality"],"status":"current","kind":"roadmap","reviewed":"2026-12-14"}
 -->
 # Execution-quality measurement roadmap
 
@@ -7,6 +7,17 @@ The [portfolio paper plan](../trading-bot-mvp/2026-11-08-portfolio-paper-trading
 defines the measurement intent. Its old rollout estimates are not current status.
 Bars alone cannot measure fill slippage. Paper fills also do not establish
 real-money queue position, liquidity or execution quality.
+
+**December 14 UTC supervised MVP candidate:** the user selected authoritative
+observed CAD whole-account totals normalized by causal FX, explicitly accepting
+unknown/unbounded embedded-mark timing/error. The
+[current design addendum](../trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#supervised-paper-observed-cad-candidate-2026-12-14-utc)
+records scoped, expiring paper-policy acceptance and the unchanged five-symbol
+risk/loss response. Its evidence is consolidated into the existing authoritative
+review task `execution-azure-cad-admission` there. This is offline candidate
+integration, not source acceptance, activation or a collection session;
+historical CAD parity remains unsupported, not an MVP simulator prerequisite.
+Earlier full-replay/admission statements below retain their historical context.
 
 **December 5 destination decision:** the laptop was abandoned because it was
 too slow. Review the [scheduled Azure design](../trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md):

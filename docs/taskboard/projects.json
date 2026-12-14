@@ -10,22 +10,22 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Frozen Azure launch blockers",
-    "next_action": "Offline code/static/access/inputs/39createonlypreview/source-budgetplanning complete, not operationally commissioned. User approved ready Azure release PR/mainmerge after docs synchronization/normal checks only. Next exactcoldresource/IAM and unarmed commissioning retain approval; actual Flex quota is app-specific commissioning before controller reliance, not a support prerequisite. Conditional3session49.85510080USD forecast retains50USD policy;150credit separate. Preserve five-symbol rules/risk/history, CAD freshness/fullreplay, exclusivecutover/0of3sessions/explicitarming gates;research deferred."
+    "stage": "Supervised paper-trading MVP selected",
+    "next_action": "User goal: actual paper-account slippage samples, not real-market execution proof. Recommended broker-observed CAD/currentFX softwareUSD risk semantics and unchanged ownership-safe loss response explicitly accepted after uncertainty explanation. Operator0444/corrected1b, default-closed CADf07, protection/reportingcaf and exact-a50 helpercd5 locally integrated. Parent focused source reviews found no further issue; six actual native hydration cases passed without skips. Final combined exact-head CI, normal authorized release and specifically approved actual helper/host/session batches remain; retained original-a50 lock provenance is independently established. Earlier operator-only nativeall3success does not qualify combined source. No release or deployment. LayoutPR7 releaseda5ce5ebf; PR/main CIall3success. Existing fill/benchmark/timing/correction/commission capture baseline17passed, no actual samples. Preserve five symbols/caps and saved private inputs. Functions/Flex/publication/automated alert/DR, three-session and historicalCADparity remain deferred."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Offline B4 accepted; commissioning pending",
-    "next_action": "B4 sourceb1f6a80/canonical643f745 accepted after one integrated review, exact47744353754 success367/1304/no skips/build-only and independent113 native controls. B3 remains accepted. User selected external-controller Functions/Python3.12; actual UID/mount/root/package/MI/independent alerts/private Gateway/backup/CAD freshness/fullreplay remain uncommissioned. ReleasePR/main authorization is not host/source/broker/cloud/job/arming permission. No B4 reaudit or automaticresumption."
+    "stage": "Supervised reliability first; unattended deferred",
+    "next_action": "User-selected MVP retains actual account/exclusive-owner/mount/image/session/FX/E0/risk checks, basic durable records/usable backup and guarded bot-beforeGateway stop. Preserve existing helper/image/private inputs and all Oracle/Supabase history; last verified VM deallocation December14T02:31:16Z, not a fresh health observation. Qualify only the minimal explicit operator invocation and genuinely required permissions; do not make a published Functions service or complete automated recovery/alert platform prerequisites. Full unattended lifecycle, three-session qualification and arming remain deferred/unproved. No startup or risk-policy waiver follows from scope selection."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Frozen Azure release gates",
-    "next_action": "Userrelease_to_main=true: synchronize parentc6df17b canonical/projects without discarding detailedc4budget/history, open readyAzurePR andmerge after normal checks/ordinaryrequirements;stopatverified releasehandoff. Accepted code/CI/security/IaC unchanged. Full accessregister/genuineinputs/39createonlypreview/staticdispositions/budgetplanning49.85510080USD complete, assumptions notcaps/commissioning. Quota correction:skip HelpSupport precreation;appDiagnoseandSolve FlexQuota during approvedUNARMEDcommissioning BEFOREcontrollerreliance;NoData not0/pass,Microsoftonlyconcreteerror,no automaticincrease/provider/hostingescalation.150USDcredit not50USDforecastincrease. Exactcoldresource/IAM/private/publication/job/host/source/broker/cutover/3sessions/armingapprovals remainopen;no sourcecollection/research/audit. This authorization permits PR/main only, not cloud operations."
+    "stage": "MVP layout fix released; minimal operator route next",
+    "next_action": "Ordinary approved layoutPR7 releaseda5ce5ebf88a103f300ef8c139a85f46581fda320; parent verified remote/parents/tree. PR49206309939 and subsequent existing mainpush49207757054 all3success. No bypass/assessment/auto/deletion/deploy; all19 helper source blobs plus installer/spec unchanged by layout delta. Fresh-main offline candidates implement only explicit manual route and newly accepted observed-total CAD paper policy, not Functions/scheduling or historical simulator. Preserve staged seven-version manifest/a50 image/old artifacts; actual candidate review/release/matching image and specifically approved host/session batches remain."
   },
   {
     "id": "taskboard",

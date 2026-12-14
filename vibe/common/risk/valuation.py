@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 
 FX_MAX_AGE_SECONDS = 5.0
@@ -14,6 +15,57 @@ SUPPORTED_RISK_CURRENCIES = frozenset({"CAD", "USD"})
 OBSERVED_USD_ADMISSION_UNCOMMISSIONED = (
     "USD-normalized observed CAD broker totals are uncommissioned for admission"
 )
+OBSERVED_CAD_POLICY = "SUPERVISED_PAPER_OBSERVED_CAD_V1_UNBOUNDED_MARK_ERROR"
+
+
+@dataclass(frozen=True)
+class ObservedCADAcceptance:
+    """Explicit acceptance of observed totals, not a current-mark guarantee or entry grant."""
+
+    policy: str
+    account_id: str
+    session_date: date
+    accepted_at: datetime
+    expires_at: datetime
+
+    def validate(self, account_id: str, now: datetime) -> None:
+        if (
+            self.policy != OBSERVED_CAD_POLICY
+            or not isinstance(self.account_id, str) or not self.account_id.startswith("DU")
+            or self.account_id != account_id
+            or type(self.session_date) is not date
+            or not all(_aware(value) for value in (self.accepted_at, self.expires_at, now))
+            or not self.accepted_at <= now < self.expires_at
+            or now.astimezone(ZoneInfo("America/New_York")).date() != self.session_date
+        ):
+            raise ValueError("Current account/session-scoped supervised-paper observed CAD acceptance required")
+
+    def to_dict(self) -> dict:
+        return {
+            "policy": self.policy, "account_id": self.account_id,
+            "session_date": self.session_date.isoformat(),
+            "accepted_at": self.accepted_at.isoformat(), "expires_at": self.expires_at.isoformat(),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> ObservedCADAcceptance:
+        if not isinstance(data, dict) or set(data) != {
+            "policy", "account_id", "session_date", "accepted_at", "expires_at",
+        }:
+            raise ValueError("Complete observed CAD policy acceptance required")
+        return cls(
+            data["policy"], data["account_id"], date.fromisoformat(data["session_date"]),
+            datetime.fromisoformat(data["accepted_at"]), datetime.fromisoformat(data["expires_at"]),
+        )
+
+
+def require_observed_cad_acceptance(
+    configured: Optional[ObservedCADAcceptance], account_id: str, now: datetime,
+    evidence: Optional[ObservedCADAcceptance],
+) -> None:
+    if configured is None or evidence != configured:
+        raise ValueError(OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
+    configured.validate(account_id, now)
 
 
 def _aware(value: datetime) -> bool:
@@ -164,6 +216,7 @@ class SoftwareUSDValuation:
     fx: Optional[FxQuote] = None
     risk_currency: str = "USD"
     instrument_currency: str = "USD"
+    observed_cad_acceptance: Optional[ObservedCADAcceptance] = None
 
     def validate(self, now: datetime) -> None:
         if (
@@ -173,6 +226,12 @@ class SoftwareUSDValuation:
             or not _aware(now) or not _aware(self.decision_at) or self.decision_at > now
         ):
             raise ValueError("Approved SOFTWARE_USD valuation evidence required")
+        if self.observed_cad_acceptance is not None:
+            if self.account_base_currency != "CAD":
+                raise ValueError("Observed CAD acceptance cannot authorize another valuation policy")
+            self.observed_cad_acceptance.validate(
+                self.observed_cad_acceptance.account_id, self.decision_at,
+            )
         if self.account_base_currency == "USD":
             if self.fx is not None:
                 raise ValueError("Same-currency USD valuation must not introduce FX")
@@ -203,26 +262,36 @@ class SoftwareUSDValuation:
         return result
 
     def to_dict(self) -> dict:
-        return {
+        result = {
             "policy": "SOFTWARE_USD", "account_base_currency": self.account_base_currency,
             "risk_currency": "USD", "instrument_currency": "USD",
             "decision_at": self.decision_at.isoformat(),
             "rate_basis": "BIDASK_MID" if self.fx else "SAME_CURRENCY",
             "fx": self.fx.to_dict() if self.fx else None,
         }
+        if self.observed_cad_acceptance is not None:
+            result["observed_cad_acceptance"] = self.observed_cad_acceptance.to_dict()
+        return result
 
     @classmethod
     def from_dict(cls, data: dict) -> SoftwareUSDValuation:
-        if not isinstance(data, dict) or set(data) != {
+        fields = {
             "policy", "account_base_currency", "risk_currency", "instrument_currency",
             "decision_at", "rate_basis", "fx",
-        } or data["policy"] != "SOFTWARE_USD":
+        }
+        if not isinstance(data, dict) or set(data) not in (
+            fields, fields | {"observed_cad_acceptance"},
+        ) or data["policy"] != "SOFTWARE_USD":
             raise ValueError("Complete SOFTWARE_USD decision evidence required")
         result = cls(
             account_base_currency=data["account_base_currency"],
             decision_at=datetime.fromisoformat(data["decision_at"]),
             fx=FxQuote.from_dict(data["fx"]) if data["fx"] is not None else None,
             risk_currency=data["risk_currency"], instrument_currency=data["instrument_currency"],
+            observed_cad_acceptance=(
+                ObservedCADAcceptance.from_dict(data["observed_cad_acceptance"])
+                if "observed_cad_acceptance" in data else None
+            ),
         )
         if data["rate_basis"] != ("BIDASK_MID" if result.fx else "SAME_CURRENCY"):
             raise ValueError("Conflicting FX rate basis")

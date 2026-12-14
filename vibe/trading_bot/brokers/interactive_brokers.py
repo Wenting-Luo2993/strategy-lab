@@ -10,13 +10,19 @@ import uuid
 from dataclasses import dataclass, replace
 from contextlib import ExitStack, asynccontextmanager
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from functools import wraps
 from threading import Lock
 from time import monotonic
+from types import SimpleNamespace
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from vibe.common.execution.base import PartialPlacementError
-from vibe.common.risk.valuation import SoftwareUSDValuation, FxQuote
+from vibe.common.models import Position
+from vibe.common.risk.valuation import (
+    SoftwareUSDValuation, FxQuote, ObservedCADAcceptance, require_observed_cad_acceptance,
+    finite_money,
+)
 from vibe.trading_bot.brokers.base import (
     BrokerAccount,
     BrokerEntryGuard,
@@ -26,7 +32,9 @@ from vibe.trading_bot.brokers.base import (
     BrokerShutdownObservation,
     FillEvent,
 )
-from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore, permanent_order_identity
+from vibe.trading_bot.storage.ib_execution_store import (
+    IBExecutionStore, permanent_order_identity, dedupe_corrections,
+)
 from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding
 
 try:
@@ -156,6 +164,8 @@ class InteractiveBrokersAPI:
         entry_guard: Optional[BrokerEntryGuard] = None,
         execution_file_binding: SQLiteFileBinding | None = None,
         execution_history_start: datetime | None = None,
+        observed_cad_acceptance: Optional[ObservedCADAcceptance] = None,
+        broker_mode: str = "paper",
     ):
         if IB is None:
             raise ImportError("ib_insync is required for InteractiveBrokersAPI")
@@ -167,6 +177,8 @@ class InteractiveBrokersAPI:
         self.exchange = exchange
         self.currency = currency
         self.account_base_currency = account_base_currency
+        self.observed_cad_acceptance = observed_cad_acceptance
+        self.broker_mode = broker_mode
         self.market_data_type = market_data_type
         self.connect_timeout = connect_timeout
         self.connect_max_retries = max(connect_max_retries, 1)
@@ -835,8 +847,62 @@ class InteractiveBrokersAPI:
             raise ValueError("Entry valuation conflicts with broker currency configuration")
         valuation.validate(datetime.now(timezone.utc))
         if valuation.account_base_currency == "CAD":
-            from vibe.common.risk.valuation import OBSERVED_USD_ADMISSION_UNCOMMISSIONED
-            raise ValueError(OBSERVED_USD_ADMISSION_UNCOMMISSIONED)
+            require_observed_cad_acceptance(
+                self.observed_cad_acceptance, self.account_id, datetime.now(timezone.utc),
+                valuation.observed_cad_acceptance,
+            )
+            if self.broker_mode != "paper" or self.entry_guard is None:
+                raise ValueError("Observed CAD entries require the existing guarded paper lifecycle")
+            sized = order.sizing_evidence
+            quantity = finite_money(order.quantity)
+            if (
+                not isinstance(sized, dict) or type(sized.get("quantity")) is not int
+                or sized.get("risk_currency") != "USD"
+                or quantity <= 0 or not quantity.is_integer() or quantity != sized["quantity"]
+            ):
+                raise ValueError("CAD transmission must retain its original whole-share USD sizing decision")
+
+    def assert_observed_cad_position_owned(self, position: Position) -> None:
+        """Do not adopt exposure: match current-session native journal fills exactly."""
+        acceptance = self.observed_cad_acceptance
+        if self.account_base_currency != "CAD" or acceptance is None:
+            return
+        net = 0.0
+        owned_entry = False
+        for fill in dedupe_corrections(self.list_durable_executions()):
+            if fill["account_id"] != self.account_id or fill["symbol"] != position.symbol:
+                continue
+            filled_at = fill["filled_at"]
+            if isinstance(filled_at, str):
+                filled_at = datetime.fromisoformat(filled_at)
+            if filled_at.tzinfo is None or filled_at.utcoffset() is None:
+                raise ValueError("Owned CAD exposure requires timestamped native executions")
+            if filled_at.astimezone(ZoneInfo("America/New_York")).date() != acceptance.session_date:
+                continue
+            metadata = fill.get("order_metadata") or {}
+            identity = metadata.get("order_identity", "")
+            stored = self.execution_store.get_submitted_order(order_identity=identity) if identity.startswith("sl:") else None
+            if (
+                stored is None or stored.get("account_id") != self.account_id
+                or stored.get("client_id") != self.client_id
+                or stored.get("symbol") != position.symbol or stored.get("side") != fill["side"]
+                or fill["side"] not in {"buy", "sell"}
+            ):
+                raise ValueError("Ambiguous/inherited CAD exposure requires operator reconciliation")
+            if stored.get("order_role") == "entry":
+                proof = SoftwareUSDValuation.from_dict(stored.get("risk_valuation"))
+                if proof.observed_cad_acceptance != acceptance:
+                    raise ValueError("CAD position entry predates its accepted paper policy")
+                owned_entry = True
+            elif stored.get("order_role") not in {"exit", "protective_stop", "eod", "flatten"}:
+                raise ValueError("CAD exposure has no explicit owned order role")
+            quantity = finite_money(fill["quantity"])
+            if quantity <= 0:
+                raise ValueError("Owned CAD exposure requires positive native fill quantities")
+            net += quantity * (1 if fill["side"] == "buy" else -1)
+        expected = float(position.quantity) * (1 if position.side == "long" else -1)
+        if not owned_entry or not math.isfinite(net) or net == 0 or net != expected:
+            raise ValueError("CAD close requires exact owned session fills matching broker exposure")
 
     @_broker_callback
     def _handle_order_status(self, trade: Any) -> None:
@@ -1291,6 +1357,7 @@ class InteractiveBrokersAPI:
         IB account summary is retained for balances only. Account-wide P&L from
         reqPnL is denominated in the account base currency.
         """
+        generation = self._connection_generation
         values = await self._request_account_summary()
         if self.account_id and not any(
             getattr(value, "account", None) == self.account_id for value in values
@@ -1313,6 +1380,8 @@ class InteractiveBrokersAPI:
         unrealized_pnl = None
         if account_id:
             realized_pnl, unrealized_pnl = await self._request_account_pnl(account_id)
+        if generation != self._connection_generation:
+            raise ConnectionError("IB connection changed during account-total request")
 
         return BrokerAccount(
             account_id=account_id,
@@ -1372,6 +1441,8 @@ class InteractiveBrokersAPI:
             or not hasattr(client, "cancelAccountSummary")
             or not hasattr(wrapper, "startReq")
         ):
+            if self.observed_cad_acceptance is not None:
+                raise RuntimeError("Observed CAD requires the owning completed account-summary request")
             return await asyncio.wait_for(
                 self.ib.accountSummaryAsync(self.account_id or ""),
                 timeout=self.account_data_timeout_seconds,
@@ -1379,13 +1450,23 @@ class InteractiveBrokersAPI:
 
         req_id = client.getReqId()
         future = wrapper.startReq(req_id)
-        client.reqAccountSummary(req_id, "All", _ACCOUNT_SUMMARY_TAGS)
+        # The wrapper cache spans requests. Capture only this completed request;
+        # neither cache contents nor completion date the totals' embedded marks.
+        original = wrapper.accountSummary
+        values = []
+
+        def capture(request_id, account, tag, value, currency):
+            original(request_id, account, tag, value, currency)
+            if request_id == req_id:
+                values.append(SimpleNamespace(account=account, tag=tag, value=value, currency=currency))
+
+        wrapper.accountSummary = capture
         try:
+            client.reqAccountSummary(req_id, "All", _ACCOUNT_SUMMARY_TAGS)
             await asyncio.wait_for(
                 future,
                 timeout=self.account_data_timeout_seconds,
             )
-            values = list(getattr(wrapper, "acctSummary", {}).values())
             if self.account_id:
                 values = [
                     value
@@ -1394,6 +1475,7 @@ class InteractiveBrokersAPI:
                 ]
             return values
         finally:
+            wrapper.accountSummary = original
             client.cancelAccountSummary(req_id)
 
     @_retained_operation
@@ -2116,7 +2198,7 @@ class InteractiveBrokersAPI:
             item
             for item in values
             if item.tag == tag
-            and (not account_id or item.account in {account_id, "All"})
+            and (not account_id or item.account == account_id)
         ]
         if account_id:
             exact_account_candidates = [
@@ -2130,6 +2212,11 @@ class InteractiveBrokersAPI:
         preferred_currencies = ["BASE"]
         if self.account_base_currency:
             preferred_currencies.append(self.account_base_currency)
+        authoritative = [
+            item for item in candidates if item.currency in preferred_currencies
+        ]
+        if len({self._parse_float(item.value) for item in authoritative}) > 1:
+            raise RuntimeError("Conflicting authoritative broker account-total rows")
         for currency in preferred_currencies:
             for item in candidates:
                 if item.currency == currency:

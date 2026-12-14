@@ -757,6 +757,9 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
     async def get_fx_quote(self):
         return await self.broker.get_fx_quote()
 
+    def assert_observed_cad_position_owned(self, position: Position) -> None:
+        self.broker.assert_observed_cad_position_owned(position)
+
     async def fetch_session_minute_bars(self, symbol: str, session_date: Any):
         """The session's regular-hours 1-minute bars as a tz-aware OHLCV frame."""
         import pandas as pd

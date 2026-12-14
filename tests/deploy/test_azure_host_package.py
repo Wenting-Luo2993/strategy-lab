@@ -223,7 +223,16 @@ def native_wheels():
 
 @pytest.fixture
 def legacy_host(tmp_path, monkeypatch, native_wheels, request):
-    """Run the actual Git053 preparer/installer, confined to a disposable filesystem."""
+    return installed_host(tmp_path, monkeypatch, native_wheels, request, installation.LEGACY_SHA)
+
+
+@pytest.fixture
+def modern_host(tmp_path, monkeypatch, native_wheels, request):
+    return installed_host(tmp_path, monkeypatch, native_wheels, request, installation.MODERN_SHA)
+
+
+def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
+    """Run the exact historical preparer/installer in a disposable filesystem."""
     import pwd
 
     if getattr(request, "param", None) == "short":
@@ -248,32 +257,32 @@ def legacy_host(tmp_path, monkeypatch, native_wheels, request):
     # Sparse checkout keeps this fixture small but retains real historical objects and clean-main checks.
     git("sparse-checkout", "set", "--no-cone", *preparation.SOURCES,
         "deploy/ibkr-docker/install_azure_host.py", "deploy/ibkr-docker/prepare_azure_host.py")
-    git("checkout", "-q", "-B", "main", installation.LEGACY_SHA)
-    git("update-ref", "refs/remotes/origin/main", installation.LEGACY_SHA)
-    legacy_prepare = {"__name__": "offline_legacy_preparer"}
-    legacy_install = {"__name__": "offline_legacy_installer"}
-    for name, namespace in (("prepare", legacy_prepare), ("install", legacy_install)):
+    git("checkout", "-q", "-B", "main", previous)
+    git("update-ref", "refs/remotes/origin/main", previous)
+    previous_prepare = {"__name__": "offline_previous_preparer"}
+    previous_install = {"__name__": "offline_previous_installer"}
+    for name, namespace in (("prepare", previous_prepare), ("install", previous_install)):
         filename = f"deploy/ibkr-docker/{name}_azure_host.py"
-        exec(compile(git("show", f"{installation.LEGACY_SHA}:{filename}"), filename, "exec"), namespace)
-    legacy_install["SOURCES"] = legacy_prepare["SOURCES"]
+        exec(compile(git("show", f"{previous}:{filename}"), filename, "exec"), namespace)
+    previous_install["SOURCES"] = previous_prepare["SOURCES"]
     root = tmp_path / "host"
     releases, wrapper, sudoers = root / "releases", root / "bin" / "resume", root / "sudoers" / "resume"
     root.mkdir(mode=0o755)
     for path in (wrapper.parent, sudoers.parent):
         path.mkdir(mode=0o755)
     for name, path in (("REPO", repo), ("RELEASES", releases), ("WRAPPER", wrapper), ("SUDOERS", sudoers)):
-        legacy_install[name] = path
+        previous_install[name] = path
         monkeypatch.setattr(installation, name, path)
     monkeypatch.setattr(installation, "DAILY_POLICY", root / "daily.json")
     monkeypatch.setattr(installation, "BOOTSTRAP", root / "bootstrap.json")
     monkeypatch.setattr(pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=1000))
-    old_bundle = tmp_path / "legacy-bundle"
+    old_bundle = tmp_path / "previous-bundle"
     target_wheels, legacy_wheels = native_wheels
-    legacy_prepare["prepare"](repo, legacy_wheels, old_bundle)
-    legacy_install["install"](old_bundle, installation.LEGACY_SHA)
-    old = releases / installation.LEGACY_SHA
+    previous_prepare["prepare"](repo, legacy_wheels, old_bundle)
+    previous_install["install"](old_bundle, previous)
+    old = releases / previous
     before = installation.tree_digest(old)
-    assert not (old / "manifest.json").exists()
+    assert (old / "manifest.json").exists() == (previous == installation.MODERN_SHA)
     git("checkout", "-q", "-B", "main", head)
     git("update-ref", "refs/remotes/origin/main", head)
     bundle = tmp_path / "new-bundle"
@@ -284,24 +293,34 @@ def legacy_host(tmp_path, monkeypatch, native_wheels, request):
     return SimpleNamespace(
         root=root, old=old, before=before, wrapper=wrapper, sudoers=sudoers, repo=repo, git=git,
         private=private, bundle=bundle, sha=head, pin=hashlib.sha256((old_bundle / "requirements.lock").read_bytes()).hexdigest(),
-        target=releases / head, record=root / "migrations" / f"{installation.LEGACY_SHA}-{head}.json",
+        previous=previous, target=releases / head, record=root / "migrations" / f"{previous}-{head}.json",
     )
 
 
 def migrate_host(host):
-    installation.migrate(host.bundle, host.sha, installation.LEGACY_SHA, host.pin)
+    installation.migrate(host.bundle, host.sha, host.previous, host.pin)
+
+
+@native_migration
+@pytest.mark.parametrize("modern_host", ["short", "long"], indirect=True)
+def test_actual_a50_install_migrates_offline_and_retries_without_startup(modern_host, monkeypatch):
+    assert_migrates_offline_and_retries(modern_host, monkeypatch)
 
 
 @native_migration
 @pytest.mark.parametrize("legacy_host", ["short", "long"], indirect=True)
 def test_actual_legacy053_install_migrates_offline_and_retries_without_startup(legacy_host, monkeypatch):
-    host = legacy_host
+    assert_migrates_offline_and_retries(legacy_host, monkeypatch)
+
+
+def assert_migrates_offline_and_retries(host, monkeypatch):
     old_rule = host.sudoers.read_bytes()
     real_run = installation.subprocess.run
     commands = []
 
     def recorded(command, **options):
         commands.append(command)
+        assert str(host.old / "venv" / "bin" / "python") not in command
         assert str(host.wrapper) not in command
         assert not any(name in command for name in ("docker", "az", "systemctl", "runuser"))
         return real_run(command, **options)
@@ -384,8 +403,9 @@ def test_native_migration_preserves_and_refuses_mismatched_existing_installation
 
 
 @native_migration
-def test_initial_install_still_refuses_existing_legacy_controls(legacy_host):
-    host = legacy_host
+@pytest.mark.parametrize("host_fixture", ["legacy_host", "modern_host"])
+def test_initial_install_still_refuses_existing_controls(request, host_fixture):
+    host = request.getfixturevalue(host_fixture)
     before = host.wrapper.read_bytes()
     with pytest.raises(preparation.PreparationBlocked, match="separately reviewed migration"):
         installation.install(host.bundle, host.sha)
@@ -395,11 +415,56 @@ def test_initial_install_still_refuses_existing_legacy_controls(legacy_host):
 
 @native_migration
 @pytest.mark.parametrize("fault", [
+    "source-manifest", "lock-pin", "manifest", "package", "daily-policy", "boot-binding",
+    "unknown-predecessor", "older-target",
+])
+def test_native_a50_migration_requires_independent_source_lock_and_uncommissioned_host(modern_host, fault):
+    host = modern_host
+    if fault == "source-manifest":
+        name = "vibe/trading_bot/core/first_install.py"
+        body = b"# internally consistent but not the reviewed a50 source\n"
+        host.old.joinpath("source", *name.split("/")).write_bytes(body)
+        path = host.old / "manifest.json"
+        manifest = json.loads(path.read_bytes())
+        manifest["source"][name] = hashlib.sha256(body).hexdigest()
+        path.write_text(json.dumps(manifest))
+        installation.verify_bundle(host.old, host.previous)
+    elif fault == "lock-pin":
+        host.pin = "0" * 64
+    elif fault == "manifest":
+        (host.old / "manifest.json").unlink()
+    elif fault == "package":
+        next((host.old / "venv" / "lib").rglob("azure/storage/blob/__init__.py")).write_bytes(b"tampered")
+    elif fault == "daily-policy":
+        installation.DAILY_POLICY.write_bytes(b"synthetic")
+    elif fault == "boot-binding":
+        installation.BOOTSTRAP.symlink_to(host.root / "missing-binding")
+    elif fault == "unknown-predecessor":
+        host.previous = "b" * 40
+    else:
+        host.sha = installation.LEGACY_SHA
+        host.git("checkout", "-q", "-B", "main", host.sha)
+        host.git("update-ref", "refs/remotes/origin/main", host.sha)
+    before = host.wrapper.read_bytes()
+    old_tree = installation.tree_digest(host.old)
+    with pytest.raises((preparation.PreparationBlocked, subprocess.CalledProcessError)):
+        migrate_host(host)
+    assert host.wrapper.read_bytes() == before
+    assert installation.tree_digest(host.old) == old_tree
+    assert not host.target.exists()
+    assert not host.record.exists()
+
+
+@native_migration
+@pytest.mark.parametrize("host_fixture", ["legacy_host", "modern_host"])
+@pytest.mark.parametrize("fault", [
     "before-switch", "after-switch", "partial-build", "source-mismatch", "dependency-failure",
     "changed-target", "changed-bundle", "changed-intent",
 ])
-def test_native_interrupted_handover_retries_only_the_exact_complete_recorded_target(legacy_host, monkeypatch, fault):
-    host = legacy_host
+def test_native_interrupted_handover_retries_only_the_exact_complete_recorded_target(
+    request, host_fixture, monkeypatch, fault,
+):
+    host = request.getfixturevalue(host_fixture)
     old_wrapper = host.wrapper.read_bytes()
     replace = installation.os.replace
     build = installation.build_release

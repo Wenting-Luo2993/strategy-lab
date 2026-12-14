@@ -48,6 +48,7 @@ from vibe.trading_bot.execution.portfolio_risk import (
 from vibe.trading_bot.core.durable_files import DurableFileError
 from vibe.trading_bot.execution.trade_executor import (
     EntryOrderIntent,
+    ExecutionResult,
     SimpleRiskManager,
     TradeExecutor,
 )
@@ -1051,8 +1052,9 @@ def _orchestrator(tmp_path) -> TradingOrchestrator:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("close_refused", [False, True])
 async def test_daily_loss_limit_cancels_entries_flattens_blocks_and_alerts(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, close_refused,
 ):
     import vibe.trading_bot.core.orchestrator as orchestrator_module
 
@@ -1089,15 +1091,26 @@ async def test_daily_loss_limit_cancels_entries_flattens_blocks_and_alerts(
     await orchestrator._enforce_account_risk_limits()
     assert manager.halted_reason is None  # no loss yet
 
+    if close_refused:
+        orchestrator.strategy = SimpleNamespace(
+            get_position=lambda symbol: {"side": "buy", "entry_price": 100.0},
+        )
+        monkeypatch.setattr(executor, "_close_position", AsyncMock(return_value=ExecutionResult(
+            success=False, reason="CAD close ownership changed; reconciliation required",
+        )))
     await exchange.set_price("AAA", 80.0)  # 20 shares (20% cap) x $20 = $400 > $300
     await orchestrator._enforce_account_risk_limits()
 
     assert manager.entries_blocked_reason() == DAILY_LOSS_LIMIT
-    assert await executor.account_positions() == {}
+    assert bool(await executor.account_positions()) == close_refused
     assert not executor.has_pending_entry("BBB")
     assert [p.event_type for p in sent] == ["DAILY_LOSS_LIMIT"]
-    assert sent[0].flattened_symbols == ["AAA"]
+    assert sent[0].flattened_symbols == ([] if close_refused else ["AAA"])
     assert sent[0].cancelled_entries == 1
+    assert "all positions flattened" not in sent[0].message
+    assert "account flatness is not confirmed" in sent[0].message
+    if close_refused:
+        assert orchestrator._pending_exit_reasons == {}
 
     blocked = await executor.execute_signal("BBB", 1, 50.0, 49.0)
     assert not blocked.success and DAILY_LOSS_LIMIT in blocked.reason
@@ -1126,6 +1139,7 @@ def test_risk_alert_embed_follows_notification_standard():
     assert embed["footer"]["text"] == "Trading Bot v9.9.9"
     assert embed["timestamp"] == payload.timestamp.isoformat()
     assert any(f["name"] == "Session P&L" for f in embed["fields"])
+    assert any(f["name"] == "Close Orders Submitted" for f in embed["fields"])
 
     with pytest.raises(ValueError):
         RiskAlertPayload(

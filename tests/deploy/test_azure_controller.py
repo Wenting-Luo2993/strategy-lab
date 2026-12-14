@@ -23,7 +23,30 @@ try:
 finally:
     sys.path.remove(str(DIRECTORY))
 
+sys.path.insert(0, str(DIRECTORY))
+try:
+    operator_spec = importlib.util.spec_from_file_location("azure_operator", DIRECTORY / "azure_operator.py")
+    operator = importlib.util.module_from_spec(operator_spec)
+    operator_spec.loader.exec_module(operator)
+finally:
+    sys.path.remove(str(DIRECTORY))
+
 VM = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-strategylab-paper-eus/providers/Microsoft.Compute/virtualMachines/vm-strategylab-paper-eus"
+TENANT = "00000000-0000-0000-0000-000000000009"
+GRANT = "4" * 32
+
+
+def operator_controller(d, **kwargs):
+    owner = d.cloud.get("owner.json")
+    if "admission" not in owner:
+        owner.update(armed=False, admission={
+            "session": "2026-12-07", "mode": "operator_session", "grant_id": GRANT,
+        })
+        d.cloud.put("owner.json", owner)
+    return operator.OperatorController(
+        d.policy, d.cloud, d.receipts, d.arm, session="2026-12-07",
+        grant_id=GRANT, clock=lambda: d.clock.value, sleep=d.advance, **kwargs,
+    )
 
 
 class Cloud:
@@ -211,6 +234,221 @@ def test_supported_day_claims_once_adopts_final_set_and_never_restarts(dispatche
     assert "claims/" + "3" * 32 + ".json" in d.cloud.objects
     assert d.invoke() == "already_completed"
     assert not d.cloud.locked
+
+
+def test_operator_launch_observe_ordered_stop_uses_original_lifecycle(dispatcher):
+    d = dispatcher
+    assert operator_controller(d).dispatch() == "initialized_not_entry_admitted"
+    before = dict(d.cloud.objects), list(d.arm.actions)
+    assert operator_controller(d).observe() == {
+        "blocked": False, "phase": "initialized", "pending_action": None,
+        "uncertain": None, "power": "running",
+    }
+    assert (d.cloud.objects, d.arm.actions) == before
+    d.clock.value = datetime(2026, 12, 7, 14, 15, tzinfo=timezone.utc)
+    assert operator_controller(d).dispatch() == "session_running"
+    d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+    assert operator_controller(d).dispatch() == "deallocated"
+    assert operator_controller(d).dispatch() == "already_completed"
+    assert [action for action, _ in d.arm.actions] == [
+        "start", "runCommand", "runCommand", "runCommand", "runCommand", "runCommand", "deallocate",
+    ]
+    assert d.cloud.get("owner.json")["armed"] is False
+    assert d.cloud.get("owner.json")["recovery"] == d.arm.receipt["backup"]
+
+
+@pytest.mark.parametrize("fault", ["armed", "grant", "session", "owner", "release", "generation"])
+def test_operator_rejects_wrong_authority_before_writes_or_arm(dispatcher, fault):
+    d = dispatcher
+    controller = operator_controller(d)
+    owner = d.cloud.get("owner.json")
+    if fault == "armed":
+        owner["armed"] = True
+    elif fault in {"grant", "session"}:
+        owner["admission"]["grant_id" if fault == "grant" else "session"] = (
+            "0" * 32 if fault == "grant" else "2026-12-08"
+        )
+    elif fault == "owner":
+        owner["owner_vm"] = VM.replace("vm-strategylab", "vm-other")
+    elif fault == "release":
+        owner["release_sha"] = "0" * 40
+    else:
+        owner["generation"] = True
+    d.cloud.put("owner.json", owner)
+    before = dict(d.cloud.objects)
+    with pytest.raises(LifecycleBlocked):
+        controller.dispatch()
+    with pytest.raises(LifecycleBlocked):
+        controller.observe()
+    assert d.cloud.objects == before
+    assert not d.arm.actions
+
+
+def test_operator_unsafe_start_window_never_boots(dispatcher):
+    d = dispatcher
+    d.clock.value = datetime(2026, 12, 7, 14, 15, tzinfo=timezone.utc)
+    assert operator_controller(d).dispatch() == "outside_boot_window"
+    assert not d.arm.actions
+
+
+@pytest.mark.parametrize("fault", ["missing", "identity", "grant", "phase"])
+def test_operator_observation_never_creates_state_or_accepts_conflicting_history(dispatcher, fault):
+    d = dispatcher
+    controller = operator_controller(d)
+    if fault != "missing":
+        controller.dispatch()
+        state = d.cloud.get("dispatch.json")
+        row = state["sessions"]["2026-12-07"]
+        if fault == "identity":
+            row["identity"]["session"] = "2026-12-08"
+        elif fault == "grant":
+            row["grant_id"] = "0" * 32
+        else:
+            row["phase"] = "private-synthetic"
+        d.cloud.put("dispatch.json", state)
+    before = dict(d.cloud.objects), list(d.arm.actions)
+    with pytest.raises(KeyError if fault == "missing" else LifecycleBlocked):
+        operator_controller(d).observe()
+    assert (d.cloud.objects, d.arm.actions) == before
+
+
+@pytest.mark.parametrize("action", ["start", "runCommand", "deallocate"])
+def test_operator_uncertain_operations_preserve_history_and_observe_without_replay(dispatcher, action):
+    d = dispatcher
+    if action != "start":
+        operator_controller(d).dispatch()
+        d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+    d.arm.lost = action
+    with pytest.raises(LifecycleBlocked):
+        operator_controller(d).dispatch()
+    before = dict(d.cloud.objects), list(d.arm.actions)
+    observed = operator_controller(d).observe()
+    assert observed["blocked"] is True
+    assert observed["uncertain"] is True
+    assert observed["pending_action"] == action
+    with pytest.raises(LifecycleBlocked):
+        operator_controller(d).dispatch()
+    assert (d.cloud.objects, d.arm.actions) == before
+
+
+def test_operator_cli_identity_is_explicit_and_never_uses_service_credentials(monkeypatch):
+    calls = []
+    monkeypatch.setenv("IDENTITY_ENDPOINT", "http://localhost/synthetic")
+    monkeypatch.setenv("IDENTITY_HEADER", "synthetic")
+    monkeypatch.setattr(operator.shutil, "which", lambda name: "synthetic-az")
+    monkeypatch.setattr(operator.time, "time", lambda: 1000)
+
+    def run(arguments, **kwargs):
+        calls.append(arguments)
+        assert kwargs["capture_output"] and kwargs["check"] and kwargs["timeout"] == 20
+        document = (
+            {"id": VM.split("/")[2], "tenantId": TENANT, "state": "Enabled",
+             "user": {"type": "user"}, "environmentName": "AzureCloud"}
+            if arguments[2] == "show" else
+            {"accessToken": "synthetic", "expires_on": 2000,
+             "subscription": VM.split("/")[2], "tenant": TENANT}
+        )
+        return SimpleNamespace(stdout=json.dumps(document).encode())
+
+    monkeypatch.setattr(operator.subprocess, "run", run)
+    credential = operator.OperatorIdentity(VM.split("/")[2], TENANT)
+    assert credential.get_token("https://storage.azure.com/.default").token == "synthetic"
+    assert credential.get_token("https://storage.azure.com/.default").token == "synthetic"
+    assert len(calls) == 2
+    assert all("--subscription" in command for command in calls)
+    assert "--tenant" in calls[1]
+    assert not any("login" in command for command in calls)
+    with pytest.raises(LifecycleBlocked):
+        credential.get_token("https://vault.azure.net/.default")
+    monkeypatch.setattr(operator.time, "time", lambda: 1950)
+    monkeypatch.setattr(operator.shutil, "which", lambda name: None)
+    with pytest.raises(LifecycleBlocked, match="no fallback"):
+        credential.get_token("https://storage.azure.com/.default")
+
+
+@pytest.mark.parametrize("fault", ["subscription", "tenant", "service", "cloud", "expired", "token_target", "login_absent"])
+def test_operator_cli_rejects_wrong_context_or_missing_login_without_leaking_output(monkeypatch, fault):
+    monkeypatch.setattr(operator.shutil, "which", lambda name: "synthetic-az")
+    monkeypatch.setattr(operator.time, "time", lambda: 1000)
+    calls = []
+
+    def run(arguments, **kwargs):
+        calls.append(arguments)
+        if fault == "login_absent":
+            raise operator.subprocess.CalledProcessError(1, arguments, stderr=b"private-synthetic")
+        account = {"id": VM.split("/")[2], "tenantId": TENANT, "state": "Enabled",
+                   "user": {"type": "user"}, "environmentName": "AzureCloud"}
+        if fault in {"subscription", "tenant", "cloud"}:
+            account[{"subscription": "id", "tenant": "tenantId", "cloud": "environmentName"}[fault]] = "wrong"
+        if fault == "service":
+            account["user"]["type"] = "servicePrincipal"
+        token = {"accessToken": "private-synthetic", "expires_on": 1001 if fault == "expired" else 2000,
+                 "subscription": "wrong" if fault == "token_target" else VM.split("/")[2], "tenant": TENANT}
+        return SimpleNamespace(stdout=json.dumps(account if arguments[2] == "show" else token).encode())
+
+    monkeypatch.setattr(operator.subprocess, "run", run)
+    output = []
+    credential = operator.OperatorIdentity(VM.split("/")[2], TENANT)
+    policy = {
+        "schema": 1, "storage": "syntheticstorage",
+        "runtime_policy": {}, "job_seconds": 600,
+    }
+    # Exercise authentication failures through the same redacted public runner.
+    monkeypatch.setattr(operator, "validate_policy", lambda policy: None)
+    policy["runtime_policy"]["vm_id"] = VM
+    assert operator.run_operator(policy, credential, "2026-12-07", GRANT, "dispatch", output.append) == 1
+    assert "private-synthetic" not in "".join(output)
+    assert 1 <= len(calls) <= 2
+
+
+def test_operator_wrong_subscription_fails_before_credentials_or_clients(dispatcher):
+    output = []
+    credential = SimpleNamespace(subscription="0" * 36,
+                                 get_token=lambda *args: pytest.fail("must not request token"))
+    assert operator.run_operator(
+        dispatcher.policy, credential, "2026-12-07", GRANT, "dispatch", output.append,
+    ) == 1
+    assert len(output) == 1 and output[0].startswith("SL_FAILURE ")
+
+
+@pytest.mark.parametrize("action", ["dispatch", "observe"])
+def test_operator_runner_uses_guarded_adapter_and_closes_clients(dispatcher, monkeypatch, action):
+    import azure.storage.blob
+
+    d = dispatcher
+    controller = operator_controller(d)
+    if action == "observe":
+        controller.dispatch()
+    clients, scopes, output = [], [], []
+
+    def client(**kwargs):
+        assert kwargs["credential"] is credential
+        assert kwargs["retry_total"] == 0 and kwargs["logging_enable"] is False
+        assert kwargs["use_env_settings"] is False
+        assert kwargs["account_url"] == "https://syntheticstorage.blob.core.windows.net"
+        result = SimpleNamespace(close=lambda: clients.append(kwargs["container_name"]))
+        return result
+
+    credential = SimpleNamespace(subscription=VM.split("/")[2], get_token=lambda scope: scopes.append(scope))
+    monkeypatch.setattr(azure.storage.blob, "ContainerClient", client)
+    monkeypatch.setattr(operator, "OperatorController", lambda *args, **kwargs: controller)
+    before = dict(d.cloud.objects), list(d.arm.actions)
+    assert operator.run_operator(d.policy, credential, "2026-12-07", GRANT, action, output.append) == 0
+    assert scopes == ["https://storage.azure.com/.default", module.ARM_ROOT + "/.default"]
+    assert clients == ["control", "receipts"]
+    assert output[0].startswith("SL_OPERATOR ")
+    if action == "observe":
+        assert (d.cloud.objects, d.arm.actions) == before
+    else:
+        assert json.loads(output[0].split(" ", 1)[1])["outcome"] == "initialized_not_entry_admitted"
+
+
+def test_operator_main_requires_explicit_action_and_never_runs_on_no_arguments(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["azure_operator.py"])
+    monkeypatch.setattr(operator, "run_operator", lambda *args: pytest.fail("must not dispatch"))
+    with pytest.raises(SystemExit) as error:
+        operator.main()
+    assert error.value.code == 2
 
 
 @pytest.fixture

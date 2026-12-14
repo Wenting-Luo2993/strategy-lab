@@ -51,6 +51,7 @@ SECRET_TARGETS = {
     "discord-webhook": ("trading-bot.env", "NOTIFICATIONS__DISCORD_WEBHOOK_URL"),
     "metrics-anon-key": ("trading-bot.env", "OPERATIONAL_METRICS__SUPABASE_ANON_KEY"),
 }
+CAD_ACCEPTANCE_KEY = "BROKER__OBSERVED_CAD_ACCEPTANCE"
 CONFIG_KEYS = {
     "BROKER__IB_ACCOUNT_BASE_CURRENCY", "BROKER__IB_MODEL_CODE",
     "BROKER__IB_ACCOUNT_DATA_TIMEOUT_SECONDS", "NOTIFICATIONS__NOTIFY_ROUTINE",
@@ -59,6 +60,7 @@ CONFIG_KEYS = {
     "DASHBOARD__PRICE_TIMEFRAMES", "DASHBOARD__SUPABASE_URL",
     "OPERATIONAL_METRICS__REMOTE_ENABLED", "OPERATIONAL_METRICS__SUPABASE_URL",
     "OPERATIONAL_METRICS__SUPABASE_TABLE",
+    CAD_ACCEPTANCE_KEY,
 }
 
 
@@ -110,6 +112,14 @@ def validate_manifest(manifest: dict) -> None:
     base_currency = config.get("BROKER__IB_ACCOUNT_BASE_CURRENCY")
     if not isinstance(base_currency, str) or not re.fullmatch(r"[A-Z]{3}", base_currency):
         raise RuntimeBlocked("Explicit independently reviewed account base currency required")
+    if CAD_ACCEPTANCE_KEY in config:
+        acceptance = strict_json(config[CAD_ACCEPTANCE_KEY])
+        if base_currency != "CAD" or set(acceptance) != {
+            "policy", "session_date", "accepted_at", "expires_at",
+        }:
+            raise RuntimeBlocked("Reviewed CAD acceptance template must use the pinned account secret")
+        for value in acceptance.values():
+            validate_value(value)
     if (
         config.get("OPERATIONAL_METRICS__REMOTE_ENABLED") != "true"
         or config.get("BROKER__IB_MODEL_CODE", "") != ""
@@ -421,6 +431,12 @@ def hydrate(
                 value if key is None else env_line(key, value)
             )
         for key, value in manifest["config"].items():
+            if key == CAD_ACCEPTANCE_KEY:
+                # Bind to this manifest's exact account-secret version, not a
+                # duplicated private ID in the non-secret reviewed config.
+                value = json.dumps({
+                    **strict_json(value), "account_id": values["ib-account"],
+                }, sort_keys=True, separators=(",", ":"))
             contents["trading-bot.env"] += env_line(key, value)
 
         def assert_staging_identity():

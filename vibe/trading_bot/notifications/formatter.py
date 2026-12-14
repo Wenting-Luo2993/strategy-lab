@@ -471,7 +471,7 @@ class DiscordNotificationFormatter:
             )
             fields.append(
                 {
-                    "name": "Flattened",
+                    "name": "Close Orders Submitted",
                     "value": ", ".join(payload.flattened_symbols) or "none",
                     "inline": False,
                 }
