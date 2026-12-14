@@ -10,22 +10,22 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "CAD entry-admission contract required",
-    "next_action": "Exact released a50 intentionally refuses new CAD-base entries even with valid FX/E0; operator account/CAD attestations and warmup health do not override it. Prepare/review the observed-total admission contract and bounded portfolio account/cash/FX acceptance before any changed admission implementation. Preserve CAD, five symbols, softwareUSD limits, independent reporting identity and all history; no implicit gate removal or new historical simulator requirement. Prepared image is not activated. Actual broker/ownership/nativeCAD/FX/E0 evidence remains supervised-boot work; independent full-account parity remains separately unresolved before unattended arming;0of3 sessions."
+    "stage": "Supervised paper-trading MVP selected",
+    "next_action": "User selected manual supervised MVP and deferred unattended features. Target actual signal-driven paper orders with correct account/one host, unchanged five symbols/numerical limits, secure runtime, durable logs/journals and verified operator-controlled stop. PR7 layout fix passes ordinary CI, merge still needs approval. Resolve only minimal operator launch route and explicit CAD/USD admission policy; user requested policy explanation before choosing, no guard waiver. Reuse prepared private inputs, no re-entry. Functions/Flex/publication/automated alert/DR qualification, three-session qualification and independent historical CAD parity are backlog, not first-MVP prerequisites or falsely passed. Actual broker/FX/E0/session approval remains."
   },
   {
     "id": "live-reliability",
     "title": "Live-service reliability",
     "goal": "Demonstrate safe operation through warm-up, intraday failures, broker recovery, end-of-day exits and cooldown.",
-    "stage": "Helper and matching image prepared; commissioning pending",
-    "next_action": "Actual legacy053-to-maina50 helper migration retained old private state/sudoers and passed actual native package/runtime handover. Separately approved actual maina50 image4591802f now built/pinned December14T02:07:51Z, old images/local tag/helper state unchanged, zero containers/producers/policybootstrap, exact original VM deallocated02:09:08Z and freshly02:09:32Z. Image is not activated; image-only approval consumed. Next genuine private policy/config/hydration, Functions/MI/quota/independent alerts/CAD/full mixed replay/FX/E0/backupstop commissioning with specific approvals. Operator account/CAD/mapping attestations not runtime/ownership proof;0of3sessions and separate arming. No repeat accepted-code audit or Oracle import prerequisite."
+    "stage": "Supervised reliability first; unattended deferred",
+    "next_action": "User-selected MVP retains actual account/exclusive-owner/mount/image/session/FX/E0/risk checks, basic durable records/usable backup and guarded bot-beforeGateway stop. Preserve existing helper/image/private inputs and all Oracle/Supabase history; last verified VM deallocation December14T02:31:16Z, not a fresh health observation. Qualify only the minimal explicit operator invocation and genuinely required permissions; do not make a published Functions service or complete automated recovery/alert platform prerequisites. Full unattended lifecycle, three-session qualification and arming remain deferred/unproved. No startup or risk-policy waiver follows from scope selection."
   },
   {
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Runtime-layout fix prepared; review/release pending",
-    "next_action": "Native Linux synthetic proof confirms tracked-template and runtime-link ignore incompatibility. Isolated fresh-main fix d4e4a259057607b92102f6598f28cc16f9f7286e locally committed, native4/no-skips and focusedWindows48/1explicit-symlink-skip reported; actual net8paths independently enumerated. Ordinary review/CI/release pending, no push/PR/main/host mutation. Do not apply live layout or bypass cleanliness first. Staged943byte manifest, a50 helper/image4591802f and old/private state preserved; last verified VM deallocation December14T02:31:16Z. Locations/usages still lacks actual Flex memory quota; retain no-support-prerequisite decision and check during approved unarmed commissioning before reliance. CAD admission contract/source, rootcloud/session policies, MI/alerts/backupstop/actual full-session gates remain."
+    "stage": "MVP layout PR7 passes CI; merge approval pending",
+    "next_action": "PR7 exact d4e4a259057607b92102f6598f28cc16f9f7286e on a50 passes normal run49206309939 all3 jobs; parent independently read OPEN/CLEAN/MERGEABLE, noautoMerge and completed SUCCESS checks. User authorized PR/CI but requires approval before merge. Fix preserves template bytes and dirty checks; no deploy. New first-launch scope is supervised MVP: normally release minimal source fixes, prove explicit operator route, then specifically approve private host/session batches. Preserve staged manifest/a50 image/old artifacts. Functions/Flex quota/publication and unattended qualification are deferred, not passed or immediate blockers."
   },
   {
     "id": "taskboard",
