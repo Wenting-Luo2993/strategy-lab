@@ -443,7 +443,9 @@ def commission():
         if (
             not resolved.is_relative_to(root / "runtime" / "credentials")
             or not stat.S_ISREG(row.st_mode) or row.st_nlink != 1
-            or row.st_uid != 1000 or stat.S_IMODE(row.st_mode) != 0o600 or resolved.read_bytes() != body.encode()
+            or row.st_uid != 1000
+            or stat.S_IMODE(row.st_mode) != (0o400 if filename == "tws_password" else 0o600)
+            or resolved.read_bytes() != body.encode()
         ):
             raise LifecycleBlocked("Active literal credentials differ from approved pinned versions")
     base = json.loads(host.run([

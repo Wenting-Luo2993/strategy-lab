@@ -575,6 +575,9 @@ start timer may compete. The real mount UUID, actual IMDS VM identity, clean
 matching `main`/`origin/main`, installed noncandidate helper and local immutable
 images must match review. Active literal credential-generation bytes must
 match all seven current pinned Key Vault versions. No extra IAM is created.
+The unchanged hydrator's exact per-file permissions are required: UID1000
+`tws_password` mode0400 and both environment files mode0600. Do not chmod a
+genuine generation to satisfy a different assumed mode.
 The host must authenticate that canonical `control/owner.json` is **BlobNotFound**;
 authorization/network/container-not-found errors are not absence. Any existing
 owner, daily policy, boot binding, history or first trading attempt blocks this

@@ -275,17 +275,24 @@ def disposable(tmp_path, monkeypatch):
     generation = data / "runtime" / "credentials" / "generation-synthetic"
     generation.mkdir(parents=True)
     (deploy / "secrets").symlink_to(generation, target_is_directory=True)
+    import azure_runtime
     from azure_runtime import SECRET_TARGETS
 
     values = {key: key + "-synthetic" for key in SECRET_TARGETS}
-    active = {filename: "" for filename, _ in SECRET_TARGETS.values()}
-    for key, (filename, environment_key) in SECRET_TARGETS.items():
-        active[filename] += values[key] if environment_key is None else commission.env_line(environment_key, values[key])
-    for filename, body in active.items():
-        path = generation / filename
-        path.write_text(body)
-        path.chmod(0o600)
+    generation.parent.chmod(0o700)
+    with monkeypatch.context() as hydration:
+        hydration.setattr(os, "getuid", lambda: 1000)
+        hydration.setattr(azure_runtime, "validate_manifest", lambda document: None)
+        hydration.setattr(azure_runtime, "verify_compose_version", lambda: None)
+        generation = azure_runtime.hydrate(
+            {"synthetic": True, "config": {}}, deploy, data, p["data_uuid"], now=NOW,
+            fetch=lambda *args: azure_runtime.RetrievedSecrets(values, NOW, None),
+            mount_check=lambda *args: None, layout_check=lambda *args: None, clock=lambda: NOW,
+        )
+    for path in generation.iterdir():
         os.chown(path, 1000, 1000)
+    assert (generation / "tws_password").stat().st_mode & 0o777 == 0o400
+    assert (generation / "trading-bot.env").stat().st_mode & 0o777 == 0o600
     monkeypatch.setattr(commission, "validate_manifest", lambda document: None)
     retrieved = SimpleNamespace(require_active=lambda now: None)
 
@@ -404,6 +411,7 @@ def disposable(tmp_path, monkeypatch):
     return SimpleNamespace(
         data=data, policy=p, calls=calls, containers=containers, control=control,
         work=data / "commissioning" / p["attempt_id"], base=base, run=run, retrieved=retrieved,
+        credentials=generation,
     )
 
 
@@ -411,6 +419,7 @@ def disposable(tmp_path, monkeypatch):
 @pytest.mark.parametrize("fault", [
     None, "owner", "dirty-source", "missing-abort", "timer", "pinned-script", "api-config",
     "second-login", "credential-expired", "trading-history",
+    "password-writable", "bot-env-readonly", "gateway-env-public",
 ])
 def test_native_supervised_two_cold_logins_stop_before_evidence_and_never_touch_trading_roots(
     disposable, monkeypatch, fault,
@@ -453,6 +462,12 @@ def test_native_supervised_two_cold_logins_stop_before_evidence_and_never_touch_
         host.retrieved.require_active = lambda now: (_ for _ in ()).throw(LifecycleBlocked("expired"))
     elif fault == "trading-history":
         (host.data / "data" / "trading-bot" / "retained.db").write_bytes(b"do not touch")
+    elif fault == "password-writable":
+        (host.credentials / "tws_password").chmod(0o600)
+    elif fault == "bot-env-readonly":
+        (host.credentials / "trading-bot.env").chmod(0o400)
+    elif fault == "gateway-env-public":
+        (host.credentials / "ib-gateway.env").chmod(0o644)
     if fault is None:
         commission.commission()
         output = json.loads((host.work / "gateway-restore-evidence.json").read_bytes())
