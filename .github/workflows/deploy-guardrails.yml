@@ -13,6 +13,13 @@ on:
       - "tests/deploy/**"
       - ".github/workflows/deploy-guardrails.yml"
       - "vibe/trading_bot/core/**"
+      - "vibe/common/risk/valuation.py"
+      - "vibe/trading_bot/config/settings.py"
+      - "vibe/trading_bot/execution/trade_executor.py"
+      - "vibe/trading_bot/exchange/ib_exchange.py"
+      - "vibe/trading_bot/notifications/formatter.py"
+      - "vibe/tests/trading_bot/test_software_usd_valuation.py"
+      - "vibe/tests/trading_bot/test_operational_data_requirements.py"
       - "vibe/common/indicators/engine.py"
       - "vibe/tests/common/test_indicators.py"
       - "vibe/trading_bot/brokers/interactive_brokers.py"
@@ -59,6 +66,13 @@ on:
       - "tests/deploy/**"
       - ".github/workflows/deploy-guardrails.yml"
       - "vibe/trading_bot/core/**"
+      - "vibe/common/risk/valuation.py"
+      - "vibe/trading_bot/config/settings.py"
+      - "vibe/trading_bot/execution/trade_executor.py"
+      - "vibe/trading_bot/exchange/ib_exchange.py"
+      - "vibe/trading_bot/notifications/formatter.py"
+      - "vibe/tests/trading_bot/test_software_usd_valuation.py"
+      - "vibe/tests/trading_bot/test_operational_data_requirements.py"
       - "vibe/common/indicators/engine.py"
       - "vibe/tests/common/test_indicators.py"
       - "vibe/trading_bot/brokers/interactive_brokers.py"
@@ -130,7 +144,8 @@ jobs:
       - name: Guardrail tests
         run: |
           pip install pytest pyyaml azure-storage-blob==12.30.3 azure-functions==1.26.0
-          python -m pytest tests/deploy -q -p no:cacheprovider
+          python -m pytest tests/deploy -q -p no:cacheprovider \
+            -k 'not test_pinned_account_hydration_delivers_scoped_cad_policy_to_actual_settings'
 
   azure-host-package:
     runs-on: ubuntu-24.04
@@ -252,6 +267,9 @@ jobs:
       - name: Offline actual runtime and broker guardrails
         run: |
           python -B -m pytest -q -p no:cacheprovider \
+            tests/deploy/test_azure_runtime.py::test_pinned_account_hydration_delivers_scoped_cad_policy_to_actual_settings \
+            vibe/tests/trading_bot/test_software_usd_valuation.py \
+            vibe/tests/trading_bot/test_operational_data_requirements.py \
             vibe/tests/trading_bot/test_azure_session.py \
             vibe/tests/trading_bot/test_azure_coordination.py \
             vibe/tests/trading_bot/test_daily_lifecycle.py \

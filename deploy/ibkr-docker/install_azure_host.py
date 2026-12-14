@@ -26,6 +26,7 @@ SUDOERS = Path("/etc/sudoers.d/strategy-lab-azure-resume")
 DAILY_POLICY = Path("/etc/strategy-lab/azure-daily.json")
 BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
 LEGACY_SHA = "053ce752f1a0ef21d15436724a46e71013ab3ce0"
+MODERN_SHA = "a50f79defc425c74ad01bb7495a1dd74f4cec9ef"
 LEGACY_SOURCES = tuple(name for name in SOURCES if name != "vibe/trading_bot/core/first_install.py")
 BUILD_ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
@@ -293,41 +294,48 @@ def compare_venv(actual, expected):
                 )
 
 
-def verify_legacy(previous_lock, workspace):
-    release = RELEASES / LEGACY_SHA
+def verify_previous(previous, previous_lock, workspace):
+    if previous not in (LEGACY_SHA, MODERN_SHA):
+        raise PreparationBlocked("Unknown helper predecessor")
+    release = RELEASES / previous
     before = tree_digest(release)
-    if {path.name for path in release.iterdir()} != {"source", "wheels", "requirements.lock", "venv", "launcher.py"}:
-        raise PreparationBlocked("Unknown or partial legacy release")
+    expected = {"source", "wheels", "requirements.lock", "venv", "launcher.py"}
+    if previous == MODERN_SHA:
+        expected.add("manifest.json")
+    if {path.name for path in release.iterdir()} != expected:
+        raise PreparationBlocked("Unknown or partial predecessor release")
     lock = (release / "requirements.lock").read_bytes()
     if re.fullmatch("[0-9a-f]{64}", previous_lock) is None or sha256(lock) != previous_lock:
-        raise PreparationBlocked("Legacy dependency lock differs from the independently reviewed original bundle")
+        raise PreparationBlocked("Predecessor dependency lock differs from the independently reviewed original bundle")
     _, pinned = wheel_lock(release / "wheels")
     if pinned.encode() != lock:
-        raise PreparationBlocked("Legacy wheels differ from the independently reviewed lock")
+        raise PreparationBlocked("Predecessor wheels differ from the independently reviewed lock")
+    if previous == MODERN_SHA:
+        verify_bundle(release, previous)
     sources = {}
-    for name in LEGACY_SOURCES:
-        body = subprocess.check_output(["git", "-C", str(REPO), "show", f"{LEGACY_SHA}:{name}"])
+    for name in (LEGACY_SOURCES if previous == LEGACY_SHA else SOURCES):
+        body = subprocess.check_output(["git", "-C", str(REPO), "show", f"{previous}:{name}"])
         if release.joinpath("source", *name.split("/")).read_bytes() != body:
-            raise PreparationBlocked("Legacy helper source differs from the supported installed revision")
+            raise PreparationBlocked("Predecessor helper source differs from the supported installed revision")
         sources[name] = body
     for path in (release / "source").rglob("*"):
         if path.is_file():
             name = path.relative_to(release / "source").as_posix()
             if name not in sources:
                 if path.suffix != ".pyc":
-                    raise PreparationBlocked("Unknown legacy helper source file")
+                    raise PreparationBlocked("Unknown predecessor helper source file")
                 source = Path(importlib.util.source_from_cache(str(path)))
                 original = source.relative_to(release / "source").as_posix()
                 if original not in sources:
-                    raise PreparationBlocked("Unknown legacy helper bytecode")
+                    raise PreparationBlocked("Unknown predecessor helper bytecode")
                 verify_bytecode(path, source, sources[original])
     if (release / "launcher.py").read_bytes() != launcher(release).encode():
-        raise PreparationBlocked("Legacy launcher differs from the fixed installed helper")
+        raise PreparationBlocked("Predecessor launcher differs from the fixed installed helper")
     with tempfile.TemporaryDirectory(prefix="verify-", dir=workspace) as directory:
         container = Path(directory)
         padding = len(str(release)) - len(str(container)) - 1
         if padding < 1:
-            raise PreparationBlocked("Native verification workspace cannot reproduce the legacy path layout")
+            raise PreparationBlocked("Native verification workspace cannot reproduce the predecessor path layout")
         # pip changes console-script shebangs at path-length limits; compare identical layouts.
         reference = container / ("v" * padding)
         reference.mkdir(mode=0o700)
@@ -336,7 +344,7 @@ def verify_legacy(previous_lock, workspace):
         build_venv(reference)
         compare_venv(release / "venv", reference / "venv")
     if tree_digest(release) != before:
-        raise PreparationBlocked("Legacy installation changed during verification")
+        raise PreparationBlocked("Predecessor installation changed during verification")
     return before
 
 
@@ -361,9 +369,11 @@ def save_transaction(path, document):
 
 def migrate(bundle, sha, previous, previous_lock):
     """Resume only a complete recorded stage; unknown/partial stages require operator review."""
-    if previous != LEGACY_SHA or sha == previous:
-        raise PreparationBlocked("Only the explicitly reviewed legacy053 migration is supported")
+    if previous not in (LEGACY_SHA, MODERN_SHA) or sha == previous:
+        raise PreparationBlocked("Only the explicitly reviewed legacy053/a50 forward migrations are supported")
     check_host(sha)
+    subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", previous, sha],
+                   check=True, capture_output=True, env=BUILD_ENV)
     import fcntl
 
     check_uncommissioned()
@@ -384,11 +394,11 @@ def migrate(bundle, sha, previous, previous_lock):
         root_path(SUDOERS, mode=0o440)
         root_path(WRAPPER, mode=0o755)
         if SUDOERS.read_bytes() != sudoers():
-            raise PreparationBlocked("Installed sudoers differs from the exact legacy no-argument grant")
+            raise PreparationBlocked("Installed sudoers differs from the exact predecessor no-argument grant")
         subprocess.run(["visudo", "-cf", str(SUDOERS)], check=True, capture_output=True, env=BUILD_ENV)
         if any(present(path.with_suffix(".new")) for path in (WRAPPER, SUDOERS)):
             raise PreparationBlocked("Unrecorded partial control installation requires operator review")
-        legacy = verify_legacy(previous_lock, transactions)
+        legacy = verify_previous(previous, previous_lock, transactions)
         release = RELEASES / sha
         binding = {
             "schema": 1, "from": previous, "to": sha, "previous_lock_sha256": previous_lock,
@@ -430,7 +440,7 @@ def migrate(bundle, sha, previous, previous_lock):
             SUDOERS.read_bytes() != sudoers() or tree_digest(RELEASES / previous) != legacy
             or tree_digest(release) != transaction["target_tree_sha256"]
         ):
-            raise PreparationBlocked("Legacy controls changed before handover")
+            raise PreparationBlocked("Predecessor controls changed before handover")
         temporary = WRAPPER.with_suffix(".migration")
         if present(temporary):
             root_path(temporary, mode=0o755)
@@ -453,8 +463,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--release-sha", required=True)
-    parser.add_argument("--migrate-from", help="Explicit uncommissioned legacy053 migration, never a daily operation")
-    parser.add_argument("--previous-lock-sha256", help="Independently reviewed original legacy bundle lock SHA256")
+    parser.add_argument("--migrate-from", help="Explicit uncommissioned legacy053/a50 migration, never a daily operation")
+    parser.add_argument("--previous-lock-sha256", help="Independently reviewed original predecessor bundle lock SHA256")
     args = parser.parse_args()
     if bool(args.migrate_from) != bool(args.previous_lock_sha256):
         parser.error("--migrate-from and --previous-lock-sha256 must be supplied together")

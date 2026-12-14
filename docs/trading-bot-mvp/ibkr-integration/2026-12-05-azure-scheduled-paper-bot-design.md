@@ -12,8 +12,10 @@ coordinator performs substantive risk/code review. No source acceptance,
 release, settings activation or live session follows from this integration.
 The sole immutable-helper delta is `azure_runtime.py`, whose LF SHA256 is
 `dab681a2bd049b5d6952e8c85c73dfcb5e4aab5d604b14390b69467e2bdcd9b9`.
-The installed-a50 upgrade extension remains separate, unfinished and unimported;
-existing legacy053-only migration is not claimed to support that upgrade.
+The exact finished installed-a50 upgrade extension
+`cd5e90a61db5fe769335e2ab28dc55a4cf761470` is locally integrated as a separate
+source step. The older released legacy053-only migration alone was insufficient;
+no actual host upgrade is claimed.
 
 **Substantive review history:** the coordinator identified a close/protection
 race in `f07`: ownership could change between reads, causing a post-cancellation
@@ -21,8 +23,8 @@ rejection after the protective stop was removed. The exact finished follow-up
 `caf0743b00040a3d65e67287a29ffd19d64d20c5` is now locally integrated and its
 correction/evidence are recorded below. The coordinator's focused follow-up
 review found that it addresses the finding, with no further CAD source issue
-identified. Final combined native validation and the finished installed-a50
-upgrade remain pending; integration is not source acceptance or release.
+identified. Final combined native validation and the separately approved actual
+installed-a50 upgrade remain pending; integration is not source acceptance or release.
 
 The user selected the recommended **broker-observed authoritative whole-account
 CAD totals, converted by causal FX to software USD**, for an MVP whose purpose
@@ -65,9 +67,9 @@ to the shared bot policy validator rather than a second host policy engine.
 **Unreleased host dependency:** the installed a50 `azure_runtime.py` rejects
 this new key. This candidate changes only that helper's one-key hydration
 contract; it does not install it. Existing installation rejects populated
-controls, and existing migration covers legacy053, not exact a50. A separate
-exact-a50 uncommissioned-upgrade candidate is being prepared; it is not
-integrated, released or operationally proven here. The final approved bundle
+controls, and the released migration covers legacy053, not exact a50. A separate
+exact-a50 uncommissioned-upgrade extension is now locally integrated; it is not
+released or operationally proven here. The final approved bundle
 must install the reviewed helper through the separately completed upgrade
 path **before hydration**. Do not edit runtime env files or bypass the installed
 helper to activate this candidate.
@@ -176,8 +178,10 @@ Exact finished follow-up `caf0743b00040a3d65e67287a29ffd19d64d20c5`
 as a separate source step. The hydrator LF bytes are unchanged. The coordinator
 reviewed the production correction, five journal-backed race tests and
 accepted/refused reporting assertions; no further CAD source finding was
-identified. Final combined native validation and the finished installed-a50
-upgrade remain required before source acceptance/release; no live operation
+identified. The finished exact-a50 upgrade source is locally integrated.
+Actual host upgrade still requires separate approval/compatibility proof
+before activation. Final combined native
+validation remains required before source acceptance/release; no live operation
 or activation is implied.
 
 Review of candidate `f07e6abba97fc592dbcfef363e5a5c8bc192d5bc` found
@@ -212,6 +216,49 @@ The source candidate's review evidence is consolidated into the existing
 
 
 
+## Exact-a50 helper integration and final native routing (2026-12-14 UTC)
+
+Finished source `cd5e90a61db5fe769335e2ab28dc55a4cf761470`, based exactly
+on released a5, is integrated only in the existing installer, package tests
+and README. The coordinator reviewed its complete installer delta, bounded
+tests, procedure and existing handover guards; no concrete source issue was
+identified. This extends the same uncommissioned migration to only exact
+legacy053 and exact a50 predecessors, with a forward-ancestor release check.
+Modern a50 requires all 19 original helper sources, independent Git/source
+and original requirements-lock proof, a trusted rebuilt native venv and the
+existing transaction/inactivity guards. It is not a repair/hot-upgrade route:
+daily policy and bootstrap binding must remain absent. Actual host migration,
+installed/native compatibility, matching released image and session activation
+remain separately approved operations, not completed by this source integration.
+
+Independent retained original-a50 artifact provenance comes from the
+coordinator's `azure-native-migration-a50f79d/artifact-review.json` and
+`migrate-result.json`, not a new host/private read. Both establish requirements
+SHA256 `6d52719837c072e27d1bb4b90e36a2343ad0c538b1d39ac91d74d17f04ce1dae`,
+manifest `2e2ab7bc7ee6613676ab1d718c9ad4c01fba0ca606eae2f686c2697568daeeda`
+and bundle tree `c370ca76ac5507235e26f347a220789d0cc81ecf761f8adb432b935ff8266950`
+for actual a50, with 19 sources / 12 native wheels and recorded durable
+migration commit `2026-12-13T02:51:09.876103+00:00`. Its lock happens to equal
+legacy053's but is independently established for a50, not inferred from a
+current installation or borrowed predecessor approval.
+
+The helper child reported **68 native passes / no skips**, plus a postcommit
+predecessor selection of **4 passes / no skips** that overlaps the whole-file
+suite. The local Windows package selection passed **16 tests / 52 explicit
+native-contract skips**; it does not claim independent native helper acceptance.
+The existing native package job already selects the whole test file.
+
+The existing minimal guardrails job now deselects only
+`test_pinned_account_hydration_delivers_scoped_cad_policy_to_actual_settings`.
+Its six POSIX AppSettings cases instead run in the existing full-dependency
+runtime job, alongside affected software-USD valuation and operational-data
+tests; all earlier runtime selectors remain. Seven bounded production/test
+paths are added to both existing push/PR filters, without a new job, dependency,
+skip fallback or gate. An isolated WSL/Ubuntu Python3.12 venv restored the
+existing runtime requirements and executed the exact hydration node:
+**6 passed / no skips / 17 warnings**. Final combined exact-head native CI
+remains pending; earlier `1b8e82f` CI qualifies only the operator-only checkpoint.
+
 ## Supervised MVP operator adapter candidate (2026-12-13)
 
 The current bounded candidate adds a separately named `azure_operator.py`
@@ -231,8 +278,9 @@ The operator source candidate is `0444c88787cc792efc7ad2a83c0da36cd9b8fcb2`;
 accepted-policy wording is `5a8638c6680e433cc0d0bca4fd1ec954d00453ed`.
 For that operator-only delta, none of the 19 installed immutable helper sources,
 installer or dependency specification changed. The combined CAD candidate above
-changes only `azure_runtime.py` among those helpers; its installed-a50 upgrade
-is still pending. This is an offline candidate, not an installed/released
+changes only `azure_runtime.py` among those helpers; the exact-a50 upgrade
+source is integrated above, but actual host migration remains pending.
+This is an offline candidate, not an installed/released
 operator tool or commissioned VM. Focused synthetic tests cover the explicit
 adapter, credentials/target/session authority, unsafe start window, observation,
 ordered receipt-backed shutdown, uncertain operations and unchanged core
@@ -264,8 +312,8 @@ slippage samples. Those semantics still require reviewed implementation and real
 entry-admission checks. The combined finished CAD source above adds default-closed,
 scoped admission, without activating configuration. No actual entry admission,
 source acceptance or release is claimed. The finished close/protection follow-up
-is locally integrated; final combined native validation and the installed-a50
-upgrade remain pending.
+and exact-a50 upgrade source are locally integrated; final combined native
+validation and separately approved actual host upgrade remain pending.
 
 The original operator-candidate review record below is retained as historical
 source evidence, not a duplicate active task. The existing canonical
@@ -7101,7 +7149,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cad-admission","title":"Resolve supervised-paper CAD admission without a risk bypass","project":"execution-quality","status":"review","milestone":"Supervised paper MVP","note":"Finished f07e6abb and separate caf0743b00040a3d65e67287a29ffd19d64d20c5 locally integrated. User accepted broker-observed native CAD/currentFX softwareUSD semantics and unbounded embedded-mark error. Parent reviewed protection/reporting correction, five journal-backed races and accepted/refused alerts; no further CAD source finding identified. Local CAF/operator437pass/13native skips; prior f07 integration295pass/47native skips and child native750/host98 evidence overlap, not additive acceptance. Optional template binds account only from pinned ib-account; sole helper delta azure_runtime.py. Final combined native validation and finished exact-a50 upgrade remain pending; existing legacy053-only migration insufficient. No activation, source acceptance, release or collection session.","acceptance":"Explicitly settle supervised-paper semantics and any bounded approved entry-blocked observations, actual response-availability/failure/loss-response policy and offline acceptance. Implement only that default-closed contract with unchanged numerical risk/five symbols, shared risk and broker checks, immutable evidence and focused synthetic portfolio coverage; normal review/CI/release before admission. Independent historical CAD parity remains deferred/unsupported, not falsely passed.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence","execution-roadmap"]}
+{"id":"execution-azure-cad-admission","title":"Resolve supervised-paper CAD admission without a risk bypass","project":"execution-quality","status":"review","milestone":"Supervised paper MVP","note":"Finished f07e6abb, separate caf0743b protection/reporting and exact-a50 helper cd5e90a6 locally integrated. User accepted broker-observed native CAD/currentFX softwareUSD semantics and unbounded embedded-mark error. Parent reviewed protection/reporting and helper corrections; no further concrete source issue identified. Local CAF/operator437pass/13native skips, helper16pass/52native skips, exact native hydration6pass/no skips. Prior f07 integration295pass/47native skips and child native750/host98/helper68 evidence overlap, not additive acceptance. Optional template binds account only from pinned ib-account; sole helper delta azure_runtime.py. Original-a50 lock independently retained. Final combined exact-head native CI and actual specifically approved host upgrade remain pending. No activation, source acceptance, release or collection session.","acceptance":"Explicitly settle supervised-paper semantics and any bounded approved entry-blocked observations, actual response-availability/failure/loss-response policy and offline acceptance. Implement only that default-closed contract with unchanged numerical risk/five symbols, shared risk and broker checks, immutable evidence and focused synthetic portfolio coverage; normal review/CI/release before admission. Independent historical CAD parity remains deferred/unsupported, not falsely passed.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence","execution-roadmap"]}
 ```
 
 ```taskboard-task
