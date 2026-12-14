@@ -416,7 +416,7 @@ def disposable(tmp_path, monkeypatch, request):
     return SimpleNamespace(
         data=data, policy=p, calls=calls, containers=containers, control=control,
         work=data / "commissioning" / p["attempt_id"], base=base, run=run, retrieved=retrieved,
-        credentials=generation,
+        credentials=generation, proof=proof,
     )
 
 
@@ -528,6 +528,74 @@ def test_abort_is_available_without_daily_credentials_or_market_gate(disposable,
     monkeypatch.setattr(commission, "fetch_versions", lambda *args: pytest.fail("abort fetched credentials"))
     commission.abort()
     assert (host.control / "aborted.json").exists()
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [None, "history", "writer", "owner", "target"])
+def test_native_requalification_engine_preserves_stopped_history_and_only_emits_exact_candidate(
+    disposable, monkeypatch, capsys, fault,
+):
+    import capital_requalification as requalification
+    from test_capital_requalification import fixture as transition_fixture
+
+    host = disposable
+    authorization, _, owner = transition_fixture()
+    target = authorization["target_runtime"]
+    target.update({key: host.policy[other] for key, other in (
+        ("release_sha", "release_sha"), ("image_sha", "bot_image_sha"), ("storage", "storage"),
+        ("vm_id", "vm_id"), ("data_uuid", "data_uuid"),
+    )})
+    source = authorization["source_runtime"]
+    source.update({key: target[key] for key in ("storage", "vm_id", "data_uuid")})
+    owner.update(
+        owner_vm=source["vm_id"], config_sha=digest(source),
+        release_sha=source["release_sha"], image_sha=source["image_sha"],
+    )
+    authorization.update(
+        source_owner=copy.deepcopy(owner), attempt_id=host.policy["attempt_id"],
+        expires_at=host.policy["expires_at"],
+    )
+    original = {
+        "id": "4" * 64, "image": "sha256:" + source["image_sha"], "restart": "no", "mounts": [],
+        "state": {"Running": False, "StartedAt": "retained", "ExitCode": 143,
+                  "Restarting": False, "OOMKilled": False, "Dead": False},
+    }
+    host.containers.update({name: copy.deepcopy(original) for name in (stop.BOT, stop.GATEWAY)})
+    retained = host.data / "data" / "trading-bot" / "history.db"
+    retained.write_bytes(b"synthetic stopped original trading journal")
+    commission.DAILY_POLICY.write_text("retained exact daily policy")
+    commission.BOOTSTRAP.write_text("retained exact original boot binding")
+    instance = requalification.Transition(
+        authorization, host.policy, host.data, commission.DockerHost(), SimpleNamespace(_read=lambda: owner), None,
+    )
+    instance.original_containers = {name: copy.deepcopy(host.containers[name]) for name in (stop.BOT, stop.GATEWAY)}
+    authorization["history_sha"] = instance.history()
+    host.proof["runtime_policy"] = copy.deepcopy(target)
+    monkeypatch.setattr(requalification, "datetime", commission.datetime)
+    monkeypatch.setattr(commission, "require_no_owner", lambda *args: pytest.fail("first-install owner bypass"))
+    if fault == "history":
+        retained.write_bytes(b"unexpected original writer")
+    elif fault == "writer":
+        host.containers[stop.BOT]["state"]["Running"] = True
+    elif fault == "owner":
+        owner["armed"] = True
+    elif fault == "target":
+        host.proof["runtime_policy"]["settings_sha"] = "9" * 64
+    before = instance.history()
+    owner_before = copy.deepcopy(owner)
+    if fault is None:
+        commission._commission(host.policy, instance)
+        document = json.loads((host.work / "gateway-restore-evidence.json").read_bytes())
+        assert document["runtime_policy"] == target
+    else:
+        with pytest.raises(LifecycleBlocked):
+            commission._commission(host.policy, instance)
+        assert not (host.work / "gateway-restore-evidence.json").exists()
+    assert instance.history() == before and owner == owner_before
+    assert commission.DAILY_POLICY.read_text() == "retained exact daily policy"
+    assert commission.BOOTSTRAP.read_text() == "retained exact original boot binding"
+    assert not any(name in str(host.calls) for name in ("placeOrder", "cancelOrder", "vibe.trading_bot.main"))
+    assert "DU-SYNTHETIC" not in capsys.readouterr().out
 
 
 @NATIVE

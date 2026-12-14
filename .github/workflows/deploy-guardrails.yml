@@ -14,6 +14,11 @@ on:
       - ".github/workflows/deploy-guardrails.yml"
       - "vibe/trading_bot/core/**"
       - "vibe/common/risk/valuation.py"
+      - "vibe/common/risk/capital_*.py"
+      - "vibe/common/models/account*.py"
+      - "vibe/trading_bot/brokers/account_updates.py"
+      - "vibe/tests/trading_bot/test_capital_policy.py"
+      - "vibe/tests/trading_bot/test_account_capture.py"
       - "vibe/trading_bot/config/settings.py"
       - "vibe/trading_bot/execution/trade_executor.py"
       - "vibe/trading_bot/exchange/ib_exchange.py"
@@ -67,6 +72,11 @@ on:
       - ".github/workflows/deploy-guardrails.yml"
       - "vibe/trading_bot/core/**"
       - "vibe/common/risk/valuation.py"
+      - "vibe/common/risk/capital_*.py"
+      - "vibe/common/models/account*.py"
+      - "vibe/trading_bot/brokers/account_updates.py"
+      - "vibe/tests/trading_bot/test_capital_policy.py"
+      - "vibe/tests/trading_bot/test_account_capture.py"
       - "vibe/trading_bot/config/settings.py"
       - "vibe/trading_bot/execution/trade_executor.py"
       - "vibe/trading_bot/exchange/ib_exchange.py"
@@ -245,7 +255,9 @@ jobs:
       - name: Native commissioning permissions and failure cleanup (synthetic transport only)
         run: |
           sudo -n "$(command -v python)" -B -m pytest \
-            tests/deploy/test_azure_commission.py -q -p no:cacheprovider
+            tests/deploy/test_azure_commission.py \
+            tests/deploy/test_capital_requalification.py \
+            tests/deploy/test_azure_guarded_stop.py -q -p no:cacheprovider
 
   azure-runtime:
     runs-on: ubuntu-latest
@@ -277,6 +289,8 @@ jobs:
             vibe/tests/trading_bot/test_operational_data_requirements.py \
             vibe/tests/trading_bot/test_azure_session.py \
             vibe/tests/trading_bot/test_commission_probe.py \
+            vibe/tests/trading_bot/test_capital_policy.py \
+            vibe/tests/trading_bot/test_account_capture.py \
             vibe/tests/trading_bot/test_azure_coordination.py \
             vibe/tests/trading_bot/test_daily_lifecycle.py \
             vibe/tests/trading_bot/test_interactive_brokers_api.py \

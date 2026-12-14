@@ -26,6 +26,8 @@ from functools import partial, wraps
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Optional, TypeVar
 from zoneinfo import ZoneInfo
+from vibe.common.models.account_evidence import money
+from vibe.common.risk.capital_policy import CapitalPolicy, CapitalAllocation
 
 from vibe.common.models import Position
 from vibe.common.risk import PositionSizer
@@ -113,6 +115,7 @@ class SessionEquitySnapshot:
     native_equity_currency: Optional[str] = None
     risk_valuation: Optional[dict] = None
     account_available_at: Optional[datetime] = None
+    capital_allocation: Optional[dict] = None
 
 
 @dataclass(frozen=True)
@@ -147,6 +150,7 @@ class PortfolioRiskManager(SimpleRiskManager):
         expected_account_id: Optional[str] = None,
         file_binding: DurableFileBinding | None = None,
         observed_cad_acceptance: Optional[ObservedCADAcceptance] = None,
+        capital_policy: Optional[CapitalPolicy] = None,
     ) -> None:
         if type(require_durable_state) is not bool:
             raise ValueError("Durable-state selection must be an explicit boolean")
@@ -183,6 +187,10 @@ class PortfolioRiskManager(SimpleRiskManager):
         self.account_base_currency = account_base_currency
         self.expected_account_id = expected_account_id
         self.observed_cad_acceptance = observed_cad_acceptance
+        self.capital_policy = capital_policy or CapitalPolicy()
+        if self.capital_policy.enabled and not require_durable_state:
+            raise ValueError("Capital policies require the durable qualified session-risk owner")
+        self._capital_entry_evidence = None
         self.last_equity_evidence: Optional[dict] = None
         self._state_source_mode = require_durable_state
         self._state_source_thread = threading.current_thread()
@@ -314,7 +322,7 @@ class PortfolioRiskManager(SimpleRiskManager):
             raise ValueError("session equity snapshot must be positive")
         self.begin_session(snapshot.session_date)
         if (
-            self.observed_cad_acceptance is not None and self.snapshot is not None
+            (self.observed_cad_acceptance is not None or self.capital_policy.enabled) and self.snapshot is not None
             and snapshot != self.snapshot
         ):
             raise ValueError("Original observed CAD session E0 is immutable")
@@ -358,6 +366,16 @@ class PortfolioRiskManager(SimpleRiskManager):
         return self.snapshot.equity if self.snapshot is not None else None
 
     def entries_blocked_reason(self) -> Optional[str]:
+        if self.snapshot is not None:
+            allocation = self.snapshot.capital_allocation
+            if self.capital_policy.enabled != (allocation is not None):
+                return "Session capital policy differs; new-session requalification required"
+            if allocation is not None:
+                try:
+                    if CapitalAllocation.model_validate(allocation).policy != self.capital_policy:
+                        return "Session capital policy differs; new-session requalification required"
+                except ValueError:
+                    return "Invalid durable capital allocation; reconciliation required"
         if self._state_source_mode and (
             self._state_source_owner._closing or self._state_source_owner._failed
         ):
@@ -403,6 +421,15 @@ class PortfolioRiskManager(SimpleRiskManager):
 
     def sizing_equity(self, current_equity: float) -> float:
         """Equity used for risk-per-trade and the per-position cap."""
+        if self.capital_policy.enabled:
+            allocation = self._allocation()
+            if self.capital_policy.profile == "account_total" and self.capital_policy.fraction == 1:
+                return current_equity if self.config.sizing_equity_basis == "current" else self.snapshot.equity
+            if self.config.sizing_equity_basis == "current":
+                if self._capital_entry_evidence is None:
+                    raise ValueError("Reconciled owned capital sleeve required")
+                return min(current_equity, self._capital_entry_evidence["sleeve_equity_usd"])
+            return float(allocation.allocated_e0_usd)
         if self.config.sizing_equity_basis == "current":
             return current_equity
         if self.snapshot is None:
@@ -431,6 +458,55 @@ class PortfolioRiskManager(SimpleRiskManager):
         )
         valuation.validate(valuation.decision_at)
         return valuation
+
+    def _allocation(self) -> CapitalAllocation:
+        if self.snapshot is None or self.snapshot.capital_allocation is None:
+            raise ValueError("Original durable session capital allocation required")
+        allocation = CapitalAllocation.model_validate(self.snapshot.capital_allocation)
+        if allocation.policy != self.capital_policy or allocation.account_id != self.expected_account_id:
+            raise ValueError("Session capital allocation conflicts with reviewed policy/account")
+        return allocation
+
+    async def initial_capital_allocation(self, account, exchange, whole_equity, valuation) -> Optional[dict]:
+        if not self.capital_policy.enabled:
+            return None
+        evidence = account.account_evidence
+        if evidence is None:
+            raise ValueError(account.account_evidence_error or "Owned account evidence unavailable")
+        # A USD-base account still needs CAD/USD coverage for currency profiles.
+        fx = valuation.fx
+        if self.capital_policy.profile != "account_total" and fx is None:
+            fx = await exchange.get_fx_quote()
+        now = datetime.now(timezone.utc)
+        selected = self.capital_policy.select(
+            whole_usd=money(whole_equity), evidence=evidence, account_id=account.account_id,
+            generation=evidence.generation, now=now, fx=fx,
+        )
+        usd_cash, cad_cash = (evidence.optional_metric("CashBalance", currency) for currency in ("USD", "CAD"))
+        return CapitalAllocation(
+            policy=self.capital_policy, account_id=account.account_id, taken_at=now,
+            whole_e0_usd=money(whole_equity), allocated_e0_usd=selected, source=evidence,
+            fx=fx.to_dict() if fx else None,
+            initial_cash_usd=usd_cash.value if usd_cash is not None else None,
+            initial_cash_cad=cad_cash.value if cad_cash is not None else None,
+        ).model_dump(mode="json")
+
+    async def prepare_capital_entry(self, exchange) -> None:
+        self._capital_entry_evidence = None
+        if self.capital_policy.enabled:
+            self.capital_policy.require_entry_contract()
+            self._capital_entry_evidence = await exchange.capital_entry_evidence(self._allocation())
+
+    def capital_sizing_evidence(self) -> dict:
+        if not self.capital_policy.enabled:
+            return {}
+        if self._capital_entry_evidence is None:
+            raise ValueError("Fresh owned-sleeve admission evidence required")
+        return {
+            "capital_policy_sha": self.capital_policy.sha,
+            "capital_allocation": self._allocation().model_dump(mode="json"),
+            **self._capital_entry_evidence,
+        }
 
     def native_equity(self, account: object) -> float:
         currency = self.account_currency(account)
@@ -499,6 +575,7 @@ class PortfolioRiskManager(SimpleRiskManager):
         return finite_money(value)
 
     def available_funds(self, account: object, valuation: Optional[SoftwareUSDValuation] = None) -> Optional[float]:
+        self.capital_policy.require_entry_contract()
         native = self.native_available_funds(account)
         currency = self.account_currency(account)
         if currency is None:
@@ -651,6 +728,23 @@ class PortfolioRiskManager(SimpleRiskManager):
             PendingExposure(p.symbol, p.quantity, self._price(p.price, valuation, now), p.group)
             for p in pending_entries if p.group != exclude_pending_group
         ]
+        if self.capital_policy.enabled:
+            if self._capital_entry_evidence is None:
+                raise ValueError("Fresh owned sleeve reconciliation required")
+            selected_current = self._capital_entry_evidence["sleeve_equity_usd"]
+            if selected_current <= 0:
+                raise ValueError("Owned capital sleeve exhausted")
+            if self.capital_policy.profile != "account_total" or self.capital_policy.fraction != 1:
+                current_equity = min(current_equity, selected_current)
+            # Currency sleeves reserve every simultaneously executable leg,
+            # rather than assuming an OCA cancellation can prevent a race.
+            reserved = (
+                reserved_pending_notional(pending)
+                if self.capital_policy.profile == "account_total" and self.capital_policy.fraction == 1
+                else sum(p.quantity * p.price for p in pending)
+            )
+        else:
+            reserved = reserved_pending_notional(pending)
         return size_portfolio_entry(
             entry_price=self._price(entry_price, valuation, now),
             stop_price=self._price(stop_price, valuation, now),
@@ -660,7 +754,7 @@ class PortfolioRiskManager(SimpleRiskManager):
             max_gross_leverage=self.config.max_gross_leverage,
             current_equity=current_equity,
             gross_open_notional=gross_open_notional(exposures),
-            reserved_pending_notional=reserved_pending_notional(pending),
+            reserved_pending_notional=reserved,
             broker_available_funds=broker_available_funds,
             max_shares=self.position_sizer.max_position_size,
         )
@@ -790,7 +884,7 @@ class PortfolioRiskManager(SimpleRiskManager):
         }
         provenance_fields = {"native_equity", "native_equity_currency", "risk_valuation", "account_available_at"}
         if not isinstance(data, dict) or not expected_fields <= set(data) or not set(data) <= (
-            expected_fields | {"equity_currency", "last_equity_evidence"} | provenance_fields
+            expected_fields | {"equity_currency", "last_equity_evidence", "capital_allocation"} | provenance_fields
         ) or (set(data) & provenance_fields and not provenance_fields <= set(data)):
             raise ValueError("Unsupported state schema")
         currency = data.get("equity_currency")
@@ -799,6 +893,14 @@ class PortfolioRiskManager(SimpleRiskManager):
         ):
             raise ValueError("Unknown state equity currency")
         session_date = date.fromisoformat(data["session_date"])
+        if data.get("capital_allocation") is not None:
+            allocation = CapitalAllocation.model_validate(data["capital_allocation"])
+            if (
+                allocation.account_id != data["account_id"]
+                or float(allocation.whole_e0_usd) != data["equity"]
+                or allocation.taken_at.astimezone(self.market_timezone).date() != session_date
+            ):
+                raise ValueError("Capital allocation differs from original whole-account session E0")
         if type(data["failure_alerted"]) is not bool or any(
             value is not None and not isinstance(value, str)
             for value in (data["snapshot_error"], data["halted_reason"], data["halt_detail"], data["account_id"])
@@ -908,6 +1010,7 @@ class PortfolioRiskManager(SimpleRiskManager):
                         data.get("native_equity"), data.get("native_equity_currency"),
                         data.get("risk_valuation"),
                         datetime.fromisoformat(data["account_available_at"]) if data.get("account_available_at") else None,
+                        data.get("capital_allocation"),
                     )
                 self.snapshot_error = data["snapshot_error"]
                 self.halted_reason = data["halted_reason"]
@@ -1009,6 +1112,8 @@ class PortfolioRiskManager(SimpleRiskManager):
             })
         if self.last_equity_evidence is not None:
             data["last_equity_evidence"] = self.last_equity_evidence
+        if self.snapshot is not None and self.snapshot.capital_allocation is not None:
+            data["capital_allocation"] = self.snapshot.capital_allocation
         return data
 
     @_owned_state_operation

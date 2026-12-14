@@ -4,6 +4,9 @@ from typing import Optional, List
 from pydantic_settings import BaseSettings
 from pydantic import Field, model_validator
 from vibe.common.risk.valuation import ObservedCADAcceptance
+from vibe.common.risk.capital_policy import CapitalPolicy
+from decimal import Decimal
+from typing import Literal
 
 
 class TradingSettings(BaseSettings):
@@ -68,6 +71,17 @@ class BrokerSettings(BaseSettings):
 
     broker_type: str = Field(default="mock", description="Broker backend (mock, interactive_brokers)")
     mode: str = Field(default="paper", description="Broker mode (paper, live)")
+    capital_policy_v2_enabled: bool = False
+    capital_profile: Literal["account_total", "usd_equity", "cad_equity"] = "account_total"
+    capital_fraction: Decimal = Field(default=Decimal("1"), gt=0, le=1, allow_inf_nan=False)
+    funding_policy: Literal["broker_available_funds", "settled_usd_cash"] = "broker_available_funds"
+
+    @property
+    def capital_policy(self) -> CapitalPolicy:
+        return CapitalPolicy(
+            enabled=self.capital_policy_v2_enabled, profile=self.capital_profile,
+            fraction=self.capital_fraction, funding=self.funding_policy,
+        )
     observed_cad_acceptance: Optional[ObservedCADAcceptance] = Field(
         default=None, description="Explicit supervised-paper observed-total policy; never an entry grant",
     )
@@ -102,6 +116,14 @@ class BrokerSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_observed_cad_mode(self):
+        policy = self.capital_policy
+        if policy.enabled and (
+            self.broker_type != "interactive_brokers" or self.mode != "paper"
+            or not self.ib_account_id or not self.ib_account_id.startswith("DU")
+            or self.ib_account_base_currency not in {"CAD", "USD"}
+            or self.ib_currency != "USD" or self.ib_model_code
+        ):
+            raise ValueError("Capital policy requires a scoped CAD/USD IBKR PAPER account and USD stocks")
         if self.observed_cad_acceptance is not None and (
             self.mode != "paper" or self.ib_account_base_currency != "CAD"
             or self.ib_account_id != self.observed_cad_acceptance.account_id

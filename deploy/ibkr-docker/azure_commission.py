@@ -270,6 +270,8 @@ def compose_document(base, policy, work, phase):
                 "volumes": [
                     {"type": "bind", "source": str(work / "request.json"),
                      "target": "/commission/request.json", "read_only": True},
+                    {"type": "bind", "source": str(work / phase / "private"),
+                     "target": "/commission/private"},
                 ],
             },
         },
@@ -344,14 +346,20 @@ def validate_stateless_evidence(evidence, runtime, manifest, config_sha, stop_po
 
 
 def commission():
+    return _commission(read_reviewed_manifest(POLICY))
+
+
+def _commission(policy, transition=None):
     if sys.platform != "linux" or os.getuid() != 0:
         raise LifecycleBlocked("Installed root Ubuntu helper required")
-    policy = read_reviewed_manifest(POLICY)
     now = datetime.now(timezone.utc)
     validate_policy(policy, now)
-    for path in (DAILY_POLICY, BOOTSTRAP):
-        if os.path.lexists(path):
-            raise LifecycleBlocked("Commissioning cannot coexist with daily admission")
+    if transition is None:
+        for path in (DAILY_POLICY, BOOTSTRAP):
+            if os.path.lexists(path):
+                raise LifecycleBlocked("Commissioning cannot coexist with daily admission")
+    else:
+        transition.check()
     release = Path(__file__).resolve().parents[3]
     installed = read_reviewed_manifest(release / "manifest.json")
     if installed["release_sha"] != policy["release_sha"] or installed["candidate_only"] is not False:
@@ -384,12 +392,16 @@ def commission():
         outside_market(datetime.now(timezone.utc))
         verify_data_mount(root, policy["data_uuid"])
         verify_deploy_links(DEPLOY, root)
-        virgin(root)
+        if transition is None:
+            virgin(root)
+        else:
+            transition.check()
         if (CONTROL / "aborted.json").exists() and (
             read_reviewed_manifest(CONTROL / "active.json")["attempt_id"] == policy["attempt_id"]
         ):
             raise LifecycleBlocked("Aborted commissioning cannot resume")
-        require_no_owner(policy["storage"])
+        if transition is None:
+            require_no_owner(policy["storage"])
 
     check()
     compute = read_json_url(
@@ -476,6 +488,9 @@ def commission():
     for phase in ("initial", "restored"):
         directory = work / phase
         directory.mkdir(mode=0o755)
+        private = directory / "private"
+        private.mkdir(mode=0o700)
+        os.chown(private, 1000, 1000)
         settings = directory / "settings"
         settings.mkdir(mode=0o750)
         os.chown(settings, 1000, 1000)
@@ -599,6 +614,8 @@ def commission():
         evidence = stateless_evidence(
             policy, runtime, gateway_config_sha(base), observations, snapshot_sha,
         )
+        if transition is not None:
+            transition.require_target(evidence)
         validate_stateless_evidence(evidence, runtime, manifest, gateway_config_sha(base), {
             "gateway_image_sha": GATEWAY_ID, "gateway_restore_evidence_sha": digest(evidence),
         })

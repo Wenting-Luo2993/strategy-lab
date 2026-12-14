@@ -8,6 +8,24 @@ defines the measurement intent. Its old rollout estimates are not current status
 Bars alone cannot measure fill slippage. Paper fills also do not establish
 real-money queue position, liquidity or execution quality.
 
+**Configurable PAPER capital/funding candidate:** the user approved implementing
+the [capital/funding design](../trading-bot-mvp/ibkr-integration/capital-and-funding-policy-design.md).
+The active/default session remains whole-account. Source tests and simulated
+native host contracts are not actual account capture or a demonstrated
+operational policy switch.
+
+```taskboard-task
+{"id":"execution-capital-policy-source","title":"Review configurable capital and fail-closed funding implementation","project":"execution-quality","status":"review","milestone":"Configurable PAPER allocation","note":"Implemented source candidate with synthetic policy/sleeve/final-send tests and native private-capture/stopped-history contracts. Review and final integrated CI remain; cash-only intentionally refuses current unbounded entry routes.","acceptance":"Review default parity, all three profiles, separate funding refusal, correction/fee/ownership-safe durable sleeves and reservations, native restart/final-send checks, private read-only collector and separate exact-target requalification without weakening first-install restrictions.","reviewed":"2026-12-14","depends_on":[],"refs":["capital-funding-design","execution-roadmap"]}
+```
+
+```taskboard-task
+{"id":"execution-capital-policy-release","title":"Release reviewed capital policy source and exact host/image identities","project":"execution-quality","status":"waiting","milestone":"Configurable PAPER allocation","note":"Awaiting integrated source review/CI and ordinary approved-main release after the separate Docker identity fix. No feature source was deployed by implementation tests.","acceptance":"Record actual merged main, green applicable CI and approved prepared helper/image identities; preserve frozen predecessor source inventory and migration/authority controls.","reviewed":"2026-12-14","depends_on":["execution-capital-policy-source"],"refs":["capital-funding-design","azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"execution-capital-account-qualification","title":"Privately capture and replay the actual Azure PAPER account","project":"execution-quality","status":"waiting","milestone":"Observed broker capabilities","note":"Coordinator/operator owns the original-host read-only capture after source release. No actual account data or policy-switch operation was accessed in source implementation; flat captures have limited scope.","acceptance":"Use the released supervised probe, preserve protected raw evidence, publish only allowlisted metadata, independently compare profile/refusal results, document missing capabilities and demonstrate supported later-session exact-policy requalification/adoption without granting entry authority or resetting history/E0.","reviewed":"2026-12-14","depends_on":["execution-capital-policy-release"],"refs":["capital-funding-design","azure-scheduled-paper-design"]}
+```
+
 **December 14 UTC supervised MVP candidate:** the user selected authoritative
 observed CAD whole-account totals normalized by causal FX, explicitly accepting
 unknown/unbounded embedded-mark timing/error. The

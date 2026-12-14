@@ -751,11 +751,19 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
             available_funds_currency=getattr(account, "available_funds_currency", None),
             cash_balances=getattr(account, "cash_balances", None),
             settled_cash_balances=getattr(account, "settled_cash_balances", None),
+            account_evidence=getattr(account, "account_evidence", None),
+            account_evidence_error=getattr(account, "account_evidence_error", None),
             timestamp=account.timestamp,
         )
 
     async def get_fx_quote(self):
         return await self.broker.get_fx_quote()
+
+    def bind_capital_allocation(self, allocation, *, initial):
+        self.broker.bind_capital_allocation(allocation, initial=initial)
+
+    async def capital_entry_evidence(self, allocation):
+        return await self.broker.capital_entry_evidence(allocation)
 
     def assert_observed_cad_position_owned(self, position: Position) -> None:
         self.broker.assert_observed_cad_position_owned(position)

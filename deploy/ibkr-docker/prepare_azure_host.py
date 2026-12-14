@@ -12,6 +12,7 @@ from pathlib import Path
 
 SOURCES = (
     "deploy/ibkr-docker/docker_identity.py",
+    "deploy/ibkr-docker/capital_requalification.py",
     "deploy/ibkr-docker/azure_commission.py",
     "deploy/ibkr-docker/azure_resume.py",
     "deploy/ibkr-docker/azure_runtime.py",

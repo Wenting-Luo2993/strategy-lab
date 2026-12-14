@@ -1624,6 +1624,7 @@ class TradeExecutor:
     def _sizing_evidence(self, account, decision, valuation, entry, stop) -> dict:
         return {
             **asdict(decision), "risk_currency": valuation.risk_currency,
+            **self.risk_manager.capital_sizing_evidence(),
             "instrument_currency": "USD",
             "account_available_at": account.timestamp.isoformat(),
             "account_market_as_of": None,
@@ -1654,6 +1655,7 @@ class TradeExecutor:
         if currency is None:
             return None
         valuation = await self.risk_manager.prepare_valuation(account, self.exchange)
+        await self.risk_manager.prepare_capital_entry(self.exchange)
         for context in self._pending_entries.values():
             prior = SoftwareUSDValuation.from_dict(context.get("risk_valuation"))
             if prior.account_base_currency != currency:

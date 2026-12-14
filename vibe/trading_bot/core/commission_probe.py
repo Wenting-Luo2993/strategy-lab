@@ -62,13 +62,28 @@ def configuration(request: dict, settings: AppSettings) -> dict:
     return runtime
 
 
-async def observe(ib, settings: AppSettings) -> dict:
+async def observe(ib, settings: AppSettings, capture_directory: Path | None = None) -> dict:
     broker = settings.broker
+    capture_owner = None
     try:
+        if capture_directory is not None:
+            from vibe.trading_bot.core.account_capture import CaptureOwner, private_directory
+
+            private_directory(capture_directory)
+            capture_owner = CaptureOwner(ib, broker.ib_account_id, broker.ib_account_base_currency)
+            capture_owner.install()
         await ib.connectAsync(broker.ib_host, broker.ib_port, clientId=299, timeout=30, readonly=True)
         if ib.managedAccounts() != [broker.ib_account_id]:
             raise LifecycleBlocked("Exact single reviewed paper account required")
-        summary = await asyncio.wait_for(ib.accountSummaryAsync(broker.ib_account_id), 10)
+        if capture_owner is None:
+            summary = await asyncio.wait_for(ib.accountSummaryAsync(broker.ib_account_id), 10)
+        else:
+            from vibe.trading_bot.core.account_capture import completed_summary
+
+            summary = await completed_summary(
+                ib, broker.ib_account_id, 10,
+                "AccountType,NetLiquidation,AvailableFunds,BuyingPower,TotalCashValue,$LEDGER:ALL",
+            )
         totals = [
             row for row in summary if row.account == broker.ib_account_id and row.tag == "NetLiquidation"
             and row.currency in {"BASE", broker.ib_account_base_currency}
@@ -81,6 +96,31 @@ async def observe(ib, settings: AppSettings) -> dict:
         orders = await asyncio.wait_for(ib.reqAllOpenOrdersAsync(), 10)
         if positions or orders:
             raise LifecycleBlocked("Commissioning requires an actually flat account with no working orders")
+        if capture_owner is not None:
+            from vibe.trading_bot.core.account_capture import capture_fx, write_capture
+
+            quote, quote_error = None, None
+            try:
+                quote, quote_error = await capture_fx(ib)
+            except (TimeoutError, ValueError, IndexError, AttributeError):
+                quote_error = "timestamped_fx_unavailable"
+            if capture_owner.generation != 0:
+                raise LifecycleBlocked("Original read-only account connection was lost")
+            account_evidence, evidence_error = None, None
+            try:
+                account_evidence = capture_owner.updates.snapshot().model_dump(mode="json")
+            except ValueError:
+                evidence_error = "completed_ready_currency_evidence_unavailable"
+            write_capture(capture_directory, {
+                "schema": 1, "account_id": broker.ib_account_id,
+                "generation": capture_owner.generation, "account_evidence": account_evidence,
+                "account_evidence_error": evidence_error,
+                "account_updates": capture_owner.rows,
+                "summary": [vars(row) for row in summary],
+                "summary_completed": True, "positions": [], "open_orders": [],
+                "fx": quote, "fx_error": quote_error,
+                "decision_at": datetime.now(ZoneInfo("UTC")).isoformat(),
+            })
         return {
             "account_sha": digest({"account": broker.ib_account_id, "currency": broker.ib_account_base_currency}),
             "single_paper_account": True, "flat": True, "working_orders": 0,
@@ -88,6 +128,8 @@ async def observe(ib, settings: AppSettings) -> dict:
         }
     finally:
         ib.disconnect()
+        if capture_owner is not None:
+            capture_owner.close()
 
 
 def main() -> int:
@@ -98,7 +140,9 @@ def main() -> int:
         request = json.loads(Path("/commission/request.json").read_bytes())
         settings = AppSettings()
         runtime = configuration(request, settings)
-        broker = asyncio.run(asyncio.wait_for(observe(IB(), settings), 75))
+        from vibe.trading_bot.core.account_capture import CAPTURE_DIRECTORY
+
+        broker = asyncio.run(asyncio.wait_for(observe(IB(), settings, CAPTURE_DIRECTORY), 75))
         print(json.dumps({"schema": 1, "runtime_policy": runtime, "broker": broker}, sort_keys=True))
         return 0
     except Exception as error:

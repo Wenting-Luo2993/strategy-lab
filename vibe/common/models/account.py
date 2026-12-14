@@ -5,6 +5,7 @@ Account state data model for tracking account information.
 from datetime import datetime, timezone
 from typing import Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
+from vibe.common.models.account_evidence import AccountEvidence
 
 
 class AccountState(BaseModel):
@@ -50,6 +51,8 @@ class AccountState(BaseModel):
     settled_cash_balances: Optional[dict[str, float]] = Field(
         default=None, description="Actual currency-specific settled-cash rows; None when unavailable",
     )
+    account_evidence: Optional[AccountEvidence] = None
+    account_evidence_error: Optional[str] = None
     timestamp: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         description="Account state timestamp",
