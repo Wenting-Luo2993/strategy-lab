@@ -4421,8 +4421,10 @@ class TradingOrchestrator:
                         timestamp=now,
                         session_date=now.date().isoformat(),
                         message=(
-                            "The session loss reached the daily limit. Pending entries "
-                            "were cancelled and all positions flattened."
+                            "The session loss reached the daily limit; new entries are halted. "
+                            "Pending-entry cancellation and ownership-safe position closes "
+                            "were attempted. Submitted closes may remain in flight; "
+                            "account flatness is not confirmed."
                         ),
                         session_equity=status.session_equity,
                         currency=risk_currency,
@@ -4453,7 +4455,7 @@ class TradingOrchestrator:
             try:
                 tracked = self.strategy.get_position(symbol) if self.strategy else None
                 if tracked is not None:
-                    await self._close_position_with_notification(
+                    result = await self._close_position_with_notification(
                         symbol,
                         tracked,
                         float(position.current_price),
@@ -4464,10 +4466,10 @@ class TradingOrchestrator:
                     result = await self.trade_executor._close_position(
                         symbol, exit_reason=exit_reason
                     )
-                    if not result.order_id:
-                        self._pending_exit_reasons.pop(symbol, None)
-                        self.logger.error("[RISK] Flatten %s failed: %s", symbol, result.reason)
-                        continue
+                if not result.order_id:
+                    self._pending_exit_reasons.pop(symbol, None)
+                    self.logger.error("[RISK] Flatten %s failed: %s", symbol, result.reason)
+                    continue
                 flattened.append(symbol)
             except Exception as exc:
                 self.logger.error("[RISK] Flatten %s failed: %s", symbol, exc, exc_info=True)
@@ -4836,7 +4838,7 @@ class TradingOrchestrator:
         pos: dict,
         current_price: float,
         exit_reason: str,
-    ) -> None:
+    ) -> ExecutionResult:
         """Close a position and send TRADE_CLOSED Discord notification."""
         from vibe.trading_bot.utils.datetime_utils import get_market_now
 
@@ -4852,7 +4854,7 @@ class TradingOrchestrator:
             if not close_result.order_id:
                 self._pending_exit_reasons.pop(symbol, None)
             self.logger.warning(f"[EXIT FAILED] {symbol}: {close_result.reason}")
-            return
+            return close_result
 
         entry_price = pos["entry_price"]  # actual fill price (set by track_position since v1.4.5)
         quantity = abs(int(close_result.position_size)) if close_result.position_size else 0
@@ -4924,7 +4926,7 @@ class TradingOrchestrator:
                 symbol,
                 close_result.remaining_position_size,
             )
-            return
+            return close_result
 
         # Remove strategy state only after the broker confirms the position is flat.
         self.strategy.close_position(symbol)
@@ -4959,6 +4961,7 @@ class TradingOrchestrator:
                     )
             except Exception as e:
                 self.logger.error(f"Failed to send TRADE_CLOSED notification: {e}", exc_info=True)
+        return close_result
 
     async def _execute_signal(self, signal: Any) -> None:
         """Execute a single trade signal.

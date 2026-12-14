@@ -216,9 +216,10 @@ and other/wrong sessions are refused. Initialization is **not** entry/broker
 readiness. The user accepted observed-total semantics for supervised paper-account
 slippage samples; those semantics still require reviewed implementation and real
 entry-admission checks. The integrated CAD source candidate adds default-closed,
-scoped paper admission, but no configuration is activated. Its close/protection
-follow-up and installed-a50 upgrade remain pending; integration is not source
-acceptance, release or permission to admit entries.
+scoped paper admission, but no configuration is activated. Its finished
+close/protection follow-up is locally integrated; final combined native validation
+and installed-a50 upgrade remain pending. Integration is not source acceptance,
+release or permission to admit entries.
 
 `observe` reads the exact owner, dispatcher state and ARM power only. It never
 creates state, runs a guest command, invokes `azure_resume`, adopts a backup or

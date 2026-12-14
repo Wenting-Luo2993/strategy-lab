@@ -807,6 +807,91 @@ def test_config_acceptance_is_not_live_or_another_account_authority():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reads,replacement,unprotected", [
+    ([3, 4, 4, 4], None, False),
+    ([3, 3, 4, 4], 3, True),
+    ([3, 3, 4, 3], 3, False),
+    ([3, 3, 2, 2], None, True),
+    ([3, 3, -3, -3], None, True),
+])
+async def test_cad_close_ownership_races_preserve_or_safely_restore_protection(
+    tmp_path, reads, replacement, unprotected,
+):
+    from vibe.common.models import Order, OrderStatus
+    from vibe.trading_bot.brokers.base import BrokerPosition
+    from vibe.trading_bot.execution.order_manager import OrderManager
+    from vibe.trading_bot.execution.trade_executor import TradeExecutor
+    risk = admitted_manager(tmp_path)
+    broker = InteractiveBrokersAPI(
+        account_id="DU1", client_id=201, account_base_currency="CAD",
+        execution_db_path=str(tmp_path / "ib.db"), observed_cad_acceptance=risk.observed_cad_acceptance,
+    )
+    metadata = {
+        "order_identity": "sl:owned", "account_id": "DU1", "client_id": 201,
+        "symbol": "QQQ", "side": "buy", "broker_order_id": "101",
+        "order_role": "entry", "oca_group": "owned-oca",
+        "risk_valuation": replace(valuation(), observed_cad_acceptance=risk.observed_cad_acceptance).to_dict(),
+    }
+    broker.execution_store.upsert_submitted_order(metadata)
+    broker.execution_store.upsert_execution({
+        "execution_id": "owned-fill", "broker_order_id": "101", "permanent_order_id": "201",
+        "account_id": "DU1", "symbol": "QQQ", "side": "buy", "quantity": 3,
+        "price": 100, "filled_at": datetime.now(timezone.utc), "trade_currency": "USD",
+        "commission": 0, "commission_currency": "USD", "order_metadata": metadata,
+    })
+    positions = iter(reads)
+    broker.get_positions = AsyncMock(side_effect=lambda: [
+        BrokerPosition("QQQ", next(positions), 100, market_price=100, instrument_currency="USD"),
+    ])
+    cancelled = []
+    async def cancel(order_id):
+        cancelled.append(order_id)
+        return True
+    broker.cancel_order = AsyncMock(side_effect=cancel)
+    broker.get_order_status = AsyncMock(return_value={"status": "Cancelled", "filled": 0})
+    broker.order_status_snapshot = lambda order_id: "Cancelled" if cancelled else "Submitted"
+    broker.qualify_contract = AsyncMock(return_value=object())
+    placed = []
+    def place(contract, order):
+        order.orderId = 202
+        placed.append(order)
+        return SimpleNamespace(order=order)
+    broker.ib = SimpleNamespace(
+        isConnected=lambda: True, managedAccounts=lambda: ["DU1"], placeOrder=place,
+    )
+    exchange = InteractiveBrokersExecutionEngine(broker)
+    exchange._orders["sl:old-stop"] = Order(
+        order_id="sl:old-stop", symbol="QQQ", side="sell", quantity=3, price=98,
+        stop_price=98, order_type="stop", order_role="protective_stop", status=OrderStatus.SUBMITTED,
+    )
+    exchange._api_order_ids["sl:old-stop"] = "102"
+    executor = TradeExecutor(exchange, OrderManager(exchange), risk.position_sizer, risk)
+    executor._activate_protective("QQQ", "sl:old-stop")
+    alerts = []
+    async def alert(title, message):
+        alerts.append((title, message))
+    executor.on_alert = alert
+    result = await executor._close_position("QQQ", exit_reason="daily_loss_limit")
+    assert not result.success and not executor.has_pending_close("QQQ")
+    if reads[1] == 4:
+        assert cancelled == [] and placed == []
+        assert executor.protective_stop_order_id("QQQ") == "sl:old-stop"
+    else:
+        assert cancelled == ["102"]
+        if replacement is None:
+            assert placed == [] and not executor.has_protective_stop("QQQ")
+        else:
+            assert len(placed) == 1
+            assert placed[0].orderType == "STP" and placed[0].action == "SELL"
+            assert placed[0].totalQuantity == replacement
+            assert executor.has_protective_stop("QQQ")
+    assert [title for title, _ in alerts] == (["Position unprotected"] if unprotected else [])
+    if unprotected:
+        assert "Reconcile" in alerts[0][1]
+    await executor.order_manager.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_actual_executor_oca_carries_account_fx_policy_and_sizing_to_native_journal(tmp_path):
     from vibe.trading_bot.brokers.base import BrokerQuote
     from vibe.trading_bot.execution.trade_executor import TradeExecutor

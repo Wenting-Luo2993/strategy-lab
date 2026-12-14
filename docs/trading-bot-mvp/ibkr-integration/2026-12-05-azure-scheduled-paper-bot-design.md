@@ -15,13 +15,14 @@ The sole immutable-helper delta is `azure_runtime.py`, whose LF SHA256 is
 The installed-a50 upgrade extension remains separate, unfinished and unimported;
 existing legacy053-only migration is not claimed to support that upgrade.
 
-**Substantive review remains open:** the coordinator identified a close/protection
-race in this exact candidate: ownership can change between reads, causing a
-post-cancellation rejection after the protective stop was removed. The CAD
-sibling owns a separate follow-up with a fresh pre-cancel check and safe
-post-cancel protection/reconciliation handling. That unfinished fix is not
-imported here. Passing focused tests does not accept this candidate or resolve
-that finding; both the finished follow-up and installed-a50 upgrade remain pending.
+**Substantive review history:** the coordinator identified a close/protection
+race in `f07`: ownership could change between reads, causing a post-cancellation
+rejection after the protective stop was removed. The exact finished follow-up
+`caf0743b00040a3d65e67287a29ffd19d64d20c5` is now locally integrated and its
+correction/evidence are recorded below. The coordinator's focused follow-up
+review found that it addresses the finding, with no further CAD source issue
+identified. Final combined native validation and the finished installed-a50
+upgrade remain pending; integration is not source acceptance or release.
 
 The user selected the recommended **broker-observed authoritative whole-account
 CAD totals, converted by causal FX to software USD**, for an MVP whose purpose
@@ -155,12 +156,56 @@ this local integration includes that exact finished commit alongside the verifie
 operator candidate, not source acceptance or release. No private services, accounts, credentials or Azure/Oracle resources
 were accessed, and no real order was submitted.
 
-Local combined validation on Windows/Python3.12 selected the controller,
+Local f07 integration validation on Windows/Python3.12 selected the controller,
 Azure runtime/layout, software-USD valuation, operational-data requirements,
 settings and warmup test files: **295 passed, 47 explicit native-contract skips,
 40 warnings**. This is a bounded integration check, not the sibling's native
 suite or substantive review acceptance. Earlier operator-only native workflow
 evidence applies to exact `1b8e82f`, not this combined, unpushed candidate.
+
+Local CAF/operator validation on Windows/Python3.12 selected portfolio risk,
+software-USD valuation, execution, resting-stop entry, dashboard integration
+and the controller tests: **437 passed, 13 explicit native-contract skips,
+346 warnings**. This checks the locally integrated follow-up, not a new native
+qualification or completed live session.
+
+### Close/refusal correction (offline, December 14 UTC)
+
+Exact finished follow-up `caf0743b00040a3d65e67287a29ffd19d64d20c5`
+(parent `f07e6abba97fc592dbcfef363e5a5c8bc192d5bc`) is locally integrated
+as a separate source step. The hydrator LF bytes are unchanged. The coordinator
+reviewed the production correction, five journal-backed race tests and
+accepted/refused reporting assertions; no further CAD source finding was
+identified. Final combined native validation and the finished installed-a50
+upgrade remain required before source acceptance/release; no live operation
+or activation is implied.
+
+Review of candidate `f07e6abba97fc592dbcfef363e5a5c8bc192d5bc` found
+a change-induced protection gap: owned 3 shares could become broker 4 between
+reads, and the final ownership refusal occurred after confirmed stop
+cancellation. The pre-cancel reread now revalidates ownership before touching
+protection. After cancellation, refusal restores only the same-side,
+journal-proven quantity bounded by the cancelled stop's unfilled remainder
+and the current broker exposure. A sign flip, unprovable remainder or failed
+replacement emits the existing explicit unprotected/reconciliation alert.
+Protecting only a proven subset also alerts about the ambiguous remainder;
+restoration never turns a refused close into a successful close.
+
+Tracked closes now propagate their existing execution result, so a
+pre-submission refusal is not listed as a submitted close. The loss alert
+describes cancellation/close attempts and unconfirmed account flatness;
+its existing symbols field is displayed as **Close Orders Submitted**, not
+**Flattened**. No payload schema or notification framework was added.
+
+Five focused protection-race cases fail against the original committed f07
+methods and pass after the correction; the original loss-reporting methods
+also fail both updated accepted/refused reporting cases. The final Windows
+selection (`python -B -m pytest` over `test_portfolio_risk.py`,
+`test_software_usd_valuation.py`, `test_execution.py`,
+`test_resting_stop_entry.py` and `test_dashboard_orchestrator_integration.py`
+under `vibe/tests/trading_bot/`, with `-q --disable-warnings`) passed
+**377 tests / 13 native-contract skips**. This follow-up does not claim a fresh
+native Linux run, deployment or any operational observation.
 
 The source candidate's review evidence is consolidated into the existing
 `execution-azure-cad-admission` tracked task below, not a duplicate CAD task.
@@ -218,8 +263,9 @@ The user has accepted observed-total CAD semantics for supervised paper-account
 slippage samples. Those semantics still require reviewed implementation and real
 entry-admission checks. The combined finished CAD source above adds default-closed,
 scoped admission, without activating configuration. No actual entry admission,
-source acceptance or release is claimed; the close/protection follow-up and
-installed-a50 upgrade remain separate pending source dependencies.
+source acceptance or release is claimed. The finished close/protection follow-up
+is locally integrated; final combined native validation and the installed-a50
+upgrade remain pending.
 
 The original operator-candidate review record below is retained as historical
 source evidence, not a duplicate active task. The existing canonical
@@ -7055,7 +7101,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cad-admission","title":"Resolve supervised-paper CAD admission without a risk bypass","project":"execution-quality","status":"review","milestone":"Supervised paper MVP","note":"Finished exact-a5 CAD candidate f07e6abba97fc592dbcfef363e5a5c8bc192d5bc locally integrated with corrected operator1b; combined Windows checks295pass/47native skips. User accepted broker-observed native CAD/currentFX softwareUSD semantics and unbounded embedded-mark error. Child reported native bot750/no skips, valuation76/no skips, native host98/eight Compose deselections and Windows Compose delivery60pass/46native skips; overlapping evidence, not additive or operational acceptance. Optional four-field template binds account only from pinned ib-account at hydration/settings hash. Parent substantive review found a post-protection-cancel ownership race; sibling's finished follow-up is pending/unimported. Sole immutable-helper delta azure_runtime.py; installed-a50 upgrade remains unfinished/unimported, existing legacy053-only migration insufficient. No source acceptance, activation, release or collection session.","acceptance":"Explicitly settle supervised-paper semantics and any bounded approved entry-blocked observations, actual response-availability/failure/loss-response policy and offline acceptance. Implement only that default-closed contract with unchanged numerical risk/five symbols, shared risk and broker checks, immutable evidence and focused synthetic portfolio coverage; normal review/CI/release before admission. Independent historical CAD parity remains deferred/unsupported, not falsely passed.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence","execution-roadmap"]}
+{"id":"execution-azure-cad-admission","title":"Resolve supervised-paper CAD admission without a risk bypass","project":"execution-quality","status":"review","milestone":"Supervised paper MVP","note":"Finished f07e6abb and separate caf0743b00040a3d65e67287a29ffd19d64d20c5 locally integrated. User accepted broker-observed native CAD/currentFX softwareUSD semantics and unbounded embedded-mark error. Parent reviewed protection/reporting correction, five journal-backed races and accepted/refused alerts; no further CAD source finding identified. Local CAF/operator437pass/13native skips; prior f07 integration295pass/47native skips and child native750/host98 evidence overlap, not additive acceptance. Optional template binds account only from pinned ib-account; sole helper delta azure_runtime.py. Final combined native validation and finished exact-a50 upgrade remain pending; existing legacy053-only migration insufficient. No activation, source acceptance, release or collection session.","acceptance":"Explicitly settle supervised-paper semantics and any bounded approved entry-blocked observations, actual response-availability/failure/loss-response policy and offline acceptance. Implement only that default-closed contract with unchanged numerical risk/five symbols, shared risk and broker checks, immutable evidence and focused synthetic portfolio coverage; normal review/CI/release before admission. Independent historical CAD parity remains deferred/unsupported, not falsely passed.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence","execution-roadmap"]}
 ```
 
 ```taskboard-task

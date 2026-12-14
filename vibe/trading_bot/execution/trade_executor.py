@@ -669,6 +669,32 @@ class TradeExecutor:
         """A close cancelled the protective stop and then could not go out: re-protect."""
         if stop is None or quantity < 1:
             return
+        partially_protected = False
+        if getattr(self.risk_manager, "observed_cad_acceptance", None) is not None:
+            try:
+                position = await self.exchange.get_position(symbol)
+                if position is None or position.quantity == 0:
+                    return
+                close_side = "sell" if position.side == "long" else "buy"
+                if stop.side != close_side:
+                    raise ValueError("Remaining exposure changed side")
+                quantity = min(
+                    quantity, float(position.quantity),
+                    max(float(stop.quantity) - float(stop.filled_qty or 0), 0),
+                )
+                if quantity < 1:
+                    raise ValueError("No safely proven protective remainder")
+                self.exchange.assert_observed_cad_position_owned(
+                    position.model_copy(update={"quantity": quantity}),
+                )
+                partially_protected = quantity < float(position.quantity)
+            except Exception as exc:
+                await self._alert(
+                    "Position unprotected",
+                    f"{symbol}: close aborted ({reason}); replacement protection cannot "
+                    f"be proven safe ({exc}). Reconcile exposure and protection at IBKR.",
+                )
+                return
         if await self._place_standalone_protective(
             symbol, stop.side, quantity, stop.stop_price, stop.strategy_name
         ):
@@ -676,6 +702,13 @@ class TradeExecutor:
                 "[PROTECTIVE STOP] %s re-protected (%s shares) after an aborted close: %s",
                 symbol, int(quantity), reason,
             )
+            if partially_protected:
+                await self._alert(
+                    "Position unprotected",
+                    f"{symbol}: only {quantity:.0f} proven owned shares were re-protected "
+                    f"after the aborted close ({reason}); additional broker exposure is "
+                    "ambiguous. Reconcile the remaining exposure and protection at IBKR.",
+                )
             return
         await self._alert(
             "Position unprotected",
@@ -1208,6 +1241,12 @@ class TradeExecutor:
                 success=False,
                 reason=f"No open position in {symbol}",
             )
+        if owned_cad:
+            try:
+                self.exchange.assert_observed_cad_position_owned(broker_position)
+            except ValueError as exc:
+                logger.error("CAD ownership changed before protective cancellation: %s", exc, exc_info=True)
+                return ExecutionResult(success=False, reason=str(exc))
         fill_quantity = await self._fill_derived_quantity(symbol)
         if fill_quantity is not None:
             if abs(fill_quantity) < 1:
@@ -1297,6 +1336,19 @@ class TradeExecutor:
                 self.exchange.assert_observed_cad_position_owned(position)
             except ValueError as exc:
                 logger.error("CAD close ownership changed: %s", exc, exc_info=True)
+                if cancelled_stop is not None:
+                    await self._reprotect_after_abort(
+                        symbol, cancelled_stop,
+                        min(float(broker_position.quantity), max_close_quantity)
+                        if max_close_quantity is not None else float(broker_position.quantity),
+                        f"CAD ownership changed: {exc}",
+                    )
+                else:
+                    await self._alert(
+                        "Position unprotected",
+                        f"{symbol}: close aborted ({exc}); no scoped replacement stop is "
+                        "available. Reconcile exposure and protection at IBKR.",
+                    )
                 return ExecutionResult(success=False, reason=str(exc))
 
         # Determine close side (opposite of position side)
