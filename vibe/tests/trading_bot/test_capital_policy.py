@@ -346,6 +346,43 @@ async def test_owning_callbacks_fence_generation_readiness_and_terminal_writer_c
 
 
 @pytest.mark.asyncio
+async def test_last_transmission_boundary_rejects_changed_account_after_durable_reservation(
+    capital_broker, live_allocation, monkeypatch,
+):
+    from unittest.mock import Mock
+    from vibe.common.risk.valuation import SoftwareUSDValuation
+    from vibe.trading_bot.brokers.base import BrokerOrder
+
+    api, allocation = capital_broker, live_allocation
+    api.ib.isConnected = lambda: True
+    api.ib.managedAccounts = lambda: [api.account_id]
+    api.ib.placeOrder = Mock(side_effect=AssertionError("No native send allowed"))
+    sizing = {
+        **await api.capital_entry_evidence(allocation), "quantity": 10,
+        "capital_policy_sha": allocation.policy.sha,
+        "capital_allocation": allocation.model_dump(mode="json"),
+    }
+    order = BrokerOrder(
+        "QQQ", "buy", 10, "stop", stop_price=100, expected_price=100,
+        order_role="entry", sizing_evidence=sizing,
+        risk_valuation=SoftwareUSDValuation("USD", datetime.now(timezone.utc)).to_dict(),
+    )
+    prepare = api._prepare_order_identity
+
+    def account_changed(*args):
+        prepared = prepare(*args)
+        api._broker_event_sequence += 1
+        return prepared
+
+    monkeypatch.setattr(api, "_prepare_order_identity", account_changed)
+    with pytest.raises(ValueError, match="Current policy-bound"):
+        await api.submit_order(order, qualified_contract=SimpleNamespace())
+    api.ib.placeOrder.assert_not_called()
+    retained = api.execution_store.list_submitted_orders(order_role="entry")
+    assert len(retained) == 1 and retained[0]["order_identity"].startswith("sl:")
+
+
+@pytest.mark.asyncio
 async def test_durable_journal_partial_fill_correction_late_fee_and_restart_do_not_rebase(
     capital_broker, live_allocation,
 ):
@@ -427,6 +464,17 @@ async def test_native_allocation_restart_policy_mismatch_and_whole_account_loss_
     assert restarted.check_daily_loss(74000, "USD").triggered is False
     assert restarted.check_daily_loss(72750, "USD").triggered is True
     assert restarted.entries_blocked_reason() is None
+    from vibe.trading_bot.core.orchestrator import TradingOrchestrator
+
+    status = TradingOrchestrator.get_status(SimpleNamespace(
+        _running=False, portfolio_risk_manager=restarted,
+        market_scheduler=SimpleNamespace(is_market_open=lambda: False),
+        health_monitor=SimpleNamespace(get_status_summary=lambda: {}),
+    ))["portfolio_risk"]
+    assert status["session_equity"] == 75000
+    assert money(status["capital_policy"]["allocated_session_equity_usd"]) == 15000
+    assert status["capital_policy"]["funding_headroom"] is None
+    assert status["capital_policy"]["no_borrowing_guarantee"] is False
     await restarted.close_state_source(1)
     changed = manager(CapitalPolicy(enabled=True, profile="usd_equity"))
     changed.begin_session(NOW.date())
