@@ -526,7 +526,9 @@ preflight, no running containers and outside-market-hours operation with no
 override. It pulls only the above exact linux/amd64 Gateway digest and verifies
 the expected Docker image ID. It creates/starts no container, contacts no broker,
 does not build the bot or rebind `:local`, and writes no `deploys.log` or virgin
-trading history. Actual cache success still needs this host's readback; public
+trading history. All its Compose resolution, including preflight, uses the Azure
+`format: raw` overlay so literal quotes/dollars are not dotenv interpolation.
+Actual cache success still needs this host's readback; public
 OCI metadata and a bot-build record are insufficient.
 
 For the specifically supported **uncommissioned exact796** predecessor use the

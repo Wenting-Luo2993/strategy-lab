@@ -512,7 +512,7 @@ def test_native_a50_migration_requires_independent_source_lock_and_uncommissione
         manifest = json.loads(path.read_bytes())
         manifest["source"][name] = hashlib.sha256(body).hexdigest()
         path.write_text(json.dumps(manifest))
-        installation.verify_bundle(host.old, host.previous)
+        installation.verify_bundle(host.old, host.previous, sources=installation.PRE_COMMISSION_SOURCES)
     elif fault == "lock-pin":
         host.pin = "0" * 64
     elif fault == "manifest":

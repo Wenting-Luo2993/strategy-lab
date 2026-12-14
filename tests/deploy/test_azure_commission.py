@@ -6,9 +6,12 @@ import io
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -573,6 +576,7 @@ def test_native_cache_only_action_pulls_exact_digest_without_start_build_or_hist
     script = f"""
 set -euo pipefail
 COMPOSE=(docker compose -f paper.yml)
+SCRIPT_DIR=/synthetic/deploy
 die() {{ echo "$*" >&2; exit 1; }}
 acquire_lock() {{ :; }}
 preflight() {{ return {1 if fault == "preflight" else 0}; }}
@@ -604,3 +608,65 @@ do_azure_commission_cache
     assert pulled is (fault in (None, "pull", "digest"))
     if pulled:
         assert "image pull --platform linux/amd64 " + commission.GATEWAY_IMAGE in calls
+    for call in calls:
+        if call.startswith("compose "):
+            assert "-f /synthetic/deploy/docker-compose.azure.yml" in call
+
+
+@NATIVE
+def test_native_cache_action_uses_actual_raw_compose_parser_without_credential_interpolation():
+    standalone = os.environ.get("STRATEGY_LAB_TEST_COMPOSE_BINARY")
+    docker = shutil.which("docker")
+    if not standalone and docker is None:
+        pytest.skip("Actual Compose parser required")
+    text = (DIRECTORY / "deploy.sh").read_text()
+    body = re.search(r"^do_azure_commission_cache\(\) \{\n.*?^\}", text, re.MULTILINE | re.DOTALL)
+    with tempfile.TemporaryDirectory(prefix="sl-commission-cache-parser-") as directory:
+        root = Path(directory)
+        root.chmod(0o755)
+        os.chown(root, 1000, 1000)
+        secrets = root / "secrets"
+        secrets.mkdir()
+        literal = '"unfinished$DO_NOT_EXPAND'
+        (secrets / "ib-gateway.env").write_text(commission.env_line("TWS_USERID", literal))
+        (secrets / "trading-bot.env").write_text(commission.env_line("BROKER__IB_ACCOUNT_ID", literal))
+        (secrets / "tws_password").write_text("synthetic")
+        for name in ("docker-compose.paper.yml", "docker-compose.azure.yml"):
+            shutil.copyfile(DIRECTORY / name, root / name)
+        if standalone:
+            parser = root / "compose"
+            shutil.copyfile(standalone, parser)
+            parser.chmod(0o755)
+            parser_command = shlex.quote(str(parser))
+        else:
+            parser_command = shlex.quote(docker) + " compose"
+        script = f"""
+set -euo pipefail
+SCRIPT_DIR={shlex.quote(str(root))}
+COMPOSE=(docker compose -f "$SCRIPT_DIR/docker-compose.paper.yml")
+export DO_NOT_EXPAND=synthetic-poison
+die() {{ echo "$*" >&2; exit 1; }}
+acquire_lock() {{ :; }}
+in_market_hours() {{ return 1; }}
+confirm() {{ :; }}
+git() {{ echo same; }}
+preflight() {{ "${{COMPOSE[@]}}" config --format json > "$SCRIPT_DIR/parsed.json"; }}
+docker() {{
+  case "$1 $2" in
+    "compose -f") shift; {parser_command} "$@" ;;
+    "ps -q"|"image pull") : ;;
+    "image inspect") echo sha256:{commission.GATEWAY_ID} ;;
+    *) exit 94 ;;
+  esac
+}}
+{body.group(0)}
+do_azure_commission_cache
+"""
+        result = subprocess.run(["bash", "-c", script], cwd="/", capture_output=True, text=True,
+                                user=1000, group=1000, extra_groups=(), timeout=30)
+        assert result.returncode == 0, "Actual cache-only Compose parser rejected literal synthetic credentials"
+        assert result.stderr == ""
+        parsed = json.loads((root / "parsed.json").read_bytes())["services"]
+        allowed = {literal, literal.replace("$", "$$")}
+        assert parsed["ib-gateway"]["environment"]["TWS_USERID"] in allowed
+        assert parsed["trading-bot"]["environment"]["BROKER__IB_ACCOUNT_ID"] in allowed

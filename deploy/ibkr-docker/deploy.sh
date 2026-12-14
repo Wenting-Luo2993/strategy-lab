@@ -367,6 +367,7 @@ do_azure_commission_cache() {
   acquire_lock
   [[ $EUID -eq 1000 ]] || die "deployment UID1000 required"
   in_market_hours && die "commissioning image preparation refuses market hours; no override supported"
+  local -a COMPOSE=(docker compose -f "$SCRIPT_DIR/docker-compose.paper.yml" -f "$SCRIPT_DIR/docker-compose.azure.yml")
   preflight change
   [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || die "exact reviewed origin/main required"
   [[ -z "$(docker ps -q)" ]] || die "all containers must be stopped before commissioning preparation"
