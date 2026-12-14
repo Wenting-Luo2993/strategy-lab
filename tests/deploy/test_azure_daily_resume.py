@@ -115,6 +115,37 @@ def restore(fixture, check=lambda: None):
     )
 
 
+@pytest.mark.parametrize("stateless", [False, True])
+def test_intentionally_empty_gateway_restore_requires_explicit_stateless_contract(recovery, tmp_path, stateless):
+    r = recovery
+    staging = tmp_path / "stateless-snapshot"
+    staging.mkdir()
+    files = snapshot(
+        {name: path for name, path in r.roots.items() if not name.startswith("gateway/")},
+        set(r.roots["data/trading-bot"].rglob("*.db")), staging, lambda: None,
+    )
+    name = VerifiedRecoverySets(r.storage).commit(files, r.identity, datetime(2026, 12, 7, 23, tzinfo=timezone.utc))
+    adopted = {"manifest": name, "sha256": hashlib.sha256(r.storage.objects[name]).hexdigest()}
+    original = (r.roots["gateway/tws_settings"] / "jts.ini").read_bytes()
+
+    def execute():
+        return resume.restore_exact(
+            r.data, adopted, r.storage, "f" * 32, set(), lambda: None,
+            operator_session=True, runtime_policy=r.policy, clock=lambda: r.target,
+            stateless_gateway=stateless,
+        )
+
+    if stateless:
+        assert execute() == digest({})
+        assert not any(r.roots["gateway/tws_settings"].iterdir())
+        assert (r.data / "history" / ("f" * 32) / "gateway" / "tws_settings" / "jts.ini").read_bytes() == original
+        assert not any("/gateway/" in name for name in r.storage.objects if name.startswith(adopted["manifest"][:-13]))
+    else:
+        with pytest.raises(LifecycleBlocked, match="required configured root"):
+            execute()
+        assert (r.roots["gateway/tws_settings"] / "jts.ini").read_bytes() == original
+
+
 @pytest.fixture
 def first_host(recovery, tmp_path):
     r = recovery

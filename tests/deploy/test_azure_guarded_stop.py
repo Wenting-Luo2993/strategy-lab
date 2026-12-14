@@ -169,6 +169,20 @@ def execute(fixture):
     )
 
 
+def test_stateless_stop_retains_generated_gateway_locally_but_never_uploads_it(stopped_host):
+    fixture = stopped_host
+    fixture.policy.update(gateway_recovery_mode="stateless-cold-login-v1", gateway_nonsecret_files=[])
+    path = fixture.roots["gateway/tws_settings"] / "opaque-token"
+    path.write_bytes(b"synthetic-excluded-credential")
+    execute(fixture)
+    receipt = fixture.receipts.publish.call_args.args[0]
+    manifest = VerifiedRecoverySets(fixture.storage).verify(receipt["backup"]["manifest"])
+    assert not any(name.startswith("gateway/") for name in manifest["files"])
+    assert path.read_bytes() == b"synthetic-excluded-credential"
+    assert "logs/containers/ib-gateway.jsonl" in manifest["files"]
+    assert sum(name.endswith(".db") for name in manifest["files"]) == 7
+
+
 def test_stopped_writer_chain_preserves_and_restores_full_inventory_before_receipt(stopped_host):
     fixture = stopped_host
     execute(fixture)

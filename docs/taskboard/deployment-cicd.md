@@ -3,6 +3,24 @@
 -->
 # Deployment CI/CD roadmap
 
+## First-run commissioning source candidate (December 14, 2026)
+
+The released796 first-install flow cannot create its own required Gateway
+restore evidence without violating virgin trading-root and current-session
+guards. The separate bounded read-only commissioning candidate and explicitly
+versioned stateless recovery contract are documented in the
+[canonical deployment runbook](../../deploy/ibkr-docker/README.md#first-run-azure-commissioning).
+The original file-classified v1 contract remains supported and unchanged.
+Local source evidence must not be reported as host acceptance.
+
+```taskboard-task
+{"id":"cicd-first-run-source","title":"Qualify bounded first-run Gateway commissioning source","project":"deployment-cicd","status":"in_progress","milestone":"Supervised first session","note":"Fresh-default-main796 source candidate separates read-only cold-login proof from the virgin trading namespace. Native disposable permission, failure-cleanup, exact796 migration and empty-state restore qualification is in progress; no host operation or login performed by this source session.","acceptance":"Committed local source passes focused actual probe and native disposable shell/permission/helper/stop/restore regressions; exact base/head, tested blob identities and remaining operational gates are reported.","reviewed":"2026-12-14","depends_on":[],"refs":["cicd-roadmap"]}
+```
+
+```taskboard-task
+{"id":"cicd-first-run-host-proof","title":"Review actual Gateway recovery proof before initial session binding","project":"deployment-cicd","status":"waiting","milestone":"Supervised first session","note":"Parent/operator owns release and actual host work. Requires separately reviewed helper/image/config/metadata, safe abort/watchdog, two real empty-settings paper logins and clean stops, protected independent evidence review, then a newly chosen current unarmed day-specific grant in the unchanged pre-open window. Local tests confer none of these.","acceptance":"Actual matching released host produces independently reviewed genuine cold-login recovery evidence with untouched virgin trading roots; only then bind a reviewed exact initial trading session without arming unattended operation.","reviewed":"2026-12-14","depends_on":["cicd-first-run-source"],"refs":["cicd-roadmap","gateway-evidence"]}
+```
+
 The [reliability specification](../trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md)
 defines the staged gates. At this review, `.github/workflows/` contains Pages
 deployment and deployment guardrails, not the proposed full bot-regression gate.

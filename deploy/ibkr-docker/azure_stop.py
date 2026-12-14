@@ -92,12 +92,16 @@ class DockerHost:
 
 def validate_stop_policy(policy: dict) -> None:
     try:
+        stateless = policy.get("schema") == 2
+        required = {
+            "schema", "binding", "credentials_manifest", "data_root", "data_uuid", "gateway_image_sha",
+            "gateway_nonsecret_files", "gateway_restore_evidence_sha", "deadline_seconds",
+        }
+        if stateless:
+            required.add("gateway_recovery_mode")
         if (
-            set(policy) != {
-                "schema", "binding", "credentials_manifest", "data_root", "data_uuid", "gateway_image_sha",
-                "gateway_nonsecret_files", "gateway_restore_evidence_sha", "deadline_seconds",
-            }
-            or type(policy["schema"]) is not int or policy["schema"] != 1
+            set(policy) != required
+            or type(policy["schema"]) is not int or policy["schema"] not in (1, 2)
             or type(policy["deadline_seconds"]) is not int or not 30 <= policy["deadline_seconds"] <= 900
             or any(not re.fullmatch("[0-9a-f]{64}", policy[key]) for key in (
                 "gateway_image_sha", "gateway_restore_evidence_sha",
@@ -111,7 +115,11 @@ def validate_stop_policy(policy: dict) -> None:
                 for key in ("binding", "credentials_manifest", "data_root")
             )
             or not isinstance(policy["gateway_nonsecret_files"], list)
-            or not 1 <= len(policy["gateway_nonsecret_files"]) <= 1024
+            or (not stateless and not 1 <= len(policy["gateway_nonsecret_files"]) <= 1024)
+            or (stateless and (
+                policy["gateway_nonsecret_files"] != []
+                or policy["gateway_recovery_mode"] != "stateless-cold-login-v1"
+            ))
         ):
             raise LifecycleBlocked("Complete reviewed stopped-writer policy required")
         files = policy["gateway_nonsecret_files"]
@@ -269,6 +277,9 @@ def _stop_and_backup(
             "deployment": expected_mounts["/run/strategy-lab/deployment"],
             "gateway/tws_settings": data_root / "state" / "tws_settings",
         }
+        if policy.get("gateway_recovery_mode") == "stateless-cold-login-v1":
+            # Generated settings may contain encrypted credentials. Retain locally, never upload.
+            del roots["gateway/tws_settings"]
         with tempfile.TemporaryDirectory(prefix="strategy-lab-final-") as staging:
             databases = {data_root.joinpath(*name.split("/")) for name in chain["databases"]}
             files = snapshot(
@@ -376,7 +387,18 @@ def main() -> int:
         mount_check()
         mount_verified = True
         evidence = read_reviewed_manifest(Path("/etc/strategy-lab/gateway-restore-evidence.json"))
-        if (
+        if policy.get("gateway_recovery_mode") == "stateless-cold-login-v1":
+            from azure_commission import validate_stateless_evidence, gateway_config_sha
+
+            base = json.loads(DockerHost(deploy, time.monotonic() + 30).run([
+                "compose", "-f", str(deploy / "docker-compose.paper.yml"),
+                "-f", str(deploy / "docker-compose.azure.yml"), "config", "--format", "json",
+            ]))
+            validate_stateless_evidence(
+                evidence, binding["policy"], read_reviewed_manifest(Path(policy["credentials_manifest"])),
+                gateway_config_sha(base), policy,
+            )
+        elif (
             set(evidence) != {"schema", "image_sha", "files", "cold_login_restored", "credentials_excluded"}
             or type(evidence["schema"]) is not int or evidence["schema"] != 1
             or evidence["image_sha"] != policy["gateway_image_sha"]

@@ -68,13 +68,15 @@ Run from `/opt/strategy-lab` on the VM. `D=deploy/ibkr-docker`.
 | Pause the stack without deleting the host or data | With approval: `bash $D/deploy.sh stop` |
 | Guarded stopped-writer Azure backup (prepared reviewed main only; specific approval) | `bash $D/deploy.sh azure-stop` |
 | Read-only exact Azure receipt/guest confirmation | `bash $D/deploy.sh azure-stop-check <session/nonce.json>` |
+| Specifically approved first-ever Azure read-only paper commissioning (not daily trading) | `bash $D/deploy.sh azure-commission` |
+| Stop only isolated commissioning containers; no grant/credential/market prerequisite | `bash $D/deploy.sh azure-commission-abort` |
 | Retry dashboard metric identity conflicts | After approved schema repair, backup and bot deployment: `bash $D/deploy.sh recover-dashboard-metrics` |
 | Docker stack itself broken | `sudo bash $D/rollback-to-systemd.sh` (last resort; tell the user) |
 | Fresh host | README "Fresh Host Setup", finishing with `deploy.sh check` then `deploy.sh gateway` |
 
 `deploy.sh` actions: `status`, `check`, `bot`, `gateway`, `rollback-bot`,
 `recover-dashboard-metrics`, `stop`, `azure-stop`, `azure-stop-check`,
-`azure-resume`, `azure-session-check`.
+`azure-resume`, `azure-session-check`, `azure-commission`, `azure-commission-abort`.
 Options: `--yes` (skip the prompt; required without a TTY), `--allow-market-hours`.
 `status --watch-connections` is read-only and repeats a metadata-only socket,
 JVM and resource-counter audit every 60 seconds. It creates no additional service
@@ -106,6 +108,24 @@ local commit/no-failure barrier and complete backup; it is read-only, not
 deallocation authority by itself. The external controller/independent alerts,
 reviewed-main deployment and private commissioning gates remain separate.
 Neither action is deployed or authorized for Oracle by this code documentation.
+
+On the uncommissioned Azure host, `azure-commission` selects a fixed root-reviewed
+policy through the installed no-argument helper. Read the deployment README's
+"First-run Azure commissioning" procedure first. It requires actual clean
+reviewed-main source/bundle/images, verified mount/VM/private version identities,
+virgin trading roots and absent daily ownership. Before any login it establishes
+an independent bounded root watchdog and the separately installed fixed abort
+wrapper. Only isolated pinned paper Gateway (`secondary`, read-only API) and a
+bounded read-only account/configuration probe may run; no strategy, session E0,
+grant or trading stores. Weekday09:25-16:05ET is refused without override.
+Two actual cold logins from empty settings and clean stops may produce candidate
+v2 stateless recovery evidence. Generated Gateway files stay private and are
+excluded, not declared non-secret by byte scanning. The operator must independently
+review it before root daily/stop policy binding; v1 still requires nonempty
+classified settings. Failures preserve evidence and allocation, prohibit automatic
+retry and require `azure-commission-abort`/operator review. The abort action is
+independent of deploy lock, market clock and daily credentials/policy; stopping
+processes is never flattening/cancelling broker exposure or deallocation authority.
 
 On the commissioned Azure host only, `deploy.sh azure-resume` invokes the
 root-reviewed daily wrapper: restore the exact adopted bot/Gateway set while

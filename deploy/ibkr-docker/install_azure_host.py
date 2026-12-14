@@ -27,7 +27,9 @@ DAILY_POLICY = Path("/etc/strategy-lab/azure-daily.json")
 BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
 LEGACY_SHA = "053ce752f1a0ef21d15436724a46e71013ab3ce0"
 MODERN_SHA = "a50f79defc425c74ad01bb7495a1dd74f4cec9ef"
-LEGACY_SOURCES = tuple(name for name in SOURCES if name != "vibe/trading_bot/core/first_install.py")
+RELEASED_SHA = "796232cb28c0788bbe1536740ea75ba7395a0039"
+PRE_COMMISSION_SOURCES = tuple(name for name in SOURCES if name != "deploy/ibkr-docker/azure_commission.py")
+LEGACY_SOURCES = tuple(name for name in PRE_COMMISSION_SOURCES if name != "vibe/trading_bot/core/first_install.py")
 BUILD_ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
     "PYTHONDONTWRITEBYTECODE": "1", "PIP_CONFIG_FILE": "/dev/null",
@@ -91,14 +93,14 @@ def tree_digest(root):
     return sha256(json.dumps(entries, sort_keys=True).encode())
 
 
-def verify_bundle(bundle, expected_sha):
+def verify_bundle(bundle, expected_sha, *, sources=SOURCES):
     manifest = json.loads((bundle / "manifest.json").read_bytes())
     if (
         set(manifest) != {"schema", "release_sha", "candidate_only", "runtime", "source", "wheels", "requirements_sha"}
         or type(manifest["schema"]) is not int or manifest["schema"] != 1 or manifest["candidate_only"] is not False
         or manifest["release_sha"] != expected_sha or re.fullmatch("[0-9a-f]{40}", expected_sha) is None
         or manifest["runtime"] != "Ubuntu24.04-Python3.12-x86_64"
-        or set(manifest["source"]) != set(SOURCES)
+        or set(manifest["source"]) != set(sources)
     ):
         raise PreparationBlocked("An exact installable reviewed-main host bundle is required")
     if (bundle / "source").is_symlink() or (bundle / "wheels").is_symlink():
@@ -112,7 +114,7 @@ def verify_bundle(bundle, expected_sha):
             actual.add(name)
             if name not in manifest["source"] or hashlib.sha256(path.read_bytes()).hexdigest() != manifest["source"][name]:
                 raise PreparationBlocked("Helper source hash differs from reviewed bundle")
-    if actual != set(SOURCES):
+    if actual != set(sources):
         raise PreparationBlocked("Required helper source is missing")
     wheels, lock = wheel_lock(bundle / "wheels")
     if wheels != manifest["wheels"] or (bundle / "requirements.lock").read_bytes() != lock.encode() or (
@@ -140,6 +142,62 @@ def wrapper(release):
         "exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "
         f"PYTHONDONTWRITEBYTECODE=1 {path}/venv/bin/python -I {path}/launcher.py\n"
     )
+
+
+def abort_wrapper(release):
+    return wrapper(release).replace(
+        f"{release.as_posix()}/launcher.py\n",
+        f"{release.as_posix()}/launcher.py --commission-abort\n",
+    )
+
+
+def install_abort_controls(release):
+    """Finite additional no-argument stop capability; never broaden the daily grant."""
+    executable = WRAPPER.with_name("strategy-lab-azure-commission-abort")
+    rule = SUDOERS.with_name("strategy-lab-azure-commission-abort")
+    desired = (
+        (executable, abort_wrapper(release).encode(), 0o755),
+        (rule, f'ubuntu ALL=(root) NOPASSWD: {executable} ""\n'.encode(), 0o440),
+    )
+    for path, body, mode in desired:
+        if present(path):
+            root_path(path, mode=mode)
+            if path.read_bytes() != body:
+                raise PreparationBlocked("Unknown commissioning abort control; preserve it for review")
+            continue
+        temporary = path.with_suffix(".new")
+        if present(temporary):
+            root_path(temporary, mode=mode)
+            if temporary.read_bytes() != body:
+                raise PreparationBlocked("Interrupted abort control differs from the recorded release")
+        else:
+            write_new(temporary, body, mode)
+        if path == rule:
+            subprocess.run(["visudo", "-cf", str(temporary)], check=True, capture_output=True, env=BUILD_ENV)
+        os.rename(temporary, path)
+        sync_directory(path.parent)
+
+
+def copy_reviewed_manifest(source, destination):
+    from azure_runtime import read_reviewed_manifest, validate_manifest
+
+    if os.getuid() != 0 or destination != DAILY_POLICY.with_name("azure-credentials-readable.json"):
+        raise PreparationBlocked("Only the fixed deployment-readable metadata copy is supported")
+    root_path(source, mode=0o600)
+    root_path(destination.parent, directory=True)
+    document = read_reviewed_manifest(source)
+    validate_manifest(document)
+    body = json.dumps(document, sort_keys=True).encode()
+    if present(destination):
+        root_path(destination, mode=0o640)
+        if destination.stat().st_gid != 1000 or destination.read_bytes() != body:
+            raise PreparationBlocked("Existing metadata copy differs; explicit review required")
+        return
+    write_new(destination, body, 0o640)
+    os.chown(destination, 0, 1000)
+    with destination.open("rb") as stream:
+        os.fsync(stream.fileno())
+    sync_directory(destination.parent)
 
 
 def check_host(sha):
@@ -231,6 +289,7 @@ def install(bundle, sha):
     os.rename(temporary_rule, SUDOERS)
     for parent in (WRAPPER.parent, SUDOERS.parent):
         sync_directory(parent)
+    install_abort_controls(release)
 
 
 def verify_bytecode(path, source, body):
@@ -295,12 +354,12 @@ def compare_venv(actual, expected):
 
 
 def verify_previous(previous, previous_lock, workspace):
-    if previous not in (LEGACY_SHA, MODERN_SHA):
+    if previous not in (LEGACY_SHA, MODERN_SHA, RELEASED_SHA):
         raise PreparationBlocked("Unknown helper predecessor")
     release = RELEASES / previous
     before = tree_digest(release)
     expected = {"source", "wheels", "requirements.lock", "venv", "launcher.py"}
-    if previous == MODERN_SHA:
+    if previous != LEGACY_SHA:
         expected.add("manifest.json")
     if {path.name for path in release.iterdir()} != expected:
         raise PreparationBlocked("Unknown or partial predecessor release")
@@ -310,10 +369,10 @@ def verify_previous(previous, previous_lock, workspace):
     _, pinned = wheel_lock(release / "wheels")
     if pinned.encode() != lock:
         raise PreparationBlocked("Predecessor wheels differ from the independently reviewed lock")
-    if previous == MODERN_SHA:
-        verify_bundle(release, previous)
+    if previous != LEGACY_SHA:
+        verify_bundle(release, previous, sources=PRE_COMMISSION_SOURCES)
     sources = {}
-    for name in (LEGACY_SOURCES if previous == LEGACY_SHA else SOURCES):
+    for name in (LEGACY_SOURCES if previous == LEGACY_SHA else PRE_COMMISSION_SOURCES):
         body = subprocess.check_output(["git", "-C", str(REPO), "show", f"{previous}:{name}"])
         if release.joinpath("source", *name.split("/")).read_bytes() != body:
             raise PreparationBlocked("Predecessor helper source differs from the supported installed revision")
@@ -367,10 +426,14 @@ def save_transaction(path, document):
     sync_directory(path.parent)
 
 
-def migrate(bundle, sha, previous, previous_lock):
+def migrate(bundle, sha, previous, previous_lock, previous_tree=None):
     """Resume only a complete recorded stage; unknown/partial stages require operator review."""
-    if previous not in (LEGACY_SHA, MODERN_SHA) or sha == previous:
-        raise PreparationBlocked("Only the explicitly reviewed legacy053/a50 forward migrations are supported")
+    if previous not in (LEGACY_SHA, MODERN_SHA, RELEASED_SHA) or sha == previous:
+        raise PreparationBlocked("Only the explicitly reviewed legacy053/a50/796 forward migrations are supported")
+    if previous == RELEASED_SHA and (
+        not isinstance(previous_tree, str) or re.fullmatch("[0-9a-f]{64}", previous_tree) is None
+    ):
+        raise PreparationBlocked("Exact796 migration also requires independently established installed-tree provenance")
     check_host(sha)
     subprocess.run(["git", "-c", f"safe.directory={REPO}", "-C", str(REPO),
                     "merge-base", "--is-ancestor", previous, sha],
@@ -400,6 +463,8 @@ def migrate(bundle, sha, previous, previous_lock):
         if any(present(path.with_suffix(".new")) for path in (WRAPPER, SUDOERS)):
             raise PreparationBlocked("Unrecorded partial control installation requires operator review")
         legacy = verify_previous(previous, previous_lock, transactions)
+        if previous == RELEASED_SHA and legacy != previous_tree:
+            raise PreparationBlocked("Actual796 installed helper differs from the independently established tree")
         release = RELEASES / sha
         binding = {
             "schema": 1, "from": previous, "to": sha, "previous_lock_sha256": previous_lock,
@@ -456,22 +521,34 @@ def migrate(bundle, sha, previous, previous_lock):
             raise PreparationBlocked("Migration handover readback differs")
         transaction["state"] = "committed"
         save_transaction(record, transaction)
+        install_abort_controls(release)
     finally:
         os.close(descriptor)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bundle", type=Path, required=True)
-    parser.add_argument("--release-sha", required=True)
+    parser.add_argument("--bundle", type=Path)
+    parser.add_argument("--release-sha")
     parser.add_argument("--migrate-from", help="Explicit uncommissioned legacy053/a50 migration, never a daily operation")
     parser.add_argument("--previous-lock-sha256", help="Independently reviewed original predecessor bundle lock SHA256")
+    parser.add_argument("--previous-tree-sha256", help="Additional exact796 installed tree provenance")
+    parser.add_argument("--copy-reviewed-manifest", type=Path)
     args = parser.parse_args()
     if bool(args.migrate_from) != bool(args.previous_lock_sha256):
         parser.error("--migrate-from and --previous-lock-sha256 must be supplied together")
+    if args.previous_tree_sha256 and not args.migrate_from:
+        parser.error("--previous-tree-sha256 requires --migrate-from")
     try:
-        if args.migrate_from:
-            migrate(args.bundle, args.release_sha, args.migrate_from, args.previous_lock_sha256)
+        if args.copy_reviewed_manifest:
+            if any((args.bundle, args.release_sha, args.migrate_from, args.previous_tree_sha256)):
+                parser.error("Metadata copying is separate from helper installation/migration")
+            copy_reviewed_manifest(args.copy_reviewed_manifest, DAILY_POLICY.with_name("azure-credentials-readable.json"))
+        elif not args.bundle or not args.release_sha:
+            parser.error("--bundle and --release-sha required for installation/migration")
+        elif args.migrate_from:
+            migrate(args.bundle, args.release_sha, args.migrate_from, args.previous_lock_sha256,
+                    args.previous_tree_sha256)
         else:
             install(args.bundle, args.release_sha)
     except PreparationBlocked as error:

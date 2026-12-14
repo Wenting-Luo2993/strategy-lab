@@ -231,6 +231,11 @@ def modern_host(tmp_path, monkeypatch, native_wheels, request):
     return installed_host(tmp_path, monkeypatch, native_wheels, request, installation.MODERN_SHA)
 
 
+@pytest.fixture
+def released_host(tmp_path, monkeypatch, native_wheels, request):
+    return installed_host(tmp_path, monkeypatch, native_wheels, request, installation.RELEASED_SHA)
+
+
 def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
     """Run the exact historical preparer/installer in a disposable filesystem."""
     import pwd
@@ -282,7 +287,7 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
     previous_install["install"](old_bundle, previous)
     old = releases / previous
     before = installation.tree_digest(old)
-    assert (old / "manifest.json").exists() == (previous == installation.MODERN_SHA)
+    assert (old / "manifest.json").exists() == (previous != installation.LEGACY_SHA)
     git("checkout", "-q", "-B", "main", head)
     git("update-ref", "refs/remotes/origin/main", head)
     bundle = tmp_path / "new-bundle"
@@ -298,7 +303,40 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
 
 
 def migrate_host(host):
-    installation.migrate(host.bundle, host.sha, host.previous, host.pin)
+    installation.migrate(
+        host.bundle, host.sha, host.previous, host.pin,
+        host.before if host.previous == installation.RELEASED_SHA else None,
+    )
+
+
+@native_migration
+def test_actual_796_install_migrates_with_exact_independent_tree_and_retains_abort_control(released_host, monkeypatch):
+    host = released_host
+    assert_migrates_offline_and_retries(host, monkeypatch)
+    abort = host.wrapper.with_name("strategy-lab-azure-commission-abort")
+    rule = host.sudoers.with_name("strategy-lab-azure-commission-abort")
+    assert abort.read_bytes() == installation.abort_wrapper(host.target).encode()
+    assert rule.read_bytes() == f'ubuntu ALL=(root) NOPASSWD: {abort} ""\n'.encode()
+    assert rule.stat().st_mode & 0o777 == 0o440
+
+
+@native_migration
+@pytest.mark.parametrize("fault", ["missing-tree", "wrong-tree", "lock", "source"])
+def test_exact796_migration_rejects_unproven_predecessor_without_changing_controls(released_host, fault):
+    host = released_host
+    pin, tree = host.pin, host.before
+    if fault == "missing-tree":
+        tree = None
+    elif fault == "wrong-tree":
+        tree = "0" * 64
+    elif fault == "lock":
+        pin = "0" * 64
+    else:
+        host.old.joinpath("source", *installation.PRE_COMMISSION_SOURCES[0].split("/")).write_bytes(b"tampered")
+    before = host.wrapper.read_bytes()
+    with pytest.raises(installation.PreparationBlocked):
+        installation.migrate(host.bundle, host.sha, host.previous, pin, tree)
+    assert host.wrapper.read_bytes() == before and not host.target.exists()
 
 
 @native_migration

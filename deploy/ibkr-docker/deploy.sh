@@ -17,6 +17,8 @@
 #   bash deploy/ibkr-docker/deploy.sh azure-stop-check <session/nonce.json>  read-only receipt/guest barrier
 #   bash deploy/ibkr-docker/deploy.sh azure-resume   exact-set daily Azure restore/start; no pull/build
 #   bash deploy/ibkr-docker/deploy.sh azure-session-check  read-only initialization, not entry readiness
+#   bash deploy/ibkr-docker/deploy.sh azure-commission  bounded read-only paper cold-login commissioning
+#   bash deploy/ibkr-docker/deploy.sh azure-commission-abort  stop only isolated commissioning containers
 #
 # Options:
 #   --yes                  skip the confirmation prompt
@@ -58,7 +60,7 @@ usage() { sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-
 
 for arg in "$@"; do
   case "$arg" in
-    status|check|bot|gateway|rollback-bot|recover-dashboard-metrics|stop|azure-stop|azure-stop-check|azure-resume|azure-session-check) [[ -z "$ACTION" ]] || die "only one action allowed"; ACTION="$arg" ;;
+    status|check|bot|gateway|rollback-bot|recover-dashboard-metrics|stop|azure-stop|azure-stop-check|azure-resume|azure-session-check|azure-commission|azure-commission-abort) [[ -z "$ACTION" ]] || die "only one action allowed"; ACTION="$arg" ;;
     ????-??-??/????????????????????????????????.json) [[ "$ACTION" == azure-stop-check && -z "$STOP_RECEIPT" ]] || die "unexpected receipt"; STOP_RECEIPT="$arg" ;;
     --yes|-y) ASSUME_YES=true ;;
     --allow-market-hours) ALLOW_MARKET_HOURS=true ;;
@@ -346,6 +348,20 @@ do_azure_resume() {
 do_azure_session_check() {
   PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_resume.py" --check
 }
+do_azure_commission() {
+  acquire_lock
+  # No routine preflight/audit writes into virgin deployment roots.
+  [[ $EUID -eq 1000 ]] || die "deployment UID1000 required"
+  in_market_hours && die "commissioning refuses market hours; no override supported"
+  [[ -f /etc/strategy-lab/azure-commission.json ]] || die "root-reviewed commissioning policy required"
+  confirm "Run the approved isolated read-only PAPER commissioning (no strategy or trading grant)?"
+  sudo -n -- /usr/local/sbin/strategy-lab-azure-resume
+}
+do_azure_commission_abort() {
+  # Deliberately independent of deploy lock, market clock, credentials and daily policy.
+  [[ $EUID -eq 1000 ]] || die "deployment UID1000 required"
+  sudo -n -- /usr/local/sbin/strategy-lab-azure-commission-abort
+}
 do_bot() {
   acquire_lock
   preflight change
@@ -460,4 +476,6 @@ case "$ACTION" in
   azure-stop-check) do_azure_stop_check ;;
   azure-resume) do_azure_resume ;;
   azure-session-check) do_azure_session_check ;;
+  azure-commission) do_azure_commission ;;
+  azure-commission-abort) do_azure_commission_abort ;;
 esac

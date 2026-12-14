@@ -1,0 +1,577 @@
+"""Root-supervised, one-use stateless paper Gateway commissioning, not daily admission."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tarfile
+import time
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from azure_controller import VM_PATTERN
+from azure_runtime import (
+    env_line, fetch_versions, fsync_directory, read_reviewed_manifest,
+    validate_manifest, verify_data_mount, verify_deploy_links,
+)
+from azure_stop import DockerHost
+from vibe.trading_bot.core.azure_coordination import StorageManagedIdentity, read_json_url
+from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked, aware, digest
+from vibe.trading_bot.core.durable_files import atomic_write_durable
+from vibe.trading_bot.core.first_install import create_once
+from vibe.trading_bot.core.recovery_sets import file_digest
+from vibe.trading_bot.core.shutdown_snapshot import tree_files
+
+POLICY = Path("/etc/strategy-lab/azure-commission.json")
+CONTROL = Path("/var/lib/strategy-lab-commission")
+DEPLOY = Path("/opt/strategy-lab/deploy/ibkr-docker")
+DAILY_POLICY = Path("/etc/strategy-lab/azure-daily.json")
+BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
+ABORT_CONTROL = Path("/usr/local/sbin/strategy-lab-azure-commission-abort")
+MODE = "stateless-cold-login-v1"
+GATEWAY_IMAGE = (
+    "ghcr.io/gnzsnz/ib-gateway:10.50.1f@"
+    "sha256:1e2236804ac949b789197c225a048c0c891c9958f948c87166226e5b647ff581"
+)
+# Config digest of the linux/amd64 member of the pinned OCI index.
+GATEWAY_ID = "87f33ec21d08fa5352079b91f44e584b0acda1e1d58300d1a448e26c10edd2af"
+PINNED_CONTROLS = {
+    "/home/ibgateway/scripts/run.sh": "94cd5ef36d278ee2b0c0a684654a34c16c590f544b414f76b532250cf827047a",
+    "/home/ibgateway/scripts/common.sh": "a6e7acf3ca29b30129d64c2825d1f128e069e0c6e8530f5bccd9e3e5c8a281ca",
+    "/home/ibgateway/ibc/config.ini.tmpl": "a45969ef75ba1fb9a1efe74cdbeabef184e80c09ef976e7899ac1ca2966a83c9",
+}
+
+
+def outside_market(now):
+    local = aware(now).astimezone(ZoneInfo("America/New_York"))
+    if local.weekday() < 5 and (9, 25) <= (local.hour, local.minute) <= (16, 5):
+        raise LifecycleBlocked("Commissioning refuses market hours; no override supported")
+
+
+def validate_policy(policy, now):
+    fields = {
+        "schema", "attempt_id", "data_root", "data_uuid", "release_sha", "bot_image_sha",
+        "credentials_manifest", "storage", "vm_id", "calendar_first", "calendar_last",
+        "expires_at", "exclusive_paper_login_reviewed",
+    }
+    if (
+        set(policy) != fields or type(policy["schema"]) is not int or policy["schema"] != 1
+        or policy["exclusive_paper_login_reviewed"] is not True
+        or re.fullmatch("[0-9a-f]{32}", policy["attempt_id"]) is None
+        or re.fullmatch("[0-9a-f]{40}", policy["release_sha"]) is None
+        or re.fullmatch("[0-9a-f]{64}", policy["bot_image_sha"]) is None
+        or re.fullmatch("[a-z0-9]{3,24}", policy["storage"]) is None
+        or VM_PATTERN.fullmatch(policy["vm_id"]) is None
+        or not now < aware(datetime.fromisoformat(policy["expires_at"])) <= now + timedelta(minutes=15)
+    ):
+        raise LifecycleBlocked("One-use reviewed bounded commissioning policy required")
+    for field in ("data_root", "credentials_manifest"):
+        path = Path(policy[field])
+        if not path.is_absolute() or path.resolve() != path or ".." in path.parts:
+            raise LifecycleBlocked("Original absolute commissioning paths required")
+    outside_market(now)
+
+
+def root_directory(path):
+    row = path.lstat()
+    if (
+        path.resolve() != path or not stat.S_ISDIR(row.st_mode) or row.st_uid != 0
+        or stat.S_IMODE(row.st_mode) & 0o077
+    ):
+        raise LifecycleBlocked("Private root-owned commissioning control directory required")
+
+
+def require_no_owner(storage):
+    from azure.core.exceptions import ResourceNotFoundError
+    from azure.storage.blob import BlobClient
+
+    with BlobClient(
+        f"https://{storage}.blob.core.windows.net", "control", "owner.json",
+        credential=StorageManagedIdentity(), retry_total=0,
+        connection_timeout=5, read_timeout=5,
+    ) as blob:
+        try:
+            blob.get_blob_properties(timeout=5)
+        except ResourceNotFoundError as error:
+            if error.error_code == "BlobNotFound":
+                return
+            raise
+    raise LifecycleBlocked("Existing daily ownership excludes first-run commissioning")
+
+
+def virgin(root):
+    from azure_resume import roots
+
+    selected = roots(root)
+    for path in selected.values():
+        if path.exists() and (path.is_symlink() or not path.is_dir() or any(path.iterdir())):
+            raise LifecycleBlocked("Actual trading roots must remain virgin")
+    if any((root / name).exists() for name in ("history", "runtime/recovery", "runtime/resume-failed.json")):
+        raise LifecycleBlocked("Existing trading attempt excludes commissioning")
+    if any((root / "runtime").glob("start-*.json")):
+        raise LifecycleBlocked("Existing daily startup excludes commissioning")
+
+
+def checked_run(arguments, *, timeout=60):
+    result = subprocess.run(arguments, capture_output=True, timeout=timeout, env={
+        "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8",
+    })
+    if result.returncode:
+        raise LifecycleBlocked("Commissioning host operation failed; private host diagnostics require review")
+    return result.stdout
+
+
+@contextmanager
+def lifecycle_lock():
+    import fcntl
+
+    root_directory(CONTROL)
+    path = CONTROL / "lifecycle.lock"
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        row = os.fstat(descriptor)
+        if not stat.S_ISREG(row.st_mode) or row.st_uid != 0 or row.st_nlink != 1 or row.st_mode & 0o077:
+            raise LifecycleBlocked("Original private root commissioning lock required")
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise LifecycleBlocked("Commissioning lock timed out; leave allocated and alert") from None
+                time.sleep(.1)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def abort(*, mark=True):
+    """Independent root watchdog/operator path; no market, daily owner or credential prerequisite."""
+    with lifecycle_lock():
+        _abort(mark=mark)
+
+
+def _abort(*, mark):
+    root_directory(CONTROL)
+    state = read_reviewed_manifest(CONTROL / "active.json")
+    verify_data_mount(Path(state["data_root"]), state["data_uuid"])
+    if mark and not (CONTROL / "aborted.json").exists():
+        create_once(CONTROL / "aborted.json", b'{"schema":1,"automatic_resume":false}')
+    host = DockerHost(DEPLOY, time.monotonic() + 180)
+    existing = set(host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines())
+    # Each phase's probe must stop before its Gateway.
+    for entry in reversed(state["containers"]):
+        if entry["name"] not in existing:
+            continue
+        actual = json.loads(host.run(["inspect", "--format",
+            '{"id":{{json .Id}},"image":{{json .Image}},"labels":{{json .Config.Labels}},'
+            '"mounts":{{json .Mounts}},"state":{{json .State}}}', entry["name"]]))
+        if (
+            actual["image"] != entry["image"]
+            or (entry.get("id") is not None and actual["id"] != entry["id"])
+            or actual["labels"].get("strategy-lab.commission") != state["attempt_id"]
+            or any(item["Source"].startswith(state["data_root"] + "/data/") for item in actual["mounts"])
+        ):
+            raise LifecycleBlocked("Abort refuses an unrecognized container; operator intervention required")
+        if actual["state"]["Running"]:
+            host.run(["stop", "--timeout", "60", actual["id"]])
+        if host.inspect(actual["id"])["state"]["Running"]:
+            raise LifecycleBlocked("Commissioning writer did not stop; leave allocated and alert")
+
+
+def compose_document(base, policy, work, phase):
+    gateway = base["services"]["ib-gateway"]
+    environment = dict(gateway["environment"])
+    environment.update({
+        "READ_ONLY_API": "yes", "EXISTING_SESSION_DETECTED_ACTION": "secondary",
+        "AUTO_RESTART_TIME": "", "TWS_COLD_RESTART": "", "RELOGIN_AFTER_TWOFA_TIMEOUT": "no",
+    })
+    name = "sl-commission-" + policy["attempt_id"]
+    common = {
+        "restart": "no", "labels": {"strategy-lab.commission": policy["attempt_id"]},
+        "security_opt": ["no-new-privileges:true"], "cap_drop": ["ALL"],
+        "logging": {"driver": "json-file", "options": {"max-size": "20m", "max-file": "2"}},
+    }
+    return {
+        "name": name, "services": {
+            "gateway": {
+                **common, "image": GATEWAY_IMAGE, "container_name": name + "-" + phase + "-gateway",
+                "environment": environment, "user": "1000:1000",
+                "volumes": [
+                    {"type": "bind", "source": str(work / phase / "settings"),
+                     "target": "/home/ibgateway/tws_settings"},
+                    {"type": "bind", "source": str(DEPLOY / "secrets" / "tws_password"),
+                     "target": "/run/secrets/tws_password", "read_only": True},
+                ],
+                "networks": {"default": {"aliases": ["ib-gateway"]}},
+            },
+            "probe": {
+                **common, "image": "sha256:" + policy["bot_image_sha"],
+                "container_name": name + "-" + phase + "-probe", "read_only": True,
+                "user": "1000:1000", "tmpfs": ["/tmp:size=64m,mode=1777"],
+                "environment": base["services"]["trading-bot"]["environment"],
+                "entrypoint": ["/app/venv/bin/python", "-m", "vibe.trading_bot.core.commission_probe"],
+                "volumes": [
+                    {"type": "bind", "source": str(work / "request.json"),
+                     "target": "/commission/request.json", "read_only": True},
+                ],
+            },
+        },
+    }
+
+
+def stateless_evidence(policy, runtime, config_sha, observations, snapshot_sha):
+    if (
+        len(observations) != 2 or observations[0]["proof"] != observations[1]["proof"]
+        or observations[0]["container_id"] == observations[1]["container_id"]
+        or any(item["exit_code"] != 0 or item["empty_before"] is not True for item in observations)
+    ):
+        raise LifecycleBlocked("Two independent successful cold logins from empty settings required")
+    return {
+        "schema": 2, "mode": MODE, "image_sha": GATEWAY_ID, "files": [],
+        "cold_login_restored": True, "credentials_excluded": True,
+        "runtime_policy": runtime, "gateway_config_sha": config_sha,
+        "credentials_manifest_sha": policy["credentials_manifest_sha"],
+        "attempt_id": policy["attempt_id"], "observations": observations,
+        "empty_snapshot_sha": snapshot_sha,
+    }
+
+
+def validate_stateless_evidence(evidence, runtime, manifest, config_sha, stop_policy):
+    required = {
+        "schema", "mode", "image_sha", "files", "cold_login_restored", "credentials_excluded",
+        "runtime_policy", "gateway_config_sha", "credentials_manifest_sha", "attempt_id",
+        "observations", "empty_snapshot_sha",
+    }
+    if (
+        set(evidence) != required or type(evidence["schema"]) is not int or evidence["schema"] != 2
+        or evidence["mode"] != MODE or evidence["image_sha"] != GATEWAY_ID
+        or evidence["image_sha"] != stop_policy["gateway_image_sha"]
+        or evidence["files"] != [] or evidence["cold_login_restored"] is not True
+        or evidence["credentials_excluded"] is not True or evidence["runtime_policy"] != runtime
+        or evidence["gateway_config_sha"] != config_sha
+        or evidence["credentials_manifest_sha"] != digest(manifest)
+        or digest(evidence) != stop_policy["gateway_restore_evidence_sha"]
+        or re.fullmatch("[0-9a-f]{32}", evidence["attempt_id"]) is None
+    ):
+        raise LifecycleBlocked("Exact root-reviewed stateless cold-login evidence required")
+    rows = evidence["observations"]
+    if not isinstance(rows, list) or len(rows) != 2:
+        raise LifecycleBlocked("Two actual cold-login observations required")
+    for row in rows:
+        if (
+            set(row) != {"proof", "container_id", "empty_before", "exit_code", "excluded_inventory_sha"}
+            or re.fullmatch("[0-9a-f]{64}", row["container_id"]) is None
+            or row["empty_before"] is not True or type(row["exit_code"]) is not int or row["exit_code"] != 0
+            or re.fullmatch("[0-9a-f]{64}", row["excluded_inventory_sha"]) is None
+            or set(row["proof"]) != {"schema", "runtime_policy", "broker"}
+            or row["proof"]["schema"] != 1 or row["proof"]["runtime_policy"] != runtime
+        ):
+            raise LifecycleBlocked("Cold-login observations are incomplete or conflict with runtime")
+        broker = row["proof"]["broker"]
+        if (
+            set(broker) != {"account_sha", "single_paper_account", "flat", "working_orders", "server_version"}
+            or re.fullmatch("[0-9a-f]{64}", broker["account_sha"]) is None
+            or broker["single_paper_account"] is not True or broker["flat"] is not True
+            or type(broker["working_orders"]) is not int or broker["working_orders"] != 0
+            or type(broker["server_version"]) is not int or broker["server_version"] <= 0
+        ):
+            raise LifecycleBlocked("Actual single-account flat read-only API proof required")
+    if rows[0]["container_id"] == rows[1]["container_id"] or rows[0]["proof"] != rows[1]["proof"]:
+        raise LifecycleBlocked("Cold login must use distinct processes with the same actual account/configuration")
+    snapshot = json.dumps({"schema": 1, "mode": MODE, "files": {}}, sort_keys=True).encode()
+    if evidence["empty_snapshot_sha"] != hashlib.sha256(snapshot).hexdigest():
+        raise LifecycleBlocked("Stateless recovery must restore the exact intentionally empty settings snapshot")
+
+
+def commission():
+    if sys.platform != "linux" or os.getuid() != 0:
+        raise LifecycleBlocked("Installed root Ubuntu helper required")
+    policy = read_reviewed_manifest(POLICY)
+    now = datetime.now(timezone.utc)
+    validate_policy(policy, now)
+    for path in (DAILY_POLICY, BOOTSTRAP):
+        if os.path.lexists(path):
+            raise LifecycleBlocked("Commissioning cannot coexist with daily admission")
+    release = Path(__file__).resolve().parents[3]
+    installed = read_reviewed_manifest(release / "manifest.json")
+    if installed["release_sha"] != policy["release_sha"] or installed["candidate_only"] is not False:
+        raise LifecycleBlocked("Installed reviewed-main helper differs from commissioning policy")
+    abort_control = ABORT_CONTROL
+    if (
+        abort_control.is_symlink() or abort_control.stat().st_uid != 0
+        or stat.S_IMODE(abort_control.stat().st_mode) != 0o755
+        or abort_control.read_text() != (
+            "#!/bin/sh\nset -eu\n"
+            '[ "$#" -eq 0 ] || exit 2\n'
+            "exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "
+            f"PYTHONDONTWRITEBYTECODE=1 {release.as_posix()}/venv/bin/python -I "
+            f"{release.as_posix()}/launcher.py --commission-abort\n"
+        )
+    ):
+        raise LifecycleBlocked("Installed exact no-argument abort control required before starting")
+    repo = DEPLOY.parents[1]
+    for arguments, expected in (
+        (["branch", "--show-current"], "main"), (["rev-parse", "HEAD"], policy["release_sha"]),
+        (["rev-parse", "origin/main"], policy["release_sha"]), (["status", "--porcelain"], ""),
+    ):
+        if checked_run(["git", "-c", f"safe.directory={repo}", "-C", str(repo), *arguments]).decode().strip() != expected:
+            raise LifecycleBlocked("Actual clean reviewed-main source required")
+    root = Path(policy["data_root"])
+
+    def check():
+        if datetime.now(timezone.utc) >= aware(datetime.fromisoformat(policy["expires_at"])):
+            raise LifecycleBlocked("Original commissioning deadline expired")
+        outside_market(datetime.now(timezone.utc))
+        verify_data_mount(root, policy["data_uuid"])
+        verify_deploy_links(DEPLOY, root)
+        virgin(root)
+        if (CONTROL / "aborted.json").exists():
+            raise LifecycleBlocked("Aborted commissioning cannot resume")
+        require_no_owner(policy["storage"])
+
+    check()
+    compute = read_json_url(
+        "http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01", {"Metadata": "true"},
+    )
+    if compute.get("resourceId") != policy["vm_id"]:
+        raise LifecycleBlocked("Actual Azure VM identity differs from review")
+    host = DockerHost(DEPLOY, time.monotonic() + 900)
+    if host.run(["ps", "-q"]).strip():
+        raise LifecycleBlocked("No other container may run during commissioning")
+    for unit in ("trading-bot-phase2", "ibc-gateway", "x11vnc-ibkr", "xvfb-ibkr", "trading-bot-phase2-start.timer"):
+        # show can report an absent unit with a nonzero exit; distinguish LoadState explicitly.
+        unit_state = subprocess.run(
+            ["systemctl", "show", unit, "--property=LoadState,ActiveState,UnitFileState"],
+            capture_output=True, timeout=10,
+        )
+        properties = dict(line.split("=", 1) for line in unit_state.stdout.decode().splitlines() if "=" in line)
+        if properties.get("LoadState") == "not-found" and properties.get("ActiveState") == "inactive":
+            continue
+        if unit_state.returncode or properties.get("ActiveState") not in ("inactive", "failed"):
+            raise LifecycleBlocked("Legacy competing process is active or unknown")
+        if unit.endswith(".timer") and properties.get("UnitFileState") != "disabled":
+            raise LifecycleBlocked("Competing legacy timer is enabled")
+    for image, expected in ((GATEWAY_IMAGE, GATEWAY_ID),
+                            ("sha256:" + policy["bot_image_sha"], policy["bot_image_sha"])):
+        if host.run(["image", "inspect", "--format", "{{.Id}}", image]).strip() != "sha256:" + expected:
+            raise LifecycleBlocked("Reviewed local immutable image missing; no pull/build")
+    if host.run(["image", "inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+                 "sha256:" + policy["bot_image_sha"]]).strip() != policy["release_sha"]:
+        raise LifecycleBlocked("Bot image revision differs from reviewed main")
+    manifest = read_reviewed_manifest(Path(policy["credentials_manifest"]))
+    validate_manifest(manifest)
+    values = fetch_versions(manifest, now)
+    values.require_active(datetime.now(timezone.utc))
+    from azure_runtime import CAD_ACCEPTANCE_KEY, SECRET_TARGETS, strict_json
+
+    expected = {"ib-gateway.env": "", "tws_password": "", "trading-bot.env": ""}
+    for key, (filename, environment_key) in SECRET_TARGETS.items():
+        expected[filename] += values[key] if environment_key is None else env_line(environment_key, values[key])
+    for key, value in manifest["config"].items():
+        if key == CAD_ACCEPTANCE_KEY:
+            value = json.dumps({**strict_json(value), "account_id": values["ib-account"]},
+                               sort_keys=True, separators=(",", ":"))
+        expected["trading-bot.env"] += env_line(key, value)
+    for filename, body in expected.items():
+        path = DEPLOY / "secrets" / filename
+        resolved = path.resolve()
+        row = resolved.lstat()
+        if (
+            not resolved.is_relative_to(root / "runtime" / "credentials")
+            or not stat.S_ISREG(row.st_mode) or row.st_nlink != 1
+            or row.st_uid != 1000 or stat.S_IMODE(row.st_mode) != 0o600 or resolved.read_bytes() != body.encode()
+        ):
+            raise LifecycleBlocked("Active literal credentials differ from approved pinned versions")
+    base = json.loads(host.run([
+        "compose", "-f", str(DEPLOY / "docker-compose.paper.yml"),
+        "-f", str(DEPLOY / "docker-compose.azure.yml"), "config", "--format", "json",
+    ]))
+    if (
+        base["services"]["ib-gateway"]["image"] != GATEWAY_IMAGE
+        or base["services"]["ib-gateway"]["environment"].get("EXISTING_SESSION_DETECTED_ACTION") != "secondary"
+        or base["services"]["ib-gateway"]["environment"].get("TRADING_MODE") != "paper"
+    ):
+        raise LifecycleBlocked("Actual reviewed Compose must preserve paper/no-eviction settings")
+    policy["credentials_manifest_sha"] = digest(manifest)
+    # This directory and one-use intent are never in the daily trading namespace.
+    CONTROL.mkdir(mode=0o700, exist_ok=True)
+    root_directory(CONTROL)
+    workspace = root / "commissioning"
+    workspace.mkdir(mode=0o700, exist_ok=True)
+    root_directory(workspace)
+    work = workspace / policy["attempt_id"]
+    work.mkdir(mode=0o755)
+    fsync_directory(work.parent)
+    request = {key: policy[key] for key in (
+        "release_sha", "bot_image_sha", "storage", "vm_id", "data_uuid", "calendar_first", "calendar_last",
+    )}
+    create_once(work / "request.json", json.dumps(request, sort_keys=True).encode())
+    (work / "request.json").chmod(0o444)
+    documents, entries = {}, []
+    for phase in ("initial", "restored"):
+        directory = work / phase
+        directory.mkdir(mode=0o755)
+        settings = directory / "settings"
+        settings.mkdir(mode=0o750)
+        os.chown(settings, 1000, 1000)
+        documents[phase] = compose_document(base, policy, work, phase)
+        create_once(directory / "compose.json", json.dumps(documents[phase], sort_keys=True).encode())
+        for service in ("gateway", "probe"):
+            spec = documents[phase]["services"][service]
+            entries.append({"name": spec["container_name"],
+                            "image": "sha256:" + (GATEWAY_ID if service == "gateway" else policy["bot_image_sha"])})
+    state = {
+        "schema": 1, "attempt_id": policy["attempt_id"], "data_root": str(root),
+        "data_uuid": policy["data_uuid"], "containers": entries,
+    }
+    create_once(CONTROL / "active.json", json.dumps(state, sort_keys=True).encode())
+    timer = "strategy-lab-commission-" + policy["attempt_id"]
+    checked_run([
+        "systemd-run", "--unit=" + timer, "--on-active=900s", "--timer-property=AccuracySec=1s",
+        "/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONDONTWRITEBYTECODE=1",
+        str(release / "venv/bin/python"), "-I", str(release / "launcher.py"), "--commission-abort",
+    ])
+    if checked_run(["systemctl", "show", timer + ".timer", "--property=ActiveState", "--value"]).strip() != b"active":
+        raise LifecycleBlocked("Independent abort timer was not armed; no login allowed")
+    success = False
+    try:
+        observations = []
+        snapshot_bytes = json.dumps({"schema": 1, "mode": MODE, "files": {}}, sort_keys=True).encode()
+        create_once(work / "empty-snapshot.json", snapshot_bytes)
+        snapshot_sha = file_digest(work / "empty-snapshot.json", check)[1]
+        for phase in ("initial", "restored"):
+            check()
+            values.require_active(datetime.now(timezone.utc))
+            settings = work / phase / "settings"
+            if any(settings.iterdir()) or file_digest(work / "empty-snapshot.json", check)[1] != snapshot_sha:
+                raise LifecycleBlocked("Exact stateless snapshot failed restore/readback")
+            compose = ["compose", "-f", str(work / phase / "compose.json")]
+            # Create does not execute image code; durable abort identity already exists.
+            host.run([*compose, "create", "--no-build", "--pull", "never"])
+            gateway = documents[phase]["services"]["gateway"]["container_name"]
+            probe = documents[phase]["services"]["probe"]["container_name"]
+            with lifecycle_lock():
+                check()
+                for entry in state["containers"]:
+                    if entry["name"] in (gateway, probe):
+                        entry["id"] = host.inspect(entry["name"])["id"]
+                atomic_write_durable(CONTROL / "active.json", json.dumps(state, sort_keys=True).encode())
+            for path, checksum in PINNED_CONTROLS.items():
+                raw = checked_run(["docker", "cp", gateway + ":" + path, "-"])
+                with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+                    members = archive.getmembers()
+                    if len(members) != 1 or not members[0].isfile():
+                        raise LifecycleBlocked("Pinned Gateway control inventory differs")
+                    body = archive.extractfile(members[0]).read()
+                if hashlib.sha256(body).hexdigest() != checksum:
+                    raise LifecycleBlocked("Pinned Gateway controls differ from independently inspected OCI layer")
+            with lifecycle_lock():
+                check()
+                host.run([*compose, "start", "gateway"])
+            deadline = time.monotonic() + 300
+            while time.monotonic() < deadline:
+                check()
+                actual = host.inspect(gateway)
+                if not actual["state"]["Running"] or actual["state"].get("OOMKilled"):
+                    raise LifecycleBlocked("Gateway exited before read-only account proof")
+                # Socket test is only liveness; the probe must separately prove account access.
+                result = subprocess.run(
+                    ["docker", "exec", gateway, "bash", "-c", "</dev/tcp/127.0.0.1/4002"],
+                    capture_output=True, timeout=5,
+                )
+                if result.returncode == 0:
+                    break
+                time.sleep(2)
+            else:
+                raise LifecycleBlocked("Gateway API liveness deadline expired")
+            check()
+            host.run(["exec", gateway, "bash", "-o", "pipefail", "-c",
+                      "tr -d '\\r' </home/ibgateway/ibc/config.ini | grep -qx 'ReadOnlyApi=yes' && "
+                      "tr -d '\\r' </home/ibgateway/ibc/config.ini | "
+                      "grep -qx 'ExistingSessionDetectedAction=secondary'"])
+            gateway_logs = host.run(["logs", gateway])
+            if not any(marker in gateway_logs for marker in (
+                "Read-Only API checkbox is now set to: true",
+                "Read-Only API checkbox is already set to: true",
+            )):
+                raise LifecycleBlocked("Actual IBC did not confirm the read-only API setting")
+            with lifecycle_lock():
+                check()
+                host.run([*compose, "start", "probe"])
+            probe_deadline = time.monotonic() + 90
+            while host.inspect(probe)["state"]["Running"]:
+                check()
+                if time.monotonic() >= probe_deadline:
+                    raise LifecycleBlocked("Read-only probe deadline expired")
+                time.sleep(1)
+            if host.inspect(probe)["state"]["ExitCode"] != 0:
+                raise LifecycleBlocked("Read-only account/configuration proof failed")
+            proof = json.loads(host.run(["logs", probe]))
+            create_once(work / phase / "proof.json", json.dumps(proof, sort_keys=True).encode())
+            host.run(["stop", "--timeout", "60", gateway])
+            stopped = host.inspect(gateway)
+            if stopped["state"]["Running"] or stopped["state"]["ExitCode"] != 0:
+                raise LifecycleBlocked("Gateway did not stop cleanly; no recovery proof")
+            inventory = {name: {"size": size, "sha256": sha}
+                         for name, path in tree_files({"gateway/tws_settings": settings}, check).items()
+                         for size, sha in [file_digest(path, check)]}
+            create_once(work / phase / "excluded-inventory.json", json.dumps({
+                "schema": 1, "classification": "potentially_secret_excluded_from_all_recovery",
+                "files": inventory,
+            }, sort_keys=True).encode())
+            observations.append({
+                "proof": proof, "container_id": stopped["id"], "empty_before": True,
+                "exit_code": stopped["state"]["ExitCode"],
+                "excluded_inventory_sha": digest(inventory),
+            })
+        runtime = observations[0]["proof"]["runtime_policy"]
+        evidence = stateless_evidence(
+            policy, runtime, gateway_config_sha(base), observations, snapshot_sha,
+        )
+        validate_stateless_evidence(evidence, runtime, manifest, gateway_config_sha(base), {
+            "gateway_image_sha": GATEWAY_ID, "gateway_restore_evidence_sha": digest(evidence),
+        })
+        check()
+        success = True
+    finally:
+        abort(mark=not success)
+        checked_run(["systemctl", "stop", timer + ".timer"])
+    check()
+    create_once(work / "gateway-restore-evidence.json", json.dumps(evidence, sort_keys=True).encode())
+    print("Commissioning candidate captured; independently review private evidence before daily policy binding. "
+          "No trading session, grant, backup receipt or unattended authority created.")
+
+
+def gateway_config_sha(base):
+    gateway = base["services"]["ib-gateway"]
+    environment = dict(gateway["environment"])
+    environment.pop("TWS_USERID", None)
+    return digest({"image": gateway["image"], "environment": environment})
+
+
+def main():
+    try:
+        if os.name != "posix" or os.getuid() != 0:
+            raise LifecycleBlocked("Installed root commissioning helper required")
+        if sys.argv[1:] == ["--commission-abort"]:
+            abort()
+            print("Commissioning containers confirmed stopped; retained evidence is not trading admission.")
+        elif not sys.argv[1:]:
+            commission()
+        else:
+            raise LifecycleBlocked("Fixed no-argument commissioning wrapper required")
+        return 0
+    except Exception as error:
+        print(f"Azure commissioning failed ({type(error).__name__}); preserve private evidence, "
+              "leave allocated and use the fixed abort route. No commissioned success.", file=sys.stderr)
+        return 1

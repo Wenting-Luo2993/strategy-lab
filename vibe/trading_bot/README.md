@@ -2,6 +2,15 @@
 
 Live trading bot infrastructure with real-time data streaming, execution management, orchestration, notifications, and cloud sync.
 
+Azure first-run commissioning uses the separate `core.commission_probe` process,
+not the trading CLI or a dry-run strategy. The installed root supervisor starts
+only a pinned read-only paper Gateway and that bounded account/configuration
+probe. Two cold logins from empty settings can produce a candidate **version 2
+stateless recovery** record; generated Gateway files remain private and excluded,
+not certified non-secret. This does not initialize stores, sample session E0,
+grant entry admission or arm trading. See the supported procedure and stop path
+in [the deployment runbook](../../deploy/ibkr-docker/README.md#first-run-azure-commissioning).
+
 ## Overview
 
 The trading bot is organized in phases from foundation to deployment:

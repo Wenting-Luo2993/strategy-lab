@@ -76,7 +76,7 @@ def prepare_first_install(data_root, authorization, runtime, owner, identity, ch
 def restore_exact(
     data_root, recovery, storage, grant_id, gateway_files, check,
     *, operator_session=False, runtime_policy=None,
-    clock=lambda: datetime.now(timezone.utc),
+    clock=lambda: datetime.now(timezone.utc), stateless_gateway=False,
 ):
     """Stage verified files, archive all old roots (including late receipts), then promote."""
     if (data_root / "runtime" / "resume-failed.json").exists():
@@ -117,6 +117,8 @@ def restore_exact(
         if VerifiedRecoverySets(storage, check).verify(recovery["manifest"]) != document:
             raise LifecycleBlocked("Adopted full recovery changed during verification")
         files = document["files"]
+        if stateless_gateway and gateway_files:
+            raise LifecycleBlocked("Stateless recovery cannot adopt persisted Gateway settings")
         if (
             {name for name in files if name.startswith("gateway/")} != gateway_files
             or set(files) - {name for name in files if any(name.startswith(root + "/") for root in selected)}
@@ -153,6 +155,8 @@ def restore_exact(
                     if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                         raise LifecycleBlocked("Restored database failed complete integrity verification")
         for prefix in selected:
+            if prefix == "gateway/tws_settings" and stateless_gateway:
+                (staging / "gateway" / "tws_settings").mkdir(parents=True, mode=0o750)
             if not staging.joinpath(*prefix.split("/")).is_dir():
                 raise LifecycleBlocked("Adopted set is missing a required configured root")
         for directory in sorted(
@@ -284,6 +288,15 @@ def prepare_user():
                  "strategy-lab-trading-bot:local"]).strip() != identity.release_sha:
         raise LifecycleBlocked("Local bot image differs from the reviewed main revision")
     manifest = read_reviewed_manifest(Path(policy["credentials_manifest"]))
+    if stop_policy.get("gateway_recovery_mode") is not None:
+        from azure_commission import validate_stateless_evidence, gateway_config_sha
+
+        base = json.loads(host.run(["compose", "-f", str(deploy / "docker-compose.paper.yml"),
+                                   "-f", str(deploy / "docker-compose.azure.yml"), "config", "--format", "json"]))
+        validate_stateless_evidence(
+            read_reviewed_manifest(Path("/etc/strategy-lab/gateway-restore-evidence.json")),
+            runtime, manifest, gateway_config_sha(base), stop_policy,
+        )
     reviewed_authorization = policy.get("first_install")
     authorization = owner.get("first_install")
     if authorization is not None and authorization != reviewed_authorization:
@@ -304,6 +317,7 @@ def prepare_user():
                 data_root, owner["recovery"], storage, owner["admission"]["grant_id"],
                 set(stop_policy["gateway_nonsecret_files"]), check,
                 operator_session=owner["admission"]["mode"] == "operator_session", runtime_policy=runtime,
+                stateless_gateway=stop_policy.get("gateway_recovery_mode") == "stateless-cold-login-v1",
             )
         finally:
             storage.close()
@@ -431,6 +445,11 @@ def deployment_child(script, action, timeout):
 
 
 def main():
+    if os.name == "posix" and os.getuid() == 0:
+        from azure_commission import POLICY as COMMISSION_POLICY, main as commission_main
+
+        if sys.argv[1:] == ["--commission-abort"] or (not sys.argv[1:] and COMMISSION_POLICY.exists()):
+            return commission_main()
     try:
         if sys.argv[1:] == ["--prepare"]:
             print(json.dumps(prepare_user(), sort_keys=True))

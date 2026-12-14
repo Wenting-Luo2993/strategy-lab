@@ -16,7 +16,7 @@ services:
       TRADING_MODE: "paper"
       TWS_PASSWORD_FILE: "/run/secrets/tws_password"
       TWOFA_TIMEOUT_ACTION: "exit"
-      EXISTING_SESSION_DETECTED_ACTION: "primary"
+      EXISTING_SESSION_DETECTED_ACTION: "secondary"
       TWS_ACCEPT_INCOMING: "accept"
       READ_ONLY_API: "no"
       ALLOW_BLIND_TRADING: "no"
@@ -64,6 +64,7 @@ services:
       ENVIRONMENT: "production"
       LOG_LEVEL: "INFO"
       ACTIVE_RULESET: "orb_resting_stop_paper_5sym"
+      TRADING__SYMBOLS: '["QQQ","AMZN","GOOGL","MSFT","TSLA"]'
       DATA__PRIMARY_PROVIDER: "interactive_brokers"
       BROKER__BROKER_TYPE: "interactive_brokers"
       BROKER__MODE: "paper"
