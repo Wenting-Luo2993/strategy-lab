@@ -9,7 +9,7 @@
 The user explicitly selected **"Switch to the supervised paper-trading MVP and
 defer unattended features."** This replaces the earlier first-launch critical
 path, not its historical evidence or the future unattended design.
-The session Plan now has eight remaining MVP tasks; the former tasks are
+The session Plan now has seven remaining MVP tasks; the former tasks are
 archived, not falsely marked done.
 
 The MVP is actual signal-driven paper orders on the correct account, one active
@@ -30,13 +30,29 @@ or implement only that explicit adapter with focused review; do not assume the
 field alone is a commissioned standalone operator command. A Functions deployment
 is not required merely to retain the host's ownership/session safety checks.
 
-Layout [PR7](https://github.com/Wenting-Luo2993/strategy-lab/pull/7) is now open
-at exact head `d4e4a259057607b92102f6598f28cc16f9f7286e`, base a50.
+Layout [PR7](https://github.com/Wenting-Luo2993/strategy-lab/pull/7) is now
+**merged**, separately approved at exact accepted head
+`d4e4a259057607b92102f6598f28cc16f9f7286e`, base a50, at
+`2026-12-14T03:47:27Z`. Actual main is
+`a5ce5ebf88a103f300ef8c139a85f46581fda320`.
 The ordinary [PR run](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49206309939)
 passed all three applicable jobs. Parent independently read exact head/base,
-OPEN/CLEAN/MERGEABLE, no auto-merge and three completed SUCCESS checks.
-The user authorized PR/CI only and expressly requires another decision before
-merging. No merge or operational approval follows from selecting the MVP.
+the premerge OPEN/CLEAN/MERGEABLE state, no auto-merge and three completed
+SUCCESS checks. The user then explicitly approved ordinary merge, no deployment.
+The child used the exact-head guard with no bypass/auto-merge/branch deletion;
+merge parents are exactly a50/d4 and merge/accepted-head tree is
+`d96377c139c995633e6d7b266935e12e01bfac99`. Parent independently verified
+the actual remote main and merge object. Automatic postmerge
+[push run](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49207757054)
+was still in progress at the child's first postmerge read; no passed postmerge
+result is claimed here.
+
+All 19 immutable helper source blobs, installer and host dependency specification
+are unchanged across this layout-only source delta. This comparison does not
+relabel the installed a50 helper or prove actual host acceptance, but does not
+introduce another source helper migration requirement. The existing VM helper,
+images, private inputs and last verified deallocated state remain unchanged;
+code release is not deployment.
 
 The CAD proposal/replay specification is ready in the retained session-only
 `parallel-currency-a50/cad-supervised-admission-proposal.json`. The user requested
@@ -3412,7 +3428,7 @@ evidence establishes improved collection.
 ### Tracked work
 
 ```taskboard-task
-{"id":"cicd-azure-runtime-layout-release","title":"Release the source-clean runtime layout fix","project":"deployment-cicd","status":"waiting","milestone":"Supervised paper MVP","note":"Exact a50-base d4e4a259 is PR7. Authorized normal run49206309939 passed all3 jobs; parent independently read exact head/base, OPEN/CLEAN/MERGEABLE and completed SUCCESS checks. Two template byte-preserving moves, anchored runtime ignores and focused reference/regression updates; native layout4/no-skips. User requires asking before merge. No assessment, bypass, main or host mutation.","acceptance":"Obtain explicit merge approval, retain ordinary exact-head CI/review evidence, merge without bypass and verify actual main/source identity before live layout. A release is not deployment or CAD admission.","reviewed":"2026-12-14","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-runtime-layout-release","title":"Release the source-clean runtime layout fix","project":"deployment-cicd","status":"done","milestone":"Supervised paper MVP","note":"Separately user-approved ordinary PR7 merged2026-12-14T03:47:27Z. Main a5ce5ebf88a103f300ef8c139a85f46581fda320, parents exact a50/d4, tree d96377c139c995633e6d7b266935e12e01bfac99 equals accepted head. Parent independently verified remote main/merge object after child's guarded merge. PR run49206309939 all3success; automatic postmerge49207757054 stillinprogress at first read, not credited as passed. Source branch retained, no bypass/assessment/auto/deletion. All19 immutable-helper source blobs plus installer/dependency spec unchanged. No deployment, private/broker/start/CAD policy change.","acceptance":"Obtain explicit merge approval, retain ordinary exact-head CI/review evidence, merge without bypass and verify actual main/source identity before live layout. A release is not deployment or CAD admission.","reviewed":"2026-12-14","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
