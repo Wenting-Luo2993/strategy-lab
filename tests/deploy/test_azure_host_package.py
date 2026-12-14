@@ -308,6 +308,48 @@ def test_actual_a50_install_migrates_offline_and_retries_without_startup(modern_
 
 
 @native_migration
+@pytest.mark.parametrize("target", ["forward", "backward", "non-descendant"])
+def test_native_a50_migration_from_deploy_user_owned_checkout(modern_host, monkeypatch, target):
+    host = modern_host
+    if target != "forward":
+        sha = installation.LEGACY_SHA
+        if target == "non-descendant":
+            sha = host.git(
+                "-c", "user.name=Offline", "-c", "user.email=offline@example.invalid",
+                "commit-tree", host.git("rev-parse", f"{sha}^{{tree}}").decode().strip(),
+                "-p", sha, "-m", "offline non-descendant fixture",
+            ).decode().strip()
+        host.git("checkout", "-q", "-B", "main", sha)
+        host.git("update-ref", "refs/remotes/origin/main", sha)
+        host.sha = sha
+        host.target = installation.RELEASES / sha
+        host.record = host.root / "migrations" / f"{host.previous}-{sha}.json"
+    for path in [host.repo, *host.repo.rglob("*")]:
+        os.chown(path, 1000, 1000, follow_symlinks=False)
+    assert host.repo.stat().st_uid == 1000 and (host.repo / ".git").stat().st_uid == 1000
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.directory")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(host.repo))
+    installation.check_host(host.sha)
+    untrusted = subprocess.run(
+        ["git", "-C", str(host.repo), "merge-base", "--is-ancestor", host.previous, host.sha],
+        capture_output=True, env=installation.BUILD_ENV,
+    )
+    assert untrusted.returncode == 128 and b"detected dubious ownership" in untrusted.stderr
+    if target == "forward":
+        assert_migrates_offline_and_retries(host, monkeypatch)
+    else:
+        before = host.wrapper.read_bytes()
+        with pytest.raises(subprocess.CalledProcessError) as refused:
+            migrate_host(host)
+        assert refused.value.returncode == 1
+        assert host.wrapper.read_bytes() == before
+        assert installation.tree_digest(host.old) == host.before
+        assert not host.target.exists() and not host.record.exists()
+        assert not host.record.parent.exists()
+
+
+@native_migration
 @pytest.mark.parametrize("legacy_host", ["short", "long"], indirect=True)
 def test_actual_legacy053_install_migrates_offline_and_retries_without_startup(legacy_host, monkeypatch):
     assert_migrates_offline_and_retries(legacy_host, monkeypatch)
