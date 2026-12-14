@@ -5,6 +5,45 @@
 
 ## Cross-device continuation: start here
 
+**Local private configuration prepared, December 14 02:24 UTC.** Following
+the user's continuation request, a create-only credential manifest was assembled
+inside the existing operator-private input area, with inheritance disabled and
+access limited to the operator, SYSTEM and local Administrators. It reuses the
+seven retained explicit vault-version references and saved HTTPS endpoint.
+The released `a50f79d` validator accepted explicit CAD base, empty account-wide
+model, unchanged five symbols / 5m and 1d dashboard collection, enabled existing
+Supabase persistence and matching reporting/operational endpoints. No account
+numbers or secret values were read or displayed.
+
+The private manifest is **943 bytes**, SHA256
+`d6efc7ff1a7c0477806df6bc7e416946789b5359dc0b5227f8aeac59b9a8e3c4`;
+the exact released validator SHA256 is
+`fe349a047f6898ec04cfd20480dad4de8ac5d826d8b952458ffe53aaef124ea0`.
+Only a bounded redacted result is retained in session evidence. The manifest,
+version references and endpoint are not in Git/chat/Library. Existing private
+inputs were not overwritten. Original December 8 metadata establishes the
+retained version selection, **not fresh activation or actual secret retrieval**.
+No new cloud/host action occurred; no manifest was installed, settings/runtime
+policy fingerprint claimed, first-install authorization/session/grant fabricated,
+Functions package prepared, private hydration or broker/service startup invoked.
+
+**Next proposed approval boundary, not yet approved/executed:** temporarily
+start only the existing intended VM, after fresh original identity/disks/MI/
+controller/reviewed-main/inactivity checks, stage this exact validated manifest
+in a new root-private preparation location and inspect the actual data/runtime/
+deployment-link layout. Compare native manifest bytes/validator and metadata
+readback, preserve all original source/templates/private state/images, and
+deallocate after successful fresh nonproducing verification. Configuration/
+version references, but **not secret values**, would traverse Azure Run Command
+and may be retained in ARM history; disclose this before approval along with
+compute charges and possible existing-daemon autostart. This is not permission
+to retrieve vault values, hydrate credentials, create runtime links, install
+daily/root-cloud owner policies, repoint the old production-local image tag,
+start containers/broker, publish/enable Functions or arm schedules. Unexpected
+state/errors/uncertain operations preserve the allocated host and evidence
+without mutation replay. Actual layout findings determine the subsequent
+bounded hydration procedure; do not assume prerequisites or bypass checks.
+
 **Latest verified frontier, December 14 02:09 UTC: the specifically approved
 image-only preparation is complete; the original VM is deallocated.**
 Fresh original VM/image/disks/managed identity, restricted-hours, live main,

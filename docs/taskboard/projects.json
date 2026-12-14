@@ -24,8 +24,8 @@
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Actual reviewed-main image prepared; private binding pending",
-    "next_action": "Approved existing-VM image-only batch complete: reviewed maina50 new full-release tag/actual image4591802f and OCI revision pinned02:07:51Z, old images/local tag/private/helper state preserved, zero containers/producers/policybootstrap, verified original VM deallocated02:09:08Z and fresh02:09:32Z December14. No deploy/Compose/resume/private hydration/controller/broker/Oracle/account/arming; approval consumed. Prepare genuine operator-private config/root-cloud first-install binding using existing seven vault entries/HTTPS input/CAD/reporting mapping and actual image ID, not placeholders. Separate specific approval for hydration/activation/commissioning. Actual MI/alerts/Flex quota/CAD/FX/E0/full replay/backupstop/0of3 gates remain; no generic audit/quota loops or wholesale old branch merge."
+    "stage": "Private manifest prepared locally; host staging approval pending",
+    "next_action": "Actual maina50 helper/image4591802f prepared; original VM last freshly deallocated02:09:32Z December14. Restricted create-only private manifest prepared02:24:08Z from saved seven explicit version references/HTTPS endpoint; released validator accepted CAD/account-wide model/five symbols/Supabase scope. No secret/account-number read, new cloud/host action, installation, hydration or invented runtime/first-install policy/grant; historical activation metadata not fresh proof. Next specific approval for existing-VM temporary start, exact root-private manifest staging and metadata-only runtime-layout inspection, preserve source/templates/private/images, safely deallocate. Disclose Run Command configuration-reference/ARM-history exposure and compute/daemon autostart; no secret retrieval/link creation/daily owner policy/image activation/container/broker/controller/arming. Actual commissioning gates and0of3 remain."
   },
   {
     "id": "taskboard",
