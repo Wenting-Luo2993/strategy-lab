@@ -3,6 +3,46 @@
 -->
 # Deployment CI/CD roadmap
 
+## First-run commissioning source candidate (December 14, 2026)
+
+The released796 first-install flow cannot create its own required Gateway
+restore evidence without violating virgin trading-root and current-session
+guards. The separate bounded read-only commissioning candidate and explicitly
+versioned stateless recovery contract are documented in the
+[canonical deployment runbook](../../deploy/ibkr-docker/README.md#first-run-azure-commissioning).
+The original file-classified v1 contract remains supported and unchanged.
+Local source evidence must not be reported as host acceptance.
+
+The local implementation was qualified from
+its own offline Git bundle on native Ubuntu24.04/Python3.12.3:574 deployment/probe
+tests passed with no skips, plus6 affected exact796/a50 migration cases passed.
+The earlier complete native helper suite passed75 cases; its sole old a50
+fixture incorrectly used the new20-source inventory and was corrected to the
+explicit historical inventory, then passed in the6-case rerun. Windows passed387
+with263 platform skips; those skips are not native evidence. Actual standalone
+Compose2.34.0 parsed synthetic literal quotes/dollars through the cache action's
+Azure raw overlay. The cache action was not run against a real engine.
+
+The actual public IBC3.24.2 `ibcstart.sh` was separately executed against an
+isolated fake Java process: TERM propagated and retained exit143, with the
+child reaped. Vendor script SHA256:
+`cb070b4c1c0034f5feec32de5bad028d34db1cff91b82e0d431284c9c5a2bc85`.
+This is process-contract evidence, not an actual Gateway/container/login.
+Native regressions preserve that original exit state, reject hard kill/OOM,
+exercise safe fresh-intent archival and actual UID1000 read-only metadata access.
+The commissioner accepts the unchanged real hydrator's mode0400 password and
+mode0600 environment files, not a synthetic all0600 approximation. Native
+commissioning fixtures invoke the actual hydrator with synthetic values and
+reject a writable password, read-only environment or publicly readable file.
+
+```taskboard-task
+{"id":"cicd-first-run-source","title":"Qualify bounded first-run Gateway commissioning source","project":"deployment-cicd","status":"done","milestone":"Supervised first session","note":"Local implementation from base796 qualified with574 native deployment/probe passes and6 affected native migration passes, real hydrated credential modes, actual Compose raw parsing and isolated vendor TERM143 evidence. Read-only commissioning, fixed abort/watchdog, expired-intent archival and cache-only image preparation preserve virgin daily trading roots. Source-only: no live-host operation, cache pull, broker login or unattended arming performed.","acceptance":"Committed local source passes focused actual probe and native disposable shell/permission/helper/stop/restore regressions; exact base/head, tested blob identities and remaining operational gates are reported.","reviewed":"2026-12-14","depends_on":[],"refs":["cicd-roadmap"]}
+```
+
+```taskboard-task
+{"id":"cicd-first-run-host-proof","title":"Review actual Gateway recovery proof before initial session binding","project":"deployment-cicd","status":"waiting","milestone":"Supervised first session","note":"Parent/operator owns release and actual host work. Requires separately reviewed helper/image/config/metadata, safe abort/watchdog, two real empty-settings paper logins and clean stops, protected independent evidence review, then a newly chosen current unarmed day-specific grant in the unchanged pre-open window. Local tests confer none of these.","acceptance":"Actual matching released host produces independently reviewed genuine cold-login recovery evidence with untouched virgin trading roots; only then bind a reviewed exact initial trading session without arming unattended operation.","reviewed":"2026-12-14","depends_on":["cicd-first-run-source"],"refs":["cicd-roadmap","gateway-evidence"]}
+```
+
 The [reliability specification](../trading-bot-mvp/ibkr-integration/reliability-testing-product-spec.md)
 defines the staged gates. At this review, `.github/workflows/` contains Pages
 deployment and deployment guardrails, not the proposed full bot-regression gate.

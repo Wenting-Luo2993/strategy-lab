@@ -480,6 +480,214 @@ is started or called. Actual retained-artifact/runtime compatibility, root
 handover and subsequent policy/UID/mount/image/private/backup/stop commissioning
 still need separate approval and real evidence.
 
+#### First-run Azure commissioning
+
+**Source support, not host acceptance (December 14, 2026).** The initial host
+cannot use ordinary daily resume to manufacture Gateway recovery evidence:
+daily startup still requires a genuine current one-use unarmed operator grant,
+reviewed policies and its original pre-open window. Commissioning instead uses
+the installed root helper's explicitly selected, bounded, separate namespace.
+It never starts the trading CLI, strategy, publishers or application stores;
+there is no E0, inherited history, backup receipt, session grant or unattended
+arming. The five-symbol/risk/CAD semantics remain unchanged. Compose now states
+the intended five trading symbols explicitly (rather than the settings class's
+unrelated three-symbol default).
+
+**Pinned behavior, not master documentation:** the reviewed Gateway OCI index
+`1e2236804ac949b789197c225a048c0c891c9958f948c87166226e5b647ff581`
+selects linux/amd64 manifest
+`fc7aac782c1ee4b17c9ace1798f5e0caf38aac99f69eb72712a49059bd69df7a`,
+whose Docker image ID/config digest is
+`87f33ec21d08fa5352079b91f44e584b0acda1e1d58300d1a448e26c10edd2af`.
+Its actual filesystem layer contains the controls pinned in
+`azure_commission.PINNED_CONTROLS`. Before executing the image, the supervisor
+copies those three controls from each **created, stopped** container and checks
+their SHA256. The actual IBC template describes `secondary` as terminating the
+new login without displacing an existing one. Both normal Compose and
+commissioning explicitly use `secondary`, never `primaryoverride`.
+Commissioning additionally sets `READ_ONLY_API=yes`, disables scheduled
+Gateway restarts, checks generated IBC configuration and requires IBC's actual
+read-only-checkbox confirmation before starting the probe. No order is sent
+to test that setting.
+
+**Prepare, separately from any start:** after normal reviewed-main release,
+build the matching immutable bot image and hash-locked Ubuntu24.04/Python3.12
+helper bundle. Do not rebind `:local` merely for commissioning; its probe uses
+the actual reviewed image digest. The new helper adds one source file (20 total).
+An earlier bot-build result does **not** prove the Gateway image is cached.
+With specific preparation approval, use the separate supported cache-only action:
+
+```bash
+bash deploy/ibkr-docker/deploy.sh azure-commission-cache --yes
+```
+
+It requires UID1000, exact clean current `main`/`origin/main`, normal deployment
+preflight, no running containers and outside-market-hours operation with no
+override. It pulls only the above exact linux/amd64 Gateway digest and verifies
+the expected Docker image ID. It creates/starts no container, contacts no broker,
+does not build the bot or rebind `:local`, and writes no `deploys.log` or virgin
+trading history. All its Compose resolution, including preflight, uses the Azure
+`format: raw` overlay so literal quotes/dollars are not dotenv interpolation.
+Actual cache success still needs this host's readback; public
+OCI metadata and a bot-build record are insufficient.
+
+For the specifically supported **uncommissioned exact796** predecessor use the
+existing guarded transaction:
+
+```bash
+sudo python3 deploy/ibkr-docker/install_azure_host.py \
+  --bundle /operator/reviewed-new-bundle --release-sha <REVIEWED_NEW_MAIN_SHA> \
+  --migrate-from 796232cb28c0788bbe1536740ea75ba7395a0039 \
+  --previous-lock-sha256 <INDEPENDENT_ORIGINAL_LOCK_SHA256> \
+  --previous-tree-sha256 <INDEPENDENT_INSTALLED796_TREE_SHA256>
+```
+
+The tree pin is additional provenance, not a replacement for historical Git,
+native package, ownership and wrapper verification. The supplied operational
+context identified installed796 tree
+`8cb25f65710014dfee38bf46e3821e406434bac11bc2fe00f1e6bba76825d7bb`;
+the source session did not inspect that host. Verify its retained original
+evidence before use. Unknown predecessors still fail. The original daily
+no-argument sudo grant remains unchanged; a separate root-owned, exact
+no-argument `strategy-lab-azure-commission-abort` wrapper/sudoers rule is added
+only for this release. Unknown/partial abort controls fail closed; an identical
+recorded migration can finish an exact staged control. Preserve the old helper,
+transactions and private metadata. No services are started by installation.
+
+If UID1000 policy readers need metadata access, preserve the original root0600
+manifest and prepare a separately reviewed copy:
+
+```bash
+sudo python3 deploy/ibkr-docker/install_azure_host.py \
+  --copy-reviewed-manifest /operator/original-reviewed-manifest.json
+```
+
+Only `/etc/strategy-lab/azure-credentials-readable.json` is written, as an
+unaliased independent regular root:1000 file, mode0640. Existing differing
+copies are refused, not overwritten. Its content is version/config metadata,
+not fetched secret values. Review its parent traversal/group access separately.
+
+**Actual operator prerequisites:** confirm the other paper host/login is stopped,
+review a genuinely flat account/no working orders, retain private originals,
+and operate outside weekday09:25-16:05ET. There is no market-hours override.
+No other container, active legacy Gateway/bot/display service or enabled legacy
+start timer may compete. The real mount UUID, actual IMDS VM identity, clean
+matching `main`/`origin/main`, installed noncandidate helper and local immutable
+images must match review. Active literal credential-generation bytes must
+match all seven current pinned Key Vault versions. No extra IAM is created.
+The unchanged hydrator's exact per-file permissions are required: UID1000
+`tws_password` mode0400 and both environment files mode0600. Do not chmod a
+genuine generation to satisfy a different assumed mode.
+The host must authenticate that canonical `control/owner.json` is **BlobNotFound**;
+authorization/network/container-not-found errors are not absence. Any existing
+owner, daily policy, boot binding, history or first trading attempt blocks this
+first-run-only route.
+
+The operator privately installs root-reviewed
+`/etc/strategy-lab/azure-commission.json` with exactly:
+
+```json
+{
+  "schema": 1,
+  "attempt_id": "<NEW_32_LOWERCASE_HEX>",
+  "data_root": "<ACTUAL_VERIFIED_DATA_MOUNT>",
+  "data_uuid": "<ACTUAL_UUID>",
+  "release_sha": "<REVIEWED_NEW_MAIN_SHA>",
+  "bot_image_sha": "<ACTUAL_MATCHING_IMAGE_ID_WITHOUT_sha256_PREFIX>",
+  "credentials_manifest": "<ABSOLUTE_ORIGINAL_REVIEWED_METADATA_PATH>",
+  "storage": "<ACTUAL_STORAGE_NAME>",
+  "vm_id": "<ACTUAL_EXACT_STRATEGY_LAB_VM_RESOURCE_ID>",
+  "calendar_first": "<REVIEWED_ISO_DATE>",
+  "calendar_last": "<REVIEWED_ISO_DATE_WITHIN_400_DAYS>",
+  "expires_at": "<AWARE_UTC_WITHIN_NEXT_15_MINUTES>",
+  "exclusive_paper_login_reviewed": true
+}
+```
+
+These are schema placeholders, not approved values. There is deliberately no
+trading-session date/grant/armed flag. The immutable image computes actual
+AppSettings/ruleset hashes and a complete XNYS calendar using its installed
+calendar version; it refuses inconsistent paper/five-symbol settings. Raw
+account mappings, secrets and account totals are never printed. The
+independently reviewed base currency interprets broker BASE totals; the probe
+does not discover base currency, activate CAD policy or create session E0.
+
+```bash
+bash deploy/ibkr-docker/deploy.sh azure-commission --yes
+# Independently available even if the foreground process/credential/clock failed:
+bash deploy/ibkr-docker/deploy.sh azure-commission-abort
+```
+
+Before creating or starting containers, the supervisor commits a private
+root-owned abort identity under `/var/lib/strategy-lab-commission` and arms a
+fixed900-second root systemd watchdog from the immutable installed launcher.
+Both operator abort and watchdog stop only the recorded, image/attempt-bound
+commissioning containers (probe before Gateway), independent of deploy lock,
+daily policy, credentials or market clock. All container restart policies are
+`no`. A failed stop never authorizes deallocation; retain allocation and alert.
+The watchdog cannot prove a dead Docker daemon/kernel stopped writers.
+
+**Genuine recovery contract:** `data_root/commissioning/<attempt>/` holds
+private Compose/proofs/excluded inventories. Both login settings roots start
+empty. Gateway and probe stop before stopped-writer metadata capture; the
+stateless snapshot is explicitly `{"schema":1,"mode":"stateless-cold-login-v1","files":{}}`.
+The second independent Gateway receives a verified empty settings directory
+and repeats fresh API/single-paper-account/flat/no-working-order proof with the
+same actual runtime/account identity. All generated Gateway files are
+**potentially secret and excluded**, including encrypted/opaque files;
+no literal-byte scan certifies them safe. No dummy non-secret marker is needed.
+Empty **local** settings do not establish absence of broker/server-loaded
+preferences (`s3store=true` in the pinned vendor template); fresh enforced
+read-only/conflict/account checks and actual second-login acceptance remain
+mandatory. This path does not change remote account settings.
+The original Gateway stop state is retained: ordinary exit0 or TERM143 is
+accepted only when Running/OOMKilled/Dead/Restarting are all false. SIGKILL137,
+OOM, restarting/dead containers and other abnormal statuses cannot certify
+recovery. Probe success still requires exit0.
+Only after both normal stops, final cleanup and snapshot readback can
+`gateway-restore-evidence.json` be emitted. Failures retain private history,
+mark abort and never emit commissioned success. Reusing the intent, old
+failure marker or namespace is not retry authority; reconcile explicitly.
+
+**A fresh attempt after failure:** use `azure-commission-abort` first and
+preserve the original control/work directories. Wait for the original
+15-minute intent deadline and foreground supervisor to finish; never kill or
+edit its identity to bypass reconciliation. After reviewing the failure, install
+a new root-reviewed commissioning policy with a new32hex attempt ID and fresh
+deadline, then invoke `azure-commission` normally. The helper requires the same
+verified disk and virgin trading namespace, confirms the old supervisor no
+longer exists (or its boot ended), verifies recorded containers stopped, settles
+and verifies the exact old watchdog timer/service, and atomically archives the
+entire control directory as `/var/lib/strategy-lab-commission-<OLD_ATTEMPT>`.
+It creates a separate fresh control/work namespace without deleting old
+failure/evidence/lock state. A live/unexpired old intent, unknown watchdog,
+existing archive, reused ID or non-virgin trading roots fails closed. Retained
+containers stay stopped with restart=no; their names/IDs are not reused.
+
+The parent/operator must independently inspect actual host results before
+copying that candidate to the root-reviewed
+`/etc/strategy-lab/gateway-restore-evidence.json`. The **new stop-policy schema2**
+keeps all v1 fields, requires `gateway_nonsecret_files: []`, and adds
+`gateway_recovery_mode: "stateless-cold-login-v1"`. Set the evidence hash to
+the canonical `digest(evidence)`, use the probe-derived `runtime_policy` in
+the reviewed daily policy, and bind exact credentials/config/image identities.
+This intentionally empty contract is not accepted by v1. V2 final backup
+excludes generated Gateway settings but retains them locally; restore archives
+the old settings without uploading them and explicitly creates/readbacks an
+empty replacement. Complete bot databases, history, stop fences, configured
+logs and authenticated backup readback remain mandatory.
+
+Remove the commissioning selection policy only after review, leaving all
+evidence/control/history intact. Then, separately, the operator chooses a
+specific eligible initial trading date and creates a genuine current one-use
+unarmed new-history owner/grant and matching first-install authorization.
+Daily startup still requires08:30-before09:15ET. This route does not make
+late startup valid, synthesize owner/grant/E0/receipts, publish Functions,
+change CAD/risk limits or authorize automatic trading. Changing the reviewed
+runtime/credentials/Gateway config invalidates the exact v2 proof.
+Offline tests, native disposable filesystem/migration fixtures and OCI source
+inspection are not actual login, deployment, restoration or commissioning.
+
 `prepare_azure_functions.py` adds exact committed timer/host source and the
 reviewed non-secret policy to the bundle. It requires the committed
 `azure-functions` direct pin in the artifact lock before installation, verifies

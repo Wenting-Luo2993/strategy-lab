@@ -242,6 +242,11 @@ jobs:
             "$(command -v python)" -B -m pytest tests/deploy/test_azure_host_package.py \
             -q -p no:cacheprovider
 
+      - name: Native commissioning permissions and failure cleanup (synthetic transport only)
+        run: |
+          sudo -n "$(command -v python)" -B -m pytest \
+            tests/deploy/test_azure_commission.py -q -p no:cacheprovider
+
   azure-runtime:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -271,6 +276,7 @@ jobs:
             vibe/tests/trading_bot/test_software_usd_valuation.py \
             vibe/tests/trading_bot/test_operational_data_requirements.py \
             vibe/tests/trading_bot/test_azure_session.py \
+            vibe/tests/trading_bot/test_commission_probe.py \
             vibe/tests/trading_bot/test_azure_coordination.py \
             vibe/tests/trading_bot/test_daily_lifecycle.py \
             vibe/tests/trading_bot/test_interactive_brokers_api.py \
