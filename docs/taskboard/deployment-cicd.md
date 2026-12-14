@@ -13,8 +13,26 @@ versioned stateless recovery contract are documented in the
 The original file-classified v1 contract remains supported and unchanged.
 Local source evidence must not be reported as host acceptance.
 
+Implementation `b88aa7f806bba891705fd18b04ef66a5ad1e10af` was qualified from
+its own offline Git bundle on native Ubuntu24.04/Python3.12.3:571 deployment/probe
+tests passed with no skips, plus6 affected exact796/a50 migration cases passed.
+The earlier complete native helper suite passed75 cases; its sole old a50
+fixture incorrectly used the new20-source inventory and was corrected to the
+explicit historical inventory, then passed in the6-case rerun. Windows passed387
+with260 platform skips; those skips are not native evidence. Actual standalone
+Compose2.34.0 parsed synthetic literal quotes/dollars through the cache action's
+Azure raw overlay. The cache action was not run against a real engine.
+
+The actual public IBC3.24.2 `ibcstart.sh` was separately executed against an
+isolated fake Java process: TERM propagated and retained exit143, with the
+child reaped. Vendor script SHA256:
+`cb070b4c1c0034f5feec32de5bad028d34db1cff91b82e0d431284c9c5a2bc85`.
+This is process-contract evidence, not an actual Gateway/container/login.
+Native regressions preserve that original exit state, reject hard kill/OOM,
+exercise safe fresh-intent archival and actual UID1000 read-only metadata access.
+
 ```taskboard-task
-{"id":"cicd-first-run-source","title":"Qualify bounded first-run Gateway commissioning source","project":"deployment-cicd","status":"in_progress","milestone":"Supervised first session","note":"Fresh-default-main796 source candidate separates read-only cold-login proof from the virgin trading namespace. Native disposable permission, failure-cleanup, exact796 migration and empty-state restore qualification is in progress; no host operation or login performed by this source session.","acceptance":"Committed local source passes focused actual probe and native disposable shell/permission/helper/stop/restore regressions; exact base/head, tested blob identities and remaining operational gates are reported.","reviewed":"2026-12-14","depends_on":[],"refs":["cicd-roadmap"]}
+{"id":"cicd-first-run-source","title":"Qualify bounded first-run Gateway commissioning source","project":"deployment-cicd","status":"done","milestone":"Supervised first session","note":"Local implementation from base796 qualified with571 native deployment/probe passes and6 affected native migration passes, real Compose raw parsing and isolated vendor TERM143 evidence. Read-only commissioning, fixed abort/watchdog, expired-intent archival and cache-only image preparation preserve virgin daily trading roots. Source-only: no host operation, cache pull, broker login or unattended arming performed.","acceptance":"Committed local source passes focused actual probe and native disposable shell/permission/helper/stop/restore regressions; exact base/head, tested blob identities and remaining operational gates are reported.","reviewed":"2026-12-14","depends_on":[],"refs":["cicd-roadmap"]}
 ```
 
 ```taskboard-task
