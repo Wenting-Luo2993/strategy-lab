@@ -372,7 +372,8 @@ def migrate(bundle, sha, previous, previous_lock):
     if previous not in (LEGACY_SHA, MODERN_SHA) or sha == previous:
         raise PreparationBlocked("Only the explicitly reviewed legacy053/a50 forward migrations are supported")
     check_host(sha)
-    subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", previous, sha],
+    subprocess.run(["git", "-c", f"safe.directory={REPO}", "-C", str(REPO),
+                    "merge-base", "--is-ancestor", previous, sha],
                    check=True, capture_output=True, env=BUILD_ENV)
     import fcntl
 
