@@ -620,10 +620,29 @@ Empty **local** settings do not establish absence of broker/server-loaded
 preferences (`s3store=true` in the pinned vendor template); fresh enforced
 read-only/conflict/account checks and actual second-login acceptance remain
 mandatory. This path does not change remote account settings.
-Only after both clean stops, final cleanup and snapshot readback can
+The original Gateway stop state is retained: ordinary exit0 or TERM143 is
+accepted only when Running/OOMKilled/Dead/Restarting are all false. SIGKILL137,
+OOM, restarting/dead containers and other abnormal statuses cannot certify
+recovery. Probe success still requires exit0.
+Only after both normal stops, final cleanup and snapshot readback can
 `gateway-restore-evidence.json` be emitted. Failures retain private history,
 mark abort and never emit commissioned success. Reusing the intent, old
 failure marker or namespace is not retry authority; reconcile explicitly.
+
+**A fresh attempt after failure:** use `azure-commission-abort` first and
+preserve the original control/work directories. Wait for the original
+15-minute intent deadline and foreground supervisor to finish; never kill or
+edit its identity to bypass reconciliation. After reviewing the failure, install
+a new root-reviewed commissioning policy with a new32hex attempt ID and fresh
+deadline, then invoke `azure-commission` normally. The helper requires the same
+verified disk and virgin trading namespace, confirms the old supervisor no
+longer exists (or its boot ended), verifies recorded containers stopped, settles
+and verifies the exact old watchdog timer/service, and atomically archives the
+entire control directory as `/var/lib/strategy-lab-commission-<OLD_ATTEMPT>`.
+It creates a separate fresh control/work namespace without deleting old
+failure/evidence/lock state. A live/unexpired old intent, unknown watchdog,
+existing archive, reused ID or non-virgin trading roots fails closed. Retained
+containers stay stopped with restart=no; their names/IDs are not reused.
 
 The parent/operator must independently inspect actual host results before
 copying that candidate to the root-reviewed

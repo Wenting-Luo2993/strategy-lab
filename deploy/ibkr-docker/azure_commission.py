@@ -187,6 +187,55 @@ def _abort(*, mark):
         if host.inspect(actual["id"])["state"]["Running"]:
             raise LifecycleBlocked("Commissioning writer did not stop; leave allocated and alert")
 
+def reconcile_previous(policy, now):
+    """A new reviewed intent may archive only an expired, dead supervisor's stopped attempt."""
+    if not (CONTROL / "active.json").exists():
+        return
+    with lifecycle_lock():
+        old = read_reviewed_manifest(CONTROL / "active.json")
+        previous = old["attempt_id"]
+        if (
+            re.fullmatch("[0-9a-f]{32}", previous) is None or previous == policy["attempt_id"]
+            or old["data_root"] != policy["data_root"] or old["data_uuid"] != policy["data_uuid"]
+            or now < aware(datetime.fromisoformat(old["expires_at"]))
+            or type(old["supervisor_pid"]) is not int or old["supervisor_pid"] <= 1
+        ):
+            raise LifecycleBlocked("Previous intent cannot be reused or reconciled before its deadline")
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        if old["supervisor_boot_id"] == boot and Path(f'/proc/{old["supervisor_pid"]}').exists():
+            raise LifecycleBlocked("Previous supervisor still exists; do not reconcile a live attempt")
+        _abort(mark=True)
+        timer = "strategy-lab-commission-" + previous
+        for suffix in (".timer", ".service"):
+            unit = timer + suffix
+            result = subprocess.run(
+                ["systemctl", "show", unit, "--property=LoadState,ActiveState"],
+                capture_output=True, timeout=10,
+            )
+            properties = dict(line.split("=", 1) for line in result.stdout.decode().splitlines() if "=" in line)
+            if properties.get("LoadState") == "not-found" and properties.get("ActiveState") == "inactive":
+                continue
+            if result.returncode or properties.get("LoadState") != "loaded":
+                raise LifecycleBlocked("Original watchdog state is unknown; preserve the attempt")
+            checked_run(["systemctl", "stop", unit])
+            if checked_run(["systemctl", "show", unit, "--property=ActiveState", "--value"]).strip() != b"inactive":
+                raise LifecycleBlocked("Original watchdog did not settle; preserve the attempt")
+        archive = CONTROL.with_name(CONTROL.name + "-" + previous)
+        if os.path.lexists(archive):
+            raise LifecycleBlocked("Prior commissioning archive already exists; preserve both records")
+        os.rename(CONTROL, archive)
+        fsync_directory(archive.parent)
+        CONTROL.mkdir(mode=0o700)
+        fsync_directory(CONTROL.parent)
+
+
+def verify_gateway_stop(state):
+    if (
+        any(state.get(key) is not False for key in ("Running", "OOMKilled", "Dead", "Restarting"))
+        or type(state.get("ExitCode")) is not int or state["ExitCode"] not in (0, 143)
+    ):
+        raise LifecycleBlocked("Gateway did not complete a normal stopped non-OOM shutdown")
+
 
 def compose_document(base, policy, work, phase):
     gateway = base["services"]["ib-gateway"]
@@ -233,9 +282,11 @@ def stateless_evidence(policy, runtime, config_sha, observations, snapshot_sha):
     if (
         len(observations) != 2 or observations[0]["proof"] != observations[1]["proof"]
         or observations[0]["container_id"] == observations[1]["container_id"]
-        or any(item["exit_code"] != 0 or item["empty_before"] is not True for item in observations)
+        or any(item["empty_before"] is not True for item in observations)
     ):
         raise LifecycleBlocked("Two independent successful cold logins from empty settings required")
+    for row in observations:
+        verify_gateway_stop(row["gateway_state"])
     return {
         "schema": 2, "mode": MODE, "image_sha": GATEWAY_ID, "files": [],
         "cold_login_restored": True, "credentials_excluded": True,
@@ -269,14 +320,15 @@ def validate_stateless_evidence(evidence, runtime, manifest, config_sha, stop_po
         raise LifecycleBlocked("Two actual cold-login observations required")
     for row in rows:
         if (
-            set(row) != {"proof", "container_id", "empty_before", "exit_code", "excluded_inventory_sha"}
+            set(row) != {"proof", "container_id", "empty_before", "gateway_state", "excluded_inventory_sha"}
             or re.fullmatch("[0-9a-f]{64}", row["container_id"]) is None
-            or row["empty_before"] is not True or type(row["exit_code"]) is not int or row["exit_code"] != 0
+            or row["empty_before"] is not True
             or re.fullmatch("[0-9a-f]{64}", row["excluded_inventory_sha"]) is None
             or set(row["proof"]) != {"schema", "runtime_policy", "broker"}
             or row["proof"]["schema"] != 1 or row["proof"]["runtime_policy"] != runtime
         ):
             raise LifecycleBlocked("Cold-login observations are incomplete or conflict with runtime")
+        verify_gateway_stop(row["gateway_state"])
         broker = row["proof"]["broker"]
         if (
             set(broker) != {"account_sha", "single_paper_account", "flat", "working_orders", "server_version"}
@@ -335,7 +387,9 @@ def commission():
         verify_data_mount(root, policy["data_uuid"])
         verify_deploy_links(DEPLOY, root)
         virgin(root)
-        if (CONTROL / "aborted.json").exists():
+        if (CONTROL / "aborted.json").exists() and (
+            read_reviewed_manifest(CONTROL / "active.json")["attempt_id"] == policy["attempt_id"]
+        ):
             raise LifecycleBlocked("Aborted commissioning cannot resume")
         require_no_owner(policy["storage"])
 
@@ -406,6 +460,7 @@ def commission():
     # This directory and one-use intent are never in the daily trading namespace.
     CONTROL.mkdir(mode=0o700, exist_ok=True)
     root_directory(CONTROL)
+    reconcile_previous(policy, now)
     workspace = root / "commissioning"
     workspace.mkdir(mode=0o700, exist_ok=True)
     root_directory(workspace)
@@ -433,6 +488,8 @@ def commission():
     state = {
         "schema": 1, "attempt_id": policy["attempt_id"], "data_root": str(root),
         "data_uuid": policy["data_uuid"], "containers": entries,
+        "expires_at": policy["expires_at"], "supervisor_pid": os.getpid(),
+        "supervisor_boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
     }
     create_once(CONTROL / "active.json", json.dumps(state, sort_keys=True).encode())
     timer = "strategy-lab-commission-" + policy["attempt_id"]
@@ -520,8 +577,7 @@ def commission():
             create_once(work / phase / "proof.json", json.dumps(proof, sort_keys=True).encode())
             host.run(["stop", "--timeout", "60", gateway])
             stopped = host.inspect(gateway)
-            if stopped["state"]["Running"] or stopped["state"]["ExitCode"] != 0:
-                raise LifecycleBlocked("Gateway did not stop cleanly; no recovery proof")
+            verify_gateway_stop(stopped["state"])
             inventory = {name: {"size": size, "sha256": sha}
                          for name, path in tree_files({"gateway/tws_settings": settings}, check).items()
                          for size, sha in [file_digest(path, check)]}
@@ -531,7 +587,9 @@ def commission():
             }, sort_keys=True).encode())
             observations.append({
                 "proof": proof, "container_id": stopped["id"], "empty_before": True,
-                "exit_code": stopped["state"]["ExitCode"],
+                "gateway_state": {key: stopped["state"][key] for key in (
+                    "Running", "OOMKilled", "Dead", "Restarting", "ExitCode",
+                )},
                 "excluded_inventory_sha": digest(inventory),
             })
         runtime = observations[0]["proof"]["runtime_policy"]

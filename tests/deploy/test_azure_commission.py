@@ -66,7 +66,8 @@ def evidence():
         "broker": {"account_sha": "d" * 64, "single_paper_account": True, "flat": True,
                    "working_orders": 0, "server_version": 180},
     }
-    rows = [{"proof": copy.deepcopy(proof), "container_id": key * 64, "empty_before": True, "exit_code": 0,
+    rows = [{"proof": copy.deepcopy(proof), "container_id": key * 64, "empty_before": True,
+             "gateway_state": {"Running": False, "OOMKilled": False, "Dead": False, "Restarting": False, "ExitCode": 143},
              "excluded_inventory_sha": digest({})} for key in ("1", "2")]
     empty = json.dumps({"schema": 1, "mode": commission.MODE, "files": {}}, sort_keys=True).encode()
     return commission.stateless_evidence(p, proof["runtime_policy"], "e" * 64, rows, hashlib.sha256(empty).hexdigest())
@@ -95,7 +96,7 @@ def test_versioned_stateless_evidence_never_accepts_arbitrary_empty_or_opaque_co
     elif fault == "image":
         document["image_sha"] = "f" * 64
     elif fault == "exit":
-        document["observations"][1]["exit_code"] = 137
+        document["observations"][1]["gateway_state"]["ExitCode"] = 137
     elif fault == "credential-version":
         document["credentials_manifest_sha"] = "f" * 64
     elif fault == "opaque-scan":
@@ -131,6 +132,62 @@ def test_existing_v1_contract_still_requires_nonempty_classified_files(tmp_path)
         stop.validate_stop_policy(base)
 
 
+@pytest.mark.parametrize("outcome", ["absent", "owner", "container-missing", "authorization", "network"])
+def test_commissioning_reads_exact_canonical_owner_and_only_blobnotfound_is_absence(monkeypatch, outcome):
+    from azure.core.exceptions import ClientAuthenticationError, ResourceNotFoundError, ServiceRequestError
+    import azure.storage.blob
+
+    calls = []
+    credential = object()
+    monkeypatch.setattr(commission, "StorageManagedIdentity", lambda: credential)
+
+    class Blob:
+        def __init__(self, account, container, name, **kwargs):
+            calls.append((account, container, name, kwargs))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def get_blob_properties(self, *, timeout):
+            assert timeout == 5
+            if outcome in ("absent", "container-missing"):
+                error = ResourceNotFoundError("synthetic")
+                error.error_code = "BlobNotFound" if outcome == "absent" else "ContainerNotFound"
+                raise error
+            if outcome == "authorization":
+                raise ClientAuthenticationError("synthetic")
+            if outcome == "network":
+                raise ServiceRequestError("synthetic")
+            return {}
+
+    monkeypatch.setattr(azure.storage.blob, "BlobClient", Blob)
+    if outcome == "absent":
+        commission.require_no_owner("syntheticstorage")
+    else:
+        with pytest.raises((LifecycleBlocked, ResourceNotFoundError, ClientAuthenticationError, ServiceRequestError)):
+            commission.require_no_owner("syntheticstorage")
+    assert calls == [("https://syntheticstorage.blob.core.windows.net", "control", "owner.json", {
+        "credential": credential, "retry_total": 0, "connection_timeout": 5, "read_timeout": 5,
+    })]
+
+
+@pytest.mark.parametrize("key,value", [
+    ("ExitCode", 137), ("ExitCode", 1), ("ExitCode", True),
+    ("OOMKilled", True), ("Dead", True), ("Restarting", True), ("Running", True),
+])
+def test_stateless_evidence_refuses_abnormal_gateway_shutdown(key, value):
+    document = evidence()
+    document["observations"][1]["gateway_state"][key] = value
+    with pytest.raises(LifecycleBlocked, match="non-OOM"):
+        commission.validate_stateless_evidence(
+            document, {"synthetic": True}, {"synthetic": True}, "e" * 64,
+            {"gateway_image_sha": commission.GATEWAY_ID, "gateway_restore_evidence_sha": digest(document)},
+        )
+
+
 @NATIVE
 def test_deployment_readable_metadata_is_independent_root_owned_and_original_stays_private(tmp_path, monkeypatch):
     source = tmp_path / "original.json"
@@ -149,6 +206,27 @@ def test_deployment_readable_metadata_is_independent_root_owned_and_original_sta
     assert destination.stat().st_mode & 0o777 == 0o640
     assert source.stat().st_mode & 0o777 == 0o600
     assert source.stat().st_ino != destination.stat().st_ino
+    tmp_path.chmod(0o755)
+    parent = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        result = subprocess.run([sys.executable, "-c", """
+import os, sys
+os.setgroups([1000])
+os.setgid(1000)
+os.setuid(1000)
+parent = int(sys.argv[1])
+with os.fdopen(os.open("azure-credentials-readable.json", os.O_RDONLY, dir_fd=parent)) as stream:
+    assert '"synthetic": true' in stream.read()
+for name, flags in (("original.json", os.O_RDONLY), ("azure-credentials-readable.json", os.O_WRONLY)):
+    try:
+        os.close(os.open(name, flags, dir_fd=parent))
+    except PermissionError:
+        continue
+    raise AssertionError("UID1000 accessed private source or modified reviewed metadata")
+""", str(parent)], capture_output=True, pass_fds=(parent,))
+        assert result.returncode == 0, result.stderr.decode()
+    finally:
+        os.close(parent)
     installation.copy_reviewed_manifest(source, destination)
     destination.write_text('{"tampered":true}')
     with pytest.raises(installation.PreparationBlocked):
@@ -268,7 +346,8 @@ def disposable(tmp_path, monkeypatch):
                             "id": hashlib.sha256(name.encode()).hexdigest(),
                             "image": "sha256:" + (commission.GATEWAY_ID if service == "gateway" else p["bot_image_sha"]),
                             "labels": spec["labels"], "mounts": [], "restart": "no",
-                            "state": {"Running": False, "ExitCode": 0, "StartedAt": "synthetic"},
+                            "state": {"Running": False, "ExitCode": 0, "StartedAt": "synthetic",
+                                      "OOMKilled": False, "Dead": False, "Restarting": False},
                         }
                         containers[name] = row
                         containers[row["id"]] = row
@@ -285,6 +364,7 @@ def disposable(tmp_path, monkeypatch):
                 return ""
             if args[0] == "stop":
                 containers[args[-1]]["state"]["Running"] = False
+                containers[args[-1]]["state"]["ExitCode"] = 143
                 return ""
             pytest.fail(str(args))
 
@@ -376,7 +456,8 @@ def test_native_supervised_two_cold_logins_stop_before_evidence_and_never_touch_
         assert output["observations"][0]["container_id"] != output["observations"][1]["container_id"]
         assert not any(row["state"]["Running"] for row in host.containers.values())
         assert not (host.control / "aborted.json").exists()
-        with pytest.raises(FileExistsError):
+        assert output["observations"][0]["gateway_state"]["ExitCode"] == 143
+        with pytest.raises(LifecycleBlocked, match="cannot be reused"):
             commission.commission()
     else:
         with pytest.raises((LifecycleBlocked, OSError)):
@@ -407,6 +488,54 @@ def test_abort_is_available_without_daily_credentials_or_market_gate(disposable,
     monkeypatch.setattr(commission, "fetch_versions", lambda *args: pytest.fail("abort fetched credentials"))
     commission.abort()
     assert (host.control / "aborted.json").exists()
+
+
+@NATIVE
+def test_fresh_reviewed_attempt_archives_expired_stopped_control_without_reusing_history(disposable):
+    host = disposable
+    commission.commission()
+    original_proof = (host.work / "gateway-restore-evidence.json").read_bytes()
+    commission.abort()
+    state = json.loads((host.control / "active.json").read_bytes())
+    state.update(expires_at=(NOW - timedelta(seconds=1)).isoformat(), supervisor_pid=999999999)
+    (host.control / "active.json").write_text(json.dumps(state))
+    new = {**host.policy, "attempt_id": "d" * 32}
+    commission.POLICY.write_text(json.dumps(new))
+    commission.commission()
+    archived = host.control.with_name(host.control.name + "-" + host.policy["attempt_id"])
+    assert json.loads((archived / "active.json").read_bytes()) == state
+    assert (archived / "aborted.json").exists()
+    assert (host.work / "gateway-restore-evidence.json").read_bytes() == original_proof
+    assert (host.data / "commissioning" / new["attempt_id"] / "gateway-restore-evidence.json").exists()
+    assert not (host.control / "aborted.json").exists()
+    assert not any(row["state"]["Running"] for row in host.containers.values())
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", ["same-intent", "unexpired", "supervisor-live", "timer", "archive"])
+def test_reconciliation_preserves_old_control_when_original_attempt_cannot_be_settled(disposable, monkeypatch, fault):
+    host = disposable
+    commission.commission()
+    state = json.loads((host.control / "active.json").read_bytes())
+    state.update(expires_at=(NOW - timedelta(seconds=1)).isoformat(), supervisor_pid=999999999)
+    new = {**host.policy, "attempt_id": "d" * 32}
+    if fault == "same-intent":
+        new["attempt_id"] = host.policy["attempt_id"]
+    elif fault == "unexpired":
+        state["expires_at"] = host.policy["expires_at"]
+    elif fault == "supervisor-live":
+        state["supervisor_pid"] = os.getpid()
+    elif fault == "timer":
+        monkeypatch.setattr(commission.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
+            returncode=0, stdout=b"LoadState=loaded\nActiveState=active\n",
+        ))
+    elif fault == "archive":
+        host.control.with_name(host.control.name + "-" + state["attempt_id"]).mkdir()
+    (host.control / "active.json").write_text(json.dumps(state))
+    with pytest.raises(LifecycleBlocked):
+        commission.reconcile_previous(new, NOW)
+    assert json.loads((host.control / "active.json").read_bytes()) == state
+    assert (host.work / "gateway-restore-evidence.json").exists()
 
 
 @NATIVE
