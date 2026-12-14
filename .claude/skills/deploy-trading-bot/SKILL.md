@@ -41,7 +41,8 @@ Do not infer that a recurring failure has the same cause as a previous incident.
 4. **Stay outside market hours** (Mon–Fri 09:25–16:05 ET). `deploy.sh` refuses changes then
    unless `--allow-market-hours` is passed; use that only for an incident fix the user approved.
 5. **Ask the user before any production-changing command** (`bot`, `gateway`,
-   `rollback-bot`, `stop`, `recover-dashboard-metrics`, the secret helpers).
+   `rollback-bot`, `stop`, `recover-dashboard-metrics`, `azure-commission`,
+   `azure-commission-cache`, the secret helpers).
    Plain `status` and `check` are read-only and always safe.
    `status --watch-connections --record-connections` additionally writes rotating
    metadata logs; ask before enabling recording. It is a foreground watcher, not
@@ -70,13 +71,15 @@ Run from `/opt/strategy-lab` on the VM. `D=deploy/ibkr-docker`.
 | Read-only exact Azure receipt/guest confirmation | `bash $D/deploy.sh azure-stop-check <session/nonce.json>` |
 | Specifically approved first-ever Azure read-only paper commissioning (not daily trading) | `bash $D/deploy.sh azure-commission` |
 | Stop only isolated commissioning containers; no grant/credential/market prerequisite | `bash $D/deploy.sh azure-commission-abort` |
+| Specifically approved cache-only exact pinned Gateway image preparation; no login/start/tag rebinding | `bash $D/deploy.sh azure-commission-cache` |
 | Retry dashboard metric identity conflicts | After approved schema repair, backup and bot deployment: `bash $D/deploy.sh recover-dashboard-metrics` |
 | Docker stack itself broken | `sudo bash $D/rollback-to-systemd.sh` (last resort; tell the user) |
 | Fresh host | README "Fresh Host Setup", finishing with `deploy.sh check` then `deploy.sh gateway` |
 
 `deploy.sh` actions: `status`, `check`, `bot`, `gateway`, `rollback-bot`,
 `recover-dashboard-metrics`, `stop`, `azure-stop`, `azure-stop-check`,
-`azure-resume`, `azure-session-check`, `azure-commission`, `azure-commission-abort`.
+`azure-resume`, `azure-session-check`, `azure-commission`, `azure-commission-abort`,
+`azure-commission-cache`.
 Options: `--yes` (skip the prompt; required without a TTY), `--allow-market-hours`.
 `status --watch-connections` is read-only and repeats a metadata-only socket,
 JVM and resource-counter audit every 60 seconds. It creates no additional service
@@ -126,6 +129,10 @@ classified settings. Failures preserve evidence and allocation, prohibit automat
 retry and require `azure-commission-abort`/operator review. The abort action is
 independent of deploy lock, market clock and daily credentials/policy; stopping
 processes is never flattening/cancelling broker exposure or deallocation authority.
+`azure-commission-cache` is a separate approved, outside-market-hours cache-only
+preparation action: exact clean current main, UID1000, no running containers,
+pinned linux/amd64 pull and config-digest readback. It never starts containers,
+builds the bot, rebinds `:local` or writes virgin deployment history.
 
 On the commissioned Azure host only, `deploy.sh azure-resume` invokes the
 root-reviewed daily wrapper: restore the exact adopted bot/Gateway set while

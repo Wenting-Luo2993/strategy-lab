@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -544,3 +545,62 @@ def test_native_abort_wrapper_refuses_arguments_before_execution(tmp_path):
     script.write_text(installation.abort_wrapper(tmp_path / "nonexistent-release"))
     result = subprocess.run(["sh", str(script), "--foreign"], capture_output=True)
     assert result.returncode == 2
+
+
+@NATIVE
+def test_native_deploy_abort_route_is_independent_of_lock_market_and_credentials():
+    text = (DIRECTORY / "deploy.sh").read_text()
+    body = re.search(r"^do_azure_commission_abort\(\) \{\n.*?^\}", text, re.MULTILINE | re.DOTALL)
+    script = """
+set -euo pipefail
+die() { echo "$*" >&2; exit 1; }
+acquire_lock() { exit 91; }
+in_market_hours() { exit 92; }
+preflight() { exit 93; }
+sudo() { printf '%s\\n' "$*"; }
+""" + body.group(0) + "\ndo_azure_commission_abort\n"
+    result = subprocess.run(["bash", "-c", script], cwd="/", capture_output=True, text=True,
+                            user=1000, group=1000, extra_groups=(), timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "-n -- /usr/local/sbin/strategy-lab-azure-commission-abort"
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [None, "preflight", "market", "confirmation", "running", "image", "ref", "pull", "digest"])
+def test_native_cache_only_action_pulls_exact_digest_without_start_build_or_history(fault):
+    text = (DIRECTORY / "deploy.sh").read_text()
+    body = re.search(r"^do_azure_commission_cache\(\) \{\n.*?^\}", text, re.MULTILINE | re.DOTALL)
+    script = f"""
+set -euo pipefail
+COMPOSE=(docker compose -f paper.yml)
+die() {{ echo "$*" >&2; exit 1; }}
+acquire_lock() {{ :; }}
+preflight() {{ return {1 if fault == "preflight" else 0}; }}
+in_market_hours() {{ return {0 if fault == "market" else 1}; }}
+confirm() {{ return {1 if fault == "confirmation" else 0}; }}
+git() {{
+  if [[ "$*" == "rev-parse origin/main" ]]; then echo {"different" if fault == "ref" else "same"};
+  else echo same; fi
+}}
+docker() {{
+  printf 'docker:%s\\n' "$*" >&2
+  case "$1 $2" in
+    "ps -q") printf %s '{"running" if fault == "running" else ""}' ;;
+    "compose -f") echo '{"different" if fault == "image" else commission.GATEWAY_IMAGE}' ;;
+    "image pull") return {1 if fault == "pull" else 0} ;;
+    "image inspect") echo 'sha256:{"0" * 64 if fault == "digest" else commission.GATEWAY_ID}' ;;
+    *) exit 94 ;;
+  esac
+}}
+{body.group(0)}
+do_azure_commission_cache
+"""
+    result = subprocess.run(["bash", "-c", script], cwd="/", capture_output=True, text=True,
+                            user=1000, group=1000, extra_groups=(), timeout=10)
+    assert (result.returncode == 0) is (fault is None), result.stderr
+    calls = [line.removeprefix("docker:") for line in result.stderr.splitlines() if line.startswith("docker:")]
+    assert not any(word in call.split() for call in calls for word in ("start", "up", "run", "build", "tag", "stop"))
+    pulled = any(call.startswith("image pull ") for call in calls)
+    assert pulled is (fault in (None, "pull", "digest"))
+    if pulled:
+        assert "image pull --platform linux/amd64 " + commission.GATEWAY_IMAGE in calls

@@ -514,6 +514,21 @@ to test that setting.
 build the matching immutable bot image and hash-locked Ubuntu24.04/Python3.12
 helper bundle. Do not rebind `:local` merely for commissioning; its probe uses
 the actual reviewed image digest. The new helper adds one source file (20 total).
+An earlier bot-build result does **not** prove the Gateway image is cached.
+With specific preparation approval, use the separate supported cache-only action:
+
+```bash
+bash deploy/ibkr-docker/deploy.sh azure-commission-cache --yes
+```
+
+It requires UID1000, exact clean current `main`/`origin/main`, normal deployment
+preflight, no running containers and outside-market-hours operation with no
+override. It pulls only the above exact linux/amd64 Gateway digest and verifies
+the expected Docker image ID. It creates/starts no container, contacts no broker,
+does not build the bot or rebind `:local`, and writes no `deploys.log` or virgin
+trading history. Actual cache success still needs this host's readback; public
+OCI metadata and a bot-build record are insufficient.
+
 For the specifically supported **uncommissioned exact796** predecessor use the
 existing guarded transaction:
 
