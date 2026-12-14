@@ -9,7 +9,7 @@
 The user explicitly selected **"Switch to the supervised paper-trading MVP and
 defer unattended features."** This replaces the earlier first-launch critical
 path, not its historical evidence or the future unattended design.
-The session Plan now has seven remaining MVP tasks; the former tasks are
+The session Plan now has six remaining MVP tasks; the former tasks are
 archived, not falsely marked done.
 
 The MVP is actual signal-driven paper orders on the correct account, one active
@@ -22,6 +22,11 @@ They must not remain hidden prerequisites to the first supervised run.
 Underlying permissions required by the chosen manual route, basic persistence,
 real ownership, broker/account/FX/E0/risk checks and that route's required
 backup/stop protections are not waived.
+
+The user clarified the immediate goal: **collect actual paper-account
+fill/benchmark/timing data for slippage analysis**, choosing all recommended
+options. This is paper execution evidence, not proof of real-market fills or
+profitability; no forced trade is needed to manufacture a sample.
 
 The retained dispatcher recognizes `operator_session`, but its CLI obtains only
 managed-identity credentials and the host wrapper requires genuine root/cloud
@@ -45,7 +50,10 @@ merge parents are exactly a50/d4 and merge/accepted-head tree is
 the actual remote main and merge object. Automatic postmerge
 [push run](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49207757054)
 was still in progress at the child's first postmerge read; no passed postmerge
-result is claimed here.
+result was claimed at that checkpoint. The subsequent parent read confirmed
+that existing run completed successfully on exact merged a5ce5ebf, with all
+three jobs (`guardrails`, `azure-host-package`, `azure-runtime`) successful.
+This is source-validation evidence, not actual host/runtime acceptance.
 
 All 19 immutable helper source blobs, installer and host dependency specification
 are unchanged across this layout-only source delta. This comparison does not
@@ -54,12 +62,45 @@ introduce another source helper migration requirement. The existing VM helper,
 images, private inputs and last verified deallocated state remain unchanged;
 code release is not deployment.
 
+**Autopilot continuation:** the user requested autonomous completion of the
+supervised MVP. The minimal offline operator-route candidate is assigned to
+fresh-default-main session `c33da4f4-4d25-4f40-a564-7a16e7b67232`; it has no
+push/PR/merge/cloud/host/private/login/start/trading authority. The parent
+explained the CAD observed-total risk choice, including both false-positive
+and false-negative loss actions and unchanged configured ownership-safe
+halt/flatten. The user was initially unavailable, then explicitly selected
+**"everything go with your recommended option"** and the paper-slippage goal.
+Broker-observed whole-account native CAD/current-FX software-USD semantics,
+unknown embedded-mark age/error and the unchanged configured ownership-safe
+loss response are now accepted for this supervised-paper MVP. This does not
+make the current CAD fence entry-capable: the offline candidate is assigned to
+fresh-default-main session `3198a43d-1be6-4897-b62a-354d44139daf`. It retains
+supported response completion/availability and existing causal FX limits,
+without inventing a mark-age guarantee or arbitrary TTL. Both candidates need
+actual validation/review/release and real session checks before admission.
+Specific live-batch approvals and operator presence are not inferred.
+No new operational observations replace the earlier actual VM deallocation
+evidence, and no secret re-entry is needed.
+
 The CAD proposal/replay specification is ready in the retained session-only
-`parallel-currency-a50/cad-supervised-admission-proposal.json`. The user requested
-an explanation before choosing a risk policy; the unconditional a50 CAD entry
-fence remains. The MVP decision does not accept unknown embedded marks, set
-response-age limits, remove risk checks or authorize a broker observation.
-No VM start, credential retrieval, broker login or trading was authorized here.
+`parallel-currency-a50/cad-supervised-admission-proposal.json`. Its original
+unapproved status is preserved as historical proposal evidence; the later
+explicit decision above governs the bounded candidate. No VM start, credential
+retrieval, broker login or trading was authorized by that offline-policy question.
+
+The existing application already retains per-execution fill price/quantity/time/
+currency, correction revisions and commission/currency, plus versioned
+side/order-type-aware benchmarks and decision/submission times. Existing
+operational metrics preserve partial fills and omit invalid benchmark slippage.
+The parent ran the existing focused `slippage or benchmark or commission or
+correction` selector across broker, operational-data, IB exchange and parity
+tests: **17 passed, zero skipped, 146 deselected**, 26 warnings. Evidence:
+session-only `parallel-currency-a50/mvp-slippage-capture-evidence.json` and XML.
+This used the a50 export; Git source comparison confirms the layout delta did
+not change any `vibe` file and the approved merge tree equals its tested head.
+CAD full-account replay remains honestly unsupported; cooldown saves bars and
+error evidence, while raw execution/benchmark capture does not depend on
+successful historical parity. No actual broker fill or slippage was observed.
 
 **Parallel launch preparation, December 14 UTC; no startup authorization.**
 The user requested parallel agent-owned work targeting a three-to-four-hour
@@ -3428,15 +3469,15 @@ evidence establishes improved collection.
 ### Tracked work
 
 ```taskboard-task
-{"id":"cicd-azure-runtime-layout-release","title":"Release the source-clean runtime layout fix","project":"deployment-cicd","status":"done","milestone":"Supervised paper MVP","note":"Separately user-approved ordinary PR7 merged2026-12-14T03:47:27Z. Main a5ce5ebf88a103f300ef8c139a85f46581fda320, parents exact a50/d4, tree d96377c139c995633e6d7b266935e12e01bfac99 equals accepted head. Parent independently verified remote main/merge object after child's guarded merge. PR run49206309939 all3success; automatic postmerge49207757054 stillinprogress at first read, not credited as passed. Source branch retained, no bypass/assessment/auto/deletion. All19 immutable-helper source blobs plus installer/dependency spec unchanged. No deployment, private/broker/start/CAD policy change.","acceptance":"Obtain explicit merge approval, retain ordinary exact-head CI/review evidence, merge without bypass and verify actual main/source identity before live layout. A release is not deployment or CAD admission.","reviewed":"2026-12-14","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-runtime-layout-release","title":"Release the source-clean runtime layout fix","project":"deployment-cicd","status":"done","milestone":"Supervised paper MVP","note":"Separately user-approved ordinary PR7 merged2026-12-14T03:47:27Z. Main a5ce5ebf88a103f300ef8c139a85f46581fda320, parents exact a50/d4, tree d96377c139c995633e6d7b266935e12e01bfac99 equals accepted head. Parent independently verified remote main/merge object. PR49206309939 all3success; automatic postmerge49207757054 initiallyinprogress, subsequent parentread confirms all3success on actual merge. Source branch retained, no bypass/assessment/auto/deletion. All19 immutable-helper source blobs plus installer/dependency spec unchanged. No deployment/private/broker/start action.","acceptance":"Obtain explicit merge approval, retain ordinary exact-head CI/review evidence, merge without bypass and verify actual main/source identity before live layout. A release is not deployment or CAD admission.","reviewed":"2026-12-14","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
-{"id":"execution-azure-mvp-launcher","title":"Establish the minimal operator-controlled MVP launch route","project":"execution-quality","status":"ready","milestone":"Supervised paper MVP","note":"User chose manual supervised MVP, deferring Functions/Flex/publication/scheduling. Existing operator_session semantics do not by themselves prove a standalone operator CLI: dispatcher CLI uses managed identity and host wrapper needs genuine session authority. Resolve only the source-backed explicit operator invocation/authentication gap if needed; no generic framework or silent credential fallback.","acceptance":"One reviewed source-backed start/observe/stop route works without a published Functions app and retains actual VM/account/exclusivity/calendar/mount/image/owner/FX/risk checks, durable uncertain-response handling and ordered stop. Any source adapter requires focused tests and normal reviewed-main release. No operational authority inferred.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review","cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-mvp-launcher","title":"Establish the minimal operator-controlled MVP launch route","project":"execution-quality","status":"in_progress","milestone":"Supervised paper MVP","note":"User requests autonomous MVP completion for paper-slippage collection, deferring Functions/Flex/publication/scheduling. Offline fresh-main candidate assigned to c33da4f4-4d25-4f40-a564-7a16e7b67232. Resolve only explicit operator invocation/authentication gap with existing guarded core; no generic framework/silent credential fallback. No push/PR/merge/cloud/host/private/login/start/trading authority delegated.","acceptance":"One reviewed source-backed start/observe/stop route works without a published Functions app and retains actual VM/account/exclusivity/calendar/mount/image/owner/FX/risk checks, durable uncertain-response handling and ordered stop. Any source adapter requires focused tests and normal reviewed-main release. No operational authority inferred.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review","cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"execution-azure-cad-admission","title":"Resolve supervised-paper CAD admission without a risk bypass","project":"execution-quality","status":"waiting","milestone":"Supervised paper MVP","note":"Released a50 deliberately rejects all new CAD entries even with validFX/E0. User requested explanation before choosing observed-total versus stronger current-equity assurances; no policy waiver. Session-only proposed contract and ten-scenario portfolio/account/cash/FX specification exist, not approved/implemented. Fresh FX/response timestamps do not prove embedded mark freshness. No historical simulator or FX-acquisition project is inferred.","acceptance":"Explicitly settle supervised-paper semantics and any bounded approved entry-blocked observations, actual response-availability/failure/loss-response policy and offline acceptance. Implement only that default-closed contract with unchanged numerical risk/five symbols, shared risk and broker checks, immutable evidence and focused synthetic portfolio coverage; normal review/CI/release before admission. Independent historical CAD parity remains deferred/unsupported, not falsely passed.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-cad-admission","title":"Resolve supervised-paper CAD admission without a risk bypass","project":"execution-quality","status":"in_progress","milestone":"Supervised paper MVP","note":"After stale-mark/false-positive/negative loss explanation, user explicitly selected recommended broker-observed CAD/currentFX softwareUSD semantics and unchanged configured ownership-safe loss response for supervised paper. Unknown embedded-mark age/error remains acknowledged, no freshness guarantee/arbitrary TTL. Offline fresh-main candidate assigned to3198a43d-1be6-4897-b62a-354d44139daf; existing blanket fence still actual released behavior. Preserve numerical caps/five symbols, supported account-completion/availability and existing FX5s/10bps. Comprehensive synthetic integration spec, not new historical simulator. No live activation authority delegated.","acceptance":"Explicitly settle supervised-paper semantics and any bounded approved entry-blocked observations, actual response-availability/failure/loss-response policy and offline acceptance. Implement only that default-closed contract with unchanged numerical risk/five symbols, shared risk and broker checks, immutable evidence and focused synthetic portfolio coverage; normal review/CI/release before admission. Independent historical CAD parity remains deferred/unsupported, not falsely passed.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
@@ -3456,7 +3497,7 @@ evidence establishes improved collection.
 ```
 
 ```taskboard-task
-{"id":"execution-azure-prepare","title":"Prepare the host for the supervised paper MVP","project":"execution-quality","status":"waiting","milestone":"Supervised paper MVP","note":"User selected supervised MVP; remove full Functions/quota/controller/automated-DR qualification from this first-launch dependency chain. Existing helper migration, a50 image/private manifest and last verified December14T02:31:16Z deallocation retained, not new live proof. PR7 layout fix passes ordinary CI but still needs explicit merge approval. Reuse saved seven versions/endpoint and preserve all source/private/history/oldimages; no secret re-entry. Prepare only approved persistent layout/complete credentials/image/config and genuinely required manual-route permissions. CAD new-entry policy remains separately unresolved; no login/entry authority is implicit.","acceptance":"After reviewed layout release and supported operator route, an explicitly approved bounded batch verifies intended host/disk/MI/UID/mount/source/helper, minimal template-preserving runtime layout, atomic restricted hydration and matching image/config fingerprints. Retain durable storage/basic recovery/safe-stop prerequisites without demanding the full unattended platform. Stop before broker login unless a separate bounded observation is specifically approved.","reviewed":"2026-12-14","depends_on":["cicd-azure-native-migration","cicd-azure-runtime-layout-release","execution-azure-mvp-launcher"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"execution-azure-prepare","title":"Prepare the host for the supervised paper MVP","project":"execution-quality","status":"waiting","milestone":"Supervised paper MVP","note":"Functions/quota/controller/automated-DR qualification excluded from first-launch chain. Existing helper migration, a50 image/private manifest and last verified December14T02:31:16Z deallocation retained, not new live proof. LayoutPR7 now releaseda5ce5ebf, both PR/main CIall3success. Manual-route and accepted-CAD offline candidates underway, not released/deployed. Reuse seven saved versions/endpoint; preserve source/private/history/oldimages, no secret re-entry. Prepare only specifically approved persistent layout/complete credentials/matching image/config and genuinely required manual-route permissions. No login/entry authority implicit.","acceptance":"After reviewed layout release and supported operator route, an explicitly approved bounded batch verifies intended host/disk/MI/UID/mount/source/helper, minimal template-preserving runtime layout, atomic restricted hydration and matching image/config fingerprints. Retain durable storage/basic recovery/safe-stop prerequisites without demanding the full unattended platform. Stop before broker login unless a separate bounded observation is specifically approved.","reviewed":"2026-12-14","depends_on":["cicd-azure-native-migration","cicd-azure-runtime-layout-release","execution-azure-mvp-launcher"],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task

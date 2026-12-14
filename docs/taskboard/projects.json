@@ -11,7 +11,7 @@
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
     "stage": "Supervised paper-trading MVP selected",
-    "next_action": "User selected manual supervised MVP and deferred unattended features. Target actual signal-driven paper orders with correct account/one host, unchanged five symbols/numerical limits, secure runtime, durable logs/journals and verified operator-controlled stop. PR7 layout fix now separately approved/ordinarily merged to maina5ce5ebf, not deployed. Resolve only minimal operator launch route and explicit CAD/USD admission policy; user requested policy explanation before choosing, no guard waiver. Reuse private inputs, no re-entry. Functions/Flex/publication/automated alert/DR, three-session qualification and independent historical CAD parity are backlog, not first-MVP prerequisites or falsely passed. Actual broker/FX/E0/session approval remains."
+    "next_action": "User goal: actual paper-account slippage samples, not real-market execution proof. Recommended broker-observed CAD/currentFX softwareUSD risk semantics and unchanged ownership-safe loss response explicitly accepted after uncertainty explanation. Minimal operator-route and default-closed CAD offline candidates are underway on fresh main, not released or deployed. LayoutPR7 releaseda5ce5ebf; PR/main CIall3success. Existing fill/benchmark/timing/correction/commission capture baseline17passed, no actual samples. Preserve five symbols/caps, saved private inputs and specific host/session approvals. Functions/Flex/publication/automated alert/DR, three-session and historicalCADparity remain deferred."
   },
   {
     "id": "live-reliability",
@@ -25,7 +25,7 @@
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
     "stage": "MVP layout fix released; minimal operator route next",
-    "next_action": "Separately approved ordinary PR7 merged2026-12-14T03:47:27Z to a5ce5ebf88a103f300ef8c139a85f46581fda320, parent independently verified actual remote/merge parents/tree. Exact-head PR run49206309939 all3success; automatic mainpush49207757054 was stillinprogress at first read, not credited as passed. No bypass/assessment/auto/deletion/deploy. Layout fix preserves template bytes/dirty guards; all19 helper source blobs plus installer/dependency spec unchanged. Prove only explicit operator MVP route, then specifically approve private host/session batches and accepted CAD admission. Preserve staged manifest/a50 image/old artifacts. Functions/Flex/publication/unattended qualification remain deferred, not passed."
+    "next_action": "Ordinary approved layoutPR7 releaseda5ce5ebf88a103f300ef8c139a85f46581fda320; parent verified remote/parents/tree. PR49206309939 and subsequent existing mainpush49207757054 all3success. No bypass/assessment/auto/deletion/deploy; all19 helper source blobs plus installer/spec unchanged by layout delta. Fresh-main offline candidates implement only explicit manual route and newly accepted observed-total CAD paper policy, not Functions/scheduling or historical simulator. Preserve staged seven-version manifest/a50 image/old artifacts; actual candidate review/release/matching image and specifically approved host/session batches remain."
   },
   {
     "id": "taskboard",
