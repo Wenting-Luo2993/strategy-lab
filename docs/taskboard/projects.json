@@ -10,8 +10,8 @@
     "id": "execution-quality",
     "title": "Execution-quality measurement",
     "goal": "Compare observed paper fills and strategy behavior with backtest assumptions, without treating paper execution as real-money proof.",
-    "stage": "Native helper migrated; paper admission pending",
-    "next_action": "Approved actual native helper/checkout migration to reviewed main a50f79defc425c74ad01bb7495a1dd74f4cec9ef completed December13T02:51:09Z; fresh exact VM deallocated02:52:39Z. Actual19-source/retained12-wheel known-lock bundle, trusted old runtime comparison, committed new root wrapper/imports and old release/private state/sudoers preservation verified. No resume/bot/Gateway/private/controller/broker/account action, cached bot image still last053. Next operator-private configuration/account-readiness review and separately approved unarmed commissioning/matching new-main image. CAD/FX/E0/ownership/flatness/orders/settlement/private/MI/alerts/backupstop and0of3 sessions remain. Oracle import deferred/history preserved; migration approval consumed. Push/verify checkpoints."
+    "stage": "Operator readiness reviewed; image preparation pending",
+    "next_action": "Guided December14UTC operator privately confirms intended paper account stock-flat/order-free/settled, actual CAD base and saved paper/unchanged independent reporting mapping. Attestation only, not actual broker/ownership/generation/native CAD/FX/E0 proof. Helper/checkout already a50; cached bot image old053. Next specifically approved existing-VM build-only matching image/pin/preserve-old/safe-deallocate batch, not broker/Compose/resume/private/controller/Oracle/account startup or arming. No repeated seven-secret entry. Genuine private policy/hydration/MI/alerts/quota/CAD/full replay/backupstop and0of3 sessions remain. Push/verify checkpoints."
   },
   {
     "id": "live-reliability",
@@ -24,8 +24,8 @@
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "Reviewed-main native helper installed",
-    "next_action": "PR6 released main a50f79defc425c74ad01bb7495a1dd74f4cec9ef; normal PR49051947128 and main49052470027 all3jobs passed. Specifically approved actual native migration complete02:51:09Z, exact VM deallocated02:52:39Z: genuine19-source/retained12-wheel original-lock bundle independently pinned, actual old venv/package/runtime verified, durable committed new wrapper/source/imports/readback and old state/sudoers preserved. Cached bot image not updated, no service/private/controller/broker/Oracle/account start or arming. Next matching reviewed-main bot image and operator-private unarmed commissioning under separate approvals; 0of3 sessions remain. Preserve raw root-private evidence and pushed canonical handoff; never merge old coordination branch wholesale."
+    "stage": "Helper installed; build-only image approval pending",
+    "next_action": "Reviewed main remains a50; actual native helper migration complete and last VM deallocated. Operator intervention confirms account readiness/CAD/identity mapping privately, not runtime proof. New specific approval needed for existing-VM temporary start, build-only new release-tagged actual image, revision/ID pin, old-state/image preservation and safe deallocation; no deploy/Compose/resume/private hydration/controller/broker/Oracle/account startup/arming. Existing seven secret entries and private HTTPS input retained. Generic App Service quota counts are not Flex memory headroom; earlier portal search exhausted, no repeat quota campaign. Operational private/MI/alerts/quota/CAD/FX/E0/full replay/backupstop/0of3 gates remain. Never merge old coordination branch wholesale."
   },
   {
     "id": "taskboard",

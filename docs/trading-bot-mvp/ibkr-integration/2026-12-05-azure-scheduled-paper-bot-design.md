@@ -1,9 +1,48 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-13"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-14"}
 -->
 # Scheduled Azure paper-trading design
 
 ## Cross-device continuation: start here
+
+**Guided operator review, December 14 UTC / December 13 North America:** the
+user requested guided intervention and privately confirmed the intended paper
+account, no stock positions, no working/attached/conditional orders, and no
+pending settlement. The user independently confirmed the actual account
+**Base Currency remains CAD**, not merely a cash-holding/display currency,
+and confirmed the previously saved paper-account and independent unchanged
+dashboard-account mappings. No account numbers, balances, credentials or
+screenshots were collected; no saved secret re-entry or vault access change
+was requested.
+
+These are **operator attestations**, not actual API account/all-client-order/
+execution-commission settlement, identity/generation/owner, native CAD
+freshness, decision-time FX, warmup E0 or mixed-replay commissioning evidence.
+They do not authorize a broker login, order action, account reset, currency
+conversion or trading session. Main remains `a50f79d` on the fresh remote
+read; no new VM/guest/controller/account action occurred during these checks.
+
+**Next proposed step: separately approved build-only image preparation.**
+The helper/checkout migration is complete, but the cached bot image remains
+the old release. The proposed batch temporarily starts only the existing
+intended VM after fresh identity/disk/mount/UID/controller/main/inactivity
+guards, builds the reviewed-main bot Dockerfile under a new release-specific
+tag, pins its actual image ID/revision, preserves the old images/private state
+and safely deallocates after verified nonproducing readback. Compute/storage
+charges and possible existing-daemon autostart must be disclosed. It does
+not invoke `deploy.sh bot`, Compose startup, no-argument resume, image pruning,
+private policy/hydration, controller publication, broker/Oracle/account
+actions or arming. Unknown state/errors/uncertain operations preserve
+evidence and the allocated host; no blind mutation replay. This new batch
+is **not yet approved or executed** at this checkpoint.
+
+A read-only quota CLI script returned App Service SKU-count records, not the
+required Functions Flex regional memory quota; its wildcard invalid usage is
+not headroom evidence. The earlier portal search was already exhausted.
+Opening the existing quota tab did not establish a new observation, and no
+repeated sign-in/filter/support/request/provider change is needed for this
+image-only step. Actual Flex quota remains a before-controller-reliance gate;
+do not confuse generic counts or prior provisioning with that acceptance.
 
 **Latest verified frontier, December 13 02:52 UTC: the approved native
 host-helper migration is complete and the VM is deallocated.** The existing
@@ -3173,6 +3212,10 @@ evidence establishes improved collection.
 
 ```taskboard-task
 {"id":"cicd-azure-native-migration","title":"Perform approved non-trading native host migration","project":"deployment-cicd","status":"done","milestone":"Actual installed-host update","note":"Specifically approved actual batch completed: original VM/image/disks/MI/controller/inactivity guards, temporary start02:47:15Z, native clean maina50 bundle02:48:14Z, actual released legacy053/known-lock migration/readback02:51:09Z, exact VM verified deallocated02:52:39Z. Actual19-source/12-original-wheel/6845730-byte bundle independently pinned manifest2e2ab7/treec370; original venv/package/native compatibility passed. Durable committed targete4c9cecc/oldtree42c269 unchanged, original sudoers/private state preserved, new root wrapper/launcher/source/nativeBlob12.30.3/crypto51.0.1/argument refusal verified, zero containers/producers/policybootstrap and no resume. No private configuration/broker/bot/Gateway/controller/Oracle/account/image/new-resource/format/reboot/arming action. Approval consumed, operational commissioning separate.","acceptance":"Specifically approved intended-host batch verifies actual identity/exclusive inactivity/UID/mount/cleanmain/legacyartifact/runtime/control/pin, builds and independently verifies native reviewed-main bundle, completes supported durable migration/readback with old state preserved, never invokes resume/start, and safely returns verified nonproducing destination to deallocated state. Any failure preserves evidence without forced retries, deletion or rollback.","reviewed":"2026-12-13","depends_on":["cicd-azure-migration-release"],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-main-image","title":"Prepare the matching reviewed-main bot image without startup","project":"deployment-cicd","status":"waiting","milestone":"Non-trading image preparation","note":"Actual helper/checkout migrated to maina50; cached bot image remains last053. Operator privately confirmed account flat/order-free/settled, CAD base and unchanged saved identity mapping, not API proof. Await specific new image-only temporary-VM-start/build/readback/safe-deallocation approval; migration approval consumed. Preserve old images/private state, no prune/Compose/deploy/resume/private hydration/controller/broker/Oracle/account/arming action.","acceptance":"Specifically approved intended-VM batch freshly verifies exact inactive baseline/controller/reviewed main/mount/helper, builds actual reviewed Dockerfile under a new nonoverwriting release tag with SOURCE_REVISION=a50f79defc425c74ad01bb7495a1dd74f4cec9ef, pins actual local image ID and revision, preserves old artifacts, verifies no application containers/producers/private policy/bootstrap and returns the original VM to verified deallocated state without startup. Failures/uncertain mutations retain evidence for review.","reviewed":"2026-12-14","depends_on":["cicd-azure-native-migration"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
