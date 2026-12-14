@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from azure_runtime import fetch_versions, read_reviewed_manifest, validate_manifest, verify_data_mount, verify_deploy_links
+from docker_identity import verify_gateway_image
 from vibe.trading_bot.core.azure_coordination import AzureOwnerReader
 from vibe.trading_bot.core.daily_lifecycle import (
     Identity, LifecycleBlocked, SessionManifest, digest, verify_owner,
@@ -197,7 +198,7 @@ def _stop_and_backup(
         raise LifecycleBlocked("Actual kernel boot differs from the reviewed stop binding")
     initial = {name: host.inspect(name) for name in (BOT, GATEWAY)}
     if initial[BOT]["image"] != "sha256:" + identity.image_sha or (
-        initial[GATEWAY]["image"] != "sha256:" + policy["gateway_image_sha"]
+        initial[GATEWAY]["image"] != verify_gateway_image(host, policy["gateway_image_sha"])
     ):
         raise LifecycleBlocked("Running bot/Gateway image differs from the reviewed pinned release")
     if not initial[BOT]["readonly"] or "--azure-bootstrap" not in initial[BOT]["command"]:

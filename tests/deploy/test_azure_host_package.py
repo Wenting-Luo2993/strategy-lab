@@ -1,6 +1,7 @@
 """Offline host artifact/import and fixed root launcher tests; no install or cloud calls."""
 
 import hashlib
+import ast
 import json
 import os
 import py_compile
@@ -236,6 +237,25 @@ def released_host(tmp_path, monkeypatch, native_wheels, request):
     return installed_host(tmp_path, monkeypatch, native_wheels, request, installation.RELEASED_SHA)
 
 
+@pytest.fixture
+def commission_host(tmp_path, monkeypatch, native_wheels, request):
+    return installed_host(tmp_path, monkeypatch, native_wheels, request, installation.COMMISSION_SHA)
+
+
+def test_exact9d_inventory_is_the_actual_historical_twenty_sources_not_current_bundle():
+    repo = DIRECTORY.parents[1]
+    source = subprocess.check_output([
+        "git", "-c", f"safe.directory={repo}", "-C", str(repo), "show",
+        installation.COMMISSION_SHA + ":deploy/ibkr-docker/prepare_azure_host.py",
+    ])
+    inventory = next(ast.literal_eval(node.value) for node in ast.parse(source).body
+                     if isinstance(node, ast.Assign) and any(
+                         isinstance(target, ast.Name) and target.id == "SOURCES" for target in node.targets))
+    assert inventory == installation.COMMISSION_SOURCES
+    assert len(inventory) == 20
+    assert set(preparation.SOURCES) - set(inventory) == {"deploy/ibkr-docker/docker_identity.py"}
+
+
 def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
     """Run the exact historical preparer/installer in a disposable filesystem."""
     import pwd
@@ -268,7 +288,10 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
     previous_install = {"__name__": "offline_previous_installer"}
     for name, namespace in (("prepare", previous_prepare), ("install", previous_install)):
         filename = f"deploy/ibkr-docker/{name}_azure_host.py"
-        exec(compile(git("show", f"{previous}:{filename}"), filename, "exec"), namespace)
+        with monkeypatch.context() as historical:
+            if name == "install":
+                historical.setattr(preparation, "SOURCES", previous_prepare["SOURCES"])
+            exec(compile(git("show", f"{previous}:{filename}"), filename, "exec"), namespace)
     previous_install["SOURCES"] = previous_prepare["SOURCES"]
     root = tmp_path / "host"
     releases, wrapper, sudoers = root / "releases", root / "bin" / "resume", root / "sudoers" / "resume"
@@ -280,6 +303,8 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
         monkeypatch.setattr(installation, name, path)
     monkeypatch.setattr(installation, "DAILY_POLICY", root / "daily.json")
     monkeypatch.setattr(installation, "BOOTSTRAP", root / "bootstrap.json")
+    monkeypatch.setattr(installation, "COMMISSION_POLICY", root / "commission.json")
+    monkeypatch.setattr(installation, "COMMISSION_CONTROL", root / "commission-control")
     monkeypatch.setattr(pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=1000))
     old_bundle = tmp_path / "previous-bundle"
     target_wheels, legacy_wheels = native_wheels
@@ -305,7 +330,7 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
 def migrate_host(host):
     installation.migrate(
         host.bundle, host.sha, host.previous, host.pin,
-        host.before if host.previous == installation.RELEASED_SHA else None,
+        host.before if host.previous in (installation.RELEASED_SHA, installation.COMMISSION_SHA) else None,
     )
 
 
@@ -318,6 +343,109 @@ def test_actual_796_install_migrates_with_exact_independent_tree_and_retains_abo
     assert abort.read_bytes() == installation.abort_wrapper(host.target).encode()
     assert rule.read_bytes() == f'ubuntu ALL=(root) NOPASSWD: {abort} ""\n'.encode()
     assert rule.stat().st_mode & 0o777 == 0o440
+
+
+@native_migration
+def test_actual9d_twenty_source_install_migrates_both_wrappers_and_retains_daily_grant(commission_host, monkeypatch):
+    host = commission_host
+    abort = host.wrapper.with_name("strategy-lab-azure-commission-abort")
+    rule = host.sudoers.with_name("strategy-lab-azure-commission-abort")
+    assert abort.read_bytes() == installation.abort_wrapper(host.old).encode()
+    before_rule = rule.read_bytes()
+    assert len(json.loads((host.old / "manifest.json").read_bytes())["source"]) == 20
+    assert_migrates_offline_and_retries(host, monkeypatch)
+    assert abort.read_bytes() == installation.abort_wrapper(host.target).encode()
+    assert rule.read_bytes() == before_rule
+
+
+@native_migration
+@pytest.mark.parametrize("fault", [
+    "missing-tree", "wrong-tree", "lock", "commission-source", "source-inventory",
+    "abort-wrapper", "abort-rule", "abort-missing", "commission-policy", "commission-control",
+    "daily-policy", "boot", "package", "target-not-descendant",
+])
+def test_exact9d_refuses_unproven_history_or_controls_before_handover(commission_host, fault):
+    host = commission_host
+    pin, tree = host.pin, host.before
+    if fault == "missing-tree":
+        tree = None
+    elif fault == "wrong-tree":
+        tree = "0" * 64
+    elif fault == "lock":
+        pin = "0" * 64
+    elif fault == "commission-source":
+        host.old.joinpath("source", *installation.COMMISSION_SOURCES[0].split("/")).write_bytes(b"tampered")
+    elif fault == "source-inventory":
+        path = host.old / "manifest.json"
+        manifest = json.loads(path.read_bytes())
+        del manifest["source"]["deploy/ibkr-docker/azure_commission.py"]
+        path.write_text(json.dumps(manifest))
+    elif fault.startswith("abort"):
+        path = (host.sudoers if fault == "abort-rule" else host.wrapper).with_name("strategy-lab-azure-commission-abort")
+        if fault == "abort-missing":
+            path.unlink()
+        else:
+            path.write_bytes(b"unknown control")
+    elif fault in ("commission-policy", "commission-control", "daily-policy", "boot"):
+        path = {
+            "commission-policy": installation.COMMISSION_POLICY,
+            "commission-control": installation.COMMISSION_CONTROL,
+            "daily-policy": installation.DAILY_POLICY, "boot": installation.BOOTSTRAP,
+        }[fault]
+        path.symlink_to(host.root / "absent")
+    elif fault == "package":
+        next((host.old / "venv" / "lib").rglob("azure/storage/blob/__init__.py")).write_bytes(b"tampered")
+    else:
+        host.sha = installation.RELEASED_SHA
+        host.git("checkout", "-q", "-B", "main", host.sha)
+        host.git("update-ref", "refs/remotes/origin/main", host.sha)
+    before = host.wrapper.read_bytes()
+    with pytest.raises((installation.PreparationBlocked, subprocess.CalledProcessError)):
+        installation.migrate(host.bundle, host.sha, host.previous, pin, tree)
+    assert host.wrapper.read_bytes() == before
+    assert not host.target.exists() and not host.record.exists()
+
+
+@native_migration
+@pytest.mark.parametrize("step", ["daily-switch", "abort-switch", "committed-record"])
+def test_exact9d_interrupted_dual_control_handover_resumes_only_recorded_target(commission_host, monkeypatch, step):
+    host = commission_host
+    replace = installation.os.replace
+    abort = host.wrapper.with_name("strategy-lab-azure-commission-abort")
+    triggered = False
+
+    def interrupt(source, target):
+        nonlocal triggered
+        replace(source, target)
+        selected = ((step == "daily-switch" and target == host.wrapper)
+                    or (step == "abort-switch" and target == abort)
+                    or (step == "committed-record" and target == host.record
+                        and json.loads(host.record.read_bytes())["state"] == "committed"))
+        if selected and not triggered:
+            triggered = True
+            raise OSError("synthetic recorded handover interruption")
+
+    monkeypatch.setattr(installation.os, "replace", interrupt)
+    # Abort control publication uses rename; inject that independent boundary too.
+    rename = installation.os.rename
+
+    def interrupt_abort(source, target):
+        nonlocal triggered
+        rename(source, target)
+        if step == "abort-switch" and target == abort and not triggered:
+            triggered = True
+            raise OSError("synthetic abort handover interruption")
+
+    monkeypatch.setattr(installation.os, "rename", interrupt_abort)
+    with pytest.raises(OSError):
+        migrate_host(host)
+    assert triggered and host.record.exists()
+    monkeypatch.setattr(installation.os, "replace", replace)
+    monkeypatch.setattr(installation.os, "rename", rename)
+    migrate_host(host)
+    assert host.wrapper.read_bytes() == installation.wrapper(host.target).encode()
+    assert abort.read_bytes() == installation.abort_wrapper(host.target).encode()
+    assert installation.tree_digest(host.old) == host.before
 
 
 @native_migration

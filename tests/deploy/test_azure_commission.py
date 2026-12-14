@@ -238,7 +238,7 @@ for name, flags in (("original.json", os.O_RDONLY), ("azure-credentials-readable
 
 
 @pytest.fixture
-def disposable(tmp_path, monkeypatch):
+def disposable(tmp_path, monkeypatch, request):
     monkeypatch.syspath_prepend(str(DIRECTORY))
     data = tmp_path / "disk"
     data.mkdir()
@@ -326,6 +326,10 @@ def disposable(tmp_path, monkeypatch):
     }
     proof = evidence()["observations"][0]["proof"]
     calls, containers = [], {}
+    gateway_docker_id = "sha256:" + (
+        commission.GATEWAY_IMAGE.split("@sha256:")[1]
+        if getattr(request, "param", "classic") == "docker29" else commission.GATEWAY_ID
+    )
 
     class Host:
         def __init__(self, *args):
@@ -355,7 +359,7 @@ def disposable(tmp_path, monkeypatch):
                         name = spec["container_name"]
                         row = {
                             "id": hashlib.sha256(name.encode()).hexdigest(),
-                            "image": "sha256:" + (commission.GATEWAY_ID if service == "gateway" else p["bot_image_sha"]),
+                            "image": gateway_docker_id if service == "gateway" else "sha256:" + p["bot_image_sha"],
                             "labels": spec["labels"], "mounts": [], "restart": "no",
                             "state": {"Running": False, "ExitCode": 0, "StartedAt": "synthetic",
                                       "OOMKilled": False, "Dead": False, "Restarting": False},
@@ -380,6 +384,7 @@ def disposable(tmp_path, monkeypatch):
             pytest.fail(str(args))
 
     monkeypatch.setattr(commission, "DockerHost", Host)
+    monkeypatch.setattr(commission, "verify_gateway_image", lambda host: gateway_docker_id)
     monkeypatch.setattr(commission, "gateway_config_sha", lambda base: "e" * 64)
 
     def run(args, *, timeout=60):
@@ -416,10 +421,11 @@ def disposable(tmp_path, monkeypatch):
 
 
 @NATIVE
+@pytest.mark.parametrize("disposable", ["classic", "docker29"], indirect=True)
 @pytest.mark.parametrize("fault", [
     None, "owner", "dirty-source", "missing-abort", "timer", "pinned-script", "api-config",
     "second-login", "credential-expired", "trading-history",
-    "password-writable", "bot-env-readonly", "gateway-env-public",
+    "password-writable", "bot-env-readonly", "gateway-env-public", "created-image", "created-probe-image",
 ])
 def test_native_supervised_two_cold_logins_stop_before_evidence_and_never_touch_trading_roots(
     disposable, monkeypatch, fault,
@@ -438,6 +444,18 @@ def test_native_supervised_two_cold_logins_stop_before_evidence_and_never_touch_
         ))
     elif fault == "pinned-script":
         monkeypatch.setattr(commission, "PINNED_CONTROLS", {"/pinned": "0" * 64})
+    elif fault in ("created-image", "created-probe-image"):
+        original = commission.DockerHost.run
+
+        def wrong_created_image(self, args):
+            result = original(self, args)
+            if args[0] == "compose" and "create" in args:
+                service = "gateway" if fault == "created-image" else "probe"
+                name = json.loads(Path(args[2]).read_bytes())["services"][service]["container_name"]
+                host.containers[name]["image"] = "sha256:" + "0" * 64
+            return result
+
+        monkeypatch.setattr(commission.DockerHost, "run", wrong_created_image)
     elif fault == "api-config":
         original = commission.DockerHost.run
 
@@ -472,6 +490,9 @@ def test_native_supervised_two_cold_logins_stop_before_evidence_and_never_touch_
         commission.commission()
         output = json.loads((host.work / "gateway-restore-evidence.json").read_bytes())
         assert output["schema"] == 2 and output["files"] == []
+        assert output["image_sha"] == commission.GATEWAY_ID
+        active = json.loads((host.control / "active.json").read_bytes())
+        assert all(entry["image"] == host.containers[entry["name"]]["image"] for entry in active["containers"])
         assert output["observations"][0]["container_id"] != output["observations"][1]["container_id"]
         assert not any(row["state"]["Running"] for row in host.containers.values())
         assert not (host.control / "aborted.json").exists()
@@ -592,6 +613,8 @@ def test_native_cache_only_action_pulls_exact_digest_without_start_build_or_hist
 set -euo pipefail
 COMPOSE=(docker compose -f paper.yml)
 SCRIPT_DIR=/synthetic/deploy
+REPO_DIR=/synthetic
+python3() {{ [[ "$*" == /synthetic/deploy/docker_identity.py ]] || exit 95; return {1 if fault == "digest" else 0}; }}
 die() {{ echo "$*" >&2; exit 1; }}
 acquire_lock() {{ :; }}
 preflight() {{ return {1 if fault == "preflight" else 0}; }}
@@ -658,6 +681,8 @@ def test_native_cache_action_uses_actual_raw_compose_parser_without_credential_i
         script = f"""
 set -euo pipefail
 SCRIPT_DIR={shlex.quote(str(root))}
+REPO_DIR=/synthetic
+python3() {{ [[ "$*" == "$SCRIPT_DIR/docker_identity.py" ]] || exit 95; }}
 COMPOSE=(docker compose -f "$SCRIPT_DIR/docker-compose.paper.yml")
 export DO_NOT_EXPAND=synthetic-poison
 die() {{ echo "$*" >&2; exit 1; }}

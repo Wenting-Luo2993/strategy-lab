@@ -277,13 +277,12 @@ def prepare_user():
     )
     if compute.get("resourceId") != identity.vm_id:
         raise LifecycleBlocked("Actual host differs from the reviewed VM")
-    for image, expected in (
-        ("strategy-lab-trading-bot:local", identity.image_sha),
-        ("ghcr.io/gnzsnz/ib-gateway:10.50.1f@sha256:1e2236804ac949b789197c225a048c0c891c9958f948c87166226e5b647ff581",
-         stop_policy["gateway_image_sha"]),
-    ):
-        if host.run(["image", "inspect", "--format", "{{.Id}}", image]).strip() != "sha256:" + expected:
-            raise LifecycleBlocked("Pinned local bot/Gateway image is missing or changed; no pull/build")
+    from docker_identity import verify_gateway_image
+
+    verify_gateway_image(host, stop_policy["gateway_image_sha"])
+    if host.run(["image", "inspect", "--format", "{{.Id}}",
+                 "strategy-lab-trading-bot:local"]).strip() != "sha256:" + identity.image_sha:
+        raise LifecycleBlocked("Pinned local bot image is missing or changed; no pull/build")
     if host.run(["image", "inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}',
                  "strategy-lab-trading-bot:local"]).strip() != identity.release_sha:
         raise LifecycleBlocked("Local bot image differs from the reviewed main revision")
