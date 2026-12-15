@@ -1317,6 +1317,7 @@ approved read-only diagnostic; do not run the full production warm-up as a probe
 | 2026-11-16 recurrence: **recovered, EOD flat; dashboard backlog recovered and diagnostics deployed** | `385a516`: eleven retained `10197`, then `1100`/IBC stall; no observed legacy duplicate, but heavy host pressure. Approved Gateway recovery completed at 19:50:40 UTC, remote main `2a3c804`, same v1.4.14 image. Live bars resumed; a fresh 21:47 UTC read returned no nonzero positions or open orders. Approved v1.4.15 / `53016ce` bot-only deployment passed November 17 01:27 UTC, leaving Gateway unchanged. Operator-applied metric-ID migration and seven targeted retries resolved the backlog: all 110 dead letters have published successors, all 29 affected metric IDs verified remotely, failure evidence preserved. | Quote timeouts (QQQ/GOOGL), QQQ history timeout and P&L-cancellation errors remain unexplained. Parity: one match, three mismatches, one replay error; publication repair does not resolve these discrepancies. Upstream cause and next full session remain open. Request/host diagnostics are deployed; unattended recording remains off pending separate approval. See section L. |
 | 2026-12-15 Azure first commissioning: **aborted; no cold-recovery candidate** | Coordinator reports released e874 installed through the supported actual9d migration. First real probe completed a flat read-only account proof and private capture; commanded SIGTERM15 was followed by pinned Gateway exit1 within0.3s. Generic commissioning correctly refused before second login/candidate. Wrapper invocation independently added22deterministic source caches; original and observed helper tree pins and all failed evidence are retained. | Explicit `-B`, bounded e874 migration and finite schema3 vendor shutdown witnesses are source-reviewed/native-qualified but unpublished, not actual repair or new-profile host acceptance. No generic exit1 waiver, successful second proof, grant or arming follows. December15 private replay correctly accepts only whole-account mode and refuses both currency profiles for this capture's missing fields; see capital/funding design. |
 | 2026-12-15 Azure read-only readiness race: **aborted; local fix only** | Coordinator reports deployed main `a9317843b9873012df47d185e8a88490e1d12aa5`; attempt `80b1d14bbb054af0bb67e37ef0967cfa` reached TCP4002 and passed the exact read-only config gate before the immediate log check refused. SIGTERM15/exit1 followed supervisor abort; the probe was created but never started. | The source now waits for either unchanged IBC marker within the original startup deadline, with deterministic native regressions. Eventual login success is unproved; no marker/login-completed line was captured. The actual aborted attempt, earlier b722 history/archive and all controls remain retained. Deployment still needs a separately reviewed exact-a931 forward-migration path; no retry or host action occurred here. |
+| 2026-12-15 Azure config pipeline SIGPIPE: **aborted; source follow-up** | Coordinator independently correlates the exact main27 config exec command and exit141 by Docker execID, before the readiness wait or initial account probe. Logs contain login completion and read-only-true confirmation. Gateway exit1 followed supervisor SIGTERM15, not spontaneous failure. | Whole-input exact config matches replace early-closing `grep -q`; safety/readiness budgets stay unchanged. Current488, archived80b/b722 controls, all three histories, six stopped/created containers and four installed helpers remain retained. A separately reviewed exact-main27 migration is required; source qualification is not release/install or operational acceptance. |
 
 For each follow-up, append the UTC/ET timeline, deployed code/image, affected
 symbols/operations, sanitized evidence, confirmed cause versus hypotheses, approved
@@ -1525,3 +1526,151 @@ Earlier326-case package qualification remains evidence for the preceding
 revision, not a rerun of native package handovers or full release CI after this
 correction. Original actual controls, archives, histories and containers remain
 untouched; no publication or operational step occurred here.
+
+### December 15 Azure config-check SIGPIPE
+
+The coordinator reports ordinary PR14 and subsequent actual-main CI passed,
+then supported Observe/Prepare/Install/BuildImage genuinely succeeded on the
+original Azure VM at main `27f629c6fb1fc7efbd84e7ad97ba1952ce6f37bf`.
+These are coordinator observations, not host actions by this source session.
+The installed full helper tree remained
+`1251575533658e0e9fab9d9d7cf952df1f1662bcb552f44389a347b47084b088`;
+the original12-wheel lock and all earlier helpers/images/transactions were
+preserved. This supersedes the earlier *pending* rollout status above, not its
+historical failed-attempt evidence.
+
+The new real attempt `488a3bf0eb28434d988d5fbac7d8bcde` failed **before**
+the initial account probe and before the newly added readiness wait.
+Gateway started at2026-12-15T21:23:27.341362269Z and exited
+at21:23:37.349340015Z, non-OOM, restart count0. Private logs contain
+`Login has completed` and
+`Read-Only API checkbox is already set to: true`, without the inspected
+invalid-credentials/existing-session/Exception flags. Socket exec exited0
+at1797369816797199072ns; config exec exited141
+at1797369817028947282ns; supervisor SIGTERM15 followed
+at1797369817298550991ns. The coordinator subsequently matched the **exact**
+`bash -o pipefail -c` config command's `exec_create` and `exec_die`
+events by execID, not merely by nearest timestamp. The private root0600
+event evidence SHA256 is
+`5ae0e26f7e22de7ec3e8c45f32854176c56b4adb8fe2cc21aa22da59c77ab6f2`.
+Raw logs/config/account data are not copied here.
+
+**Confirmed cause:** each `tr -d '\r' ... | grep -qx ...` pipeline can
+close its reader immediately after an early matching line. With enough
+remaining config input, `tr` receives SIGPIPE and `pipefail` returns141
+despite a correct exact setting. Independent synthetic native Linux
+reproduction used approximately4MB with both settings near the beginning.
+This is distinct from the earlier a931 one-shot missing-marker race; extending
+readiness waits would not repair a failure that precedes the wait.
+
+The source fix retains CR stripping, both exact whole-line settings,
+`pipefail` and explicit refusal, but uses `grep -x ... >/dev/null` so both
+pipelines drain their complete input. No raw config is logged. The actual
+commissioning-flow regression executes that real shell command against large
+synthetic LF/CRLF inputs: valid settings reach both probes; each invalid field
+and prefix/suffix lookalike refuses before any probe/candidate and invokes the
+existing abort. The original300-second startup,900-second global/watchdog,
+90-second probe, exact IBC markers, market-hours refusal and controlled-stop
+witnesses remain unchanged.
+
+Reported actual state after failure: zero running containers, six retained
+containers total, new Gateway exited1 and probe created/never started;
+current488 explicitly aborted with dead supervisor, no candidate/restored
+observation/daily owner/grant/arming. Original80b and b722 are both archived
+with original active/aborted bytes unchanged; all four helper trees and
+original four container identities/images/restart/timestamps were independently
+rechecked unchanged by the coordinator. Private evidence and original history
+are retained. No attempt replay, host/cloud/broker action, push or publication
+is performed by this source follow-up.
+
+#### Exact main27 source migration prerequisite
+
+The installed predecessor is now main27 with **three**, not two, aborted
+histories. A distinct exact-main27 route binds independently reviewed full
+tree/lock, the committed a931-to-main27 transaction and complete original
+9d/e874/a931 ancestry. The new strict root review pins current policy/controls,
+both original archived controls, all three retained histories and all six
+complete stopped/created daemon inspect records. IDs/images/labels, native
+integer zero restart counts, expiry/dead supervisors, all watchdogs, exact
+control/archive/history/container inventories, no candidates and absent
+owner/daily/bootstrap authority remain gates. No actual operational pin is
+hardcoded other than the finite supported predecessor source SHA.
+
+The current lifecycle lock remains held, target `-I -B` quiescence and full
+tree/control/history/native-state checks repeat before/after wrapper
+publication and after final abort-wrapper readback. The exact final target
+wrappers are checked again before durable commit. Complete ready/committed
+interruption recovery is supported without rewriting old releases,
+transactions, archives, histories, logs or private evidence. Historical/e874/
+a931 route selection, source-cache exceptions and comparison flags are
+unchanged. This migration neither reconciles an attempt nor starts another.
+The [runbook](../../../deploy/ibkr-docker/README.md#exact-main27-forward-migration-after-the-third-aborted-attempt)
+specifies the new review schema and six-record digest order.
+
+**New independent strict-native reproduction:** the initial actual synthetic
+main27 predecessor check refused even in the fixture's fresh standalone
+`-I -B` CLI verifier. A separate fresh `python -I -B` process then imported
+the real installer module directly, with **no pytest import and no copied/exec
+installer namespace**, on the same physical installation. Strict verification
+again refused at
+`venv/lib/python3.12/site-packages/werkzeug/datastructures/__pycache__/headers.cpython-312.pyc`:
+marshal payload32011 versus32021 bytes, first differing offset29609,
+bytes190 (`0xbe`) versus62 (`0x3e`). Full code and top filename were equal;
+the established complete recursive code/type/path comparator accepted.
+Synthetic full tree
+`65d91ed8aa04724664490760b83611d80f1429e9bf9781483b33e033f909d60f`
+was identical before/after. Reproducer and fixed non-secret result are retained
+in the source session artifacts (`strict_main27_reproducer.py`,
+`strict-main27-result.txt`); this is not an actual host comparison.
+
+Consequently only the independently tree-pinned main27 **venv** adds that
+existing comparator, with fresh locked native source reconstruction, exact
+types, complete nested paths and full marshal consumption. No main27 source
+cache, malformed/trailing payload or altered filename is accepted. Original
+historical, e874 and a931 flags/cache semantics are unchanged.
+
+Focused exact-main27 native qualification: **40 passed,173 deselected, no
+skips**. It includes the actual9d -> e874 -> a931 -> main27 installation
+chain, actual target native venv/build/manifest/transaction, ready-stage
+interruptions before/between/after wrapper publication and committed retry.
+An injected rollback to the known predecessor abort wrapper after final
+quiescence is refused before durable commit, then safely recovered through
+the recorded ready state. All four historical trees, original transactions,
+three control inventories and exact sudo rules remain unchanged.
+Main27 source-cache insertion, malformed/trailing marshal and foreign native
+filename mutations refuse. Separate protocol tests execute real read-only
+verification against synthetic Docker/cloud transports; only the package
+handover fixture stubs external quiescence. The earlier complete native
+commissioning/requalification/guarded-stop run passed377cases without skips.
+Focused qualification is not operational acceptance.
+
+**Final combined source qualification:** **590 passed, no skips or
+deselections**, one warning, in1755.96seconds (29m15s), on disposable WSL
+Ubuntu24.04.1 / native Python3.12.3 as root. The command was
+`python -B -m pytest tests/deploy/test_azure_host_package.py tests/deploy/test_azure_commission.py tests/deploy/test_capital_requalification.py tests/deploy/test_azure_guarded_stop.py -q -p no:cacheprovider --durations=12 --tb=short`,
+with isolated current/legacy wheelhouses and checksum-verified standalone
+Compose v2.40.3. All older package/migration cases ran, not just new selectors.
+The exact native-tested source/test bytes match implementation commit
+`3eaf6dded162c58a545c4dbeb735bc678f3a2319`:
+
+| File | Tested Git blob |
+|---|---|
+| `deploy/ibkr-docker/azure_commission.py` | `5ac02a9ca1b9c2f20d9df7fc29b7db233df1da33` |
+| `deploy/ibkr-docker/install_azure_host.py` | `772dc5b71bdfa04fea4a89ba5ca1e739e7d4e685` |
+| `tests/deploy/test_azure_commission.py` | `a97738e6e6ee1ec9b2cbb36968a179c62107d0ac` |
+| `tests/deploy/test_azure_host_package.py` | `53022b0f334f599610f57d002016d7b1010189ec` |
+
+Portable Windows execution of the same four modules was146passed/444explicit
+native skips; it is not native qualification. The complete native output is
+retained as `full-native-qualification.txt` in the source session artifacts.
+The coordinator independently reviewed both implementation commits
+(`25d5cfb5ebaef5c8177c75c95b2d1a1fc7e637e0` and the3eaf commit), reported
+no concerns, and independently reran the standalone strict reproduction with
+the same mismatch and unchanged synthetic tree. Its final committed-identity/
+result readback gate remains separate.
+
+These are source/packaging/protocol results, not full remote PR/release CI,
+actual image execution, live external-quiescence validation or operational
+acceptance. No push/PR, cloud/host/broker operation, actual helper install,
+commissioning replay, candidate, grant, arming or currency allocation occurred.
+All publication and operational decisions remain with the coordinator.

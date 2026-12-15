@@ -7106,7 +7106,46 @@ Implementation/deployment tasks are on the
 records below. More RAM can remove one constraint; only complete-session
 evidence establishes improved collection.
 
+### December 15 main27 config gate and finite migration boundary
+
+Coordinator-reported ordinary PR14/actual-main CI and supported installation/
+image build reached main `27f629c6fb1fc7efbd84e7ad97ba1952ce6f37bf`.
+The subsequent actual488 attempt aborted before its initial probe: exact
+Docker execID correlation proves the config pipeline exited141 before the
+readiness wait, although login-completed/read-only-true markers were logged.
+This is a distinct whole-input pipeline defect, not failure of the bounded
+readiness fix or evidence of credential failure. The [incident record](gateway-troubleshooting.md#december-15-azure-config-check-sigpipe)
+preserves the timeline, cause, original retained state and source evidence.
+
+The source correction drains both CR-stripped exact-line matches without
+`grep -q`, preserving `pipefail`, exact settings, market refusal and all
+startup/global/watchdog/probe/stop witnesses. Installed main27 plus the third
+aborted attempt requires a **new finite source migration**, not reuse of the
+a931 two-attempt route. It binds independent full main27 tree/lock and committed
+ancestry, exactly three expired/dead/aborted controls/histories and the complete
+six-container original daemon state, with no owner/daily/bootstrap/candidate.
+Exact modern wrappers, unchanged no-argument sudo rules, lifecycle locking,
+repeated native target quiescence and ready/committed recovery remain mandatory.
+See the [review schema and supported source contract](../../../deploy/ibkr-docker/README.md#exact-main27-forward-migration-after-the-third-aborted-attempt).
+
+Only the independently tree-pinned main27 venv extends the established full
+code/type/nested-path comparator, after a new fresh standalone strict-native
+reproduction outside pytest proved the marshal-reference-only mismatch on
+the physical synthetic installation. No source-cache exception or older
+route/comparison change follows. The coordinator retains source acceptance,
+normal publication/release, actual installation/image and a fresh commissioning
+decision. No operational acceptance, currency allocation, attempt replay or
+host/cloud/broker action follows from source tests.
+
 ### Tracked work
+
+```taskboard-task
+{"id":"cicd-azure-main27-forward-migration","title":"Review exact main27 three-aborted-attempt migration","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Separate source prerequisite after new488 config exit141; actual predecessor main27 has three aborted histories. Independent full tree/lock/committed ancestry, exact modern controls, current/two-archive review and full six-container state digest required. No source-cache or older-route/comparison change. New standalone strict-native reproduction outside pytest justifies only pinned main27 venv recursive comparison. Focused40passes plus final COMPLETE four-module native590passed/no skips or deselections (Ubuntu24.04.1/Python3.12.3,29m15s); all historical cases ran. Actual synthetic chain/target venv, three interruption boundaries, late abort rollback refusal, ready recovery and committed retry pass. Coordinator independently reviewed both source commits and reran the reproduction without concerns; final committed-identity/result readback remains. No publication or operations.","acceptance":"Review exact finite selection, full ancestry/tree/lock, all three expired/dead/aborted controls and six original stopped/created containers, native int zero restarts, absent owner/daily/bootstrap/candidate, lifecycle locking, repeated native quiescence, exact final wrappers and ready/committed interruption recovery. Preserve all prior evidence and separate source from operational acceptance.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-commission-config-sigpipe","title":"Review whole-input commissioning config checks","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"New main27 attempt488 failed before account probe/readiness wait; coordinator matched exact config exec_create/exec_die by execID: exit141 despite read-only-true/login markers. Both exact CR-stripped pipelines now drain input instead of early-closing grep-q under pipefail. Ten native actual-flow large-input LF/CRLF cases pass, including each invalid field and exact-line lookalikes; final complete four-module native590passed/no skips/deselections. Original budgets/markers/market guard/account/stop witnesses unchanged. Coordinator independently accepted source review subject to final identity/result readback; no publication, installation, attempt replay or operations. Exact-main27 three-attempt migration is separate.","acceptance":"Review real shell execution from the commissioning flow on large valid LF/CRLF settings and invalid/non-exact fields, with refusal before probe/candidate and existing safe abort. Preserve all failed controls/history/private evidence and distinguish source qualification from operational acceptance.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
 
 ```taskboard-task
 {"id":"cicd-azure-a931-forward-migration","title":"Review exact a931 two-aborted-attempt forward migration","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Necessary source-only follow-up after readiness commit b8e6061. Exact-a931 route binds independent original tree/lock, committed provenance, current/archive aborted controls and both histories. No source-cache exception or historical wrapper/comparison change. Fresh standalone strict verification reproduced the synthetic Werkzeug marshal-reference mismatch; only tree-pinned a931 venv adds existing recursive code/type/path comparison. Prior revision native326passed/81olderpackagecases deselected included actual a931 handover/interruption/committed retry. Post-review source correction mirrors current missing-unit handling for archived watchdogs and adds a931-only zero RestartCount and exact combined created-container names. Corrected complete commissioning/requalification243passed/no skips, including historical-e874 behavior preservation; package handovers/full CI not rerun after correction. Publication, actual installation and new commissioning remain unapproved/unperformed here.","acceptance":"Review exact modern resume/abort bytes, native target venv/transaction, missing-unit success/error refusals, current/archive zero restart counts, exact combined inventory, ready-stage interruption recovery and final readbacks while preserving both histories and all prior releases/caches. Confirm no generic route, bytecode/source-cache waiver, owner/daily/bootstrap/candidate adoption or implicit broker authority.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}

@@ -24,8 +24,8 @@
     "id": "deployment-cicd",
     "title": "Deployment CI/CD",
     "goal": "Gate changes with reproducible tests, safe deployment behavior and release-specific verification.",
-    "stage": "MVP layout fix released; minimal operator route next",
-    "next_action": "Ordinary approved layoutPR7 releaseda5ce5ebf88a103f300ef8c139a85f46581fda320; parent verified remote/parents/tree. PR49206309939 and subsequent existing mainpush49207757054 all3success. No bypass/assessment/auto/deletion/deploy; all19 helper source blobs plus installer/spec unchanged by layout delta. Fresh-main offline candidates implement only explicit manual route and newly accepted observed-total CAD paper policy, not Functions/scheduling or historical simulator. Preserve staged seven-version manifest/a50 image/old artifacts; actual candidate review/release/matching image and specifically approved host/session batches remain."
+    "stage": "Main27 config SIGPIPE follow-up; commissioning unproved",
+    "next_action": "Coordinator reports main27 helper/image installed after ordinary PR14/actual-main CI, then488 commissioning aborted before initial probe on exact config-exec141. Source-only whole-input fix and finite exact-main27 migration now pass the complete native four-module590tests/no skips/deselections; coordinator independently reviewed both source commits and reproduced strict-native provenance without concerns. Await its final committed-identity/result readback before normal publication. Preserve all three histories, current/two-archive controls, six stopped/created containers, four installed helpers and original transactions/private evidence. All host/cloud/broker operations stay with coordinator; no generic bypass, candidate adoption, new session/grant or arming follows. Minimum supervised path remains first; currency-specific allocations second with missing broker evidence unchanged."
   },
   {
     "id": "taskboard",
