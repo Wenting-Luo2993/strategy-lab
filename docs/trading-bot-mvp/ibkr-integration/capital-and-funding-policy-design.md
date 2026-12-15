@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"capital-funding-design","title":"Configurable capital and funding policies","projects":["execution-quality","live-reliability"],"status":"current","kind":"plan","reviewed":"2026-12-14"}
+{"id":"capital-funding-design","title":"Configurable capital and funding policies","projects":["execution-quality","live-reliability"],"status":"current","kind":"plan","reviewed":"2026-12-15"}
 -->
 # Configurable capital and funding policies
 
@@ -8,9 +8,12 @@
 Implementation was approved after the original December 14 design. This
 document imports that design into the source branch and records the implemented
 contracts and remaining release/actual-account gates. The implementation and
-synthetic/native qualification are candidates for source review, **not an
-actual Azure account capture, deployed feature or operationally qualified
-policy switch**. The execution roadmap tracks those separately.
+synthetic/native qualification were released in main
+`e874babc225f1252897dee7aa8afb488dec4aead` after parent-reviewed ordinary PR12
+and exact-head/main CI. The coordinator subsequently captured and privately
+replayed one real account observation, described below. This is **not an
+operationally qualified policy switch or successful cold commissioning**.
+The execution roadmap tracks those separately.
 
 The goal is one implementation, then startup configuration-only selection of
 `account_total`, `usd_equity` or `cad_equity` for a new authorized PAPER session.
@@ -266,6 +269,33 @@ settlement semantics, borrowing prevention, fills or execution acceptance.
 Synthetic negative cases are not actual broker qualification. Never place
 an order merely to complete the matrix.
 
+### December 15 actual single-capture replay (coordinator-owned)
+
+The coordinator reports independently matching raw callbacks, native summary
+and causal FX expectations at **2026-12-15T01:40:43.027364Z** on the original
+Azure VM, using released e874 in a separate native Python3.12.3 no-network
+namespace. A genuine missing-pandas import initially failed; the coordinator
+diagnosed it and pinned pandas3.1.2/numpy2.4.6/pydantic2.14.4 to independently
+observed stopped-image versions before replay. That environment repair is not
+proof that the actual image's Python3.11 execution was tested.
+
+`account_total` succeeded; `usd_equity` and `cad_equity` both correctly refused.
+Completed/ready account evidence, timestamped FX and a USD settlement schedule
+were available. USD/CAD currency-equity and currency-cash capabilities were
+absent, and the current entry debit remained unbounded. Both owning updates
+and the completed mixed `$LEDGER:ALL` summary lacked
+`NetLiquidationByCurrency`, `CashBalance` and `ExchangeRate`; base-CAD
+`NetLiquidation` and `TotalCashValue` existed, and updates included
+`SettledCashByDate` for BASE/CAD/USD. Independent FX evidence is distinct from
+an absent ledger `ExchangeRate`.
+
+This proves missing dependent currency evidence **in that capture**, not that
+IBKR can never supply ledger fields. It is not three successful allocations,
+nonzero asset/fill/fee/reservation qualification, cash-only acceptance,
+new-session switching or cold-recovery acceptance. No new login or policy mode
+was used for replay. Originals and independent expected values remain protected;
+no raw identifiers or financial values are reproduced here.
+
 ## Acceptance, release and rollback
 
 Pre-merge native qualification of `38e2346` reproduced an additional host
@@ -277,6 +307,28 @@ A native-root regression through the actual helper proves clean status
 preserves index ownership, mode and bytes despite an unchanged tracked file's
 refreshed mtime. This is disposable local qualification and recurrence
 prevention, not a fresh VM/account acceptance or deployed incident resolution.
+
+The coordinator's actual9d-to-e874 installation subsequently exposed a different
+immutability defect: first invocation added22source `.pyc` files because
+isolated Python ignores the environment's bytecode flag. The original tree
+`c518cf58802c29eb67e2ac17a2819d28eca8b358b45034eb30644f5fb0b72ecc`
+became
+`218fb4afa0ad1ee48d338efe8696f4e3b2a4e397dbb2a378656c9d17c7b61ce9`.
+The coordinator independently reconstructed the exact original by excluding
+only added caches/cache directories and verified every code object against
+retained source and its original path; all other bytes/modes were unchanged.
+The augmented physical tree stayed unchanged through the later private replay.
+
+The follow-up source adds explicit interpreter `-B` to both installed wrappers
+and the direct watchdog launch. Real native daily/abort wrapper subprocess tests
+failed before the fix and pass afterward; separate cache and aborted-attempt
+refusals are synthetic native qualification, not host migration. The finite
+[e874 migration contract](../../../deploy/ibkr-docker/README.md#exact-e874-retained-cache-migration-separate-root-review)
+retains both physical/original pins, the old committed9d-to-e874 record and all
+failed attempt/history/cache evidence. It requires separately reviewed expired,
+aborted, stopped and unowned state under the lifecycle lock, with fresh target
+read-only checks before either wrapper changes. No actual follow-up installation
+or successful second login/cold candidate is claimed here.
 
 Source acceptance requires default parity, policy matrix, causal scope/unit
 checks, correction/fee-safe sleeves, native durable restart/final-send

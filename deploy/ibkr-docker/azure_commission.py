@@ -14,6 +14,7 @@ import tarfile
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from itertools import chain
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -233,6 +234,156 @@ def verify_gateway_stop(state):
         or type(state.get("ExitCode")) is not int or state["ExitCode"] not in (0, 143)
     ):
         raise LifecycleBlocked("Gateway did not complete a normal stopped non-OOM shutdown")
+
+
+def commissioning_history_digest(root):
+    """Private retained bytes and ownership; never return filenames or financial contents."""
+    root_directory(root)
+    entries, total = {}, 0
+    deadline = time.monotonic() + 60
+    device = root.stat().st_dev
+
+    def check():
+        if time.monotonic() >= deadline:
+            raise LifecycleBlocked("Retained commissioning history verification timed out")
+
+    for path in chain((root,), root.rglob("*")):
+        row = path.lstat()
+        if (
+            time.monotonic() >= deadline or len(entries) >= 10000
+            or path.resolve() != path or row.st_dev != device or row.st_uid not in (0, 1000)
+            or not (stat.S_ISDIR(row.st_mode) or stat.S_ISREG(row.st_mode))
+            or (stat.S_ISREG(row.st_mode) and row.st_nlink != 1)
+        ):
+            raise LifecycleBlocked("Original bounded retained commissioning history required")
+        name = path.relative_to(root).as_posix()
+        body_sha = None
+        if stat.S_ISREG(row.st_mode):
+            total += row.st_size
+            if total > 512 * 1024 * 1024:
+                raise LifecycleBlocked("Retained commissioning history exceeds its review bound")
+            body_sha = file_digest(path, check)[1]
+            after = path.lstat()
+            if (after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
+                row.st_ino, row.st_size, row.st_mtime_ns, row.st_ctime_ns,
+            ):
+                raise LifecycleBlocked("Retained commissioning file changed during verification")
+        entries[name] = [row.st_uid, row.st_gid, stat.S_IMODE(row.st_mode),
+                         stat.S_ISDIR(row.st_mode), body_sha]
+    return digest(entries)
+
+
+def verify_aborted_helper_migration(review_path):
+    """Read-only e874 quiescence, never successful commissioning or resumption authority."""
+    review = read_reviewed_manifest(Path(review_path))
+    policy = read_reviewed_manifest(POLICY)
+    active = read_reviewed_manifest(CONTROL / "active.json")
+    aborted = read_reviewed_manifest(CONTROL / "aborted.json")
+    for path, key in (
+        (POLICY, "commission_policy_sha256"),
+        (CONTROL / "active.json", "commission_active_sha256"),
+        (CONTROL / "aborted.json", "commission_aborted_sha256"),
+    ):
+        if hashlib.sha256(path.read_bytes()).hexdigest() != review[key]:
+            raise LifecycleBlocked("Root-reviewed original commissioning identity changed")
+    expiry = aware(datetime.fromisoformat(policy["expires_at"]))
+    validate_policy(policy, expiry - timedelta(minutes=15))
+    if (
+        policy["release_sha"] != "e874babc225f1252897dee7aa8afb488dec4aead"
+        or review["previous_release"] != policy["release_sha"]
+        or aborted != {"schema": 1, "automatic_resume": False}
+        or set(active) != {"schema", "attempt_id", "data_root", "data_uuid", "containers",
+                           "expires_at", "supervisor_pid", "supervisor_boot_id"}
+        or active["schema"] != 1 or expiry > datetime.now(timezone.utc)
+        or any(active[key] != policy[key] for key in ("attempt_id", "data_root", "data_uuid", "expires_at"))
+        or type(active["supervisor_pid"]) is not int or active["supervisor_pid"] <= 1
+        or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", active["supervisor_boot_id"]) is None
+        or (active["supervisor_boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            and Path(f'/proc/{active["supervisor_pid"]}').exists())
+        or os.path.lexists(DAILY_POLICY) or os.path.lexists(BOOTSTRAP)
+    ):
+        raise LifecycleBlocked("Expired aborted original attempt without daily authority required")
+    root = Path(policy["data_root"])
+    verify_data_mount(root, policy["data_uuid"])
+    verify_deploy_links(DEPLOY, root)
+    virgin(root)
+    request = read_reviewed_manifest(root / "commissioning" / policy["attempt_id"] / "request.json")
+    if request != {key: policy[key] for key in (
+        "release_sha", "bot_image_sha", "storage", "vm_id", "data_uuid", "calendar_first", "calendar_last",
+    )}:
+        raise LifecycleBlocked("Original retained request differs from the original root policy")
+    if commissioning_history_digest(root / "commissioning") != review["history_sha256"]:
+        raise LifecycleBlocked("Original retained commissioning history changed")
+    units = ["strategy-lab-commission-" + policy["attempt_id"] + suffix for suffix in (".timer", ".service")]
+    units += ["trading-bot-phase2", "ibc-gateway", "x11vnc-ibkr", "xvfb-ibkr", "trading-bot-phase2-start.timer"]
+    for unit in units:
+        result = subprocess.run(
+            ["systemctl", "show", unit, "--property=LoadState,ActiveState,UnitFileState"],
+            capture_output=True, timeout=10,
+        )
+        values = dict(line.split("=", 1) for line in result.stdout.decode().splitlines() if "=" in line)
+        if values.get("LoadState") == "not-found" and values.get("ActiveState") == "inactive":
+            continue
+        if (
+            result.returncode or values.get("LoadState") != "loaded" or values.get("ActiveState") != "inactive"
+            or (unit == "trading-bot-phase2-start.timer" and values.get("UnitFileState") != "disabled")
+        ):
+            raise LifecycleBlocked("Original watchdog or competing host writer is active or unknown")
+    compute = read_json_url(
+        "http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01", {"Metadata": "true"},
+    )
+    if compute.get("resourceId") != policy["vm_id"]:
+        raise LifecycleBlocked("Original Azure VM identity changed")
+    require_no_owner(policy["storage"])
+    host = DockerHost(DEPLOY, time.monotonic() + 60)
+    if host.run(["ps", "-q"]).strip():
+        raise LifecycleBlocked("All original and foreign containers must remain stopped")
+    existing = set(host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines())
+    entries = active["containers"]
+    names = [f'sl-commission-{policy["attempt_id"]}-{phase}-{service}'
+             for phase in ("initial", "restored") for service in ("gateway", "probe")]
+    if not isinstance(entries, list) or [entry.get("name") for entry in entries] != names:
+        raise LifecycleBlocked("Exact original four-container attempt inventory required")
+    for index, entry in enumerate(entries):
+        if (
+            set(entry) not in ({"name", "image"}, {"name", "image", "id"})
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", entry["image"]) is None
+            or (index % 2 == 1 and entry["image"] != "sha256:" + policy["bot_image_sha"])
+            or (index == 2 and entry["image"] != entries[0]["image"])
+        ):
+            raise LifecycleBlocked("Original container image identity differs from its source policy")
+        if "id" not in entry:
+            if entry["name"] in existing:
+                raise LifecycleBlocked("Uncreated original container now exists")
+            continue
+        if entry["name"] not in existing or re.fullmatch("[0-9a-f]{64}", entry["id"]) is None:
+            raise LifecycleBlocked("Recorded original stopped container is missing")
+        actual = json.loads(host.run([
+            "inspect", "--format",
+            '{"id":{{json .Id}},"image":{{json .Image}},"name":{{json .Name}},'
+            '"labels":{{json .Config.Labels}},"restart":{{json .HostConfig.RestartPolicy.Name}},'
+            '"state":{{json .State}}}', entry["name"],
+        ]))
+        if (
+            actual["id"] != entry["id"] or actual["image"] != entry["image"]
+            or actual["name"] != "/" + entry["name"] or actual["restart"] != "no"
+            or actual["labels"].get("strategy-lab.commission") != policy["attempt_id"]
+            or any(actual["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
+            or type(actual["state"].get("ExitCode")) is not int
+        ):
+            raise LifecycleBlocked("Original container identity or stopped-writer state changed")
+    for phase in ("initial", "restored"):
+        proof_path = root / "commissioning" / policy["attempt_id"] / phase / "proof.json"
+        if proof_path.exists():
+            runtime = read_reviewed_manifest(proof_path)["runtime_policy"]
+            expected = {"release_sha": policy["release_sha"], "image_sha": policy["bot_image_sha"],
+                        "storage": policy["storage"], "vm_id": policy["vm_id"], "data_uuid": policy["data_uuid"]}
+            if any(runtime.get(key) != value for key, value in expected.items()):
+                raise LifecycleBlocked("Original retained runtime proof differs from its source policy")
+    virgin(root)
+    if host.run(["ps", "-q"]).strip() or commissioning_history_digest(root / "commissioning") != review["history_sha256"]:
+        raise LifecycleBlocked("Original stopped writers or retained history changed during review")
+    require_no_owner(policy["storage"])
 
 
 def compose_document(base, policy, work, phase):
@@ -512,7 +663,7 @@ def _commission(policy, transition=None):
     checked_run([
         "systemd-run", "--unit=" + timer, "--on-active=900s", "--timer-property=AccuracySec=1s",
         "/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONDONTWRITEBYTECODE=1",
-        str(release / "venv/bin/python"), "-I", str(release / "launcher.py"), "--commission-abort",
+        str(release / "venv/bin/python"), "-I", "-B", str(release / "launcher.py"), "--commission-abort",
     ])
     if checked_run(["systemctl", "show", timer + ".timer", "--property=ActiveState", "--value"]).strip() != b"active":
         raise LifecycleBlocked("Independent abort timer was not armed; no login allowed")

@@ -225,6 +225,207 @@ def test_stateless_evidence_refuses_abnormal_gateway_shutdown(key, value):
         )
 
 
+@pytest.fixture
+def aborted_helper(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(DIRECTORY))
+    root = tmp_path / "disk"
+    root.mkdir()
+    p = policy(root)
+    p["release_sha"] = installation.CACHED_COMMISSION_SHA
+    control = tmp_path / "control"
+    control.mkdir(mode=0o700)
+    selected = tmp_path / "commission.json"
+    for key, path in (
+        ("POLICY", selected), ("CONTROL", control), ("DEPLOY", tmp_path / "deploy"),
+        ("DAILY_POLICY", tmp_path / "daily.json"), ("BOOTSTRAP", tmp_path / "bootstrap.json"),
+    ):
+        monkeypatch.setattr(commission, key, path)
+    workspace = root / "commissioning"
+    workspace.mkdir(mode=0o700)
+    work = workspace / p["attempt_id"]
+    work.mkdir()
+    request = {key: p[key] for key in (
+        "release_sha", "bot_image_sha", "storage", "vm_id", "data_uuid", "calendar_first", "calendar_last",
+    )}
+    (work / "request.json").write_text(json.dumps(request))
+    (work / "request.json").chmod(0o444)
+    runtime = {"release_sha": p["release_sha"], "image_sha": p["bot_image_sha"],
+               "storage": p["storage"], "vm_id": p["vm_id"], "data_uuid": p["data_uuid"]}
+    containers, inspections = [], {}
+    for phase in ("initial", "restored"):
+        (work / phase).mkdir()
+        for service in ("gateway", "probe"):
+            name = f'sl-commission-{p["attempt_id"]}-{phase}-{service}'
+            image = "sha256:" + (commission.GATEWAY_IMAGE.split("@sha256:")[1]
+                                 if service == "gateway" else p["bot_image_sha"])
+            entry = {"name": name, "image": image}
+            if phase == "initial":
+                entry["id"] = ("1" if service == "gateway" else "2") * 64
+                inspections[name] = {
+                    "id": entry["id"], "name": "/" + name, "image": image, "restart": "no",
+                    "labels": {"strategy-lab.commission": p["attempt_id"]},
+                    "state": {"Running": False, "Restarting": False, "Dead": False, "OOMKilled": False,
+                              "ExitCode": 1 if service == "gateway" else 0},
+                }
+            containers.append(entry)
+    proof = work / "initial" / "proof.json"
+    proof.write_text(json.dumps({"runtime_policy": runtime, "private_marker": "never-display-private-fixture"}))
+    proof.chmod(0o600)
+    active = {
+        "schema": 1, **{key: p[key] for key in ("attempt_id", "data_root", "data_uuid", "expires_at")},
+        "supervisor_pid": 999999999,
+        "supervisor_boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+        "containers": containers,
+    }
+    for path, body in (
+        (selected, p), (control / "active.json", active),
+        (control / "aborted.json", {"schema": 1, "automatic_resume": False}),
+    ):
+        path.write_text(json.dumps(body))
+        path.chmod(0o600)
+    review = {"previous_release": p["release_sha"],
+              "history_sha256": commission.commissioning_history_digest(workspace)}
+    for path, key in (
+        (selected, "commission_policy_sha256"), (control / "active.json", "commission_active_sha256"),
+        (control / "aborted.json", "commission_aborted_sha256"),
+    ):
+        review[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    review_path = tmp_path / "review.json"
+    review_path.write_text(json.dumps(review))
+    review_path.chmod(0o600)
+    calls = []
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW + timedelta(hours=1)
+
+    class Host:
+        def __init__(self, *args):
+            pass
+
+        def run(self, args):
+            calls.append(args)
+            if args == ["ps", "-q"]:
+                return ""
+            if args == ["container", "ls", "-a", "--format", "{{.Names}}"]:
+                return "\n".join(inspections)
+            assert args[:2] == ["inspect", "--format"]
+            return json.dumps(inspections[args[-1]])
+
+    monkeypatch.setattr(commission, "datetime", Clock)
+    monkeypatch.setattr(commission, "DockerHost", Host)
+    monkeypatch.setattr(commission, "verify_data_mount", lambda *args: None)
+    monkeypatch.setattr(commission, "verify_deploy_links", lambda *args: None)
+    monkeypatch.setattr(commission, "read_json_url", lambda *args: {"resourceId": p["vm_id"]})
+    monkeypatch.setattr(commission, "require_no_owner", lambda storage: calls.append(["no-owner", storage]))
+    monkeypatch.setattr(commission.subprocess, "run", lambda command, **options: SimpleNamespace(
+        returncode=0, stdout=b"LoadState=loaded\nActiveState=inactive\nUnitFileState=disabled\n",
+    ))
+    return SimpleNamespace(
+        root=root, work=work, policy=p, active=active, review=review, path=review_path,
+        inspections=inspections, calls=calls, proof=proof,
+    )
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    None, "owner", "cloud-unknown", "watchdog", "watchdog-unknown", "foreign-running",
+    "id", "image", "name", "label", "restart", "running", "missing", "uncreated",
+    "runtime-source", "history-bytes", "history-mode", "history-alias", "history-hardlink",
+    "policy-source", "active-attempt", "unexpired", "not-aborted", "supervisor-live",
+    "vm", "mount", "daily", "boot", "request-source",
+])
+def test_aborted_helper_quiescence_is_read_only_exact_and_never_qualifies_gateway_exit1(
+    aborted_helper, monkeypatch, capsys, fault,
+):
+    c = aborted_helper
+    original = next(iter(c.inspections.values()))
+    if fault in ("owner", "cloud-unknown"):
+        def refused(storage):
+            raise (LifecycleBlocked("Existing owner") if fault == "owner" else TimeoutError("Unknown owner"))
+        monkeypatch.setattr(commission, "require_no_owner", refused)
+    elif fault in ("watchdog", "watchdog-unknown"):
+        monkeypatch.setattr(commission.subprocess, "run", lambda *args, **options: SimpleNamespace(
+            returncode=0 if fault == "watchdog" else 1,
+            stdout=b"LoadState=loaded\nActiveState=active\nUnitFileState=transient\n",
+        ))
+    elif fault == "foreign-running":
+        run = commission.DockerHost.run
+        monkeypatch.setattr(commission.DockerHost, "run",
+                            lambda self, args: "foreign" if args == ["ps", "-q"] else run(self, args))
+    elif fault in ("id", "image", "name", "label", "restart", "running"):
+        if fault == "running":
+            original["state"]["Running"] = True
+        elif fault == "label":
+            original["labels"]["strategy-lab.commission"] = "e" * 32
+        else:
+            original[fault] = {"id": "e" * 64, "image": "sha256:" + "e" * 64,
+                               "name": "/foreign", "restart": "always"}[fault]
+    elif fault == "missing":
+        c.inspections.pop(next(iter(c.inspections)))
+    elif fault == "uncreated":
+        c.inspections[c.active["containers"][2]["name"]] = copy.deepcopy(original)
+    elif fault == "runtime-source":
+        proof = json.loads(c.proof.read_bytes())
+        proof["runtime_policy"]["release_sha"] = "e" * 40
+        c.proof.write_text(json.dumps(proof))
+        c.review["history_sha256"] = commission.commissioning_history_digest(c.root / "commissioning")
+    elif fault == "history-bytes":
+        c.proof.write_bytes(b"changed")
+    elif fault == "history-mode":
+        c.proof.chmod(0o644)
+    elif fault == "history-alias":
+        (c.work / "alias").symlink_to(c.proof)
+    elif fault == "history-hardlink":
+        os.link(c.proof, c.work / "alias")
+    elif fault in ("policy-source", "active-attempt", "unexpired", "not-aborted", "supervisor-live"):
+        path, key = (
+            (commission.POLICY, "commission_policy_sha256") if fault == "policy-source" else
+            (commission.CONTROL / ("aborted.json" if fault == "not-aborted" else "active.json"),
+             "commission_aborted_sha256" if fault == "not-aborted" else "commission_active_sha256")
+        )
+        document = json.loads(path.read_bytes())
+        if fault == "policy-source":
+            document["release_sha"] = "e" * 40
+        elif fault == "active-attempt":
+            document["attempt_id"] = "e" * 32
+        elif fault == "unexpired":
+            document["expires_at"] = (NOW + timedelta(days=1)).isoformat()
+        elif fault == "not-aborted":
+            document["automatic_resume"] = True
+        else:
+            document["supervisor_pid"] = os.getpid()
+        path.write_text(json.dumps(document))
+        c.review[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    elif fault == "vm":
+        monkeypatch.setattr(commission, "read_json_url", lambda *args: {"resourceId": "foreign"})
+    elif fault == "mount":
+        def refused(*args):
+            raise LifecycleBlocked("Wrong mount")
+        monkeypatch.setattr(commission, "verify_data_mount", refused)
+    elif fault in ("daily", "boot"):
+        (commission.DAILY_POLICY if fault == "daily" else commission.BOOTSTRAP).symlink_to(c.root / "missing")
+    elif fault == "request-source":
+        path = c.work / "request.json"
+        document = json.loads(path.read_bytes())
+        document["release_sha"] = "e" * 40
+        path.write_text(json.dumps(document))
+    c.path.write_text(json.dumps(c.review))
+    if fault is None:
+        before = commission.commissioning_history_digest(c.root / "commissioning")
+        commission.verify_aborted_helper_migration(str(c.path))
+        assert commission.commissioning_history_digest(c.root / "commissioning") == before
+        assert ["no-owner", c.policy["storage"]] in c.calls
+        with pytest.raises(LifecycleBlocked, match="normal stopped"):
+            commission.verify_gateway_stop(original["state"])
+    else:
+        with pytest.raises((LifecycleBlocked, TimeoutError)):
+            commission.verify_aborted_helper_migration(str(c.path))
+    captured = capsys.readouterr()
+    assert captured.out == captured.err == ""
+
+
 @NATIVE
 def test_deployment_readable_metadata_is_independent_root_owned_and_original_stays_private(tmp_path, monkeypatch):
     source = tmp_path / "original.json"
