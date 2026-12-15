@@ -366,6 +366,32 @@ synthetic delayed-log and delayed-proof-persistence cases refuse without a
 second login/candidate. Repeated local migration readbacks also reject late
 daily/boot policy creation before either control publication.
 
+#### Unpublished follow-up qualification
+
+The broad native five-module host-package/commissioning/daily/guarded-stop/
+requalification run passed **399 cases, no skips** at
+`17866a13732e9cdc3959c6b4192a97337853c576`. This predates the three source-review
+corrections above; it is **not** a full-suite result for the final source.
+At reviewed `5ed7a3ceb4558b525b4c4941b10461f77a4d3993`, the complete four-module
+commissioning/daily/guarded-stop/requalification suite passed **298 cases**;
+focused wrapper/code/cache/final-readback tests passed **34 cases**; and
+full-history native actual9d-to-e874-to-target integration, code comparison
+and final-readback selectors passed **17 cases**, all without skips. The last
+two selections overlap and must not be added as unique coverage.
+
+These are disposable Ubuntu24.04/root/Python3.12.3 tests with real historical
+Git installers/preparers, offline locked native wheels, real isolated wrapper/
+target-interpreter subprocesses and a parser-only Compose executable. The
+historical migration integration replaces only the target child's external
+quiescence call; separate native cases exercise that verifier with synthetic
+VM/cloud/container transports. Controlled-stop flows also use synthetic
+transports, not real daemon/broker observations. No Docker daemon, cloud account,
+protected financial capture, new login, CI, publication or host action was used.
+The source22 inventory remains22 and hashes to
+`99bda041bdd7f291cbf457bf34e0f8ca5b30602e7d9c7e926ca2dc4a08743d54`
+using compact sorted JSON of the preparer's source-to-SHA256 map. Later
+documentation-only commits do not change this reviewed executable source.
+
 Source acceptance requires default parity, policy matrix, causal scope/unit
 checks, correction/fee-safe sleeves, native durable restart/final-send
 refusals, unchanged first-install restrictions and separate exact-target
