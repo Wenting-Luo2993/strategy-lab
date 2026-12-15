@@ -36,6 +36,39 @@ NATIVE = pytest.mark.skipif(
 )
 
 
+@NATIVE
+def test_checked_run_clean_git_status_preserves_deploy_owned_index(tmp_path, monkeypatch):
+    repo = tmp_path / "deploy-repo"
+    repo.mkdir()
+
+    def git(*arguments):
+        subprocess.run(
+            ["git", "-C", str(repo), *arguments], check=True, capture_output=True,
+            env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"},
+        )
+
+    git("init", "-q")
+    tracked = repo / "tracked.txt"
+    tracked.write_text("unchanged synthetic content\n", encoding="utf-8")
+    os.utime(tracked, ns=(1_600_000_000_000_000_000,) * 2)
+    git("add", "tracked.txt")
+    git("-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.invalid", "commit", "-qm", "Synthetic")
+    for path in (repo, *repo.rglob("*")):
+        os.chown(path, 1000, 1000)
+    index = repo / ".git" / "index"
+    index.chmod(0o600)
+    original = (index.stat().st_uid, index.stat().st_mode, index.read_bytes())
+    os.utime(tracked, ns=(1_600_000_002_000_000_000,) * 2)
+    monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "0")
+
+    result = commission.checked_run([
+        "git", "-c", f"safe.directory={repo}", "-C", str(repo), "status", "--porcelain",
+    ])
+
+    assert result == b""
+    assert (index.stat().st_uid, index.stat().st_mode, index.read_bytes()) == original
+
+
 def policy(root):
     return {
         "schema": 1, "attempt_id": "c" * 32, "data_root": str(root), "data_uuid": "1" * 36,

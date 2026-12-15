@@ -268,6 +268,16 @@ an order merely to complete the matrix.
 
 ## Acceptance, release and rollback
 
+Pre-merge native qualification of `38e2346` reproduced an additional host
+preflight hazard: root `git status --porcelain` returned clean while refreshing
+a stale stat cache and replacing a UID-1000 mode-0600 index with a root-owned
+index. The commissioning subprocess helper replaced its environment and
+dropped the caller's `GIT_OPTIONAL_LOCKS=0`. It now sets that value explicitly.
+A native-root regression through the actual helper proves clean status
+preserves index ownership, mode and bytes despite an unchanged tracked file's
+refreshed mtime. This is disposable local qualification and recurrence
+prevention, not a fresh VM/account acceptance or deployed incident resolution.
+
 Source acceptance requires default parity, policy matrix, causal scope/unit
 checks, correction/fee-safe sleeves, native durable restart/final-send
 refusals, unchanged first-install restrictions and separate exact-target

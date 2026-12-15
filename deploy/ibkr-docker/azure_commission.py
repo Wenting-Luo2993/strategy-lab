@@ -120,6 +120,7 @@ def virgin(root):
 def checked_run(arguments, *, timeout=60):
     result = subprocess.run(arguments, capture_output=True, timeout=timeout, env={
         "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8",
+        "GIT_OPTIONAL_LOCKS": "0",
     })
     if result.returncode:
         raise LifecycleBlocked("Commissioning host operation failed; private host diagnostics require review")
