@@ -1641,6 +1641,36 @@ Main27 source-cache insertion, malformed/trailing marshal and foreign native
 filename mutations refuse. Separate protocol tests execute real read-only
 verification against synthetic Docker/cloud transports; only the package
 handover fixture stubs external quiescence. The earlier complete native
-commissioning/requalification/guarded-stop run passed377cases without skips;
-the complete four relevant modules are now being rerun on the combined source.
-Neither focused success nor pending full qualification is operational acceptance.
+commissioning/requalification/guarded-stop run passed377cases without skips.
+Focused qualification is not operational acceptance.
+
+**Final combined source qualification:** **590 passed, no skips or
+deselections**, one warning, in1755.96seconds (29m15s), on disposable WSL
+Ubuntu24.04.1 / native Python3.12.3 as root. The command was
+`python -B -m pytest tests/deploy/test_azure_host_package.py tests/deploy/test_azure_commission.py tests/deploy/test_capital_requalification.py tests/deploy/test_azure_guarded_stop.py -q -p no:cacheprovider --durations=12 --tb=short`,
+with isolated current/legacy wheelhouses and checksum-verified standalone
+Compose v2.40.3. All older package/migration cases ran, not just new selectors.
+The exact native-tested source/test bytes match implementation commit
+`3eaf6dded162c58a545c4dbeb735bc678f3a2319`:
+
+| File | Tested Git blob |
+|---|---|
+| `deploy/ibkr-docker/azure_commission.py` | `5ac02a9ca1b9c2f20d9df7fc29b7db233df1da33` |
+| `deploy/ibkr-docker/install_azure_host.py` | `772dc5b71bdfa04fea4a89ba5ca1e739e7d4e685` |
+| `tests/deploy/test_azure_commission.py` | `a97738e6e6ee1ec9b2cbb36968a179c62107d0ac` |
+| `tests/deploy/test_azure_host_package.py` | `53022b0f334f599610f57d002016d7b1010189ec` |
+
+Portable Windows execution of the same four modules was146passed/444explicit
+native skips; it is not native qualification. The complete native output is
+retained as `full-native-qualification.txt` in the source session artifacts.
+The coordinator independently reviewed both implementation commits
+(`25d5cfb5ebaef5c8177c75c95b2d1a1fc7e637e0` and the3eaf commit), reported
+no concerns, and independently reran the standalone strict reproduction with
+the same mismatch and unchanged synthetic tree. Its final committed-identity/
+result readback gate remains separate.
+
+These are source/packaging/protocol results, not full remote PR/release CI,
+actual image execution, live external-quiescence validation or operational
+acceptance. No push/PR, cloud/host/broker operation, actual helper install,
+commissioning replay, candidate, grant, arming or currency allocation occurred.
+All publication and operational decisions remain with the coordinator.
