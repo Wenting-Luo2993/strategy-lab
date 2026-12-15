@@ -497,6 +497,206 @@ def native_wheels():
     return tuple(Path(directory) for directory in directories)
 
 
+def readiness_review(root, previous_tree, transaction):
+    """Keep the original aborted e874 controls as the native archived directory."""
+    control = installation.COMMISSION_CONTROL
+    old_active = json.loads((control / "active.json").read_bytes())
+    old_policy = json.loads(installation.COMMISSION_POLICY.read_bytes())
+    old_attempt = old_active["attempt_id"]
+    archive = control.with_name(control.name + "-" + old_attempt)
+    control.rename(archive)
+    control.mkdir(mode=0o700)
+    (control / "lifecycle.lock").write_bytes(b"")
+    (control / "lifecycle.lock").chmod(0o600)
+    policy = {**old_policy, "release_sha": installation.READINESS_SHA, "attempt_id": "d" * 32}
+    active = {**old_active, "attempt_id": policy["attempt_id"]}
+    document = {
+        "schema": 1, "previous_release": installation.READINESS_SHA, "previous_tree_sha256": previous_tree,
+        "predecessor_transaction_sha256": installation.sha256(transaction.read_bytes()),
+        "history_sha256": "d" * 64, "archived_attempt_id": old_attempt,
+    }
+    for path, key, body in (
+        (installation.COMMISSION_POLICY, "commission_policy_sha256", policy),
+        (control / "active.json", "commission_active_sha256", active),
+        (control / "aborted.json", "commission_aborted_sha256", {"schema": 1, "automatic_resume": False}),
+        (archive / "active.json", "archived_active_sha256", old_active),
+        (archive / "aborted.json", "archived_aborted_sha256", {"schema": 1, "automatic_resume": False}),
+    ):
+        path.write_text(json.dumps(body))
+        path.chmod(0o600)
+        document[key] = installation.sha256(path.read_bytes())
+    path = root / "a931-review.json"
+    path.write_text(json.dumps(document))
+    path.chmod(0o600)
+    return path, document, archive
+
+
+@pytest.fixture
+def readiness_only(cache_only, monkeypatch):
+    import pwd
+
+    monkeypatch.setattr(pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=1000))
+    c = cache_only
+    release = installation.RELEASES / installation.READINESS_SHA
+    release.mkdir()
+    (release / "manifest.json").write_text(json.dumps({"release_sha": installation.READINESS_SHA}))
+    tree = installation.tree_digest(release)
+    record = c.transactions / f"{installation.CACHED_COMMISSION_SHA}-{installation.READINESS_SHA}.json"
+    record.write_text(json.dumps({
+        "schema": 1, "from": installation.CACHED_COMMISSION_SHA, "to": installation.READINESS_SHA,
+        "previous_lock_sha256": installation.sha256((c.old / "requirements.lock").read_bytes()),
+        "bundle_sha256": installation.sha256(json.dumps(json.loads((release / "manifest.json").read_bytes()),
+                                                      sort_keys=True).encode()),
+        "legacy_tree_sha256": installation.tree_digest(c.release),
+        "original_tree_sha256": c.original, "observed_tree_sha256": installation.tree_digest(c.release),
+        "cache_review_sha256": installation.sha256(c.review.read_bytes()),
+        "predecessor_transaction_sha256": installation.sha256(c.record.read_bytes()),
+        "history_sha256": "d" * 64, "state": "committed", "target_tree_sha256": tree,
+    }))
+    record.chmod(0o600)
+    # This unit fixture needs a lock file, not a real venv; actual venv coverage is below.
+    (c.release / "requirements.lock").write_bytes((c.old / "requirements.lock").read_bytes())
+    document = json.loads(record.read_bytes())
+    document["legacy_tree_sha256"] = document["observed_tree_sha256"] = installation.tree_digest(c.release)
+    record.write_text(json.dumps(document))
+    review, document, archive = readiness_review(c.review.parent, tree, record)
+    return SimpleNamespace(
+        release=release, tree=tree, record=record, review=review, document=document, archive=archive,
+        transactions=c.transactions, cached=c.release,
+    )
+
+
+@pytest.mark.parametrize("previous,cache_review,attempt_review,tree", [
+    (installation.READINESS_SHA, None, None, "e" * 64),
+    (installation.READINESS_SHA, None, Path("/synthetic/review"), None),
+    (installation.READINESS_SHA, Path("/synthetic/cache"), Path("/synthetic/review"), "e" * 64),
+    (installation.CACHED_COMMISSION_SHA, Path("/synthetic/cache"), Path("/synthetic/review"), "e" * 64),
+    (installation.COMMISSION_SHA, None, Path("/synthetic/review"), "e" * 64),
+    ("e" * 40, None, Path("/synthetic/review"), "e" * 64),
+])
+def test_a931_review_cannot_select_another_route_or_omit_independent_tree(previous, cache_review, attempt_review, tree):
+    with pytest.raises(preparation.PreparationBlocked):
+        installation.migrate(Path("/synthetic/bundle"), "f" * 40, previous, "a" * 64, tree,
+                             cache_review, attempt_review)
+
+
+@native_migration
+@pytest.mark.parametrize("fault", [
+    None, "release", "tree", "transaction-pin", "transaction-target", "transaction-state", "cached-tree",
+    "archive-pin", "archive-attempt", "archive-live", "current-live", "current-not-aborted",
+    "daily", "boot", "extra-control", "lock-bytes", "review-mode",
+])
+def test_exact_a931_selection_and_provenance_refuse_every_other_state(readiness_only, fault):
+    c = readiness_only
+    if fault == "release":
+        c.document["previous_release"] = "e" * 40
+    elif fault == "tree":
+        c.document["previous_tree_sha256"] = "e" * 64
+    elif fault == "transaction-pin":
+        c.document["predecessor_transaction_sha256"] = "e" * 64
+    elif fault in ("transaction-target", "transaction-state"):
+        row = json.loads(c.record.read_bytes())
+        row["target_tree_sha256" if fault == "transaction-target" else "state"] = (
+            "e" * 64 if fault == "transaction-target" else "ready"
+        )
+        c.record.write_text(json.dumps(row))
+        c.document["predecessor_transaction_sha256"] = installation.sha256(c.record.read_bytes())
+    elif fault == "cached-tree":
+        (c.cached / "foreign").write_bytes(b"unreviewed")
+    elif fault == "archive-pin":
+        c.document["archived_active_sha256"] = "e" * 64
+    elif fault in ("archive-attempt", "archive-live", "current-live", "current-not-aborted"):
+        directory = c.archive if fault.startswith("archive") else installation.COMMISSION_CONTROL
+        path = directory / ("aborted.json" if fault == "current-not-aborted" else "active.json")
+        row = json.loads(path.read_bytes())
+        row[{"archive-attempt": "attempt_id", "archive-live": "supervisor_pid",
+             "current-live": "supervisor_pid", "current-not-aborted": "automatic_resume"}[fault]] = (
+            "e" * 32 if fault == "archive-attempt" else True if fault == "current-not-aborted" else os.getpid()
+        )
+        path.write_text(json.dumps(row))
+        key = ("archived_active_sha256" if fault.startswith("archive") else
+               "commission_aborted_sha256" if fault == "current-not-aborted" else "commission_active_sha256")
+        c.document[key] = installation.sha256(path.read_bytes())
+    elif fault in ("daily", "boot"):
+        (installation.DAILY_POLICY if fault == "daily" else installation.BOOTSTRAP).write_bytes(b"{}")
+    elif fault == "extra-control":
+        (c.archive / "unknown").write_bytes(b"retained")
+    elif fault == "lock-bytes":
+        (installation.COMMISSION_CONTROL / "lifecycle.lock").write_bytes(b"changed")
+    c.review.write_text(json.dumps(c.document))
+    if fault == "review-mode":
+        c.review.chmod(0o644)
+    migration = None
+
+    def verify():
+        nonlocal migration
+        migration = installation.AbortedReadinessMigration(c.review, c.tree, c.transactions)
+        migration.acquire()
+        migration.check_tree(c.release)
+
+    try:
+        if fault is None:
+            verify()
+        else:
+            with pytest.raises(installation.PreparationBlocked):
+                verify()
+    finally:
+        if migration is not None:
+            migration.close()
+
+
+@native_migration
+@pytest.mark.parametrize("fault", [
+    "target", "wrapper", "abort", "sudoers", "review", "archive", "old-tree", "daily", "boot",
+    "historical-wrapper", "historical-abort",
+])
+def test_a931_worker_final_readback_preserves_intervening_changes(readiness_only, monkeypatch, fault):
+    c = readiness_only
+    root = c.review.parent
+    target = installation.RELEASES / ("f" * 40)
+    (target / "source").mkdir(parents=True)
+    wrapper, rule = root / "bin" / "resume", root / "sudoers" / "resume"
+    wrapper.parent.mkdir()
+    rule.parent.mkdir()
+    monkeypatch.setattr(installation, "WRAPPER", wrapper)
+    monkeypatch.setattr(installation, "SUDOERS", rule)
+    wrapper.write_text(installation.wrapper(c.release, historical=fault == "historical-wrapper"))
+    wrapper.chmod(0o755)
+    rule.write_bytes(installation.sudoers())
+    rule.chmod(0o440)
+    abort = wrapper.with_name("strategy-lab-azure-commission-abort")
+    abort.write_text(installation.abort_wrapper(c.release, historical=fault == "historical-abort"))
+    abort.chmod(0o755)
+    abort_rule = rule.with_name("strategy-lab-azure-commission-abort")
+    abort_rule.write_text(f'ubuntu ALL=(root) NOPASSWD: {abort} ""\n')
+    abort_rule.chmod(0o440)
+    tree = installation.tree_digest(target)
+    mutation = {
+        "target": target / "unexpected", "wrapper": wrapper, "abort": abort, "sudoers": rule,
+        "review": c.review, "archive": c.archive / "aborted.json", "old-tree": c.release / "unexpected",
+        "daily": installation.DAILY_POLICY, "boot": installation.BOOTSTRAP,
+    }.get(fault)
+    calls = []
+
+    def worker(command, **options):
+        calls.append(command)
+        assert command[:3] == [str(target / "venv" / "bin" / "python"), "-I", "-B"]
+        mutation.write_bytes(b"intervening-write")
+
+    monkeypatch.setattr(installation.subprocess, "run", worker)
+    migration = installation.AbortedReadinessMigration(c.review, c.tree, c.transactions)
+    try:
+        migration.acquire()
+        with pytest.raises((installation.PreparationBlocked, ValueError)):
+            migration.check(target, tree)
+    finally:
+        migration.close()
+    if mutation is None:
+        assert calls == []
+    else:
+        assert len(calls) == 1 and mutation.read_bytes() == b"intervening-write"
+
+
 @pytest.fixture
 def legacy_host(tmp_path, monkeypatch, native_wheels, request):
     return installed_host(tmp_path, monkeypatch, native_wheels, request, installation.LEGACY_SHA)
@@ -606,7 +806,7 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
     )
 
 
-def isolated_previous_verifier(namespace, source, *, git_environment=None):
+def isolated_previous_verifier(namespace, source, *, git_environment=None, standalone=False):
     """Match the real CLI process: do not inherit pytest's marshal reference state."""
     def verify(previous, pin, workspace):
         payload = {
@@ -624,6 +824,19 @@ exec(compile(request["source"], "actual_installer.py", "exec"), scope)
 scope.update(REPO=Path(request["repo"]), RELEASES=Path(request["releases"]), SOURCES=request["sources"])
 result = scope["verify_previous"](request["previous"], request["pin"], Path(request["workspace"]))
 print(json.dumps({"tree_sha256": result}))
+"""
+        if standalone:
+            del payload["source"]
+            script = """
+import json, sys
+from pathlib import Path
+request = json.load(sys.stdin)
+sys.path.insert(0, request["directory"])
+import install_azure_host as installer
+installer.REPO = Path(request["repo"])
+installer.RELEASES = Path(request["releases"])
+print(json.dumps({"tree_sha256": installer.verify_previous(
+    request["previous"], request["pin"], Path(request["workspace"]))}))
 """
         try:
             result = subprocess.run(
@@ -722,6 +935,144 @@ def test_actual_isolated_verifier_retains_strict_mutation_refusals(legacy_host, 
     assert isinstance(failure.value.__cause__, subprocess.CalledProcessError)
     assert failure.value.__cause__.stderr
     assert host.wrapper.read_bytes() == before and not host.target.exists() and not host.record.exists()
+
+
+@native_migration
+def test_actual_a931_forward_migration_retains_both_histories_and_resumes_each_control_boundary(
+    cached_commission_host, monkeypatch, native_wheels,
+):
+    host = cached_commission_host
+    head = host.sha
+    previous = installation.READINESS_SHA
+    host.git("checkout", "-q", "-B", "main", previous)
+    host.git("update-ref", "refs/remotes/origin/main", previous)
+    namespaces = {}
+    for name in ("prepare", "install"):
+        namespace = {"__name__": "offline_a931_" + name}
+        filename = f"deploy/ibkr-docker/{name}_azure_host.py"
+        with monkeypatch.context() as historical:
+            if name == "install":
+                historical.setattr(preparation, "SOURCES", namespaces["prepare"]["SOURCES"])
+            exec(compile(host.git("show", f"{previous}:{filename}"), filename, "exec"), namespace)
+        namespaces[name] = namespace
+    old_bundle = host.root / "a931-bundle"
+    namespaces["prepare"]["prepare"](host.repo, native_wheels[0], old_bundle)
+    historical = namespaces["install"]
+    for name in ("REPO", "RELEASES", "WRAPPER", "SUDOERS", "DAILY_POLICY", "BOOTSTRAP",
+                 "COMMISSION_POLICY", "COMMISSION_CONTROL"):
+        historical[name] = getattr(installation, name)
+    historical["verify_previous"] = isolated_previous_verifier(
+        historical, host.git("show", f"{previous}:deploy/ibkr-docker/install_azure_host.py").decode(),
+    )
+    actual_run = installation.subprocess.run
+
+    def historical_worker(command, **options):
+        if command[-2:-1] == ["-c"] and " azure_commission.verify_aborted_helper_migration(" in command[-1]:
+            command = [*command[:-1], command[-1].replace(
+                " azure_commission.verify_aborted_helper_migration(",
+                " azure_commission.verify_aborted_helper_migration=lambda path: None\n"
+                " azure_commission.verify_aborted_helper_migration(",
+            )]
+        assert command[0] not in ("docker", "az", "systemctl", "runuser")
+        return actual_run(command, **options)
+
+    with monkeypatch.context() as external:
+        external.setattr(installation.subprocess, "run", historical_worker)
+        historical["migrate"](old_bundle, previous, host.previous, host.pin, host.before, host.review)
+    original_record = host.record.parent / f"{host.previous}-{previous}.json"
+    cached_tree = installation.tree_digest(host.old)
+    old = installation.RELEASES / previous
+    before = installation.tree_digest(old)
+    assert not list((old / "source").rglob("*.pyc"))
+    review, document, archive = readiness_review(host.root, before, original_record)
+    # Commit the current implementation only inside the disposable clean-main fixture.
+    host.git("checkout", "-q", "-B", "main", head)
+    for name in ("azure_commission.py", "install_azure_host.py"):
+        (host.repo / "deploy" / "ibkr-docker" / name).write_bytes((DIRECTORY / name).read_bytes())
+    host.git("add", "deploy/ibkr-docker/azure_commission.py", "deploy/ibkr-docker/install_azure_host.py")
+    host.git("-c", "user.name=Offline", "-c", "user.email=offline@example.invalid",
+             "commit", "-qm", "Current finite a931 fixture", "--allow-empty")
+    target_sha = host.git("rev-parse", "HEAD").decode().strip()
+    host.git("update-ref", "refs/remotes/origin/main", target_sha)
+    bundle = host.root / "a931-target-bundle"
+    preparation.prepare(host.repo, native_wheels[0], bundle)
+    target = installation.RELEASES / target_sha
+    record = original_record.parent / f"{previous}-{target_sha}.json"
+    pin = installation.sha256((old / "requirements.lock").read_bytes())
+    monkeypatch.setattr(installation, "verify_previous", isolated_previous_verifier(
+        installation.__dict__, "", standalone=True,
+    ))
+    old_record_bytes = original_record.read_bytes()
+    old_wrapper = host.wrapper.read_bytes()
+    abort = host.wrapper.with_name("strategy-lab-azure-commission-abort")
+    old_abort = abort.read_bytes()
+    assert old_wrapper == installation.wrapper(old).encode()
+    assert old_abort == installation.abort_wrapper(old).encode()
+    verification = host.root / "a931-verification"
+    verification.mkdir(mode=0o700)
+    source = old / "source" / "deploy" / "ibkr-docker" / "azure_commission.py"
+    cache = Path(py_compile.compile(str(source), doraise=True))
+    with pytest.raises(preparation.PreparationBlocked):
+        installation.verify_previous(previous, pin, verification)
+    cache.unlink()
+    cache.parent.rmdir()
+    bytecode = next((old / "venv" / "lib").rglob("*.pyc"))
+    raw = bytecode.read_bytes()
+    observed = marshal.loads(raw[16:])
+    for changed in (raw[:16] + b"malformed", raw[:16] + marshal.dumps(observed.replace(co_filename="/foreign.py"))):
+        bytecode.write_bytes(changed)
+        with pytest.raises(preparation.PreparationBlocked):
+            installation.verify_previous(previous, pin, verification)
+    bytecode.write_bytes(raw)
+    assert installation.tree_digest(old) == before and not target.exists()
+    protected = {path: path.read_bytes() for directory in (installation.COMMISSION_CONTROL, archive)
+                 for path in directory.iterdir()}
+    protected[host.sudoers] = host.sudoers.read_bytes()
+    calls = []
+
+    def run(command, **options):
+        if command[-2:-1] == ["-c"] and " azure_commission.verify_aborted_readiness_migration(" in command[-1]:
+            calls.append(command)
+            assert command[:3] == [str(target / "venv" / "bin" / "python"), "-I", "-B"]
+            command = [*command[:-1], command[-1].replace(
+                " azure_commission.verify_aborted_readiness_migration(",
+                " assert callable(azure_commission.verify_aborted_readiness_migration)\n"
+                " azure_commission.verify_aborted_readiness_migration=lambda path: None\n"
+                " azure_commission.verify_aborted_readiness_migration(",
+            )]
+            result = actual_run(command, **options)
+            if len(calls) in (1, 3, 6):
+                raise subprocess.CalledProcessError(1, ["synthetic-quiescence-interruption"])
+            return result
+        assert command[0] not in ("docker", "az", "systemctl", "runuser")
+        return actual_run(command, **options)
+
+    monkeypatch.setattr(installation.subprocess, "run", run)
+
+    def migrate():
+        installation.migrate(bundle, target_sha, previous, pin, before, attempt_review=review)
+
+    for stage in range(3):
+        with pytest.raises(subprocess.CalledProcessError):
+            migrate()
+        assert json.loads(record.read_bytes())["state"] == "ready"
+        assert host.wrapper.read_bytes() == (old_wrapper if stage == 0 else installation.wrapper(target).encode())
+        assert abort.read_bytes() == (installation.abort_wrapper(target).encode() if stage == 2 else old_abort)
+    migrate()
+    committed = json.loads(record.read_bytes())
+    assert committed["state"] == "committed" and committed["legacy_tree_sha256"] == before
+    assert committed["attempt_review_sha256"] == installation.sha256(review.read_bytes())
+    assert committed["predecessor_transaction_sha256"] == document["predecessor_transaction_sha256"]
+    assert host.wrapper.read_bytes() == installation.wrapper(target).encode()
+    assert abort.read_bytes() == installation.abort_wrapper(target).encode()
+    target_tree = installation.tree_digest(target)
+    migrate()
+    assert len(calls) == 12 and installation.tree_digest(target) == target_tree
+    assert installation.tree_digest(old) == before and not list((old / "source").rglob("*.pyc"))
+    assert installation.tree_digest(host.old) == cached_tree
+    assert installation.tree_digest(host.old9d) == host.old9d_tree
+    assert original_record.read_bytes() == old_record_bytes
+    assert all(path.read_bytes() == body for path, body in protected.items())
 
 
 @native_migration

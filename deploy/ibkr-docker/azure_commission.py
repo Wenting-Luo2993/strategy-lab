@@ -478,6 +478,75 @@ def commissioning_history_digest(root):
 
 def verify_aborted_helper_migration(review_path):
     """Read-only e874 quiescence, never successful commissioning or resumption authority."""
+    _verify_aborted_helper_migration(review_path, "e874babc225f1252897dee7aa8afb488dec4aead")
+
+
+def verify_aborted_readiness_migration(review_path):
+    """Finite a931 no-cache migration; retain both failed attempts without qualifying them."""
+    policy, active, host = _verify_aborted_helper_migration(
+        review_path, "a9317843b9873012df47d185e8a88490e1d12aa5", never_restarted=True,
+    )
+    review = read_reviewed_manifest(Path(review_path))
+    archive_id = review["archived_attempt_id"]
+    if not isinstance(archive_id, str) or re.fullmatch("[0-9a-f]{32}", archive_id) is None:
+        raise LifecycleBlocked("Exact original archived attempt identity required")
+    archive = CONTROL.with_name(CONTROL.name + "-" + archive_id)
+    root_directory(archive)
+    if {path.name for path in archive.iterdir()} != {"lifecycle.lock", "active.json", "aborted.json"}:
+        raise LifecycleBlocked("Exact original archived controls required")
+    lock = archive / "lifecycle.lock"
+    if lock.is_symlink() or lock.stat().st_uid != 0 or stat.S_IMODE(lock.stat().st_mode) != 0o600 or lock.read_bytes():
+        raise LifecycleBlocked("Original empty archived lifecycle lock required")
+    archived = read_reviewed_manifest(archive / "active.json")
+    if (
+        hashlib.sha256((archive / "active.json").read_bytes()).hexdigest() != review["archived_active_sha256"]
+        or hashlib.sha256((archive / "aborted.json").read_bytes()).hexdigest() != review["archived_aborted_sha256"]
+        or read_reviewed_manifest(archive / "aborted.json") != {"schema": 1, "automatic_resume": False}
+        or set(archived) != set(active) or archived["schema"] != 1
+        or archived["attempt_id"] != archive_id or archive_id == policy["attempt_id"]
+        or any(archived[key] != policy[key] for key in ("data_root", "data_uuid"))
+        or aware(datetime.fromisoformat(archived["expires_at"])) > datetime.now(timezone.utc)
+        or type(archived["supervisor_pid"]) is not int or archived["supervisor_pid"] <= 1
+        or not isinstance(archived["supervisor_boot_id"], str)
+        or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", archived["supervisor_boot_id"]) is None
+        or (archived["supervisor_boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            and Path(f'/proc/{archived["supervisor_pid"]}').exists())
+    ):
+        raise LifecycleBlocked("Exact expired aborted archived attempt and dead supervisor required")
+    root = Path(policy["data_root"]) / "commissioning"
+    if {path.name for path in root.iterdir()} != {archive_id, policy["attempt_id"]}:
+        raise LifecycleBlocked("Only the two original retained commissioning histories are supported")
+    for attempt in (archive_id, policy["attempt_id"]):
+        if (root / attempt / "gateway-restore-evidence.json").exists():
+            raise LifecycleBlocked("Aborted migration cannot adopt a commissioning candidate")
+    request = read_reviewed_manifest(root / archive_id / "request.json")
+    if request != {
+        **{key: policy[key] for key in ("storage", "vm_id", "data_uuid", "calendar_first", "calendar_last")},
+        "release_sha": "e874babc225f1252897dee7aa8afb488dec4aead",
+        "bot_image_sha": request.get("bot_image_sha"),
+    } or not isinstance(request["bot_image_sha"], str) or re.fullmatch("[0-9a-f]{64}", request["bot_image_sha"]) is None:
+        raise LifecycleBlocked("Original e874 archived request identity required")
+    _verify_stopped_commission_containers(host, {**request, "attempt_id": archive_id}, archived,
+                                         never_restarted=True)
+    for suffix in (".timer", ".service"):
+        result = subprocess.run(
+            ["systemctl", "show", "strategy-lab-commission-" + archive_id + suffix,
+             "--property=LoadState,ActiveState,UnitFileState"], capture_output=True, timeout=10,
+        )
+        values = dict(line.split("=", 1) for line in result.stdout.decode().splitlines() if "=" in line)
+        if values.get("LoadState") == "not-found" and values.get("ActiveState") == "inactive":
+            continue
+        if result.returncode or values.get("LoadState") != "loaded" or values.get("ActiveState") != "inactive":
+            raise LifecycleBlocked("Archived commissioning watchdog is active or unknown")
+    expected_names = {entry["name"] for attempt in (active, archived) for entry in attempt["containers"] if "id" in entry}
+    if set(host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines()) != expected_names:
+        raise LifecycleBlocked("Only the exact created containers from both reviewed attempts may exist")
+    if host.run(["ps", "-q"]).strip() or commissioning_history_digest(root) != review["history_sha256"]:
+        raise LifecycleBlocked("Retained stopped writers or both histories changed during a931 review")
+    require_no_owner(policy["storage"])
+
+
+def _verify_aborted_helper_migration(review_path, previous_release, *, never_restarted=False):
     review = read_reviewed_manifest(Path(review_path))
     policy = read_reviewed_manifest(POLICY)
     active = read_reviewed_manifest(CONTROL / "active.json")
@@ -492,7 +561,7 @@ def verify_aborted_helper_migration(review_path):
     expiry = aware(datetime.fromisoformat(policy["expires_at"]))
     validate_policy(policy, expiry - timedelta(minutes=15))
     if (
-        policy["release_sha"] != "e874babc225f1252897dee7aa8afb488dec4aead"
+        policy["release_sha"] != previous_release
         or review["previous_release"] != policy["release_sha"]
         or aborted != {"schema": 1, "automatic_resume": False}
         or set(active) != {"schema", "attempt_id", "data_root", "data_uuid", "containers",
@@ -541,6 +610,23 @@ def verify_aborted_helper_migration(review_path):
     host = DockerHost(DEPLOY, time.monotonic() + 60)
     if host.run(["ps", "-q"]).strip():
         raise LifecycleBlocked("All original and foreign containers must remain stopped")
+    _verify_stopped_commission_containers(host, policy, active, never_restarted=never_restarted)
+    for phase in ("initial", "restored"):
+        proof_path = root / "commissioning" / policy["attempt_id"] / phase / "proof.json"
+        if proof_path.exists():
+            runtime = read_reviewed_manifest(proof_path)["runtime_policy"]
+            expected = {"release_sha": policy["release_sha"], "image_sha": policy["bot_image_sha"],
+                        "storage": policy["storage"], "vm_id": policy["vm_id"], "data_uuid": policy["data_uuid"]}
+            if any(runtime.get(key) != value for key, value in expected.items()):
+                raise LifecycleBlocked("Original retained runtime proof differs from its source policy")
+    virgin(root)
+    if host.run(["ps", "-q"]).strip() or commissioning_history_digest(root / "commissioning") != review["history_sha256"]:
+        raise LifecycleBlocked("Original stopped writers or retained history changed during review")
+    require_no_owner(policy["storage"])
+    return policy, active, host
+
+
+def _verify_stopped_commission_containers(host, policy, active, *, never_restarted=False):
     existing = set(host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines())
     entries = active["containers"]
     names = [f'sl-commission-{policy["attempt_id"]}-{phase}-{service}'
@@ -564,29 +650,19 @@ def verify_aborted_helper_migration(review_path):
         actual = json.loads(host.run([
             "inspect", "--format",
             '{"id":{{json .Id}},"image":{{json .Image}},"name":{{json .Name}},'
-            '"labels":{{json .Config.Labels}},"restart":{{json .HostConfig.RestartPolicy.Name}},'
+            '"labels":{{json .Config.Labels}},"restart":{{json .HostConfig.RestartPolicy.Name}},' +
+            ('"restart_count":{{json .RestartCount}},' if never_restarted else '') +
             '"state":{{json .State}}}', entry["name"],
         ]))
         if (
             actual["id"] != entry["id"] or actual["image"] != entry["image"]
             or actual["name"] != "/" + entry["name"] or actual["restart"] != "no"
             or actual["labels"].get("strategy-lab.commission") != policy["attempt_id"]
+            or (never_restarted and (type(actual.get("restart_count")) is not int or actual["restart_count"] != 0))
             or any(actual["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
             or type(actual["state"].get("ExitCode")) is not int
         ):
             raise LifecycleBlocked("Original container identity or stopped-writer state changed")
-    for phase in ("initial", "restored"):
-        proof_path = root / "commissioning" / policy["attempt_id"] / phase / "proof.json"
-        if proof_path.exists():
-            runtime = read_reviewed_manifest(proof_path)["runtime_policy"]
-            expected = {"release_sha": policy["release_sha"], "image_sha": policy["bot_image_sha"],
-                        "storage": policy["storage"], "vm_id": policy["vm_id"], "data_uuid": policy["data_uuid"]}
-            if any(runtime.get(key) != value for key, value in expected.items()):
-                raise LifecycleBlocked("Original retained runtime proof differs from its source policy")
-    virgin(root)
-    if host.run(["ps", "-q"]).strip() or commissioning_history_digest(root / "commissioning") != review["history_sha256"]:
-        raise LifecycleBlocked("Original stopped writers or retained history changed during review")
-    require_no_owner(policy["storage"])
 
 
 def compose_document(base, policy, work, phase):
@@ -951,11 +1027,23 @@ def _commission(policy, transition=None):
                       "tr -d '\\r' </home/ibgateway/ibc/config.ini | grep -qx 'ReadOnlyApi=yes' && "
                       "tr -d '\\r' </home/ibgateway/ibc/config.ini | "
                       "grep -qx 'ExistingSessionDetectedAction=secondary'"])
-            gateway_logs = host.run(["logs", gateway])
-            if not any(marker in gateway_logs for marker in (
-                "Read-Only API checkbox is now set to: true",
-                "Read-Only API checkbox is already set to: true",
-            )):
+            # TCP can open before IBC applies read-only mode; share the startup deadline.
+            while time.monotonic() < deadline:
+                check()
+                actual = host.inspect(gateway)
+                if not actual["state"]["Running"] or actual["state"].get("OOMKilled"):
+                    raise LifecycleBlocked("Gateway exited before read-only account proof")
+                gateway_logs = host.run(["logs", gateway])
+                check()
+                if time.monotonic() >= deadline:
+                    raise LifecycleBlocked("Actual IBC did not confirm the read-only API setting")
+                if any(marker in gateway_logs for marker in (
+                    "Read-Only API checkbox is now set to: true",
+                    "Read-Only API checkbox is already set to: true",
+                )):
+                    break
+                time.sleep(min(2, max(0, deadline - time.monotonic())))
+            else:
                 raise LifecycleBlocked("Actual IBC did not confirm the read-only API setting")
             with lifecycle_lock():
                 check()

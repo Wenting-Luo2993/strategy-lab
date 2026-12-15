@@ -1316,6 +1316,7 @@ approved read-only diagnostic; do not run the full production warm-up as a probe
 | 2026-11-13 intermittent live-data failures: **identity repair deployed, TSLA exposure open** | Packet-buffer and summary-concurrency fixes deployed in approved Gateway recovery at `c3b7a7c`. Audit proved historical QQQ169 collided with the current TSLA stop. The v1.4.14 identity fix deployed bot-only at November 14 04:28 UTC, `385a516`; startup and journal-preservation checks passed. | Fresh November 14 04:29 UTC snapshot: TSLA -4 and **no open orders**. Deployment did not flatten exposure. Next live EOD remains unobserved. No outside sessions per operator. Quote timeouts and broker-side `10197` remain separate unresolved issues. See section K. |
 | 2026-11-16 recurrence: **recovered, EOD flat; dashboard backlog recovered and diagnostics deployed** | `385a516`: eleven retained `10197`, then `1100`/IBC stall; no observed legacy duplicate, but heavy host pressure. Approved Gateway recovery completed at 19:50:40 UTC, remote main `2a3c804`, same v1.4.14 image. Live bars resumed; a fresh 21:47 UTC read returned no nonzero positions or open orders. Approved v1.4.15 / `53016ce` bot-only deployment passed November 17 01:27 UTC, leaving Gateway unchanged. Operator-applied metric-ID migration and seven targeted retries resolved the backlog: all 110 dead letters have published successors, all 29 affected metric IDs verified remotely, failure evidence preserved. | Quote timeouts (QQQ/GOOGL), QQQ history timeout and P&L-cancellation errors remain unexplained. Parity: one match, three mismatches, one replay error; publication repair does not resolve these discrepancies. Upstream cause and next full session remain open. Request/host diagnostics are deployed; unattended recording remains off pending separate approval. See section L. |
 | 2026-12-15 Azure first commissioning: **aborted; no cold-recovery candidate** | Coordinator reports released e874 installed through the supported actual9d migration. First real probe completed a flat read-only account proof and private capture; commanded SIGTERM15 was followed by pinned Gateway exit1 within0.3s. Generic commissioning correctly refused before second login/candidate. Wrapper invocation independently added22deterministic source caches; original and observed helper tree pins and all failed evidence are retained. | Explicit `-B`, bounded e874 migration and finite schema3 vendor shutdown witnesses are source-reviewed/native-qualified but unpublished, not actual repair or new-profile host acceptance. No generic exit1 waiver, successful second proof, grant or arming follows. December15 private replay correctly accepts only whole-account mode and refuses both currency profiles for this capture's missing fields; see capital/funding design. |
+| 2026-12-15 Azure read-only readiness race: **aborted; local fix only** | Coordinator reports deployed main `a9317843b9873012df47d185e8a88490e1d12aa5`; attempt `80b1d14bbb054af0bb67e37ef0967cfa` reached TCP4002 and passed the exact read-only config gate before the immediate log check refused. SIGTERM15/exit1 followed supervisor abort; the probe was created but never started. | The source now waits for either unchanged IBC marker within the original startup deadline, with deterministic native regressions. Eventual login success is unproved; no marker/login-completed line was captured. The actual aborted attempt, earlier b722 history/archive and all controls remain retained. Deployment still needs a separately reviewed exact-a931 forward-migration path; no retry or host action occurred here. |
 
 For each follow-up, append the UTC/ET timeline, deployed code/image, affected
 symbols/operations, sanitized evidence, confirmed cause versus hypotheses, approved
@@ -1380,3 +1381,147 @@ or cold-recovery qualification resulted. The actual augmented helper tree
 remained byte-identical. Detailed capability boundaries are preserved in the
 [capital/funding design](capital-and-funding-policy-design.md#december-15-actual-single-capture-replay-coordinator-owned);
 private originals, values and expected results remain outside this repository.
+
+### December 15 Azure read-only confirmation readiness race
+
+The following actual evidence was supplied by the coordinator, not obtained
+through host/cloud/broker operations in this source session. On deployed main
+`a9317843b9873012df47d185e8a88490e1d12aa5`, initial Gateway start was
+05:47:29.981770734Z. Four socket exec failures preceded TCP4002 success at
+05:47:39.515621644Z. Exact read-only-config exec ran from
+05:47:39.677990563Z to 05:47:39.776004605Z and exited0. The wrapper reported
+`LifecycleBlocked`; supervisor SIGTERM15 at05:47:40.100572413Z preceded
+stop/die1 by05:47:40.494504257Z. The retained stdout/stderr contain neither
+original IBC read-only-true variant nor login completion. The probe remained
+created, never started. This follows the immediate missing-log-marker branch:
+exit1 is abort cleanup, not evidence of spontaneous Gateway death.
+
+**Confirmed source defect:** a listening socket and correct static config can
+precede IBC's actual checkbox confirmation, but `_commission` read the log only
+once. **Not established:** whether this particular login would eventually
+complete. The fix cannot substitute config/socket success for actual IBC proof.
+
+The local source fix retains the exact config gate and both original marker
+strings, polling before each initial/restored probe using only the remainder of
+the original300-second Gateway startup deadline. Every iteration rechecks the
+original cancellation/expiry, data mount/layout, virgin-history or transition,
+and exclusive-owner gates plus running/non-OOM state. Log retrieval is followed
+by another invariant/deadline check, so a late positive marker is refused.
+Neither the900-second host/watchdog budgets nor controlled-stop witnesses,
+account proof, probe timeout or currency policy changed.
+
+Native root Linux synthetic qualification: **224 passed, no skips** across the
+complete commissioning and capital-requalification test files, including12new
+readiness cases. Both legitimate delayed marker variants succeed only before
+their phase's probe; absent/late confirmation shares the startup budget; exit,
+OOM, abort, original expiry, transient mount failure, owner/history changes and
+config refusal cannot start a probe or emit a candidate. The original safe abort
+still verifies the data mount. An initial local full-suite run hit the existing
+Compose-parser environment failure; rerunning with checksum-verified standalone
+Compose v2.40.3 passed. Windows-only execution was94passed/107native skips before
+native qualification. These are source tests, not actual account evidence;
+full host packaging/release CI was not run for this readiness-only commit.
+
+The coordinator reports attempt80b aborted/expired, supervisor dead and both
+watchdog units absent/inactive, with no candidate/daily/bootstrap/owner or running
+container. Those are reported observations, not a fresh check by this session.
+Do not retry, delete, rewrite or retrospectively qualify either failed attempt.
+Current a931 is not an allowed predecessor in the existing installer, and its
+`-I -B` wrappers differ from historical predecessors. A separate exact-a931
+forward-migration implementation/review is required before this fix can reach
+that installation; no generic migration, historical exception expansion,
+wrapper bypass, deployment or new broker login is authorized by this fix.
+
+#### Exact a931 source migration follow-up
+
+After preserving readiness-only commit
+`b8e6061b95dd8a081a11291de460153e11eceba5`, the coordinator directed a separate
+finite source implementation of the necessary a931 forward migration. This
+direction did not authorize production operations. The existing installer
+allowed only053/a50/796/9d/e874 and expected historical wrappers, whereas the
+installed a931 wrappers already contain `-I -B`.
+
+The separate route now requires an independently reviewed original a931 tree
+and lock, the exact committed e874-to-a931 transaction and linked9d/e874
+provenance, plus a root-reviewed binding to the current aborted controls, old
+archived controls and complete two-attempt history. Actual operator pins are
+not product constants. It rejects source caches, unknown/partial targets,
+missing/changed inputs, live/unexpired supervisors, owner/daily/bootstrap
+authority, running or changed original containers, candidates, and additional
+histories. The current lifecycle lock is held during verification and both
+wrapper handovers. Exact target/native `-I -B` quiescence, source/tree/control/
+history checks run before each publication and after the final abort-wrapper
+readback. Only complete recorded ready/committed interruption states can resume.
+Neither failed history is requalified, rewritten, removed or reused.
+
+**Strict-bytecode reproduction, separate from pytest parent state:** initial
+native testing used the existing fresh `-I -B` verifier child and still refused
+the physical synthetic a931 venv. A second fresh standalone `python -I -B
+<reproducer.py>` imported the real installer module directly, with no pytest
+import and no JSON/exec copy of installer source, on that same retained
+installation. Strict verification again refused. The first differing file was
+`venv/lib/python3.12/site-packages/werkzeug/datastructures/__pycache__/headers.cpython-312.pyc`:
+marshal payload lengths32030 versus32040, first differing offset29628,
+bytes190 (`0xbe`) versus62 (`0x3e`), differing by the marshal reference flag.
+The existing full code/type/recursive nested-path comparison accepted; top
+code and filename were equal and the original full installed tree stayed
+unchanged. This is native synthetic package evidence, not an actual host read.
+The standalone script and its fixed non-secret result are retained in the
+source session artifacts (`strict_a931_reproducer.py`, `strict-a931-result.txt`).
+
+Consequently only the independently tree-pinned a931 **venv** adds the existing
+recursive comparator against freshly reconstructed locked native package
+sources. It checks full code equality, exact types, every nested code filename,
+constant tuples and complete marshal payload consumption. Malformed payloads
+and altered native filenames refuse; source-cache insertion remains forbidden.
+Legacy strict verification and the finite e874 source-cache exception retain
+their original flags/semantics. No dependency or generic bytecode waiver was
+introduced. Source review, actual release/install, matching image/private
+configuration and a specifically approved new commissioning attempt remain
+separate gates; this session performs none of those operational steps.
+
+Final combined native Linux qualification: **326 passed,81 deselected, no skips**.
+This includes all211commissioning and all23capital-requalification cases plus
+92selected host-package cases: a real historical9d install, e874 cached migration
+and a931 installation followed by actual a931-to-new-target native venv,
+wrapper and durable transaction qualification. The new route was interrupted
+before the first wrapper, between wrappers and after the final abort-wrapper
+readback, then resumed and retried committed state without mutating old trees,
+rules or retained controls. The source-cache insertion, malformed marshal and
+foreign native filename refusals were exercised on that physical a931 fixture.
+External host/cloud quiescence is stubbed only in the actual package handover
+test; separate native protocol tests execute the real verifier against fake
+Docker/cloud transports, including both retained original attempts.
+
+The81older host-package/migration cases excluded from this bounded local run
+and full normal PR/release CI remain unperformed here; this is not a claim that
+the entire host-package suite passed. Portable Windows combined execution was
+136passed/271native skips, not native qualification. Taskboard validation and
+regeneration succeeded. No publication, real helper migration, candidate
+adoption, new login, currency allocation or production operation occurred.
+
+**Post-review source correction:** coordinator review found that the archived
+watchdog branch incorrectly rejected nonzero `systemctl show` results even when
+the unit was explicitly not-found/inactive. The current-watchdog branch already
+accepted that exact combination. The archive branch now mirrors it before
+checking the return code; loaded/inactive with nonzero status, loaded/active
+and unknown results remain refusals. The coordinator reports the actual archived
+b722 watchdogs absent/inactive; this source session did not recheck them.
+
+The same review identified two missing a931-only invariants. Both current and
+archived created containers now request Docker `.RestartCount` in the inspect
+schema and require an integer zero, in addition to the existing same-ID/image/
+labels/restart-policy/stopped checks. The final all-container name set must
+exactly match the combined created entries in both reviewed inventories, so a
+foreign stopped container also refuses. The historical e874 inspect schema,
+restart-count behavior and tolerance of unrelated stopped names remain unchanged.
+
+Correction qualification: **243 native Linux tests passed, no skips** across
+the complete commissioning and capital-requalification files. Added cases cover
+nonzero not-found/inactive success, nonzero loaded/inactive and loaded/active
+refusals, restarted current/archived containers, missing/noninteger restart
+counts, foreign stopped names, and an explicit historical-e874 behavior check.
+Earlier326-case package qualification remains evidence for the preceding
+revision, not a rerun of native package handovers or full release CI after this
+correction. Original actual controls, archives, histories and containers remain
+untouched; no publication or operational step occurred here.

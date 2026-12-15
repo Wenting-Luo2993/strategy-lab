@@ -499,7 +499,7 @@ def aborted_helper(tmp_path, monkeypatch):
             if phase == "initial":
                 entry["id"] = ("1" if service == "gateway" else "2") * 64
                 inspections[name] = {
-                    "id": entry["id"], "name": "/" + name, "image": image, "restart": "no",
+                    "id": entry["id"], "name": "/" + name, "image": image, "restart": "no", "restart_count": 0,
                     "labels": {"strategy-lab.commission": p["attempt_id"]},
                     "state": {"Running": False, "Restarting": False, "Dead": False, "OOMKilled": False,
                               "ExitCode": 1 if service == "gateway" else 0},
@@ -664,6 +664,130 @@ def test_aborted_helper_quiescence_is_read_only_exact_and_never_qualifies_gatewa
 
 
 @NATIVE
+def test_e874_quiescence_retains_historical_stopped_inventory_and_restart_semantics(aborted_helper):
+    c = aborted_helper
+    original = next(iter(c.inspections.values()))
+    original["restart_count"] = 1
+    c.inspections["foreign-stopped"] = copy.deepcopy(original)
+    commission.verify_aborted_helper_migration(str(c.path))
+    assert all(".RestartCount" not in command[2] for command in c.calls if command[0] == "inspect")
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    None, "archive-running", "archive-id", "archive-missing", "archive-supervisor",
+    "archive-watchdog", "archive-bytes", "history-extra", "candidate", "archive-source",
+    "archive-watchdog-not-found", "archive-watchdog-error", "archive-watchdog-active-error",
+    "current-restarted", "archive-restarted", "current-restart-count-missing", "archive-restart-count-type",
+    "foreign-stopped",
+])
+def test_a931_migration_quiescence_preserves_both_aborted_attempts(aborted_helper, monkeypatch, fault):
+    c = aborted_helper
+    old_attempt = c.policy["attempt_id"]
+    archive = commission.CONTROL.with_name(commission.CONTROL.name + "-" + old_attempt)
+    (commission.CONTROL / "lifecycle.lock").write_bytes(b"")
+    (commission.CONTROL / "lifecycle.lock").chmod(0o600)
+    commission.CONTROL.rename(archive)
+    commission.CONTROL.mkdir(mode=0o700)
+    (commission.CONTROL / "lifecycle.lock").write_bytes(b"")
+    (commission.CONTROL / "lifecycle.lock").chmod(0o600)
+    p = {**c.policy, "release_sha": installation.READINESS_SHA, "attempt_id": "d" * 32}
+    work = c.root / "commissioning" / p["attempt_id"]
+    work.mkdir()
+    request = {key: p[key] for key in (
+        "release_sha", "bot_image_sha", "storage", "vm_id", "data_uuid", "calendar_first", "calendar_last",
+    )}
+    (work / "request.json").write_text(json.dumps(request))
+    (work / "request.json").chmod(0o444)
+    active = copy.deepcopy(c.active)
+    active["attempt_id"] = p["attempt_id"]
+    for index, entry in enumerate(active["containers"]):
+        old_name = entry["name"]
+        entry["name"] = old_name.replace(old_attempt, p["attempt_id"])
+        if "id" in entry:
+            row = copy.deepcopy(c.inspections[old_name])
+            row["id"] = entry["id"] = str(index + 3) * 64
+            row["name"] = "/" + entry["name"]
+            row["labels"]["strategy-lab.commission"] = p["attempt_id"]
+            c.inspections[entry["name"]] = row
+    for path, body in (
+        (commission.POLICY, p), (commission.CONTROL / "active.json", active),
+        (commission.CONTROL / "aborted.json", {"schema": 1, "automatic_resume": False}),
+    ):
+        path.write_text(json.dumps(body))
+        path.chmod(0o600)
+    c.review.update(previous_release=p["release_sha"], archived_attempt_id=old_attempt)
+    for path, key in (
+        (commission.POLICY, "commission_policy_sha256"),
+        (commission.CONTROL / "active.json", "commission_active_sha256"),
+        (archive / "active.json", "archived_active_sha256"),
+        (archive / "aborted.json", "archived_aborted_sha256"),
+    ):
+        c.review[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    old_container = c.inspections[c.active["containers"][0]["name"]]
+    current_container = c.inspections[active["containers"][0]["name"]]
+    if fault == "archive-running":
+        old_container["state"]["Running"] = True
+    elif fault == "archive-id":
+        old_container["id"] = "f" * 64
+    elif fault == "archive-missing":
+        del c.inspections[c.active["containers"][0]["name"]]
+    elif fault == "archive-supervisor":
+        archived = json.loads((archive / "active.json").read_bytes())
+        archived["supervisor_pid"] = os.getpid()
+        (archive / "active.json").write_text(json.dumps(archived))
+        c.review["archived_active_sha256"] = hashlib.sha256((archive / "active.json").read_bytes()).hexdigest()
+    elif fault in ("archive-watchdog", "archive-watchdog-not-found", "archive-watchdog-error",
+                   "archive-watchdog-active-error"):
+        original = commission.subprocess.run
+        status = {
+            "archive-watchdog": (0, b"LoadState=loaded\nActiveState=active\n"),
+            "archive-watchdog-not-found": (4, b"LoadState=not-found\nActiveState=inactive\n"),
+            "archive-watchdog-error": (1, b"LoadState=loaded\nActiveState=inactive\n"),
+            "archive-watchdog-active-error": (1, b"LoadState=loaded\nActiveState=active\n"),
+        }[fault]
+        monkeypatch.setattr(commission.subprocess, "run", lambda args, **kwargs: (
+            SimpleNamespace(returncode=status[0], stdout=status[1])
+            if old_attempt in args[2] else original(args, **kwargs)
+        ))
+    elif fault == "archive-bytes":
+        (archive / "aborted.json").write_bytes(b"{}")
+    elif fault == "history-extra":
+        (c.root / "commissioning" / ("e" * 32)).mkdir()
+    elif fault == "candidate":
+        (work / "gateway-restore-evidence.json").write_bytes(b"{}")
+    elif fault == "archive-source":
+        request = json.loads((c.work / "request.json").read_bytes())
+        request["release_sha"] = installation.READINESS_SHA
+        (c.work / "request.json").write_text(json.dumps(request))
+    elif fault in ("current-restarted", "archive-restarted"):
+        (current_container if fault == "current-restarted" else old_container)["restart_count"] = 1
+    elif fault == "current-restart-count-missing":
+        del current_container["restart_count"]
+    elif fault == "archive-restart-count-type":
+        old_container["restart_count"] = False
+    elif fault == "foreign-stopped":
+        foreign = copy.deepcopy(old_container)
+        foreign["id"], foreign["name"] = "e" * 64, "/foreign-stopped"
+        c.inspections["foreign-stopped"] = foreign
+    c.review["history_sha256"] = commission.commissioning_history_digest(c.root / "commissioning")
+    c.path.write_text(json.dumps(c.review))
+    before = commission.commissioning_history_digest(c.root / "commissioning")
+    controls = {path: path.read_bytes() for directory in (commission.CONTROL, archive) for path in directory.iterdir()}
+    if fault not in (None, "archive-watchdog-not-found"):
+        with pytest.raises(LifecycleBlocked):
+            commission.verify_aborted_readiness_migration(str(c.path))
+    else:
+        commission.verify_aborted_readiness_migration(str(c.path))
+        assert any(command[-1] == c.active["containers"][0]["name"]
+                   for command in c.calls if command[0] == "inspect")
+        assert all(".RestartCount" in command[2] for command in c.calls if command[0] == "inspect")
+    assert commission.commissioning_history_digest(c.root / "commissioning") == before
+    assert all(path.read_bytes() == body for path, body in controls.items())
+    assert all(command[0] in ("ps", "container", "inspect", "no-owner") for command in c.calls)
+
+
+@NATIVE
 def test_deployment_readable_metadata_is_independent_root_owned_and_original_stays_private(tmp_path, monkeypatch):
     source = tmp_path / "original.json"
     body = {"schema": 1, "synthetic": True}
@@ -784,7 +908,10 @@ def disposable(tmp_path, monkeypatch, request):
             return NOW
 
     monkeypatch.setattr(commission, "datetime", Clock)
-    monkeypatch.setattr(commission.time, "sleep", lambda seconds: None)
+    clock = SimpleNamespace(seconds=0)
+    monkeypatch.setattr(commission.time, "monotonic", lambda: clock.seconds)
+    monkeypatch.setattr(commission.time, "sleep",
+                        lambda seconds: setattr(clock, "seconds", clock.seconds + seconds))
     script = b"synthetic-pinned-script"
     monkeypatch.setattr(commission, "PINNED_CONTROLS", {"/pinned": hashlib.sha256(script).hexdigest()})
     base = {
@@ -888,8 +1015,121 @@ def disposable(tmp_path, monkeypatch, request):
     return SimpleNamespace(
         data=data, policy=p, calls=calls, containers=containers, control=control,
         work=data / "commissioning" / p["attempt_id"], base=base, run=run, retrieved=retrieved,
-        credentials=generation, proof=proof,
+        credentials=generation, proof=proof, clock=clock,
     )
+
+
+@NATIVE
+@pytest.mark.parametrize("marker", [
+    "Read-Only API checkbox is now set to: true",
+    "Read-Only API checkbox is already set to: true",
+])
+def test_native_commission_waits_for_delayed_ibc_confirmation_before_each_probe(disposable, monkeypatch, marker):
+    host = disposable
+    original = commission.DockerHost.run
+    reads, confirmed, started = {}, set(), set()
+
+    def run(self, args):
+        if args[0] == "logs" and args[-1].endswith("-gateway"):
+            gateway = args[-1]
+            assert any(command[:2] == ["exec", gateway] for command in host.calls)
+            assert gateway not in started
+            reads[gateway] = reads.get(gateway, 0) + 1
+            if reads[gateway] == 3:
+                confirmed.add(gateway)
+                return marker
+            return "Read-Only API checkbox is now set to: false"
+        if args[0] == "compose" and args[-2:] == ["start", "probe"]:
+            gateway = json.loads(Path(args[2]).read_bytes())["services"]["gateway"]["container_name"]
+            assert gateway in confirmed
+            started.add(gateway)
+        return original(self, args)
+
+    monkeypatch.setattr(commission.DockerHost, "run", run)
+    commission.commission()
+    assert len(confirmed) == 2 and list(reads.values()) == [3, 3]
+    assert host.clock.seconds == 8
+    assert (host.work / "gateway-restore-evidence.json").exists()
+    assert not (host.control / "aborted.json").exists()
+    assert not any(row["state"]["Running"] for row in host.containers.values())
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    "no-confirmation", "late-confirmation", "gateway-exit", "gateway-oom", "abort",
+    "original-expiry", "mount", "owner", "trading-history", "config",
+])
+def test_native_commission_readonly_wait_refuses_without_probe_or_candidate(disposable, monkeypatch, fault):
+    host = disposable
+    original = commission.DockerHost.run
+    reads = []
+    start = NOW
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return start + timedelta(seconds=host.clock.seconds)
+
+    monkeypatch.setattr(commission, "datetime", Clock)
+    subprocess_run = commission.subprocess.run
+
+    def socket(args, **kwargs):
+        if args[:2] == ["docker", "exec"] and fault in ("no-confirmation", "late-confirmation"):
+            host.clock.seconds += 299
+        return subprocess_run(args, **kwargs)
+
+    monkeypatch.setattr(commission.subprocess, "run", socket)
+
+    def blocked(*args):
+        if fault == "mount":
+            # The next mount verification succeeds so the original abort can stop safely.
+            monkeypatch.setattr(commission, "verify_data_mount", lambda *args: None)
+        raise LifecycleBlocked("synthetic readiness invariant")
+
+    def run(self, args):
+        nonlocal start
+        if args[0] == "exec" and fault == "config":
+            raise LifecycleBlocked("synthetic read-only config refusal")
+        if args[0] == "logs" and args[-1].endswith("-gateway"):
+            reads.append(args[-1])
+            if fault == "late-confirmation":
+                host.clock.seconds += 1
+                return "Read-Only API checkbox is now set to: true"
+            if fault == "gateway-exit":
+                host.containers[args[-1]]["state"]["Running"] = False
+            elif fault == "gateway-oom":
+                host.containers[args[-1]]["state"]["OOMKilled"] = True
+            elif fault == "abort":
+                commission.create_once(host.control / "aborted.json", b"{}")
+            elif fault == "original-expiry":
+                start += timedelta(minutes=14)
+            elif fault == "mount":
+                monkeypatch.setattr(commission, "verify_data_mount", blocked)
+            elif fault == "owner":
+                monkeypatch.setattr(commission, "require_no_owner", blocked)
+            elif fault == "trading-history":
+                (host.data / "history").mkdir()
+            return "Read-Only API checkbox is now set to: false"
+        return original(self, args)
+
+    monkeypatch.setattr(commission.DockerHost, "run", run)
+    expected = {
+        "no-confirmation": "Actual IBC did not confirm", "late-confirmation": "Actual IBC did not confirm",
+        "gateway-exit": "Gateway exited", "gateway-oom": "Gateway exited", "abort": "Aborted commissioning",
+        "original-expiry": "Original commissioning deadline expired",
+        "mount": "synthetic readiness invariant", "owner": "synthetic readiness invariant",
+        "trading-history": "Existing trading attempt", "config": "synthetic read-only config refusal",
+    }
+    with pytest.raises(LifecycleBlocked, match=expected[fault]):
+        commission.commission()
+    assert len(reads) == (0 if fault == "config" else 1)
+    assert not any(command[-2:] == ["start", "probe"] for command in host.calls)
+    assert not (host.work / "gateway-restore-evidence.json").exists()
+    assert (host.control / "aborted.json").exists()
+    assert not any(row["state"]["Running"] for row in host.containers.values())
+    assert host.clock.seconds <= 300
+    if fault in ("no-confirmation", "late-confirmation"):
+        assert host.clock.seconds == 300
 
 
 @NATIVE
