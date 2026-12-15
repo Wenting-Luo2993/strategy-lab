@@ -366,7 +366,7 @@ synthetic delayed-log and delayed-proof-persistence cases refuse without a
 second login/candidate. Repeated local migration readbacks also reject late
 daily/boot policy creation before either control publication.
 
-#### Unpublished follow-up qualification
+#### Prepublication local follow-up qualification
 
 The broad native five-module host-package/commissioning/daily/guarded-stop/
 requalification run passed **399 cases, no skips** at
@@ -408,6 +408,83 @@ host-package CI job's old20-minute budget. Only that job's timeout is raised
 to35minutes; selectors, tests, gates, other jobs and all operational deadlines
 remain unchanged. This accommodates coverage, not skips, dispatch or bypass;
 normal final exact-head CI is still required.
+
+#### PR13 normal-CI failure and bounded fixture correction
+
+The ordinary [PR13](https://github.com/Wenting-Luo2993/strategy-lab/pull/13)
+publication used exact head
+`5d2b5285801edf9077a106f3619e4283ca08adb9` against released `e874`.
+Its automatically triggered
+[run49451307323](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49451307323)
+**failed**: the native host-package step reported28failed/102passed/2errors
+in719.14seconds, and the subsequent native commissioning step was skipped.
+The guardrails and Azure-runtime jobs passed; that does not qualify the failed
+source head. The failed runner used Ubuntu24.04 image20261129.29.1 and
+CPython3.12.16, not the earlier local Python3.12.3 qualification.
+
+Two independent fixture problems were investigated without changing installed
+helper code, historical verifier bytes or any acceptance predicate:
+
+- The raw wrapper-test venv inherited activation-script permissions, unlike
+  real `build_release`, which already restricts directories/bin files to0755
+  and other files to0644. The failed runner's exact public
+  [image build script](https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/scripts/build/configure-system.sh)
+  recursively sets `/opt` to0777 after toolset installation in the pinned
+  [build order](https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/templates/build.ubuntu-24_04.pkr.hcl);
+  Python's venv copies activation-template permissions. A separate
+  exact3.12.16/private-mount reproducer established
+  mode0777, UID0, one link, a regular file and a canonical path, then observed
+  actual `tree_digest` refusal. Installer-equivalent restrictive normalization
+  passed. The original CI traceback did not retain stat values: those metadata
+  are reproduced observations, not a fictional original CI stat capture.
+  The disposable wrapper fixture now normalizes exactly as the real installer,
+  exercising both0644 and0777 activation inputs without relaxing `root_path`.
+- Strict legacy marshal-byte comparisons failed inside the long-lived pytest
+  interpreter. The same unchanged physical actual9d fixture passed fresh
+  isolated verification on exact3.12.16 through **both** the current verifier
+  and immutable historical e874 verifier, yielding the same tree
+  `15087ff409c9d5ed8fdd955fd8c03d5a725e3ed01bc0d5028bc6ad5fd7396706`.
+  This reproduces execution-context-sensitive marshal reference state, not
+  changed source/cache contents or permission to relax historical comparison.
+  Only fixture calls now run the real selected verifier in a fresh `-I -B`
+  process against the same physical installation, source and exact pins,
+  matching the real standalone CLI boundary. Child failures retain their
+  subprocess cause/stderr; deliberate source, bytecode, permission and inventory
+  mutations must still refuse through that same route.
+
+The first corrected-fixture trial exposed four setup errors in the local
+exact-runtime driver: its inherited `PYTHONPATH` made historical non-isolated
+pip consider dependencies outside the new venv already satisfied, followed by
+an isolated import failure. Removing that driver-only environment leak while
+loading pytest only in the parent fixed this reproducer contamination; no
+installed dependency/source behavior was changed. The next targeted exact3.12.16
+run passed10cases, including real9d migration, frozen e874 migration, wrapper
+permission inputs and four malicious-fixture refusals.
+
+The first full corrected-fixture3.12.16 module run reported137passed/1failed
+in1549.73seconds. The remaining failure was a new child-context gap: the
+deploy-user-owned a50 forward fixture deliberately gives only the parent
+process exact-repository Git trust while retaining an explicitly untrusted
+`BUILD_ENV`. The isolated verifier initially lost that parent trust and correctly
+refused `git show` for dubious ownership. That fixture now explicitly passes
+only its existing three exact-repository Git configuration entries to its
+verifier child. The separate untrusted-command128 assertion, empty global
+configuration, forward/backward/non-descendant ancestry checks and all product
+predicates stay intact. All three ownership cases then passed on3.12.16.
+A broader preceding3.12.3 selection passed57cases with no skips; it predates
+this last fixture-context correction and is not final full-module acceptance.
+The complete final fixture module then passed **138cases, no skips**, on
+exact3.12.16 in1421.06seconds. Final3.12.3 ownership/wrapper/actual9d/e874/
+malicious-verifier selectors passed **15cases, no skips**, in380.73seconds.
+These overlap earlier selections and are not additive unique coverage.
+The native clone ran the final test-file bytes against the unchanged reviewed
+product blobs at5d2b; this is local qualification, not exact-new-head normal CI.
+Product/frozen verifier bytes, source22 digest, historical inventories, CI
+selectors and all operational predicates/deadlines remain unchanged.
+Candidate review precedes any push; renewed exact-head normal CI remains
+required after authorized publication.
+No actual helper migration, Gateway stop, broker login or financial acceptance
+follows from these disposable tests.
 
 Source acceptance requires default parity, policy matrix, causal scope/unit
 checks, correction/fee-safe sleeves, native durable restart/final-send

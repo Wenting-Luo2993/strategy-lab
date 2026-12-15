@@ -242,7 +242,8 @@ native_migration = pytest.mark.skipif(
 
 @native_migration
 @pytest.mark.parametrize("abort", [False, True])
-def test_actual_isolated_wrapper_imports_leave_release_tree_unchanged(tmp_path, abort):
+@pytest.mark.parametrize("activation_mode", [0o644, 0o777])
+def test_actual_isolated_wrapper_imports_leave_release_tree_unchanged(tmp_path, abort, activation_mode):
     release = tmp_path / "release"
     release.mkdir(mode=0o755)
     subprocess.run(
@@ -264,6 +265,15 @@ def test_actual_isolated_wrapper_imports_leave_release_tree_unchanged(tmp_path, 
         encoding="utf-8",
     )
     script.chmod(0o755)
+    activation = release / "venv" / "bin" / "Activate.ps1"
+    activation.chmod(activation_mode)
+    if activation_mode == 0o777:
+        with pytest.raises(installation.PreparationBlocked, match="restricted and root-owned"):
+            installation.root_path(activation)
+    # Match build_release, including inherited writable hosted-toolcache scripts.
+    for path in release.rglob("*"):
+        if not path.is_symlink():
+            path.chmod(0o755 if path.is_dir() or path.parent.name == "bin" else 0o644)
     before = installation.tree_digest(release)
 
     result = subprocess.run(
@@ -583,6 +593,9 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
     git("update-ref", "refs/remotes/origin/main", head)
     bundle = tmp_path / "new-bundle"
     preparation.prepare(repo, target_wheels, bundle)
+    monkeypatch.setattr(installation, "verify_previous", isolated_previous_verifier(
+        installation.__dict__, Path(installation.__file__).read_text(),
+    ))
     private = root / "private-install-state"
     private.mkdir(mode=0o700)
     (private / "retained").write_bytes(b"synthetic-private-state-must-not-be-read-or-changed")
@@ -591,6 +604,44 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
         private=private, bundle=bundle, sha=head, pin=hashlib.sha256((old_bundle / "requirements.lock").read_bytes()).hexdigest(),
         previous=previous, target=releases / head, record=root / "migrations" / f"{previous}-{head}.json",
     )
+
+
+def isolated_previous_verifier(namespace, source, *, git_environment=None):
+    """Match the real CLI process: do not inherit pytest's marshal reference state."""
+    def verify(previous, pin, workspace):
+        payload = {
+            "source": source, "directory": str(DIRECTORY), "previous": previous, "pin": pin,
+            "workspace": str(workspace), "repo": str(namespace["REPO"]),
+            "releases": str(namespace["RELEASES"]), "sources": namespace["SOURCES"],
+        }
+        script = """
+import json, sys
+from pathlib import Path
+request = json.load(sys.stdin)
+sys.path.insert(0, request["directory"])
+scope = {"__name__": "isolated_real_installer"}
+exec(compile(request["source"], "actual_installer.py", "exec"), scope)
+scope.update(REPO=Path(request["repo"]), RELEASES=Path(request["releases"]), SOURCES=request["sources"])
+result = scope["verify_previous"](request["previous"], request["pin"], Path(request["workspace"]))
+print(json.dumps({"tree_sha256": result}))
+"""
+        try:
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-c", script],
+                input=json.dumps(payload).encode(), check=True, capture_output=True,
+                timeout=120, env={**installation.BUILD_ENV, **(git_environment or {})},
+            )
+        except subprocess.CalledProcessError as exc:
+            raise preparation.PreparationBlocked(
+                "Actual isolated predecessor verifier refused:\n" + exc.stderr.decode(errors="replace"),
+            ) from exc
+        document = json.loads(result.stdout)
+        assert set(document) == {"tree_sha256"}
+        digest = document["tree_sha256"]
+        assert isinstance(digest, str) and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)
+        return digest
+
+    return verify
 
 
 def migrate_host(host):
@@ -623,6 +674,9 @@ def cached_commission_host(commission_host, monkeypatch, native_wheels):
     for name in ("REPO", "RELEASES", "WRAPPER", "SUDOERS", "DAILY_POLICY", "BOOTSTRAP",
                  "COMMISSION_POLICY", "COMMISSION_CONTROL"):
         historical[name] = getattr(installation, name)
+    historical["verify_previous"] = isolated_previous_verifier(
+        historical, host.git("show", f"{previous}:deploy/ibkr-docker/install_azure_host.py").decode(),
+    )
     historical["migrate"](old_bundle, previous, host.previous, host.pin, host.before)
     original_record = host.record.parent / f"{host.previous}-{previous}.json"
     old9d, old9d_tree = host.old, host.before
@@ -646,6 +700,28 @@ def cached_commission_host(commission_host, monkeypatch, native_wheels):
     host.old9d, host.old9d_tree = old9d, old9d_tree
     host.original_record, host.original_record_bytes = original_record, original_record.read_bytes()
     return host
+
+
+@native_migration
+@pytest.mark.parametrize("fault", ["source", "bytecode", "permission", "inventory"])
+def test_actual_isolated_verifier_retains_strict_mutation_refusals(legacy_host, fault):
+    host = legacy_host
+    workspace = host.root / "isolated-verification"
+    workspace.mkdir(mode=0o700)
+    if fault == "source":
+        host.old.joinpath("source", *installation.LEGACY_SOURCES[0].split("/")).write_bytes(b"tampered")
+    elif fault == "bytecode":
+        next((host.old / "venv" / "lib").rglob("*.pyc")).write_bytes(b"tampered")
+    elif fault == "permission":
+        (host.old / "launcher.py").chmod(0o666)
+    else:
+        (host.old / "unexpected").write_bytes(b"retain unknown inventory")
+    before = host.wrapper.read_bytes()
+    with pytest.raises(preparation.PreparationBlocked) as failure:
+        installation.verify_previous(host.previous, host.pin, workspace)
+    assert isinstance(failure.value.__cause__, subprocess.CalledProcessError)
+    assert failure.value.__cause__.stderr
+    assert host.wrapper.read_bytes() == before and not host.target.exists() and not host.record.exists()
 
 
 @native_migration
@@ -879,9 +955,14 @@ def test_native_a50_migration_from_deploy_user_owned_checkout(modern_host, monke
     for key, value in (("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_CONFIG_GLOBAL", "/dev/null")):
         monkeypatch.setenv(key, value)
         monkeypatch.setitem(installation.BUILD_ENV, key, value)
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.directory")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(host.repo))
+    git_environment = {
+        "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": str(host.repo),
+    }
+    for key, value in git_environment.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(installation, "verify_previous", isolated_previous_verifier(
+        installation.__dict__, Path(installation.__file__).read_text(), git_environment=git_environment,
+    ))
     installation.check_host(host.sha)
     untrusted = subprocess.run(
         ["git", "-C", str(host.repo), "merge-base", "--is-ancestor", host.previous, host.sha],
