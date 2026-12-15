@@ -951,11 +951,23 @@ def _commission(policy, transition=None):
                       "tr -d '\\r' </home/ibgateway/ibc/config.ini | grep -qx 'ReadOnlyApi=yes' && "
                       "tr -d '\\r' </home/ibgateway/ibc/config.ini | "
                       "grep -qx 'ExistingSessionDetectedAction=secondary'"])
-            gateway_logs = host.run(["logs", gateway])
-            if not any(marker in gateway_logs for marker in (
-                "Read-Only API checkbox is now set to: true",
-                "Read-Only API checkbox is already set to: true",
-            )):
+            # TCP can open before IBC applies read-only mode; share the startup deadline.
+            while time.monotonic() < deadline:
+                check()
+                actual = host.inspect(gateway)
+                if not actual["state"]["Running"] or actual["state"].get("OOMKilled"):
+                    raise LifecycleBlocked("Gateway exited before read-only account proof")
+                gateway_logs = host.run(["logs", gateway])
+                check()
+                if time.monotonic() >= deadline:
+                    raise LifecycleBlocked("Actual IBC did not confirm the read-only API setting")
+                if any(marker in gateway_logs for marker in (
+                    "Read-Only API checkbox is now set to: true",
+                    "Read-Only API checkbox is already set to: true",
+                )):
+                    break
+                time.sleep(min(2, max(0, deadline - time.monotonic())))
+            else:
                 raise LifecycleBlocked("Actual IBC did not confirm the read-only API setting")
             with lifecycle_lock():
                 check()

@@ -7109,6 +7109,10 @@ evidence establishes improved collection.
 ### Tracked work
 
 ```taskboard-task
+{"id":"cicd-azure-commission-readiness","title":"Review bounded IBC read-only commissioning readiness fix","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Local a931-based fix replaces the one-shot post-socket log read with a bounded wait sharing the original300-second startup deadline. Exact config/markers, invariant checks, abort and controlled-stop witnesses remain. Native Linux commissioning plus requalification224passed/no skips, including12new readiness cases. Actual80b attempt stays aborted; b722 history preserved. Separate finite exact-a931 forward migration is necessary before rollout; no host/cloud/broker operation performed.","acceptance":"Review delayed-confirmation success before both probes and timeout/exit/OOM/abort/expiry/mount/owner/history/config refusals without extending original budgets or accepting config/socket alone. Keep source acceptance separate from release, installation and actual cold-login proof.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
+
+```taskboard-task
 {"id":"execution-azure-design-review","title":"Review the scheduled Azure paper-test design","project":"execution-quality","status":"done","milestone":"Daily collection design","note":"User accepted the design and requested end-to-end preparation after squashing backtest work into main. Confirmed scheduled D2as_v5, two SSDs, existing Supabase, Key Vault secrets/private account ID, non-secret host configuration and individual paper testing. Current preflight is authorized; creation/private import/cutover/arming still have specific approval gates.","acceptance":"Explicitly accept daily-start/full-day-only safety, Supabase/outbox recovery and Key Vault bootstrap/rotation policies, credit-use eligibility, budget and staged authorization boundaries; retain unresolved provisioning checks as gates.","reviewed":"2026-12-05","depends_on":[],"refs":["azure-scheduled-paper-design","execution-roadmap","gateway-evidence"]}
 ```
 

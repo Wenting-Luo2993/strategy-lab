@@ -784,7 +784,10 @@ def disposable(tmp_path, monkeypatch, request):
             return NOW
 
     monkeypatch.setattr(commission, "datetime", Clock)
-    monkeypatch.setattr(commission.time, "sleep", lambda seconds: None)
+    clock = SimpleNamespace(seconds=0)
+    monkeypatch.setattr(commission.time, "monotonic", lambda: clock.seconds)
+    monkeypatch.setattr(commission.time, "sleep",
+                        lambda seconds: setattr(clock, "seconds", clock.seconds + seconds))
     script = b"synthetic-pinned-script"
     monkeypatch.setattr(commission, "PINNED_CONTROLS", {"/pinned": hashlib.sha256(script).hexdigest()})
     base = {
@@ -888,8 +891,121 @@ def disposable(tmp_path, monkeypatch, request):
     return SimpleNamespace(
         data=data, policy=p, calls=calls, containers=containers, control=control,
         work=data / "commissioning" / p["attempt_id"], base=base, run=run, retrieved=retrieved,
-        credentials=generation, proof=proof,
+        credentials=generation, proof=proof, clock=clock,
     )
+
+
+@NATIVE
+@pytest.mark.parametrize("marker", [
+    "Read-Only API checkbox is now set to: true",
+    "Read-Only API checkbox is already set to: true",
+])
+def test_native_commission_waits_for_delayed_ibc_confirmation_before_each_probe(disposable, monkeypatch, marker):
+    host = disposable
+    original = commission.DockerHost.run
+    reads, confirmed, started = {}, set(), set()
+
+    def run(self, args):
+        if args[0] == "logs" and args[-1].endswith("-gateway"):
+            gateway = args[-1]
+            assert any(command[:2] == ["exec", gateway] for command in host.calls)
+            assert gateway not in started
+            reads[gateway] = reads.get(gateway, 0) + 1
+            if reads[gateway] == 3:
+                confirmed.add(gateway)
+                return marker
+            return "Read-Only API checkbox is now set to: false"
+        if args[0] == "compose" and args[-2:] == ["start", "probe"]:
+            gateway = json.loads(Path(args[2]).read_bytes())["services"]["gateway"]["container_name"]
+            assert gateway in confirmed
+            started.add(gateway)
+        return original(self, args)
+
+    monkeypatch.setattr(commission.DockerHost, "run", run)
+    commission.commission()
+    assert len(confirmed) == 2 and list(reads.values()) == [3, 3]
+    assert host.clock.seconds == 8
+    assert (host.work / "gateway-restore-evidence.json").exists()
+    assert not (host.control / "aborted.json").exists()
+    assert not any(row["state"]["Running"] for row in host.containers.values())
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    "no-confirmation", "late-confirmation", "gateway-exit", "gateway-oom", "abort",
+    "original-expiry", "mount", "owner", "trading-history", "config",
+])
+def test_native_commission_readonly_wait_refuses_without_probe_or_candidate(disposable, monkeypatch, fault):
+    host = disposable
+    original = commission.DockerHost.run
+    reads = []
+    start = NOW
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return start + timedelta(seconds=host.clock.seconds)
+
+    monkeypatch.setattr(commission, "datetime", Clock)
+    subprocess_run = commission.subprocess.run
+
+    def socket(args, **kwargs):
+        if args[:2] == ["docker", "exec"] and fault in ("no-confirmation", "late-confirmation"):
+            host.clock.seconds += 299
+        return subprocess_run(args, **kwargs)
+
+    monkeypatch.setattr(commission.subprocess, "run", socket)
+
+    def blocked(*args):
+        if fault == "mount":
+            # The next mount verification succeeds so the original abort can stop safely.
+            monkeypatch.setattr(commission, "verify_data_mount", lambda *args: None)
+        raise LifecycleBlocked("synthetic readiness invariant")
+
+    def run(self, args):
+        nonlocal start
+        if args[0] == "exec" and fault == "config":
+            raise LifecycleBlocked("synthetic read-only config refusal")
+        if args[0] == "logs" and args[-1].endswith("-gateway"):
+            reads.append(args[-1])
+            if fault == "late-confirmation":
+                host.clock.seconds += 1
+                return "Read-Only API checkbox is now set to: true"
+            if fault == "gateway-exit":
+                host.containers[args[-1]]["state"]["Running"] = False
+            elif fault == "gateway-oom":
+                host.containers[args[-1]]["state"]["OOMKilled"] = True
+            elif fault == "abort":
+                commission.create_once(host.control / "aborted.json", b"{}")
+            elif fault == "original-expiry":
+                start += timedelta(minutes=14)
+            elif fault == "mount":
+                monkeypatch.setattr(commission, "verify_data_mount", blocked)
+            elif fault == "owner":
+                monkeypatch.setattr(commission, "require_no_owner", blocked)
+            elif fault == "trading-history":
+                (host.data / "history").mkdir()
+            return "Read-Only API checkbox is now set to: false"
+        return original(self, args)
+
+    monkeypatch.setattr(commission.DockerHost, "run", run)
+    expected = {
+        "no-confirmation": "Actual IBC did not confirm", "late-confirmation": "Actual IBC did not confirm",
+        "gateway-exit": "Gateway exited", "gateway-oom": "Gateway exited", "abort": "Aborted commissioning",
+        "original-expiry": "Original commissioning deadline expired",
+        "mount": "synthetic readiness invariant", "owner": "synthetic readiness invariant",
+        "trading-history": "Existing trading attempt", "config": "synthetic read-only config refusal",
+    }
+    with pytest.raises(LifecycleBlocked, match=expected[fault]):
+        commission.commission()
+    assert len(reads) == (0 if fault == "config" else 1)
+    assert not any(command[-2:] == ["start", "probe"] for command in host.calls)
+    assert not (host.work / "gateway-restore-evidence.json").exists()
+    assert (host.control / "aborted.json").exists()
+    assert not any(row["state"]["Running"] for row in host.containers.values())
+    assert host.clock.seconds <= 300
+    if fault in ("no-confirmation", "late-confirmation"):
+        assert host.clock.seconds == 300
 
 
 @NATIVE

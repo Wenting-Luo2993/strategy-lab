@@ -78,6 +78,16 @@ available. Existing independent root adoption and fresh unarmed operator
 restore/reconciliation are mandatory. Never clear history, exclude settings
 from their hash or reuse expired proof to make a switch succeed.
 
+Gateway TCP readiness is not IBC read-only confirmation. After the exact
+`ReadOnlyApi=yes` / `ExistingSessionDetectedAction=secondary` config gate,
+commissioning polls for either original IBC read-only-true marker within the
+**remaining original 300-second Gateway startup deadline**, before starting
+each probe. Waiting rechecks cancellation, original expiry, mount/history/owner
+invariants and running/non-OOM Gateway state. Missing/late confirmation still
+refuses through the existing abort path; neither socket/config alone nor this
+local fix qualifies an actual login. See the retained
+[December 15 readiness incident](../../docs/trading-bot-mvp/ibkr-integration/gateway-troubleshooting.md#december-15-azure-read-only-confirmation-readiness-race).
+
 ### Guarded Azure stop: implementation, not deployment
 
 The approved B3 v1.1 order is provisional bot checkpoint -> fresh flat/settled
