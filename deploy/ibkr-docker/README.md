@@ -645,6 +645,111 @@ recorded complete target; unknown controls/stages remain preserved and blocked.
 It never invokes either wrapper or starts a service. Preserve the old9d/796
 releases, transaction, original private metadata and all failure history.
 
+#### Exact e874 retained-cache migration (separate root review)
+
+The released e874 wrapper used `python -I`, which ignores its environment's
+`PYTHONDONTWRITEBYTECODE=1`. The corrected daily/abort wrappers and direct
+watchdog interpreter therefore use explicit `-B`. Do not delete generated
+caches or rewrite an earlier installation/transaction digest to hide the delta.
+The historical9d20-source inventory and its absent-control gates are unchanged.
+
+Only the exact e874 predecessor
+`e874babc225f1252897dee7aa8afb488dec4aead` has the additional retained-cache route.
+After separate source release and specific operator approval:
+
+```bash
+sudo python3 deploy/ibkr-docker/install_azure_host.py \
+  --bundle /operator/reviewed-new-bundle --release-sha <REVIEWED_NEW_MAIN_SHA> \
+  --migrate-from e874babc225f1252897dee7aa8afb488dec4aead \
+  --previous-lock-sha256 <INDEPENDENT_ORIGINAL_E874_LOCK_SHA256> \
+  --previous-tree-sha256 <ORIGINAL_E874_INSTALL_TREE_SHA256> \
+  --cache-migration-review /operator/root-reviewed-cache-migration.json
+```
+
+The additional original regular root0600 review document has exactly `schema`
+(integer1), `previous_release` (the exact e874 SHA), and these SHA256 fields:
+`original_tree_sha256`, `observed_tree_sha256`,
+`predecessor_transaction_sha256`, `commission_policy_sha256`,
+`commission_active_sha256`, `commission_aborted_sha256`, `history_sha256`.
+The original tree pin must equal the CLI pin and the unchanged committed
+9d-to-e874 transaction's target. Pin that entire original transaction and both
+original/observed installed trees independently; do not generate a review by
+trusting only the currently modified tree. The retained9d tree and lock must
+still match its original committed transaction.
+
+`history_sha256` uses `azure_commission.commissioning_history_digest` over the
+entire original data disk's `commissioning` directory: path/type, owner/group,
+mode and file content, including private captures and excluded Gateway settings.
+Its bounded private review must not print filenames, account exports or values.
+No new capture or login is part of migration. The old tree must reconstruct
+the original fingerprint in memory by excluding only source-matching,
+timestamp/size/code-verified optimize0 CPython3.12 caches and their newly added
+cache directories. Every source, dependency, wheel, launcher, owner/mode and
+other byte remains independently verified. Nothing is removed or normalized on disk.
+
+The original attempt must be **both expired and explicitly aborted**, with its
+exact supervisor dead and original watchdog inactive. Original root policy,
+active identity, request, retained runtime proof and created container IDs/images
+must agree; created containers must remain stopped and uncreated ones absent.
+All foreign containers and competing legacy writers must be inactive, trading
+roots virgin, daily/boot policies absent, and cloud owner/admission absent or the
+operation refuses (unknown cloud state also refuses). The lifecycle lock stays
+held across preparation, both exact control publications and transaction commit.
+A fresh verified **target** interpreter performs bounded read-only VM/mount/cloud/
+container/history checks before each publication; no old interpreter or wrapper
+is executed. New evidence is separately recorded; original attempts, controls,
+caches and migration records remain untouched.
+
+This route grants no admission or recovery proof. A failed Gateway exit1 may be
+a preserved stopped writer for helper migration without qualifying a successful
+commissioning stop. Original failed commissioning is not retrospectively repaired.
+
+For e874 only, independently pinned original/observed reconstruction precedes
+code-object decoding. The unchanged venv is still matched against fresh trusted
+locked wheels. Complete-stream code equality, including recursive original
+filenames, handles marshal interning/reference-encoding differences without
+accepting any changed venv byte. Historical9d/796 comparison remains unchanged.
+
+#### Pinned controlled-stop commissioning evidence
+
+Legacy schema2 stateless evidence and plain `verify_gateway_stop(state)` retain
+their exact0/143 requirements. A newly captured exit1 can qualify only through
+schema3's `pinned-readonly-stateless-sigterm-v1` observation profile; a standalone
+exit1 remains failure. Both independent cold logins must still prove the same
+flat PAPER account/runtime and the exact intentionally empty settings snapshot.
+Mixed observations keep the existing0/143 contract for a normal stop; **each**
+exit1 observation requires its own complete witness.
+
+The producer first observes the just-completed successful read-only account
+proof and re-inspects the original still-running/non-OOM/non-dead/non-restarting
+container ID, pinned image and `StartedAt`. It stops that exact ID with the
+existing `docker stop --timeout60` command. Exit1 additionally requires a
+successful command, unchanged original process/image identity, bounded local
+daemon events (exactly one commanded signal15, stop and die1; no prior death,
+restart or SIGKILL), and original stopped/no-OOM state. Stop and die events may
+arrive in either order; daemon event delivery may lag physical `FinishedAt`.
+Wall/monotonic timing binds the complete stop and event-observation window.
+The five-second freshness boundary is the original successful probe's actual
+`FinishedAt`, inspected by its recorded ID/image **before** retrieving logs or
+persisting the proof, not a reset helper-entry clock. Delayed log/file operations
+cannot refresh that evidence. Docker UTC RFC3339Nano timestamps accept0-9
+fractional digits and normalize exactly to integer nanoseconds without floats;
+invalid formats or calendar dates refuse.
+
+Exact independently pinned Gateway control hashes and source/runtime/account
+identity are mandatory. Both log streams are checked for exact ordered anchored
+shutdown/IBC-exit1 lines, not substring matches; exit11/137 prefixes, missing
+markers, exceptions, OOM or SIGKILL refuse. Raw bounded logs/events stay in new
+root0600 files in that private phase directory. Only normalized fixed markers,
+event/process metadata and hashes enter the root-reviewed witness. The shared
+stateless validator also checks schema3 during later recovery policy checks.
+
+This is a vendor-controlled stopped-writer plus empty-snapshot claim, **not**
+application-graceful shutdown or opaque-settings persistence. No IBC command
+server, port, new login, FX operation, daily-stop relaxation or entry authority
+is added. The original failed e874 attempt has no schema3 witness and stays
+failed; historical substring flags are not promoted into full-line proof.
+
 If UID1000 policy readers need metadata access, preserve the original root0600
 manifest and prepare a separately reviewed copy:
 

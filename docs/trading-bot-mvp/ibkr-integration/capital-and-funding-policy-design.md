@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"capital-funding-design","title":"Configurable capital and funding policies","projects":["execution-quality","live-reliability"],"status":"current","kind":"plan","reviewed":"2026-12-14"}
+{"id":"capital-funding-design","title":"Configurable capital and funding policies","projects":["execution-quality","live-reliability"],"status":"current","kind":"plan","reviewed":"2026-12-15"}
 -->
 # Configurable capital and funding policies
 
@@ -8,9 +8,12 @@
 Implementation was approved after the original December 14 design. This
 document imports that design into the source branch and records the implemented
 contracts and remaining release/actual-account gates. The implementation and
-synthetic/native qualification are candidates for source review, **not an
-actual Azure account capture, deployed feature or operationally qualified
-policy switch**. The execution roadmap tracks those separately.
+synthetic/native qualification were released in main
+`e874babc225f1252897dee7aa8afb488dec4aead` after parent-reviewed ordinary PR12
+and exact-head/main CI. The coordinator subsequently captured and privately
+replayed one real account observation, described below. This is **not an
+operationally qualified policy switch or successful cold commissioning**.
+The execution roadmap tracks those separately.
 
 The goal is one implementation, then startup configuration-only selection of
 `account_total`, `usd_equity` or `cad_equity` for a new authorized PAPER session.
@@ -266,6 +269,33 @@ settlement semantics, borrowing prevention, fills or execution acceptance.
 Synthetic negative cases are not actual broker qualification. Never place
 an order merely to complete the matrix.
 
+### December 15 actual single-capture replay (coordinator-owned)
+
+The coordinator reports independently matching raw callbacks, native summary
+and causal FX expectations at **2026-12-15T01:40:43.027364Z** on the original
+Azure VM, using released e874 in a separate native Python3.12.3 no-network
+namespace. A genuine missing-pandas import initially failed; the coordinator
+diagnosed it and pinned pandas3.1.2/numpy2.4.6/pydantic2.14.4 to independently
+observed stopped-image versions before replay. That environment repair is not
+proof that the actual image's Python3.11 execution was tested.
+
+`account_total` succeeded; `usd_equity` and `cad_equity` both correctly refused.
+Completed/ready account evidence, timestamped FX and a USD settlement schedule
+were available. USD/CAD currency-equity and currency-cash capabilities were
+absent, and the current entry debit remained unbounded. Both owning updates
+and the completed mixed `$LEDGER:ALL` summary lacked
+`NetLiquidationByCurrency`, `CashBalance` and `ExchangeRate`; base-CAD
+`NetLiquidation` and `TotalCashValue` existed, and updates included
+`SettledCashByDate` for BASE/CAD/USD. Independent FX evidence is distinct from
+an absent ledger `ExchangeRate`.
+
+This proves missing dependent currency evidence **in that capture**, not that
+IBKR can never supply ledger fields. It is not three successful allocations,
+nonzero asset/fill/fee/reservation qualification, cash-only acceptance,
+new-session switching or cold-recovery acceptance. No new login or policy mode
+was used for replay. Originals and independent expected values remain protected;
+no raw identifiers or financial values are reproduced here.
+
 ## Acceptance, release and rollback
 
 Pre-merge native qualification of `38e2346` reproduced an additional host
@@ -277,6 +307,184 @@ A native-root regression through the actual helper proves clean status
 preserves index ownership, mode and bytes despite an unchanged tracked file's
 refreshed mtime. This is disposable local qualification and recurrence
 prevention, not a fresh VM/account acceptance or deployed incident resolution.
+
+The coordinator's actual9d-to-e874 installation subsequently exposed a different
+immutability defect: first invocation added22source `.pyc` files because
+isolated Python ignores the environment's bytecode flag. The original tree
+`c518cf58802c29eb67e2ac17a2819d28eca8b358b45034eb30644f5fb0b72ecc`
+became
+`218fb4afa0ad1ee48d338efe8696f4e3b2a4e397dbb2a378656c9d17c7b61ce9`.
+The coordinator independently reconstructed the exact original by excluding
+only added caches/cache directories and verified every code object against
+retained source and its original path; all other bytes/modes were unchanged.
+The augmented physical tree stayed unchanged through the later private replay.
+
+The follow-up source adds explicit interpreter `-B` to both installed wrappers
+and the direct watchdog launch. Real native daily/abort wrapper subprocess tests
+failed before the fix and pass afterward; separate cache and aborted-attempt
+refusals are synthetic native qualification, not host migration. The finite
+[e874 migration contract](../../../deploy/ibkr-docker/README.md#exact-e874-retained-cache-migration-separate-root-review)
+retains both physical/original pins, the old committed9d-to-e874 record and all
+failed attempt/history/cache evidence. It requires separately reviewed expired,
+aborted, stopped and unowned state under the lifecycle lock, with fresh target
+read-only checks before either wrapper changes. No actual follow-up installation
+or successful second login/cold candidate is claimed here.
+
+Local qualification first refused newly added source caches at the existing
+inventory gate, then exposed a bytewise marshal comparison difference in an
+unchanged Werkzeug venv cache. The finite e874-only repair first reconstructs
+the independently pinned exact original physical tree, then checks complete
+code objects and every recursive original filename against trusted source.
+Marshal reference/interning encoding is not code identity. All other installed
+bytes stay pinned and historical9d/796 comparison remains unchanged. These were
+failed local migration qualifications and source corrections, not successful
+host transitions or permission to accept modified dependencies.
+
+The same source follow-up adds a finite schema3 stateless shutdown profile for
+the exact pinned vendor image. Plain0/143 verification and schema2 stay intact;
+every exit1 observation instead needs fresh broker-proved original-process
+identity, successful exact-ID supported stop, pinned controls, bounded
+SIGTERM15/stop/die1 daemon events, no restart/OOM/SIGKILL, and exact anchored
+shutdown/IBC-exit1 lines from both log streams. Two independent cold logins
+must still have identical account/runtime and exact empty-snapshot evidence.
+Shared recovery validation binds the new profile/hash. It neither claims
+application-graceful shutdown nor persistence of excluded opaque settings.
+
+The coordinator's old b722 observation established only historical fixed
+substring flags, not this new full-line witness. The old attempt remains
+aborted; future genuine observations must satisfy the new contract. Native
+synthetic capture/validator tests are not actual host acceptance. No Docker
+health status or actual IBC jar version was established: the profile uses the
+recent read-only account proof, original live process and exact image/control
+hashes, not a fictional health status or today's upstream Dockerfile version.
+Source review additionally reproduced valid Docker RFC3339Nano precision being
+rejected and a helper-entry timestamp incorrectly refreshing an older completed
+probe. UTC precision0-9 now normalizes to exact integer nanoseconds; the original
+successful probe's recorded-ID/image `FinishedAt` is captured before logs/file
+operations and must remain within five seconds of our stop request. Actual-flow
+synthetic delayed-log and delayed-proof-persistence cases refuse without a
+second login/candidate. Repeated local migration readbacks also reject late
+daily/boot policy creation before either control publication.
+
+#### Prepublication local follow-up qualification
+
+The broad native five-module host-package/commissioning/daily/guarded-stop/
+requalification run passed **399 cases, no skips** at
+`17866a13732e9cdc3959c6b4192a97337853c576`. This predates the three source-review
+corrections above; it is **not** a full-suite result for the final source.
+At reviewed `5ed7a3ceb4558b525b4c4941b10461f77a4d3993`, the complete four-module
+commissioning/daily/guarded-stop/requalification suite passed **298 cases**;
+focused wrapper/code/cache/final-readback tests passed **34 cases**; and
+full-history native actual9d-to-e874-to-target integration, code comparison
+and final-readback selectors passed **17 cases**, all without skips. The last
+two selections overlap and must not be added as unique coverage.
+
+These are disposable Ubuntu24.04/root/Python3.12.3 tests with real historical
+Git installers/preparers, offline locked native wheels, real isolated wrapper/
+target-interpreter subprocesses and a parser-only Compose executable. The
+historical migration integration replaces only the target child's external
+quiescence call; separate native cases exercise that verifier with synthetic
+VM/cloud/container transports. Controlled-stop flows also use synthetic
+transports, not real daemon/broker observations. No Docker daemon, cloud account,
+protected financial capture, new login, CI, publication or host action was used.
+The source22 inventory remains22. Its canonical immutable Git-blob digest is
+`c60a7b03cf171a3594a84dd9ed159b29c19bc321e39558d888756fcb3fc6b1a3`
+for **both5ed7 and93f**. Compute SHA256 of
+`json.dumps({path: SHA256(git show SHA:path bytes)}, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()`
+for exactly that revision's preparer `SOURCES`, not checkout bytes.
+
+**Provenance correction:** the earlier93f document/handoff incorrectly reported
+`99bda041bdd7f291cbf457bf34e0f8ca5b30602e7d9c7e926ca2dc4a08743d54`.
+That is the Windows working-tree digest with `core.autocrlf=true`: all22 files
+differed from their immutable Git blobs only by CRLF checkout line endings;
+normalizing CRLF to LF reproduced every blob exactly. The mistaken claim is
+retained here as a correction and is **not accepted release provenance**.
+Independent Git-blob recomputation also reproduced the frozen9d20 digest
+`7a8cbccda2455373ac03b796cd31c29ca953b512d038d314f88473de35ec8449`.
+No executable/test change is part of this correction.
+
+The expanded native baseline took1549.80seconds (25m49.80s), exceeding the
+host-package CI job's old20-minute budget. Only that job's timeout is raised
+to35minutes; selectors, tests, gates, other jobs and all operational deadlines
+remain unchanged. This accommodates coverage, not skips, dispatch or bypass;
+normal final exact-head CI is still required.
+
+#### PR13 normal-CI failure and bounded fixture correction
+
+The ordinary [PR13](https://github.com/Wenting-Luo2993/strategy-lab/pull/13)
+publication used exact head
+`5d2b5285801edf9077a106f3619e4283ca08adb9` against released `e874`.
+Its automatically triggered
+[run49451307323](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/49451307323)
+**failed**: the native host-package step reported28failed/102passed/2errors
+in719.14seconds, and the subsequent native commissioning step was skipped.
+The guardrails and Azure-runtime jobs passed; that does not qualify the failed
+source head. The failed runner used Ubuntu24.04 image20261129.29.1 and
+CPython3.12.16, not the earlier local Python3.12.3 qualification.
+
+Two independent fixture problems were investigated without changing installed
+helper code, historical verifier bytes or any acceptance predicate:
+
+- The raw wrapper-test venv inherited activation-script permissions, unlike
+  real `build_release`, which already restricts directories/bin files to0755
+  and other files to0644. The failed runner's exact public
+  [image build script](https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/scripts/build/configure-system.sh)
+  recursively sets `/opt` to0777 after toolset installation in the pinned
+  [build order](https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/templates/build.ubuntu-24_04.pkr.hcl);
+  Python's venv copies activation-template permissions. A separate
+  exact3.12.16/private-mount reproducer established
+  mode0777, UID0, one link, a regular file and a canonical path, then observed
+  actual `tree_digest` refusal. Installer-equivalent restrictive normalization
+  passed. The original CI traceback did not retain stat values: those metadata
+  are reproduced observations, not a fictional original CI stat capture.
+  The disposable wrapper fixture now normalizes exactly as the real installer,
+  exercising both0644 and0777 activation inputs without relaxing `root_path`.
+- Strict legacy marshal-byte comparisons failed inside the long-lived pytest
+  interpreter. The same unchanged physical actual9d fixture passed fresh
+  isolated verification on exact3.12.16 through **both** the current verifier
+  and immutable historical e874 verifier, yielding the same tree
+  `15087ff409c9d5ed8fdd955fd8c03d5a725e3ed01bc0d5028bc6ad5fd7396706`.
+  This reproduces execution-context-sensitive marshal reference state, not
+  changed source/cache contents or permission to relax historical comparison.
+  Only fixture calls now run the real selected verifier in a fresh `-I -B`
+  process against the same physical installation, source and exact pins,
+  matching the real standalone CLI boundary. Child failures retain their
+  subprocess cause/stderr; deliberate source, bytecode, permission and inventory
+  mutations must still refuse through that same route.
+
+The first corrected-fixture trial exposed four setup errors in the local
+exact-runtime driver: its inherited `PYTHONPATH` made historical non-isolated
+pip consider dependencies outside the new venv already satisfied, followed by
+an isolated import failure. Removing that driver-only environment leak while
+loading pytest only in the parent fixed this reproducer contamination; no
+installed dependency/source behavior was changed. The next targeted exact3.12.16
+run passed10cases, including real9d migration, frozen e874 migration, wrapper
+permission inputs and four malicious-fixture refusals.
+
+The first full corrected-fixture3.12.16 module run reported137passed/1failed
+in1549.73seconds. The remaining failure was a new child-context gap: the
+deploy-user-owned a50 forward fixture deliberately gives only the parent
+process exact-repository Git trust while retaining an explicitly untrusted
+`BUILD_ENV`. The isolated verifier initially lost that parent trust and correctly
+refused `git show` for dubious ownership. That fixture now explicitly passes
+only its existing three exact-repository Git configuration entries to its
+verifier child. The separate untrusted-command128 assertion, empty global
+configuration, forward/backward/non-descendant ancestry checks and all product
+predicates stay intact. All three ownership cases then passed on3.12.16.
+A broader preceding3.12.3 selection passed57cases with no skips; it predates
+this last fixture-context correction and is not final full-module acceptance.
+The complete final fixture module then passed **138cases, no skips**, on
+exact3.12.16 in1421.06seconds. Final3.12.3 ownership/wrapper/actual9d/e874/
+malicious-verifier selectors passed **15cases, no skips**, in380.73seconds.
+These overlap earlier selections and are not additive unique coverage.
+The native clone ran the final test-file bytes against the unchanged reviewed
+product blobs at5d2b; this is local qualification, not exact-new-head normal CI.
+Product/frozen verifier bytes, source22 digest, historical inventories, CI
+selectors and all operational predicates/deadlines remain unchanged.
+Candidate review precedes any push; renewed exact-head normal CI remains
+required after authorized publication.
+No actual helper migration, Gateway stop, broker login or financial acceptance
+follows from these disposable tests.
 
 Source acceptance requires default parity, policy matrix, causal scope/unit
 checks, correction/fee-safe sleeves, native durable restart/final-send

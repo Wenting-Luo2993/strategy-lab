@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"gateway-evidence","title":"Gateway incidents and recovery evidence","projects":["live-reliability","execution-quality","deployment-cicd"],"status":"current","kind":"evidence","reviewed":"2026-11-17"}
+{"id":"gateway-evidence","title":"Gateway incidents and recovery evidence","projects":["live-reliability","execution-quality","deployment-cicd"],"status":"current","kind":"evidence","reviewed":"2026-12-15"}
 -->
 # IB Gateway Connection Troubleshooting
 
@@ -1315,8 +1315,68 @@ approved read-only diagnostic; do not run the full production warm-up as a probe
 | 2026-11-12 intraday recurrence: **recovered; four positions open** | Scheduled login and initial trading succeeded; data/account failures, six `10197` events and an afternoon upstream stall followed. All five locally tracked EOD exits failed. Approved Gateway recovery succeeded Nov 13 03:38 UTC at `a1b5cab`. | Fresh broker positions: MSFT +3, TSLA +4, GOOGL +6, QQQ +2; no open orders returned. Resolve exposure, audit AMZN discrepancy, investigate recurring upstream cause and observe next full session. See section J. |
 | 2026-11-13 intermittent live-data failures: **identity repair deployed, TSLA exposure open** | Packet-buffer and summary-concurrency fixes deployed in approved Gateway recovery at `c3b7a7c`. Audit proved historical QQQ169 collided with the current TSLA stop. The v1.4.14 identity fix deployed bot-only at November 14 04:28 UTC, `385a516`; startup and journal-preservation checks passed. | Fresh November 14 04:29 UTC snapshot: TSLA -4 and **no open orders**. Deployment did not flatten exposure. Next live EOD remains unobserved. No outside sessions per operator. Quote timeouts and broker-side `10197` remain separate unresolved issues. See section K. |
 | 2026-11-16 recurrence: **recovered, EOD flat; dashboard backlog recovered and diagnostics deployed** | `385a516`: eleven retained `10197`, then `1100`/IBC stall; no observed legacy duplicate, but heavy host pressure. Approved Gateway recovery completed at 19:50:40 UTC, remote main `2a3c804`, same v1.4.14 image. Live bars resumed; a fresh 21:47 UTC read returned no nonzero positions or open orders. Approved v1.4.15 / `53016ce` bot-only deployment passed November 17 01:27 UTC, leaving Gateway unchanged. Operator-applied metric-ID migration and seven targeted retries resolved the backlog: all 110 dead letters have published successors, all 29 affected metric IDs verified remotely, failure evidence preserved. | Quote timeouts (QQQ/GOOGL), QQQ history timeout and P&L-cancellation errors remain unexplained. Parity: one match, three mismatches, one replay error; publication repair does not resolve these discrepancies. Upstream cause and next full session remain open. Request/host diagnostics are deployed; unattended recording remains off pending separate approval. See section L. |
+| 2026-12-15 Azure first commissioning: **aborted; no cold-recovery candidate** | Coordinator reports released e874 installed through the supported actual9d migration. First real probe completed a flat read-only account proof and private capture; commanded SIGTERM15 was followed by pinned Gateway exit1 within0.3s. Generic commissioning correctly refused before second login/candidate. Wrapper invocation independently added22deterministic source caches; original and observed helper tree pins and all failed evidence are retained. | Explicit `-B`, bounded e874 migration and finite schema3 vendor shutdown witnesses are source-reviewed/native-qualified but unpublished, not actual repair or new-profile host acceptance. No generic exit1 waiver, successful second proof, grant or arming follows. December15 private replay correctly accepts only whole-account mode and refuses both currency profiles for this capture's missing fields; see capital/funding design. |
 
 For each follow-up, append the UTC/ET timeline, deployed code/image, affected
 symbols/operations, sanitized evidence, confirmed cause versus hypotheses, approved
 actions, post-change checks and remaining observation window. Update the open row
 only when fresh evidence supports doing so; retain the earlier incident history.
+
+### December 15 Azure helper and first-probe evidence
+
+These are coordinator-reported original-host observations, not live operations
+performed by the source implementation session. PR12/main e874 passed ordinary
+review and CI; actual installed original tree
+`c518cf58802c29eb67e2ac17a2819d28eca8b358b45034eb30644f5fb0b72ecc`
+changed to
+`218fb4afa0ad1ee48d338efe8696f4e3b2a4e397dbb2a378656c9d17c7b61ce9`
+after22new source caches. Exact original reconstruction/code-object equality
+was independently verified; deleting caches or overwriting provenance is not
+a repair. Actual-wrapper native regressions reproduce the ignored environment
+flag under `python -I`; explicit interpreter `-B` prevents the mutation.
+
+The first Gateway process ran from01:12:20.483919692Z to01:12:41.579541568Z;
+the first read-only probe finished01:12:40.447693429Z. Retained daemon events
+bind start, commanded kill(signal15), stop and die(exit1); fixed substring flags include
+login completion, received SIGTERM/shutdown, stopping IBC and IBC exit1, without
+OOM/Exception/SIGKILL evidence. Parent-verified public pinned startup script
+traps signals, stops Xvfb/socat before IBC and waits under `set -Eeo pipefail`;
+therefore generic exit-code expectations are not sufficient to classify this
+vendor shutdown. The original commissioning failure remains failed. A distinct
+finite source/image/event/log-bound shutdown witness is not retrospective
+acceptance or permission to broaden `verify_gateway_stop(state)` beyond0/143.
+
+The retained event nanoseconds are start`1797297140669644982`,
+kill15`1797297161527197203`, stop`1797297161811284338` and
+die1`1797297161824692472`. Stop preceded die by about13ms; event delivery can
+lag physical finish. The parent fetched the public
+[pinned run.sh](https://raw.githubusercontent.com/gnzsnz/ib-gateway-docker/master/stable/scripts/run.sh)
+and [config template](https://raw.githubusercontent.com/gnzsnz/ib-gateway-docker/master/stable/config/ibc/config.ini.tmpl),
+then matched their SHA256 against the actual pinned container:
+`94cd5ef36d278ee2b0c0a684654a34c16c590f544b414f76b532250cf827047a`
+and `a45969ef75ba1fb9a1efe74cdbeabef184e80c09ef976e7899ac1ca2966a83c9`,
+respectively. Today's mutable upstream version label is not actual jar-version
+evidence; exact image/control hashes, not that label, bound this observation.
+
+The unpublished follow-up implements schema3
+`pinned-readonly-stateless-sigterm-v1`: a just-completed read-only account proof,
+fresh original live process/image/StartedAt, supported exact-ID stop success,
+bounded original-daemon SIGTERM15/stop/die1 events, pinned control hashes,
+original stopped/no-OOM state and exact ordered anchored shutdown lines from
+both log streams. Every exit1 observation needs its own complete witness;
+schema2/plain0/143 semantics and two independent account/runtime-equal cold
+logins with an exact empty snapshot remain. Raw bounded logs/events stay private.
+The historical flags above are **not** a full-line witness and cannot qualify
+the failed attempt retrospectively. Neither Docker Health nor the actual IBC
+jar version was established. No command server, generic exit1 waiver, daily
+stop relaxation, helper installation or actual retry is performed by this source.
+
+At01:40:43.027364Z the coordinator completed private no-network replay using
+released e874/native3.12.3 after diagnosing a missing-pandas import and matching
+the stopped image's pandas3.1.2/numpy2.4.6/pydantic2.14.4. Whole-account
+expectations matched; USD/CAD equity modes refused absent currency fields.
+No new login/mode, actual image3.11 execution, nonzero-fill/fee/cash-only proof
+or cold-recovery qualification resulted. The actual augmented helper tree
+remained byte-identical. Detailed capability boundaries are preserved in the
+[capital/funding design](capital-and-funding-policy-design.md#december-15-actual-single-capture-replay-coordinator-owned);
+private originals, values and expected results remain outside this repository.

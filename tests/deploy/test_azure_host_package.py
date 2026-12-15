@@ -3,6 +3,7 @@
 import hashlib
 import ast
 import json
+import marshal
 import os
 import py_compile
 import subprocess
@@ -11,6 +12,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from datetime import datetime, timezone
 
 import pytest
 
@@ -206,10 +208,283 @@ def test_bytecode_verification_matches_real_compiler_and_refuses_altered_code(tm
         installation.verify_bytecode(cache, source, body)
 
 
+@pytest.mark.skipif(sys.version_info[:2] != (3, 12), reason="Pinned helper bytecode uses CPython3.12")
+@pytest.mark.parametrize("fault", [None, "reencoded", "filename", "nested-filename", "trailing", "code"])
+def test_pinned_venv_code_comparison_preserves_complete_code_and_recursive_original_paths(tmp_path, fault):
+    source = tmp_path / "source.py"
+    body = b"def nested():\n    return 1\n"
+    source.write_bytes(body)
+    cache = Path(py_compile.compile(str(source), doraise=True))
+    code = compile(body, str(source), "exec", dont_inherit=True)
+    if fault == "filename":
+        code = code.replace(co_filename="/untrusted/source.py")
+    elif fault == "nested-filename":
+        code = code.replace(co_consts=tuple(
+            item.replace(co_filename="/untrusted/nested.py") if isinstance(item, type(code)) else item
+            for item in code.co_consts
+        ))
+    elif fault == "code":
+        code = compile(b"def nested():\n    return 2\n", str(source), "exec", dont_inherit=True)
+    cache.write_bytes(cache.read_bytes()[:16] + marshal.dumps(code, 0 if fault == "reencoded" else 4)
+                      + (b"extra" if fault == "trailing" else b""))
+    if fault in (None, "reencoded"):
+        installation.verify_bytecode(cache, source, body, code_equality=True)
+    else:
+        with pytest.raises(installation.PreparationBlocked):
+            installation.verify_bytecode(cache, source, body, code_equality=True)
+
+
 native_migration = pytest.mark.skipif(
     sys.platform != "linux" or sys.version_info[:2] != (3, 12) or getattr(os, "getuid", lambda: -1)() != 0,
     reason="Disposable migration fixture requires native root Ubuntu24.04/Python3.12 with venv and visudo",
 )
+
+
+@native_migration
+@pytest.mark.parametrize("abort", [False, True])
+@pytest.mark.parametrize("activation_mode", [0o644, 0o777])
+def test_actual_isolated_wrapper_imports_leave_release_tree_unchanged(tmp_path, abort, activation_mode):
+    release = tmp_path / "release"
+    release.mkdir(mode=0o755)
+    subprocess.run(
+        [sys.executable, "-I", "-m", "venv", "--without-pip", str(release / "venv")],
+        check=True, capture_output=True, env=installation.BUILD_ENV,
+    )
+    modules = release / "source" / "deploy" / "ibkr-docker"
+    modules.mkdir(parents=True)
+    (modules / "dependency.py").write_text("value = 1\n", encoding="utf-8")
+    (modules / "azure_resume.py").write_text(
+        "import sys\nimport dependency\n"
+        f"def main():\n    assert sys.argv[1:] == {['--commission-abort'] if abort else []!r}\n"
+        "    return 0\n", encoding="utf-8",
+    )
+    (release / "launcher.py").write_text(installation.launcher(release), encoding="utf-8")
+    script = tmp_path / "invoke"
+    script.write_text(
+        installation.abort_wrapper(release) if abort else installation.wrapper(release),
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    activation = release / "venv" / "bin" / "Activate.ps1"
+    activation.chmod(activation_mode)
+    if activation_mode == 0o777:
+        with pytest.raises(installation.PreparationBlocked, match="restricted and root-owned"):
+            installation.root_path(activation)
+    # Match build_release, including inherited writable hosted-toolcache scripts.
+    for path in release.rglob("*"):
+        if not path.is_symlink():
+            path.chmod(0o755 if path.is_dir() or path.parent.name == "bin" else 0o644)
+    before = installation.tree_digest(release)
+
+    result = subprocess.run(
+        [str(script)], capture_output=True, timeout=30,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "0", "PYTHONPATH": "/synthetic/foreign"},
+    )
+
+    assert result.returncode == 0, result.stderr.decode()
+    assert installation.tree_digest(release) == before
+
+
+def cache_review(root, original, observed, transaction):
+    control = installation.COMMISSION_CONTROL
+    control.mkdir(mode=0o700)
+    (control / "lifecycle.lock").write_bytes(b"")
+    (control / "lifecycle.lock").chmod(0o600)
+    p = {
+        "release_sha": installation.CACHED_COMMISSION_SHA, "attempt_id": "c" * 32,
+        "expires_at": "2000-01-01T22:14:00+00:00",
+    }
+    active = {**p, "supervisor_pid": 999999999,
+              "supervisor_boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
+    bodies = (
+        (installation.COMMISSION_POLICY, "commission_policy_sha256", p),
+        (control / "active.json", "commission_active_sha256", active),
+        (control / "aborted.json", "commission_aborted_sha256", {"schema": 1, "automatic_resume": False}),
+    )
+    document = {
+        "schema": 1, "previous_release": installation.CACHED_COMMISSION_SHA,
+        "original_tree_sha256": original, "observed_tree_sha256": observed,
+        "predecessor_transaction_sha256": installation.sha256(transaction.read_bytes()),
+        "history_sha256": "d" * 64,
+    }
+    for path, key, body in bodies:
+        path.write_text(json.dumps(body))
+        path.chmod(0o600)
+        document[key] = installation.sha256(path.read_bytes())
+    path = root / "cache-review.json"
+    path.write_text(json.dumps(document))
+    path.chmod(0o600)
+    return path, document
+
+
+@pytest.fixture
+def cache_only(tmp_path, monkeypatch):
+    releases = tmp_path / "releases"
+    release = releases / installation.CACHED_COMMISSION_SHA
+    source = release / "source" / "deploy" / "ibkr-docker" / "azure_commission.py"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"value = 1\n")
+    manifest = {"schema": 1, "release_sha": installation.CACHED_COMMISSION_SHA}
+    (release / "manifest.json").write_text(json.dumps(manifest))
+    old = releases / installation.COMMISSION_SHA
+    old.mkdir()
+    (old / "requirements.lock").write_bytes(b"synthetic historical lock\n")
+    original = installation.tree_digest(release)
+    transactions = tmp_path / "migrations"
+    transactions.mkdir(mode=0o700)
+    record = transactions / f"{installation.COMMISSION_SHA}-{installation.CACHED_COMMISSION_SHA}.json"
+    record.write_text(json.dumps({
+        "schema": 1, "from": installation.COMMISSION_SHA, "to": installation.CACHED_COMMISSION_SHA,
+        "previous_lock_sha256": installation.sha256((old / "requirements.lock").read_bytes()),
+        "bundle_sha256": installation.sha256(json.dumps(manifest, sort_keys=True).encode()),
+        "legacy_tree_sha256": installation.tree_digest(old), "state": "committed",
+        "target_tree_sha256": original,
+    }))
+    record.chmod(0o600)
+    cache = Path(py_compile.compile(str(source), doraise=True))
+    for key, path in (
+        ("RELEASES", releases), ("COMMISSION_POLICY", tmp_path / "commission.json"),
+        ("COMMISSION_CONTROL", tmp_path / "control"),
+        ("DAILY_POLICY", tmp_path / "daily.json"), ("BOOTSTRAP", tmp_path / "bootstrap.json"),
+    ):
+        monkeypatch.setattr(installation, key, path)
+    review, document = cache_review(tmp_path, original, installation.tree_digest(release), record)
+    return SimpleNamespace(
+        release=release, source=source, cache=cache, record=record, review=review, document=document,
+        original=original, transactions=transactions, old=old,
+    )
+
+
+@native_migration
+@pytest.mark.parametrize("fault", [
+    None, "code", "header", "optimized", "unknown-cache", "extra-file", "empty-directory",
+    "source-mode", "original-pin", "observed-pin", "record-pin", "record-target",
+    "old9d-tree", "unexpired", "not-aborted", "live-supervisor", "policy-source", "active-attempt",
+])
+def test_cache_only_reconstruction_and_original_attempt_refuse_every_other_delta(cache_only, fault):
+    c = cache_only
+    if fault == "code":
+        c.cache.write_bytes(c.cache.read_bytes()[:16] + b"untrusted")
+    elif fault == "header":
+        body = bytearray(c.cache.read_bytes())
+        body[8] ^= 1
+        c.cache.write_bytes(body)
+    elif fault == "optimized":
+        c.cache.unlink()
+        py_compile.compile(str(c.source), doraise=True, optimize=1)
+    elif fault == "unknown-cache":
+        c.cache.with_name("unknown.cpython-312.pyc").write_bytes(c.cache.read_bytes())
+    elif fault == "extra-file":
+        (c.release / "extra").write_bytes(b"unreviewed")
+    elif fault == "empty-directory":
+        (c.release / "empty").mkdir()
+    elif fault == "source-mode":
+        c.source.chmod(0o600)
+    elif fault == "original-pin":
+        c.document["original_tree_sha256"] = "0" * 64
+    elif fault == "observed-pin":
+        c.document["observed_tree_sha256"] = "0" * 64
+    elif fault == "record-pin":
+        c.document["predecessor_transaction_sha256"] = "0" * 64
+    elif fault == "record-target":
+        record = json.loads(c.record.read_bytes())
+        record["target_tree_sha256"] = "0" * 64
+        c.record.write_text(json.dumps(record))
+        c.document["predecessor_transaction_sha256"] = installation.sha256(c.record.read_bytes())
+    elif fault == "old9d-tree":
+        (c.old / "extra").write_bytes(b"unreviewed")
+    elif fault in ("unexpired", "not-aborted", "live-supervisor", "policy-source", "active-attempt"):
+        path, key = (
+            (installation.COMMISSION_POLICY, "commission_policy_sha256") if fault == "policy-source" else
+            (installation.COMMISSION_CONTROL / ("aborted.json" if fault == "not-aborted" else "active.json"),
+             "commission_aborted_sha256" if fault == "not-aborted" else "commission_active_sha256")
+        )
+        value = json.loads(path.read_bytes())
+        if fault == "unexpired":
+            value["expires_at"] = "2999-01-01T22:14:00+00:00"
+        elif fault == "not-aborted":
+            value["automatic_resume"] = True
+        elif fault == "live-supervisor":
+            value["supervisor_pid"] = os.getpid()
+        elif fault == "active-attempt":
+            value["attempt_id"] = "a" * 32
+        else:
+            value["release_sha"] = "a" * 40
+        path.write_text(json.dumps(value))
+        c.document[key] = installation.sha256(path.read_bytes())
+    if fault not in ("observed-pin",):
+        c.document["observed_tree_sha256"] = installation.tree_digest(c.release)
+    c.review.write_text(json.dumps(c.document))
+    migration = None
+    before = installation.tree_digest(c.release)
+
+    def verify():
+        nonlocal migration
+        migration = installation.CacheOnlyMigration(c.review, c.original, c.transactions)
+        migration.acquire()
+        migration.check_tree(c.release)
+
+    try:
+        if fault is None:
+            verify()
+        else:
+            with pytest.raises((installation.PreparationBlocked, ValueError, FileNotFoundError)):
+                verify()
+    finally:
+        if migration is not None:
+            migration.close()
+    assert installation.tree_digest(c.release) == before
+
+
+@native_migration
+@pytest.mark.parametrize("fault", [
+    "target", "daily-wrapper", "abort-wrapper", "daily-rule", "review", "old-tree", "daily-policy", "bootstrap",
+])
+def test_cache_worker_final_readbacks_refuse_intervening_changes_before_control_publication(
+    cache_only, monkeypatch, fault,
+):
+    c = cache_only
+    target = installation.RELEASES / ("f" * 40)
+    target.mkdir()
+    (target / "source").mkdir()
+    wrapper, rule = c.review.parent / "bin" / "resume", c.review.parent / "sudoers" / "resume"
+    wrapper.parent.mkdir()
+    rule.parent.mkdir()
+    monkeypatch.setattr(installation, "WRAPPER", wrapper)
+    monkeypatch.setattr(installation, "SUDOERS", rule)
+    wrapper.write_text(installation.wrapper(c.release, historical=True))
+    wrapper.chmod(0o755)
+    rule.write_bytes(installation.sudoers())
+    rule.chmod(0o440)
+    abort = wrapper.with_name("strategy-lab-azure-commission-abort")
+    abort.write_text(installation.abort_wrapper(c.release, historical=True))
+    abort.chmod(0o755)
+    abort_rule = rule.with_name("strategy-lab-azure-commission-abort")
+    abort_rule.write_text(f'ubuntu ALL=(root) NOPASSWD: {abort} ""\n')
+    abort_rule.chmod(0o440)
+    target_tree = installation.tree_digest(target)
+    mutation = {
+        "target": target / "unexpected", "daily-wrapper": wrapper, "abort-wrapper": abort,
+        "daily-rule": rule, "review": c.review, "old-tree": c.release / "unexpected",
+        "daily-policy": installation.DAILY_POLICY, "bootstrap": installation.BOOTSTRAP,
+    }[fault]
+
+    def worker(command, **options):
+        assert command[:3] == [str(target / "venv" / "bin" / "python"), "-I", "-B"]
+        mutation.write_bytes(b"synthetic-intervening-write")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(installation.subprocess, "run", worker)
+    migration = installation.CacheOnlyMigration(c.review, c.original, c.transactions)
+    try:
+        migration.acquire()
+        with pytest.raises((installation.PreparationBlocked, ValueError)):
+            migration.check(target, target_tree)
+    finally:
+        migration.close()
+    assert mutation.read_bytes() == b"synthetic-intervening-write"
+    if fault != "daily-wrapper":
+        assert wrapper.read_bytes() == installation.wrapper(c.release, historical=True).encode()
 
 
 @pytest.fixture(scope="session")
@@ -318,6 +593,9 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
     git("update-ref", "refs/remotes/origin/main", head)
     bundle = tmp_path / "new-bundle"
     preparation.prepare(repo, target_wheels, bundle)
+    monkeypatch.setattr(installation, "verify_previous", isolated_previous_verifier(
+        installation.__dict__, Path(installation.__file__).read_text(),
+    ))
     private = root / "private-install-state"
     private.mkdir(mode=0o700)
     (private / "retained").write_bytes(b"synthetic-private-state-must-not-be-read-or-changed")
@@ -328,11 +606,190 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
     )
 
 
+def isolated_previous_verifier(namespace, source, *, git_environment=None):
+    """Match the real CLI process: do not inherit pytest's marshal reference state."""
+    def verify(previous, pin, workspace):
+        payload = {
+            "source": source, "directory": str(DIRECTORY), "previous": previous, "pin": pin,
+            "workspace": str(workspace), "repo": str(namespace["REPO"]),
+            "releases": str(namespace["RELEASES"]), "sources": namespace["SOURCES"],
+        }
+        script = """
+import json, sys
+from pathlib import Path
+request = json.load(sys.stdin)
+sys.path.insert(0, request["directory"])
+scope = {"__name__": "isolated_real_installer"}
+exec(compile(request["source"], "actual_installer.py", "exec"), scope)
+scope.update(REPO=Path(request["repo"]), RELEASES=Path(request["releases"]), SOURCES=request["sources"])
+result = scope["verify_previous"](request["previous"], request["pin"], Path(request["workspace"]))
+print(json.dumps({"tree_sha256": result}))
+"""
+        try:
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-c", script],
+                input=json.dumps(payload).encode(), check=True, capture_output=True,
+                timeout=120, env={**installation.BUILD_ENV, **(git_environment or {})},
+            )
+        except subprocess.CalledProcessError as exc:
+            raise preparation.PreparationBlocked(
+                "Actual isolated predecessor verifier refused:\n" + exc.stderr.decode(errors="replace"),
+            ) from exc
+        document = json.loads(result.stdout)
+        assert set(document) == {"tree_sha256"}
+        digest = document["tree_sha256"]
+        assert isinstance(digest, str) and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)
+        return digest
+
+    return verify
+
+
 def migrate_host(host):
     installation.migrate(
         host.bundle, host.sha, host.previous, host.pin,
         host.before if host.previous in (installation.RELEASED_SHA, installation.COMMISSION_SHA) else None,
     )
+
+
+@pytest.fixture
+def cached_commission_host(commission_host, monkeypatch, native_wheels):
+    """Actual historical9d install/migration to e874, then harmless imports in its real venv."""
+    host = commission_host
+    head = host.sha
+    previous = installation.CACHED_COMMISSION_SHA
+    host.git("checkout", "-q", "-B", "main", previous)
+    host.git("update-ref", "refs/remotes/origin/main", previous)
+    namespaces = {}
+    for name in ("prepare", "install"):
+        namespace = {"__name__": "offline_e874_" + name}
+        filename = f"deploy/ibkr-docker/{name}_azure_host.py"
+        with monkeypatch.context() as historical:
+            if name == "install":
+                historical.setattr(preparation, "SOURCES", namespaces["prepare"]["SOURCES"])
+            exec(compile(host.git("show", f"{previous}:{filename}"), filename, "exec"), namespace)
+        namespaces[name] = namespace
+    old_bundle = host.root / "e874-bundle"
+    namespaces["prepare"]["prepare"](host.repo, native_wheels[0], old_bundle)
+    historical = namespaces["install"]
+    for name in ("REPO", "RELEASES", "WRAPPER", "SUDOERS", "DAILY_POLICY", "BOOTSTRAP",
+                 "COMMISSION_POLICY", "COMMISSION_CONTROL"):
+        historical[name] = getattr(installation, name)
+    historical["verify_previous"] = isolated_previous_verifier(
+        historical, host.git("show", f"{previous}:deploy/ibkr-docker/install_azure_host.py").decode(),
+    )
+    historical["migrate"](old_bundle, previous, host.previous, host.pin, host.before)
+    original_record = host.record.parent / f"{host.previous}-{previous}.json"
+    old9d, old9d_tree = host.old, host.before
+    host.old = installation.RELEASES / previous
+    host.before = installation.tree_digest(host.old)
+    host.pin = installation.sha256((host.old / "requirements.lock").read_bytes())
+    host.previous = previous
+    host.record = original_record.parent / f"{previous}-{head}.json"
+    host.git("checkout", "-q", "-B", "main", head)
+    host.git("update-ref", "refs/remotes/origin/main", head)
+    root = host.old / "source"
+    subprocess.run(
+        [str(host.old / "venv" / "bin" / "python"), "-I", "-c",
+         f"import sys; sys.path[:0]=[{str(root)!r},{str(root / 'deploy' / 'ibkr-docker')!r}]; import azure_resume"],
+        check=True, capture_output=True, timeout=30, env=installation.BUILD_ENV,
+    )
+    observed = installation.tree_digest(host.old)
+    assert observed != host.before and list((host.old / "source").rglob("*.pyc"))
+    review, document = cache_review(host.root, host.before, observed, original_record)
+    host.review, host.document = review, document
+    host.old9d, host.old9d_tree = old9d, old9d_tree
+    host.original_record, host.original_record_bytes = original_record, original_record.read_bytes()
+    return host
+
+
+@native_migration
+@pytest.mark.parametrize("fault", ["source", "bytecode", "permission", "inventory"])
+def test_actual_isolated_verifier_retains_strict_mutation_refusals(legacy_host, fault):
+    host = legacy_host
+    workspace = host.root / "isolated-verification"
+    workspace.mkdir(mode=0o700)
+    if fault == "source":
+        host.old.joinpath("source", *installation.LEGACY_SOURCES[0].split("/")).write_bytes(b"tampered")
+    elif fault == "bytecode":
+        next((host.old / "venv" / "lib").rglob("*.pyc")).write_bytes(b"tampered")
+    elif fault == "permission":
+        (host.old / "launcher.py").chmod(0o666)
+    else:
+        (host.old / "unexpected").write_bytes(b"retain unknown inventory")
+    before = host.wrapper.read_bytes()
+    with pytest.raises(preparation.PreparationBlocked) as failure:
+        installation.verify_previous(host.previous, host.pin, workspace)
+    assert isinstance(failure.value.__cause__, subprocess.CalledProcessError)
+    assert failure.value.__cause__.stderr
+    assert host.wrapper.read_bytes() == before and not host.target.exists() and not host.record.exists()
+
+
+@native_migration
+@pytest.mark.parametrize("fault", [None, "first-check", "late-check"])
+def test_actual_e874_cache_migration_preserves_both_historical_trees_and_rechecks_before_each_control(
+    cached_commission_host, monkeypatch, fault,
+):
+    host = cached_commission_host
+    actual_run = installation.subprocess.run
+    checks = 0
+    failed = False
+    old_wrapper = host.wrapper.read_bytes()
+    abort = host.wrapper.with_name("strategy-lab-azure-commission-abort")
+    old_abort = abort.read_bytes()
+    original_sudoers = host.sudoers.read_bytes()
+    observed = installation.tree_digest(host.old)
+    retained = {path: path.read_bytes() for path in installation.COMMISSION_CONTROL.iterdir()}
+
+    def run(command, **options):
+        nonlocal checks, failed
+        assert command[0] != str(host.old / "venv" / "bin" / "python")
+        if command[-2:-1] == ["-c"] and "verify_aborted_helper_migration" in command[-1]:
+            checks += 1
+            assert command[:3] == [str(host.target / "venv" / "bin" / "python"), "-I", "-B"]
+            assert options["capture_output"] and options["timeout"] == 120
+            # Only external host/cloud quiescence is stubbed here; companion native tests exercise it.
+            command = [*command[:-1], command[-1].replace(
+                " azure_commission.verify_aborted_helper_migration(",
+                " azure_commission.verify_aborted_helper_migration=lambda path: None\n"
+                " azure_commission.verify_aborted_helper_migration(",
+            )]
+            result = actual_run(command, **options)
+            if not failed and ((fault == "first-check" and checks == 1) or (fault == "late-check" and checks == 2)):
+                failed = True
+                raise subprocess.CalledProcessError(1, ["synthetic-read-only-quiescence"])
+            return result
+        assert not any(name in command for name in ("docker", "az", "systemctl", "runuser"))
+        return actual_run(command, **options)
+
+    monkeypatch.setattr(installation.subprocess, "run", run)
+
+    def migrate():
+        installation.migrate(host.bundle, host.sha, host.previous, host.pin, host.before, host.review)
+
+    if fault:
+        with pytest.raises(subprocess.CalledProcessError):
+            migrate()
+        assert json.loads(host.record.read_bytes())["state"] == "ready"
+        assert abort.read_bytes() == old_abort
+        assert host.wrapper.read_bytes() == (old_wrapper if fault == "first-check"
+                                            else installation.wrapper(host.target).encode())
+    migrate()
+    state = json.loads(host.record.read_bytes())
+    assert state["state"] == "committed"
+    assert state["original_tree_sha256"] == host.before
+    assert state["observed_tree_sha256"] == state["legacy_tree_sha256"] == observed
+    assert state["predecessor_transaction_sha256"] == installation.sha256(host.original_record_bytes)
+    assert host.original_record.read_bytes() == host.original_record_bytes
+    assert installation.tree_digest(host.old) == observed
+    assert installation.tree_digest(host.old9d) == host.old9d_tree
+    assert host.wrapper.read_bytes() == installation.wrapper(host.target).encode()
+    assert abort.read_bytes() == installation.abort_wrapper(host.target).encode()
+    assert host.sudoers.read_bytes() == original_sudoers
+    assert {path: path.read_bytes() for path in installation.COMMISSION_CONTROL.iterdir()} == retained
+    target_tree = installation.tree_digest(host.target)
+    migrate()
+    assert installation.tree_digest(host.target) == target_tree
+    assert checks >= 4
 
 
 @native_migration
@@ -351,7 +808,7 @@ def test_actual9d_twenty_source_install_migrates_both_wrappers_and_retains_daily
     host = commission_host
     abort = host.wrapper.with_name("strategy-lab-azure-commission-abort")
     rule = host.sudoers.with_name("strategy-lab-azure-commission-abort")
-    assert abort.read_bytes() == installation.abort_wrapper(host.old).encode()
+    assert abort.read_bytes() == installation.abort_wrapper(host.old, historical=True).encode()
     before_rule = rule.read_bytes()
     assert len(json.loads((host.old / "manifest.json").read_bytes())["source"]) == 20
     assert_migrates_offline_and_retries(host, monkeypatch)
@@ -498,9 +955,14 @@ def test_native_a50_migration_from_deploy_user_owned_checkout(modern_host, monke
     for key, value in (("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_CONFIG_GLOBAL", "/dev/null")):
         monkeypatch.setenv(key, value)
         monkeypatch.setitem(installation.BUILD_ENV, key, value)
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.directory")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(host.repo))
+    git_environment = {
+        "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": str(host.repo),
+    }
+    for key, value in git_environment.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(installation, "verify_previous", isolated_previous_verifier(
+        installation.__dict__, Path(installation.__file__).read_text(), git_environment=git_environment,
+    ))
     installation.check_host(host.sha)
     untrusted = subprocess.run(
         ["git", "-C", str(host.repo), "merge-base", "--is-ancestor", host.previous, host.sha],

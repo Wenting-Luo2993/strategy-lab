@@ -14,6 +14,7 @@ import tarfile
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from itertools import chain
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -23,7 +24,7 @@ from azure_runtime import (
     validate_manifest, verify_data_mount, verify_deploy_links,
 )
 from azure_stop import DockerHost
-from docker_identity import GATEWAY_IMAGE, GATEWAY_CONFIG, verify_gateway_image
+from docker_identity import GATEWAY_IMAGE, GATEWAY_CONFIG, GATEWAY_INDEX, verify_gateway_image
 from vibe.trading_bot.core.azure_coordination import StorageManagedIdentity, read_json_url
 from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked, aware, digest
 from vibe.trading_bot.core.durable_files import atomic_write_durable
@@ -45,6 +46,13 @@ PINNED_CONTROLS = {
     "/home/ibgateway/scripts/common.sh": "a6e7acf3ca29b30129d64c2825d1f128e069e0c6e8530f5bccd9e3e5c8a281ca",
     "/home/ibgateway/ibc/config.ini.tmpl": "a45969ef75ba1fb9a1efe74cdbeabef184e80c09ef976e7899ac1ca2966a83c9",
 }
+CONTROLLED_STOP_PROFILE = "pinned-readonly-stateless-sigterm-v1"
+CONTROLLED_STOP_CONTROLS = dict(PINNED_CONTROLS)
+SHUTDOWN_LINES = (
+    ".> \U0001f618 Received SIGINT or SIGTERM. Shutting down IB Gateway.",
+    ".> Stopping IBC.",
+    "IBC returned exit status 1",
+)
 
 
 def outside_market(now):
@@ -235,6 +243,352 @@ def verify_gateway_stop(state):
         raise LifecycleBlocked("Gateway did not complete a normal stopped non-OOM shutdown")
 
 
+def docker_time_ns(value):
+    if not isinstance(value, str):
+        raise LifecycleBlocked("Original nanosecond Docker process timestamp required")
+    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z", value, flags=re.ASCII)
+    if match is None:
+        raise LifecycleBlocked("Original UTC Docker process timestamp required")
+    try:
+        elapsed = datetime.fromisoformat(match[1] + "+00:00") - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise LifecycleBlocked("Valid Docker process calendar timestamp required") from exc
+    return (elapsed.days * 86400 + elapsed.seconds) * 10**9 + int((match[2] or "").ljust(9, "0"))
+
+
+def shutdown_log_markers(raw, since, until):
+    if len(raw) > 1024 * 1024 or any(value in raw for value in (b"Exception", b"OutOfMemoryError", b"SIGKILL")):
+        raise LifecycleBlocked("Controlled shutdown logs are incomplete or contain crash evidence")
+    selected = []
+    for line in raw.decode("utf-8").splitlines():
+        if line in ("STDOUT", "STDERR", ""):
+            continue
+        stamp, separator, body = line.partition(" ")
+        when = docker_time_ns(stamp)
+        if not separator or not since <= when <= until:
+            raise LifecycleBlocked("Controlled shutdown log timestamp is outside our observation")
+        if "IBC returned exit status" in body and body != SHUTDOWN_LINES[2]:
+            raise LifecycleBlocked("Ambiguous IBC shutdown status")
+        if body in SHUTDOWN_LINES:
+            selected.append({"time_ns": when, "line": body})
+    selected.sort(key=lambda item: item["time_ns"])
+    if [item["line"] for item in selected] != list(SHUTDOWN_LINES):
+        raise LifecycleBlocked("Exact ordered pinned shutdown log lines required")
+    return selected
+
+
+def validate_controlled_gateway_stop(witness, row, attempt, phase):
+    required = {
+        "schema", "profile", "container_id", "container_name", "image_ref", "image_id", "controls_sha256",
+        "proof_sha256", "pre_state", "post_started_at", "finished_at", "proof_completed_ns", "requested_ns",
+        "returned_ns", "observed_until_ns", "observed_ns", "elapsed_ns", "command", "command_succeeded",
+        "events", "logs_sha256", "log_markers", "probe_finished_at",
+    }
+    if not isinstance(witness, dict) or set(witness) != required:
+        raise LifecycleBlocked("Complete pinned controlled-stop witness required")
+    state, before = row["gateway_state"], witness["pre_state"]
+    times = ("proof_completed_ns", "requested_ns", "returned_ns", "observed_until_ns", "observed_ns", "elapsed_ns")
+    if (
+        type(witness["schema"]) is not int or witness["schema"] != 1
+        or witness["profile"] != CONTROLLED_STOP_PROFILE or witness["image_ref"] != GATEWAY_IMAGE
+        or witness["image_id"] not in ("sha256:" + GATEWAY_CONFIG, "sha256:" + GATEWAY_INDEX)
+        or witness["controls_sha256"] != CONTROLLED_STOP_CONTROLS
+        or witness["container_id"] != row["container_id"]
+        or witness["container_name"] != f"sl-commission-{attempt}-{phase}-gateway"
+        or witness["proof_sha256"] != digest(row["proof"])
+        or witness["command"] != ["stop", "--timeout", "60", row["container_id"]]
+        or witness["command_succeeded"] is not True
+        or not isinstance(before, dict) or set(before) != {"Running", "OOMKilled", "Dead", "Restarting", "StartedAt"}
+        or before["Running"] is not True or any(before[key] is not False for key in ("OOMKilled", "Dead", "Restarting"))
+        or set(state) != {"Running", "OOMKilled", "Dead", "Restarting", "ExitCode"}
+        or any(state[key] is not False for key in ("Running", "OOMKilled", "Dead", "Restarting"))
+        or type(state["ExitCode"]) is not int or state["ExitCode"] != 1
+        or any(type(witness[key]) is not int or witness[key] < 0 for key in times)
+        or witness["post_started_at"] != before["StartedAt"]
+        or not isinstance(witness["logs_sha256"], str)
+        or re.fullmatch("[0-9a-f]{64}", witness["logs_sha256"]) is None
+    ):
+        raise LifecycleBlocked("Controlled stop differs from the original broker-proved pinned process")
+    proof, request, returned, until, observed = (witness[key] for key in times[:5])
+    if not (
+        proof == docker_time_ns(witness["probe_finished_at"])
+        and docker_time_ns(before["StartedAt"]) < proof <= request <= docker_time_ns(witness["finished_at"])
+        <= returned <= until <= observed
+        and request - proof <= 5 * 10**9 and observed - request <= 90 * 10**9
+        and abs(observed - request - witness["elapsed_ns"]) <= 10**9
+    ):
+        raise LifecycleBlocked("Fresh proof and bounded original stop/event observation required")
+    events = witness["events"]
+    if not isinstance(events, list) or len(events) != 3:
+        raise LifecycleBlocked("Exactly one original SIGTERM, stop and die event required")
+    for event in events:
+        if not isinstance(event, dict):
+            raise LifecycleBlocked("Original daemon event record required")
+        extra = {"signal"} if event.get("action") == "kill" else {"exit_code"} if event.get("action") == "die" else set()
+        if (
+            set(event) != {"action", "time_ns", "container_id", "image", "name"} | extra
+            or event["action"] not in ("kill", "stop", "die")
+            or event["container_id"] != row["container_id"] or event["image"] != GATEWAY_IMAGE
+            or event["name"] != witness["container_name"] or type(event["time_ns"]) is not int
+            or not request <= event["time_ns"] <= until
+        ):
+            raise LifecycleBlocked("Original daemon event identity/window differs")
+    actions = {event["action"]: event for event in events}
+    if (
+        set(actions) != {"kill", "stop", "die"} or actions["kill"].get("signal") != "15"
+        or actions["die"].get("exit_code") != "1"
+        or actions["kill"]["time_ns"] >= min(actions["stop"]["time_ns"], actions["die"]["time_ns"])
+        or actions["die"]["time_ns"] < docker_time_ns(witness["finished_at"])
+    ):
+        raise LifecycleBlocked("Commanded SIGTERM must precede original stop/die1 without restart or SIGKILL")
+    markers = witness["log_markers"]
+    if (
+        not isinstance(markers, list) or len(markers) != 3
+        or any(not isinstance(item, dict) or set(item) != {"time_ns", "line"} or type(item["time_ns"]) is not int
+               or not request <= item["time_ns"] <= until for item in markers)
+        or [item["line"] for item in markers] != list(SHUTDOWN_LINES)
+        or [item["time_ns"] for item in markers] != sorted(item["time_ns"] for item in markers)
+    ):
+        raise LifecycleBlocked("Exact anchored controlled-shutdown log markers required")
+    broker = row["proof"]["broker"]
+    if (
+        set(row["proof"]) != {"schema", "runtime_policy", "broker"} or type(row["proof"]["schema"]) is not int
+        or row["proof"]["schema"] != 1 or not isinstance(row["proof"]["runtime_policy"], dict)
+        or set(broker) != {"account_sha", "single_paper_account", "flat", "working_orders", "server_version"}
+        or broker.get("single_paper_account") is not True or broker.get("flat") is not True
+        or type(broker.get("working_orders")) is not int or broker["working_orders"] != 0
+        or type(broker.get("server_version")) is not int or broker["server_version"] <= 0
+        or re.fullmatch("[0-9a-f]{64}", broker.get("account_sha", "")) is None
+    ):
+        raise LifecycleBlocked("Just-completed successful read-only account proof required")
+
+
+def stop_commission_gateway(host, entry, proof, controls, policy, phase, work, *, probe_finished_at):
+    """Keep normal stops unchanged; exit1 needs an independently corroborated finite witness."""
+    completed = docker_time_ns(probe_finished_at)
+    before = host.inspect(entry["id"])
+    pre_state = {key: before["state"].get(key) for key in ("Running", "OOMKilled", "Dead", "Restarting", "StartedAt")}
+    if (
+        before["id"] != entry["id"] or before["image"] != entry["image"] or pre_state["Running"] is not True
+        or any(pre_state[key] is not False for key in ("OOMKilled", "Dead", "Restarting"))
+    ):
+        raise LifecycleBlocked("Original read-only Gateway changed before stop")
+    mono = time.monotonic_ns()
+    requested = time.time_ns()
+    command = ["stop", "--timeout", "60", entry["id"]]
+    host.run(command)
+    returned = time.time_ns()
+    stopped = host.inspect(entry["id"])
+    if stopped["id"] != entry["id"] or stopped["image"] != entry["image"]:
+        raise LifecycleBlocked("Original Gateway identity changed during stop")
+    if stopped["state"].get("ExitCode") != 1:
+        verify_gateway_stop(stopped["state"])
+        return stopped, None
+    until = time.time_ns() + 2 * 10**9
+    since_text = f"{requested // 10**9}.{requested % 10**9:09d}"
+    until_text = f"{until // 10**9}.{until % 10**9:09d}"
+    raw_events = host.run([
+        "events", "--since", since_text, "--until", until_text,
+        "--filter", "container=" + entry["id"], "--format", "{{json .}}",
+    ])
+    if len(raw_events) > 65536:
+        raise LifecycleBlocked("Original shutdown event inventory exceeds its bound")
+    events = []
+    for line in raw_events.splitlines():
+        raw = json.loads(line)
+        actor = raw["Actor"]
+        if raw.get("Type") != "container" or actor["ID"] != entry["id"]:
+            raise LifecycleBlocked("Shutdown event belongs to another original process")
+        attributes = actor["Attributes"]
+        event = {"action": raw["Action"], "time_ns": raw["timeNano"], "container_id": actor["ID"],
+                 "image": attributes["image"], "name": attributes["name"]}
+        if raw["Action"] == "kill":
+            event["signal"] = attributes.get("signal")
+        elif raw["Action"] == "die":
+            event["exit_code"] = attributes.get("exitCode")
+        events.append(event)
+    logs = subprocess.run(
+        ["docker", "logs", "--timestamps", "--since", since_text, "--until", until_text, entry["id"]],
+        capture_output=True, timeout=10,
+    )
+    if logs.returncode:
+        raise LifecycleBlocked("Original controlled-stop logs unavailable")
+    raw_logs = b"STDOUT\n" + logs.stdout + b"\nSTDERR\n" + logs.stderr
+    markers = shutdown_log_markers(raw_logs, requested, until)
+    witness = {
+        "schema": 1, "profile": CONTROLLED_STOP_PROFILE, "container_id": entry["id"],
+        "container_name": entry["name"], "image_ref": GATEWAY_IMAGE, "image_id": entry["image"],
+        "controls_sha256": controls, "proof_sha256": digest(proof), "pre_state": pre_state,
+        "post_started_at": stopped["state"].get("StartedAt"), "finished_at": stopped["state"].get("FinishedAt"),
+        "proof_completed_ns": completed, "probe_finished_at": probe_finished_at,
+        "requested_ns": requested, "returned_ns": returned,
+        "observed_until_ns": until, "observed_ns": time.time_ns(), "elapsed_ns": time.monotonic_ns() - mono,
+        "command": command, "command_succeeded": True, "events": events,
+        "logs_sha256": hashlib.sha256(raw_logs).hexdigest(), "log_markers": markers,
+    }
+    row = {"container_id": entry["id"], "proof": proof, "gateway_state": {
+        key: stopped["state"][key] for key in ("Running", "OOMKilled", "Dead", "Restarting", "ExitCode")
+    }}
+    validate_controlled_gateway_stop(witness, row, policy["attempt_id"], phase)
+    expected = {"release_sha": policy["release_sha"], "image_sha": policy["bot_image_sha"],
+                "storage": policy["storage"], "vm_id": policy["vm_id"], "data_uuid": policy["data_uuid"]}
+    if any(proof["runtime_policy"].get(key) != value for key, value in expected.items()):
+        raise LifecycleBlocked("Original broker proof runtime differs from the root source policy")
+    create_once(work / phase / "gateway-shutdown.log", raw_logs)
+    create_once(work / phase / "gateway-shutdown-events.jsonl", raw_events.encode())
+    return stopped, witness
+
+
+def commissioning_history_digest(root):
+    """Private retained bytes and ownership; never return filenames or financial contents."""
+    root_directory(root)
+    entries, total = {}, 0
+    deadline = time.monotonic() + 60
+    device = root.stat().st_dev
+
+    def check():
+        if time.monotonic() >= deadline:
+            raise LifecycleBlocked("Retained commissioning history verification timed out")
+
+    for path in chain((root,), root.rglob("*")):
+        row = path.lstat()
+        if (
+            time.monotonic() >= deadline or len(entries) >= 10000
+            or path.resolve() != path or row.st_dev != device or row.st_uid not in (0, 1000)
+            or not (stat.S_ISDIR(row.st_mode) or stat.S_ISREG(row.st_mode))
+            or (stat.S_ISREG(row.st_mode) and row.st_nlink != 1)
+        ):
+            raise LifecycleBlocked("Original bounded retained commissioning history required")
+        name = path.relative_to(root).as_posix()
+        body_sha = None
+        if stat.S_ISREG(row.st_mode):
+            total += row.st_size
+            if total > 512 * 1024 * 1024:
+                raise LifecycleBlocked("Retained commissioning history exceeds its review bound")
+            body_sha = file_digest(path, check)[1]
+            after = path.lstat()
+            if (after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
+                row.st_ino, row.st_size, row.st_mtime_ns, row.st_ctime_ns,
+            ):
+                raise LifecycleBlocked("Retained commissioning file changed during verification")
+        entries[name] = [row.st_uid, row.st_gid, stat.S_IMODE(row.st_mode),
+                         stat.S_ISDIR(row.st_mode), body_sha]
+    return digest(entries)
+
+
+def verify_aborted_helper_migration(review_path):
+    """Read-only e874 quiescence, never successful commissioning or resumption authority."""
+    review = read_reviewed_manifest(Path(review_path))
+    policy = read_reviewed_manifest(POLICY)
+    active = read_reviewed_manifest(CONTROL / "active.json")
+    aborted = read_reviewed_manifest(CONTROL / "aborted.json")
+    for path, key in (
+        (POLICY, "commission_policy_sha256"),
+        (CONTROL / "active.json", "commission_active_sha256"),
+        (CONTROL / "aborted.json", "commission_aborted_sha256"),
+    ):
+        if hashlib.sha256(path.read_bytes()).hexdigest() != review[key]:
+            raise LifecycleBlocked("Root-reviewed original commissioning identity changed")
+    expiry = aware(datetime.fromisoformat(policy["expires_at"]))
+    validate_policy(policy, expiry - timedelta(minutes=15))
+    if (
+        policy["release_sha"] != "e874babc225f1252897dee7aa8afb488dec4aead"
+        or review["previous_release"] != policy["release_sha"]
+        or aborted != {"schema": 1, "automatic_resume": False}
+        or set(active) != {"schema", "attempt_id", "data_root", "data_uuid", "containers",
+                           "expires_at", "supervisor_pid", "supervisor_boot_id"}
+        or active["schema"] != 1 or expiry > datetime.now(timezone.utc)
+        or any(active[key] != policy[key] for key in ("attempt_id", "data_root", "data_uuid", "expires_at"))
+        or type(active["supervisor_pid"]) is not int or active["supervisor_pid"] <= 1
+        or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", active["supervisor_boot_id"]) is None
+        or (active["supervisor_boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            and Path(f'/proc/{active["supervisor_pid"]}').exists())
+        or os.path.lexists(DAILY_POLICY) or os.path.lexists(BOOTSTRAP)
+    ):
+        raise LifecycleBlocked("Expired aborted original attempt without daily authority required")
+    root = Path(policy["data_root"])
+    verify_data_mount(root, policy["data_uuid"])
+    verify_deploy_links(DEPLOY, root)
+    virgin(root)
+    request = read_reviewed_manifest(root / "commissioning" / policy["attempt_id"] / "request.json")
+    if request != {key: policy[key] for key in (
+        "release_sha", "bot_image_sha", "storage", "vm_id", "data_uuid", "calendar_first", "calendar_last",
+    )}:
+        raise LifecycleBlocked("Original retained request differs from the original root policy")
+    if commissioning_history_digest(root / "commissioning") != review["history_sha256"]:
+        raise LifecycleBlocked("Original retained commissioning history changed")
+    units = ["strategy-lab-commission-" + policy["attempt_id"] + suffix for suffix in (".timer", ".service")]
+    units += ["trading-bot-phase2", "ibc-gateway", "x11vnc-ibkr", "xvfb-ibkr", "trading-bot-phase2-start.timer"]
+    for unit in units:
+        result = subprocess.run(
+            ["systemctl", "show", unit, "--property=LoadState,ActiveState,UnitFileState"],
+            capture_output=True, timeout=10,
+        )
+        values = dict(line.split("=", 1) for line in result.stdout.decode().splitlines() if "=" in line)
+        if values.get("LoadState") == "not-found" and values.get("ActiveState") == "inactive":
+            continue
+        if (
+            result.returncode or values.get("LoadState") != "loaded" or values.get("ActiveState") != "inactive"
+            or (unit == "trading-bot-phase2-start.timer" and values.get("UnitFileState") != "disabled")
+        ):
+            raise LifecycleBlocked("Original watchdog or competing host writer is active or unknown")
+    compute = read_json_url(
+        "http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01", {"Metadata": "true"},
+    )
+    if compute.get("resourceId") != policy["vm_id"]:
+        raise LifecycleBlocked("Original Azure VM identity changed")
+    require_no_owner(policy["storage"])
+    host = DockerHost(DEPLOY, time.monotonic() + 60)
+    if host.run(["ps", "-q"]).strip():
+        raise LifecycleBlocked("All original and foreign containers must remain stopped")
+    existing = set(host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines())
+    entries = active["containers"]
+    names = [f'sl-commission-{policy["attempt_id"]}-{phase}-{service}'
+             for phase in ("initial", "restored") for service in ("gateway", "probe")]
+    if not isinstance(entries, list) or [entry.get("name") for entry in entries] != names:
+        raise LifecycleBlocked("Exact original four-container attempt inventory required")
+    for index, entry in enumerate(entries):
+        if (
+            set(entry) not in ({"name", "image"}, {"name", "image", "id"})
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", entry["image"]) is None
+            or (index % 2 == 1 and entry["image"] != "sha256:" + policy["bot_image_sha"])
+            or (index == 2 and entry["image"] != entries[0]["image"])
+        ):
+            raise LifecycleBlocked("Original container image identity differs from its source policy")
+        if "id" not in entry:
+            if entry["name"] in existing:
+                raise LifecycleBlocked("Uncreated original container now exists")
+            continue
+        if entry["name"] not in existing or re.fullmatch("[0-9a-f]{64}", entry["id"]) is None:
+            raise LifecycleBlocked("Recorded original stopped container is missing")
+        actual = json.loads(host.run([
+            "inspect", "--format",
+            '{"id":{{json .Id}},"image":{{json .Image}},"name":{{json .Name}},'
+            '"labels":{{json .Config.Labels}},"restart":{{json .HostConfig.RestartPolicy.Name}},'
+            '"state":{{json .State}}}', entry["name"],
+        ]))
+        if (
+            actual["id"] != entry["id"] or actual["image"] != entry["image"]
+            or actual["name"] != "/" + entry["name"] or actual["restart"] != "no"
+            or actual["labels"].get("strategy-lab.commission") != policy["attempt_id"]
+            or any(actual["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
+            or type(actual["state"].get("ExitCode")) is not int
+        ):
+            raise LifecycleBlocked("Original container identity or stopped-writer state changed")
+    for phase in ("initial", "restored"):
+        proof_path = root / "commissioning" / policy["attempt_id"] / phase / "proof.json"
+        if proof_path.exists():
+            runtime = read_reviewed_manifest(proof_path)["runtime_policy"]
+            expected = {"release_sha": policy["release_sha"], "image_sha": policy["bot_image_sha"],
+                        "storage": policy["storage"], "vm_id": policy["vm_id"], "data_uuid": policy["data_uuid"]}
+            if any(runtime.get(key) != value for key, value in expected.items()):
+                raise LifecycleBlocked("Original retained runtime proof differs from its source policy")
+    virgin(root)
+    if host.run(["ps", "-q"]).strip() or commissioning_history_digest(root / "commissioning") != review["history_sha256"]:
+        raise LifecycleBlocked("Original stopped writers or retained history changed during review")
+    require_no_owner(policy["storage"])
+
+
 def compose_document(base, policy, work, phase):
     gateway = base["services"]["ib-gateway"]
     environment = dict(gateway["environment"])
@@ -286,16 +640,23 @@ def stateless_evidence(policy, runtime, config_sha, observations, snapshot_sha):
         or any(item["empty_before"] is not True for item in observations)
     ):
         raise LifecycleBlocked("Two independent successful cold logins from empty settings required")
-    for row in observations:
-        verify_gateway_stop(row["gateway_state"])
-    return {
-        "schema": 2, "mode": MODE, "image_sha": GATEWAY_ID, "files": [],
+    controlled = any("shutdown_witness" in row for row in observations)
+    for phase, row in zip(("initial", "restored"), observations):
+        if "shutdown_witness" in row:
+            validate_controlled_gateway_stop(row["shutdown_witness"], row, policy["attempt_id"], phase)
+        else:
+            verify_gateway_stop(row["gateway_state"])
+    result = {
+        "schema": 3 if controlled else 2, "mode": MODE, "image_sha": GATEWAY_ID, "files": [],
         "cold_login_restored": True, "credentials_excluded": True,
         "runtime_policy": runtime, "gateway_config_sha": config_sha,
         "credentials_manifest_sha": policy["credentials_manifest_sha"],
         "attempt_id": policy["attempt_id"], "observations": observations,
         "empty_snapshot_sha": snapshot_sha,
     }
+    if controlled:
+        result["shutdown_profile"] = CONTROLLED_STOP_PROFILE
+    return result
 
 
 def validate_stateless_evidence(evidence, runtime, manifest, config_sha, stop_policy):
@@ -304,8 +665,12 @@ def validate_stateless_evidence(evidence, runtime, manifest, config_sha, stop_po
         "runtime_policy", "gateway_config_sha", "credentials_manifest_sha", "attempt_id",
         "observations", "empty_snapshot_sha",
     }
+    controlled = evidence.get("schema") == 3
+    if controlled:
+        required.add("shutdown_profile")
     if (
-        set(evidence) != required or type(evidence["schema"]) is not int or evidence["schema"] != 2
+        set(evidence) != required or type(evidence["schema"]) is not int or evidence["schema"] not in (2, 3)
+        or (controlled and evidence["shutdown_profile"] != CONTROLLED_STOP_PROFILE)
         or evidence["mode"] != MODE or evidence["image_sha"] != GATEWAY_ID
         or evidence["image_sha"] != stop_policy["gateway_image_sha"]
         or evidence["files"] != [] or evidence["cold_login_restored"] is not True
@@ -319,9 +684,15 @@ def validate_stateless_evidence(evidence, runtime, manifest, config_sha, stop_po
     rows = evidence["observations"]
     if not isinstance(rows, list) or len(rows) != 2:
         raise LifecycleBlocked("Two actual cold-login observations required")
-    for row in rows:
+    if controlled and not any("shutdown_witness" in row for row in rows):
+        raise LifecycleBlocked("Version3 requires actual controlled-stop observations")
+    for phase, row in zip(("initial", "restored"), rows):
+        fields = {"proof", "container_id", "empty_before", "gateway_state", "excluded_inventory_sha"}
+        witnessed = controlled and row["gateway_state"].get("ExitCode") == 1
+        if witnessed:
+            fields.add("shutdown_witness")
         if (
-            set(row) != {"proof", "container_id", "empty_before", "gateway_state", "excluded_inventory_sha"}
+            set(row) != fields
             or re.fullmatch("[0-9a-f]{64}", row["container_id"]) is None
             or row["empty_before"] is not True
             or re.fullmatch("[0-9a-f]{64}", row["excluded_inventory_sha"]) is None
@@ -329,7 +700,10 @@ def validate_stateless_evidence(evidence, runtime, manifest, config_sha, stop_po
             or row["proof"]["schema"] != 1 or row["proof"]["runtime_policy"] != runtime
         ):
             raise LifecycleBlocked("Cold-login observations are incomplete or conflict with runtime")
-        verify_gateway_stop(row["gateway_state"])
+        if witnessed:
+            validate_controlled_gateway_stop(row["shutdown_witness"], row, evidence["attempt_id"], phase)
+        else:
+            verify_gateway_stop(row["gateway_state"])
         broker = row["proof"]["broker"]
         if (
             set(broker) != {"account_sha", "single_paper_account", "flat", "working_orders", "server_version"}
@@ -373,7 +747,7 @@ def _commission(policy, transition=None):
             "#!/bin/sh\nset -eu\n"
             '[ "$#" -eq 0 ] || exit 2\n'
             "exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "
-            f"PYTHONDONTWRITEBYTECODE=1 {release.as_posix()}/venv/bin/python -I "
+            f"PYTHONDONTWRITEBYTECODE=1 {release.as_posix()}/venv/bin/python -I -B "
             f"{release.as_posix()}/launcher.py --commission-abort\n"
         )
     ):
@@ -512,7 +886,7 @@ def _commission(policy, transition=None):
     checked_run([
         "systemd-run", "--unit=" + timer, "--on-active=900s", "--timer-property=AccuracySec=1s",
         "/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONDONTWRITEBYTECODE=1",
-        str(release / "venv/bin/python"), "-I", str(release / "launcher.py"), "--commission-abort",
+        str(release / "venv/bin/python"), "-I", "-B", str(release / "launcher.py"), "--commission-abort",
     ])
     if checked_run(["systemctl", "show", timer + ".timer", "--property=ActiveState", "--value"]).strip() != b"active":
         raise LifecycleBlocked("Independent abort timer was not armed; no login allowed")
@@ -542,6 +916,7 @@ def _commission(policy, transition=None):
                             raise LifecycleBlocked("Created commissioning container image/state differs")
                         entry["id"] = created["id"]
                 atomic_write_durable(CONTROL / "active.json", json.dumps(state, sort_keys=True).encode())
+            observed_controls = {}
             for path, checksum in PINNED_CONTROLS.items():
                 raw = checked_run(["docker", "cp", gateway + ":" + path, "-"])
                 with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
@@ -551,6 +926,7 @@ def _commission(policy, transition=None):
                     body = archive.extractfile(members[0]).read()
                 if hashlib.sha256(body).hexdigest() != checksum:
                     raise LifecycleBlocked("Pinned Gateway controls differ from independently inspected OCI layer")
+                observed_controls[path] = checksum
             with lifecycle_lock():
                 check()
                 host.run([*compose, "start", "gateway"])
@@ -590,13 +966,23 @@ def _commission(policy, transition=None):
                 if time.monotonic() >= probe_deadline:
                     raise LifecycleBlocked("Read-only probe deadline expired")
                 time.sleep(1)
-            if host.inspect(probe)["state"]["ExitCode"] != 0:
+            probe_identity = next(entry for entry in state["containers"] if entry["name"] == probe)
+            completed_probe = host.inspect(probe_identity["id"])
+            if (
+                completed_probe["id"] != probe_identity["id"] or completed_probe["image"] != probe_identity["image"]
+                or any(completed_probe["state"].get(key) is not False
+                       for key in ("Running", "OOMKilled", "Dead", "Restarting"))
+                or type(completed_probe["state"].get("ExitCode")) is not int
+                or completed_probe["state"]["ExitCode"] != 0
+            ):
                 raise LifecycleBlocked("Read-only account/configuration proof failed")
-            proof = json.loads(host.run(["logs", probe]))
+            probe_finished_at = completed_probe["state"]["FinishedAt"]
+            proof = json.loads(host.run(["logs", probe_identity["id"]]))
             create_once(work / phase / "proof.json", json.dumps(proof, sort_keys=True).encode())
-            host.run(["stop", "--timeout", "60", gateway])
-            stopped = host.inspect(gateway)
-            verify_gateway_stop(stopped["state"])
+            identity = next(entry for entry in state["containers"] if entry["name"] == gateway)
+            stopped, shutdown_witness = stop_commission_gateway(
+                host, identity, proof, observed_controls, policy, phase, work, probe_finished_at=probe_finished_at,
+            )
             inventory = {name: {"size": size, "sha256": sha}
                          for name, path in tree_files({"gateway/tws_settings": settings}, check).items()
                          for size, sha in [file_digest(path, check)]}
@@ -604,13 +990,16 @@ def _commission(policy, transition=None):
                 "schema": 1, "classification": "potentially_secret_excluded_from_all_recovery",
                 "files": inventory,
             }, sort_keys=True).encode())
-            observations.append({
+            observation = {
                 "proof": proof, "container_id": stopped["id"], "empty_before": True,
                 "gateway_state": {key: stopped["state"][key] for key in (
                     "Running", "OOMKilled", "Dead", "Restarting", "ExitCode",
                 )},
                 "excluded_inventory_sha": digest(inventory),
-            })
+            }
+            if shutdown_witness is not None:
+                observation["shutdown_witness"] = shutdown_witness
+            observations.append(observation)
         runtime = observations[0]["proof"]["runtime_policy"]
         evidence = stateless_evidence(
             policy, runtime, gateway_config_sha(base), observations, snapshot_sha,
