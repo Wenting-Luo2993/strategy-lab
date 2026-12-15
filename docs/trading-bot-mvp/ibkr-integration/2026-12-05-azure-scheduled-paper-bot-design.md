@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-14"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-15"}
 -->
 # Scheduled Azure paper-trading design
 
@@ -7107,6 +7107,10 @@ records below. More RAM can remove one constraint; only complete-session
 evidence establishes improved collection.
 
 ### Tracked work
+
+```taskboard-task
+{"id":"cicd-azure-a931-forward-migration","title":"Review exact a931 two-aborted-attempt forward migration","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Necessary source-only follow-up after readiness commit b8e6061. Separate exact-a931 route binds independent original tree/lock, committed e874 transaction/provenance, current and archived aborted controls, and both histories. No source-cache exception or historical wrapper/comparison change. Fresh standalone actual-module strict verification reproduced the synthetic Werkzeug marshal-reference mismatch; only tree-pinned a931 venv adds existing recursive code/type/path comparison. Native combined326passed/81olderpackagecases deselected, no skips; full commissioning211/requalification23 included. Actual native a931 handover/interruption/committed retry and malicious-cache/code/path refusals passed. Publication, actual installation and new commissioning remain unapproved/unperformed here.","acceptance":"Review exact modern resume/abort bytes, native target venv/transaction, malicious-state refusals, ready-stage interruption recovery and final quiescence/readbacks while preserving both histories and all prior releases/caches. Confirm no generic route, bytecode/source-cache waiver, owner/daily/bootstrap/candidate adoption or implicit broker authority.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
 
 ```taskboard-task
 {"id":"cicd-azure-commission-readiness","title":"Review bounded IBC read-only commissioning readiness fix","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Local a931-based fix replaces the one-shot post-socket log read with a bounded wait sharing the original300-second startup deadline. Exact config/markers, invariant checks, abort and controlled-stop witnesses remain. Native Linux commissioning plus requalification224passed/no skips, including12new readiness cases. Actual80b attempt stays aborted; b722 history preserved. Separate finite exact-a931 forward migration is necessary before rollout; no host/cloud/broker operation performed.","acceptance":"Review delayed-confirmation success before both probes and timeout/exit/OOM/abort/expiry/mount/owner/history/config refusals without extending original budgets or accepting config/socket alone. Keep source acceptance separate from release, installation and actual cold-login proof.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}

@@ -1431,3 +1431,71 @@ Current a931 is not an allowed predecessor in the existing installer, and its
 forward-migration implementation/review is required before this fix can reach
 that installation; no generic migration, historical exception expansion,
 wrapper bypass, deployment or new broker login is authorized by this fix.
+
+#### Exact a931 source migration follow-up
+
+After preserving readiness-only commit
+`b8e6061b95dd8a081a11291de460153e11eceba5`, the coordinator directed a separate
+finite source implementation of the necessary a931 forward migration. This
+direction did not authorize production operations. The existing installer
+allowed only053/a50/796/9d/e874 and expected historical wrappers, whereas the
+installed a931 wrappers already contain `-I -B`.
+
+The separate route now requires an independently reviewed original a931 tree
+and lock, the exact committed e874-to-a931 transaction and linked9d/e874
+provenance, plus a root-reviewed binding to the current aborted controls, old
+archived controls and complete two-attempt history. Actual operator pins are
+not product constants. It rejects source caches, unknown/partial targets,
+missing/changed inputs, live/unexpired supervisors, owner/daily/bootstrap
+authority, running or changed original containers, candidates, and additional
+histories. The current lifecycle lock is held during verification and both
+wrapper handovers. Exact target/native `-I -B` quiescence, source/tree/control/
+history checks run before each publication and after the final abort-wrapper
+readback. Only complete recorded ready/committed interruption states can resume.
+Neither failed history is requalified, rewritten, removed or reused.
+
+**Strict-bytecode reproduction, separate from pytest parent state:** initial
+native testing used the existing fresh `-I -B` verifier child and still refused
+the physical synthetic a931 venv. A second fresh standalone `python -I -B
+<reproducer.py>` imported the real installer module directly, with no pytest
+import and no JSON/exec copy of installer source, on that same retained
+installation. Strict verification again refused. The first differing file was
+`venv/lib/python3.12/site-packages/werkzeug/datastructures/__pycache__/headers.cpython-312.pyc`:
+marshal payload lengths32030 versus32040, first differing offset29628,
+bytes190 (`0xbe`) versus62 (`0x3e`), differing by the marshal reference flag.
+The existing full code/type/recursive nested-path comparison accepted; top
+code and filename were equal and the original full installed tree stayed
+unchanged. This is native synthetic package evidence, not an actual host read.
+The standalone script and its fixed non-secret result are retained in the
+source session artifacts (`strict_a931_reproducer.py`, `strict-a931-result.txt`).
+
+Consequently only the independently tree-pinned a931 **venv** adds the existing
+recursive comparator against freshly reconstructed locked native package
+sources. It checks full code equality, exact types, every nested code filename,
+constant tuples and complete marshal payload consumption. Malformed payloads
+and altered native filenames refuse; source-cache insertion remains forbidden.
+Legacy strict verification and the finite e874 source-cache exception retain
+their original flags/semantics. No dependency or generic bytecode waiver was
+introduced. Source review, actual release/install, matching image/private
+configuration and a specifically approved new commissioning attempt remain
+separate gates; this session performs none of those operational steps.
+
+Final combined native Linux qualification: **326 passed,81 deselected, no skips**.
+This includes all211commissioning and all23capital-requalification cases plus
+92selected host-package cases: a real historical9d install, e874 cached migration
+and a931 installation followed by actual a931-to-new-target native venv,
+wrapper and durable transaction qualification. The new route was interrupted
+before the first wrapper, between wrappers and after the final abort-wrapper
+readback, then resumed and retried committed state without mutating old trees,
+rules or retained controls. The source-cache insertion, malformed marshal and
+foreign native filename refusals were exercised on that physical a931 fixture.
+External host/cloud quiescence is stubbed only in the actual package handover
+test; separate native protocol tests execute the real verifier against fake
+Docker/cloud transports, including both retained original attempts.
+
+The81older host-package/migration cases excluded from this bounded local run
+and full normal PR/release CI remain unperformed here; this is not a claim that
+the entire host-package suite passed. Portable Windows combined execution was
+136passed/271native skips, not native qualification. Taskboard validation and
+regeneration succeeded. No publication, real helper migration, candidate
+adoption, new login, currency allocation or production operation occurred.

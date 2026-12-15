@@ -720,6 +720,64 @@ locked wheels. Complete-stream code equality, including recursive original
 filenames, handles marshal interning/reference-encoding differences without
 accepting any changed venv byte. Historical9d/796 comparison remains unchanged.
 
+#### Exact a931 forward migration after the two aborted attempts
+
+This separate **local source candidate**, not a host action, supports only
+predecessor `a9317843b9873012df47d185e8a88490e1d12aa5`. Its resume and abort
+wrappers already contain `-I -B`; historical wrapper bytes are not acceptable.
+Do not use the e874 cache exception, remove caches/history, overwrite a helper,
+or add a generic predecessor to reach the readiness fix.
+
+After separate source/release and host-action approval, the installer selection is:
+
+```bash
+sudo python3 -B deploy/ibkr-docker/install_azure_host.py \
+  --bundle /operator/reviewed-new-main-bundle \
+  --release-sha <EXACT_REVIEWED_NEW_MAIN> \
+  --migrate-from a9317843b9873012df47d185e8a88490e1d12aa5 \
+  --previous-lock-sha256 <INDEPENDENT_ORIGINAL_A931_LOCK_SHA256> \
+  --previous-tree-sha256 <INDEPENDENT_UNCHANGED_A931_TREE_SHA256> \
+  --aborted-attempt-review /operator/root-reviewed-a931-attempts.json
+```
+
+The separate root-owned mode-0600 strict JSON review has exactly:
+
+| Field | Binding |
+|---|---|
+| `schema`, `previous_release` | Integer1 and the exact a931 SHA above |
+| `previous_tree_sha256` | Independently established original a931 full installed-tree fingerprint; no source-cache exclusion |
+| `predecessor_transaction_sha256` | Raw SHA256 of the committed e874-to-a931 migration record |
+| `commission_policy_sha256`, `commission_active_sha256`, `commission_aborted_sha256` | Raw SHA256 of the current original root selection/active/aborted files |
+| `history_sha256` | `azure_commission.commissioning_history_digest` of the complete retained commissioning root, including both failed attempts |
+| `archived_attempt_id` | Original e87432hex attempt ID; selects only the existing sibling control archive |
+| `archived_active_sha256`, `archived_aborted_sha256` | Raw SHA256 of the original archived active/aborted files |
+
+These are independently reviewed operator inputs, never built-in actual host
+pins. The route requires both attempts expired/explicitly aborted, both original
+supervisors dead, exact empty locks/control inventories and no daily/bootstrap
+authority. It retains and rechecks the committed9d/e874/a931 provenance chain,
+all three installed trees, e874 caches, archived/current controls and both
+histories. New target code performs read-only original container-ID/image/label/
+restart/stopped/non-OOM, watchdog, mount/layout/VM/no-owner/virgin-root checks.
+Exactly two histories and no recovery candidate are supported; a failed
+attempt's exit1 remains only a stopped-writer observation, never qualification.
+
+Before each wrapper handover and after the final abort-wrapper readback, the
+target's isolated `-I -B` interpreter repeats quiescence and full tree/control/
+history checks. Only complete recorded `ready`/`committed` stages may resume;
+partial/foreign targets or changed inputs refuse. The exact no-argument sudo
+rules are unchanged. The route never executes old helper code, deletes evidence,
+rewrites policy, contacts a broker or starts a new attempt.
+
+The a931 venv alone uses the existing full code/type/recursive-path comparison
+against freshly rebuilt locked wheel sources, in addition to the independent
+full-tree pin and complete native environment inventory. A fresh standalone
+strict verifier on a retained physical synthetic a931 installation reproduced
+a marshal-reference-only mismatch in Werkzeug `headers.cpython-312.pyc`,
+not just a pytest-parent discrepancy. Source caches remain forbidden for a931;
+the historical/e874 comparison flags and cache reconstruction are unchanged.
+See the [retained incident evidence](../../docs/trading-bot-mvp/ibkr-integration/gateway-troubleshooting.md#exact-a931-source-migration-follow-up).
+
 #### Pinned controlled-stop commissioning evidence
 
 Legacy schema2 stateless evidence and plain `verify_gateway_stop(state)` retain

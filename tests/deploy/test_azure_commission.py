@@ -664,6 +664,98 @@ def test_aborted_helper_quiescence_is_read_only_exact_and_never_qualifies_gatewa
 
 
 @NATIVE
+@pytest.mark.parametrize("fault", [
+    None, "archive-running", "archive-id", "archive-missing", "archive-supervisor",
+    "archive-watchdog", "archive-bytes", "history-extra", "candidate", "archive-source",
+])
+def test_a931_migration_quiescence_preserves_both_aborted_attempts(aborted_helper, monkeypatch, fault):
+    c = aborted_helper
+    old_attempt = c.policy["attempt_id"]
+    archive = commission.CONTROL.with_name(commission.CONTROL.name + "-" + old_attempt)
+    (commission.CONTROL / "lifecycle.lock").write_bytes(b"")
+    (commission.CONTROL / "lifecycle.lock").chmod(0o600)
+    commission.CONTROL.rename(archive)
+    commission.CONTROL.mkdir(mode=0o700)
+    (commission.CONTROL / "lifecycle.lock").write_bytes(b"")
+    (commission.CONTROL / "lifecycle.lock").chmod(0o600)
+    p = {**c.policy, "release_sha": installation.READINESS_SHA, "attempt_id": "d" * 32}
+    work = c.root / "commissioning" / p["attempt_id"]
+    work.mkdir()
+    request = {key: p[key] for key in (
+        "release_sha", "bot_image_sha", "storage", "vm_id", "data_uuid", "calendar_first", "calendar_last",
+    )}
+    (work / "request.json").write_text(json.dumps(request))
+    (work / "request.json").chmod(0o444)
+    active = copy.deepcopy(c.active)
+    active["attempt_id"] = p["attempt_id"]
+    for index, entry in enumerate(active["containers"]):
+        old_name = entry["name"]
+        entry["name"] = old_name.replace(old_attempt, p["attempt_id"])
+        if "id" in entry:
+            row = copy.deepcopy(c.inspections[old_name])
+            row["id"] = entry["id"] = str(index + 3) * 64
+            row["name"] = "/" + entry["name"]
+            row["labels"]["strategy-lab.commission"] = p["attempt_id"]
+            c.inspections[entry["name"]] = row
+    for path, body in (
+        (commission.POLICY, p), (commission.CONTROL / "active.json", active),
+        (commission.CONTROL / "aborted.json", {"schema": 1, "automatic_resume": False}),
+    ):
+        path.write_text(json.dumps(body))
+        path.chmod(0o600)
+    c.review.update(previous_release=p["release_sha"], archived_attempt_id=old_attempt)
+    for path, key in (
+        (commission.POLICY, "commission_policy_sha256"),
+        (commission.CONTROL / "active.json", "commission_active_sha256"),
+        (archive / "active.json", "archived_active_sha256"),
+        (archive / "aborted.json", "archived_aborted_sha256"),
+    ):
+        c.review[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    old_container = c.inspections[c.active["containers"][0]["name"]]
+    if fault == "archive-running":
+        old_container["state"]["Running"] = True
+    elif fault == "archive-id":
+        old_container["id"] = "f" * 64
+    elif fault == "archive-missing":
+        del c.inspections[c.active["containers"][0]["name"]]
+    elif fault == "archive-supervisor":
+        archived = json.loads((archive / "active.json").read_bytes())
+        archived["supervisor_pid"] = os.getpid()
+        (archive / "active.json").write_text(json.dumps(archived))
+        c.review["archived_active_sha256"] = hashlib.sha256((archive / "active.json").read_bytes()).hexdigest()
+    elif fault == "archive-watchdog":
+        original = commission.subprocess.run
+        monkeypatch.setattr(commission.subprocess, "run", lambda args, **kwargs: (
+            SimpleNamespace(returncode=0, stdout=b"LoadState=loaded\nActiveState=active\n")
+            if old_attempt in args[2] else original(args, **kwargs)
+        ))
+    elif fault == "archive-bytes":
+        (archive / "aborted.json").write_bytes(b"{}")
+    elif fault == "history-extra":
+        (c.root / "commissioning" / ("e" * 32)).mkdir()
+    elif fault == "candidate":
+        (work / "gateway-restore-evidence.json").write_bytes(b"{}")
+    elif fault == "archive-source":
+        request = json.loads((c.work / "request.json").read_bytes())
+        request["release_sha"] = installation.READINESS_SHA
+        (c.work / "request.json").write_text(json.dumps(request))
+    c.review["history_sha256"] = commission.commissioning_history_digest(c.root / "commissioning")
+    c.path.write_text(json.dumps(c.review))
+    before = commission.commissioning_history_digest(c.root / "commissioning")
+    controls = {path: path.read_bytes() for directory in (commission.CONTROL, archive) for path in directory.iterdir()}
+    if fault:
+        with pytest.raises(LifecycleBlocked):
+            commission.verify_aborted_readiness_migration(str(c.path))
+    else:
+        commission.verify_aborted_readiness_migration(str(c.path))
+        assert any(command[-1] == c.active["containers"][0]["name"]
+                   for command in c.calls if command[0] == "inspect")
+    assert commission.commissioning_history_digest(c.root / "commissioning") == before
+    assert all(path.read_bytes() == body for path, body in controls.items())
+    assert all(command[0] in ("ps", "container", "inspect", "no-owner") for command in c.calls)
+
+
+@NATIVE
 def test_deployment_readable_metadata_is_independent_root_owned_and_original_stays_private(tmp_path, monkeypatch):
     source = tmp_path / "original.json"
     body = {"schema": 1, "synthetic": True}
