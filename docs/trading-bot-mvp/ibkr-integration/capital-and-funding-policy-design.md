@@ -387,10 +387,27 @@ quiescence call; separate native cases exercise that verifier with synthetic
 VM/cloud/container transports. Controlled-stop flows also use synthetic
 transports, not real daemon/broker observations. No Docker daemon, cloud account,
 protected financial capture, new login, CI, publication or host action was used.
-The source22 inventory remains22 and hashes to
-`99bda041bdd7f291cbf457bf34e0f8ca5b30602e7d9c7e926ca2dc4a08743d54`
-using compact sorted JSON of the preparer's source-to-SHA256 map. Later
-documentation-only commits do not change this reviewed executable source.
+The source22 inventory remains22. Its canonical immutable Git-blob digest is
+`c60a7b03cf171a3594a84dd9ed159b29c19bc321e39558d888756fcb3fc6b1a3`
+for **both5ed7 and93f**. Compute SHA256 of
+`json.dumps({path: SHA256(git show SHA:path bytes)}, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()`
+for exactly that revision's preparer `SOURCES`, not checkout bytes.
+
+**Provenance correction:** the earlier93f document/handoff incorrectly reported
+`99bda041bdd7f291cbf457bf34e0f8ca5b30602e7d9c7e926ca2dc4a08743d54`.
+That is the Windows working-tree digest with `core.autocrlf=true`: all22 files
+differed from their immutable Git blobs only by CRLF checkout line endings;
+normalizing CRLF to LF reproduced every blob exactly. The mistaken claim is
+retained here as a correction and is **not accepted release provenance**.
+Independent Git-blob recomputation also reproduced the frozen9d20 digest
+`7a8cbccda2455373ac03b796cd31c29ca953b512d038d314f88473de35ec8449`.
+No executable/test change is part of this correction.
+
+The expanded native baseline took1549.80seconds (25m49.80s), exceeding the
+host-package CI job's old20-minute budget. Only that job's timeout is raised
+to35minutes; selectors, tests, gates, other jobs and all operational deadlines
+remain unchanged. This accommodates coverage, not skips, dispatch or bypass;
+normal final exact-head CI is still required.
 
 Source acceptance requires default parity, policy matrix, causal scope/unit
 checks, correction/fee-safe sleeves, native durable restart/final-send
