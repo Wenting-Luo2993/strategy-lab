@@ -11,6 +11,26 @@ not certified non-secret. This does not initialize stores, sample session E0,
 grant entry admission or arm trading. See the supported procedure and stop path
 in [the deployment runbook](../../deploy/ibkr-docker/README.md#first-run-azure-commissioning).
 
+## Configurable PAPER capital and funding
+
+Startup `BROKER__CAPITAL_POLICY_V2_ENABLED` defaults to `false`.
+`BROKER__CAPITAL_PROFILE=account_total|usd_equity|cad_equity`,
+`BROKER__CAPITAL_FRACTION` (0 < fraction <= 1) and independent
+`BROKER__FUNDING_POLICY=broker_available_funds|settled_usd_cash` require an
+enabled gate for any nondefault selection. Currency profiles select observed
+currency **equity**, not cash, and preserve a durable USD allocation through
+owned fills/corrections/fees and restart; whole-account loss/ownership controls
+remain. Missing capabilities refuse without total/zero fallback.
+
+`settled_usd_cash` explicitly rejects existing uncapped market/stop-market
+entries: no finite maximum debit means no defensible no-borrowing guarantee.
+No automatic FX execution is implemented. Full settings/runtime proof binding
+remains; later-session changes need the separate stopped-history root review,
+fresh target cold-login proof and independent adoption, not a hot flag flip.
+The owning commissioning probe writes bounded mode-0600 private raw captures;
+`core.account_capture` provides offline metadata-only capabilities and replay.
+See the [complete design and qualification boundaries](../../docs/trading-bot-mvp/ibkr-integration/capital-and-funding-policy-design.md).
+
 ## Overview
 
 The trading bot is organized in phases from foundation to deployment:

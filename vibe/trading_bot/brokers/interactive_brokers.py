@@ -10,6 +10,7 @@ import uuid
 from dataclasses import dataclass, replace
 from contextlib import ExitStack, asynccontextmanager
 from datetime import datetime, timezone
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 from functools import wraps
 from threading import Lock
@@ -19,6 +20,9 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from vibe.common.execution.base import PartialPlacementError
 from vibe.common.models import Position
+from vibe.common.models.account_evidence import money
+from vibe.common.risk.capital_policy import CapitalAllocation, CapitalPolicy
+from vibe.common.risk.capital_sleeve import SYMBOLS, sleeve_equity
 from vibe.common.risk.valuation import (
     SoftwareUSDValuation, FxQuote, ObservedCADAcceptance, require_observed_cad_acceptance,
     finite_money,
@@ -32,6 +36,7 @@ from vibe.trading_bot.brokers.base import (
     BrokerShutdownObservation,
     FillEvent,
 )
+from vibe.trading_bot.brokers.account_updates import OwnedAccountUpdates
 from vibe.trading_bot.storage.ib_execution_store import (
     IBExecutionStore, permanent_order_identity, dedupe_corrections,
 )
@@ -166,6 +171,7 @@ class InteractiveBrokersAPI:
         execution_history_start: datetime | None = None,
         observed_cad_acceptance: Optional[ObservedCADAcceptance] = None,
         broker_mode: str = "paper",
+        capital_policy: CapitalPolicy | None = None,
     ):
         if IB is None:
             raise ImportError("ib_insync is required for InteractiveBrokersAPI")
@@ -179,6 +185,10 @@ class InteractiveBrokersAPI:
         self.account_base_currency = account_base_currency
         self.observed_cad_acceptance = observed_cad_acceptance
         self.broker_mode = broker_mode
+        self.capital_policy = capital_policy or CapitalPolicy()
+        self._account_updates: OwnedAccountUpdates | None = None
+        self._account_callbacks_installed = False
+        self._capital_allocation: CapitalAllocation | None = None
         self.market_data_type = market_data_type
         self.connect_timeout = connect_timeout
         self.connect_max_retries = max(connect_max_retries, 1)
@@ -334,6 +344,8 @@ class InteractiveBrokersAPI:
             self._last_error_message = None
             try:
                 if not self.ib.isConnected():
+                    if self.capital_policy.enabled:
+                        self._begin_account_evidence()
                     await self.ib.connectAsync(
                         self.host,
                         self.port,
@@ -838,6 +850,35 @@ class InteractiveBrokersAPI:
     def validate_risk_valuation(self, order: BrokerOrder) -> None:
         if order.order_role in {"exit", "protective_stop", "eod", "flatten"}:
             return
+        if self.capital_policy.enabled:
+            self.capital_policy.require_entry_contract()
+            sized = order.sizing_evidence
+            if (
+                not isinstance(sized, dict) or sized.get("capital_policy_sha") != self.capital_policy.sha
+                or sized.get("account_generation") != self._connection_generation
+                or sized.get("account_event_sequence") != self._broker_event_sequence
+                or not isinstance(sized.get("capital_allocation"), dict)
+            ):
+                raise ValueError("Current policy-bound capital admission evidence required")
+            allocation = CapitalAllocation.model_validate(sized["capital_allocation"])
+            if allocation != self._capital_allocation:
+                raise ValueError("Entry differs from the original durable session allocation")
+            if (
+                order.symbol not in SYMBOLS or self.currency != "USD"
+                or sized.get("quantity") != order.quantity or type(sized.get("quantity")) is not int
+                or order.quantity <= 0
+            ):
+                raise ValueError("Capital entry must retain the selected whole-share USD-stock sizing")
+            if self._account_updates is None:
+                raise ValueError("Owned account download required before entry")
+            self._account_updates.snapshot().require_current(
+                self.account_id, self._connection_generation, datetime.now(timezone.utc),
+            )
+            if self.capital_policy.profile != "account_total" or self.capital_policy.fraction != 1:
+                current = self.capital_sleeve_equity(allocation)
+                if current <= 0 or float(current) != sized.get("sleeve_equity_usd"):
+                    raise ValueError("Owned sleeve changed since sizing; reconciliation required")
+                self._require_sleeve_reservations(order, allocation, current)
         if order.risk_valuation is None:
             if self.account_base_currency == "CAD":
                 raise ValueError("CAD-base entry requires durable SOFTWARE_USD decision evidence")
@@ -912,6 +953,10 @@ class InteractiveBrokersAPI:
         if order is None or getattr(trade.order, "orderRef", "") != order.order_identity:
             return
         permanent = self._permanent_id(trade.order)
+        if self.capital_policy.enabled:
+            order = replace(order, status=trade.orderStatus.status)
+            self.execution_store.upsert_submitted_order(self._submitted_order_payload(order))
+            self._submitted_orders[order_id] = order
         if permanent and permanent != order.permanent_order_id:
             updated = replace(order, permanent_order_id=permanent)
             self.execution_store.upsert_submitted_order(self._submitted_order_payload(updated))
@@ -1383,6 +1428,16 @@ class InteractiveBrokersAPI:
         if generation != self._connection_generation:
             raise ConnectionError("IB connection changed during account-total request")
 
+        evidence = None
+        evidence_error = None
+        if self.capital_policy.enabled:
+            try:
+                if self._account_updates is None:
+                    raise ValueError("Owned account update download unavailable")
+                evidence = self._account_updates.snapshot()
+                evidence.require_current(account_id, generation, datetime.now(timezone.utc))
+            except ValueError as exc:
+                evidence_error = str(exc)
         return BrokerAccount(
             account_id=account_id,
             net_liquidation=self._parse_float(net_liquidation),
@@ -1399,7 +1454,167 @@ class InteractiveBrokersAPI:
             available_funds=self._parse_float(available_funds),
             available_funds_currency=available_funds_currency,
             cash_balances=self._cash_ledger(values, "CashBalance", account_id),
+            account_evidence=evidence,
+            account_evidence_error=evidence_error,
         )
+
+    def _begin_account_evidence(self) -> None:
+        if not self.account_id or self.model_code or self.account_base_currency not in {"CAD", "USD"}:
+            raise ValueError("Single whole-account CAD/USD subscription required")
+        self._account_updates = OwnedAccountUpdates(
+            self.account_id, self.account_base_currency, self._connection_generation,
+        )
+        if self._account_callbacks_installed:
+            return
+        wrapper = self.ib.wrapper
+        original_value, original_end = wrapper.updateAccountValue, wrapper.accountDownloadEnd
+
+        def capture_value(key, value, currency, account):
+            self._require_event_writer()
+            original_value(key, value, currency, account)
+            if self._account_updates is not None:
+                self._account_updates.value(key, value, currency, account)
+                self._broker_event_sequence += 1
+
+        def capture_end(account):
+            self._require_event_writer()
+            original_end(account)
+            if self._account_updates is not None:
+                self._account_updates.end(account)
+
+        wrapper.updateAccountValue = capture_value
+        wrapper.accountDownloadEnd = capture_end
+        self._account_callbacks_installed = True
+
+    def bind_capital_allocation(self, allocation: CapitalAllocation | dict, *, initial: bool) -> None:
+        allocation = CapitalAllocation.model_validate(allocation)
+        if (
+            allocation.policy != self.capital_policy or allocation.account_id != self.account_id
+            or allocation.source.base_currency != self.account_base_currency
+            or allocation.taken_at.astimezone(ZoneInfo("America/New_York")).date()
+            != datetime.now(timezone.utc).astimezone(ZoneInfo("America/New_York")).date()
+        ):
+            raise ValueError("Original account/session-scoped allocation required")
+        if self._capital_allocation is not None and self._capital_allocation != allocation:
+            raise ValueError("Capital allocation cannot change in this broker session")
+        if initial:
+            allocation.source.require_current(
+                self.account_id, self._connection_generation, datetime.now(timezone.utc),
+            )
+            if any(
+                item.position for item in self.ib.positions()
+                if getattr(item, "account", None) == self.account_id
+            ) or self.ib.openTrades():
+                raise ValueError("Initial allocation requires a flat, order-free account")
+            for fill in self.list_durable_executions(include_prior_history=True):
+                filled_at = datetime.fromisoformat(fill["filled_at"]) if isinstance(fill["filled_at"], str) else fill["filled_at"]
+                if filled_at.astimezone(ZoneInfo("America/New_York")).date() == allocation.taken_at.astimezone(ZoneInfo("America/New_York")).date():
+                    raise ValueError("Initial allocation cannot adopt traded session history")
+        self._capital_allocation = allocation
+
+    def capital_sleeve_equity(self, allocation: CapitalAllocation) -> Decimal:
+        if self._account_updates is None:
+            raise ValueError("Owned account download required for sleeve reconciliation")
+        evidence = self._account_updates.snapshot()
+        evidence.require_current(self.account_id, self._connection_generation, datetime.now(timezone.utc))
+        fills = []
+        for fill in dedupe_corrections(self.list_durable_executions(include_prior_history=True)):
+            filled_at = datetime.fromisoformat(fill["filled_at"]) if isinstance(fill["filled_at"], str) else fill["filled_at"]
+            if filled_at.tzinfo is None or filled_at.utcoffset() is None:
+                raise ValueError("Unambiguous sleeve execution timestamp required")
+            if filled_at < allocation.taken_at:
+                continue
+            metadata = fill.get("order_metadata") or {}
+            identity = metadata.get("order_identity", "")
+            owned = self.execution_store.get_submitted_order(order_identity=identity) if identity.startswith("sl:") else None
+            if (
+                owned is None or owned.get("account_id") != self.account_id
+                or fill.get("account_id") != self.account_id or owned.get("client_id") != self.client_id
+                or owned.get("symbol") != fill.get("symbol") or owned.get("side") != fill.get("side")
+                or owned.get("order_role") not in {"entry", "exit", "protective_stop", "eod", "flatten"}
+            ):
+                raise ValueError("Unowned/manual execution blocks sleeve admission")
+            if owned["order_role"] == "entry" and (
+                owned.get("sizing_evidence") or {}
+            ).get("capital_allocation") != allocation.model_dump(mode="json"):
+                raise ValueError("Execution belongs to another capital allocation")
+            fills.append({**fill, "instrument_currency": fill.get("trade_currency")})
+        holdings = {}
+        portfolio = self.ib.portfolio(self.account_id)
+        for item in portfolio:
+            if getattr(item, "account", None) != self.account_id or not item.position:
+                continue
+            contract = item.contract
+            if (
+                contract.secType != "STK" or contract.currency != "USD"
+                or contract.symbol not in SYMBOLS or contract.symbol in holdings
+            ):
+                raise ValueError("Unsupported or ambiguous broker sleeve exposure")
+            holdings[contract.symbol] = (money(item.position), money(item.marketPrice))
+        native_positions = {
+            item.contract.symbol: money(item.position) for item in self.ib.positions(self.account_id) if item.position
+        }
+        if native_positions != {symbol: values[0] for symbol, values in holdings.items()}:
+            raise ValueError("Incomplete broker portfolio marks/positions")
+        return sleeve_equity(
+            allocation, fills, holdings, evidence.metric("CashBalance", "USD").value,
+            evidence.metric("CashBalance", "CAD").value,
+        )
+
+    def _require_sleeve_reservations(
+        self, order: BrokerOrder, allocation: CapitalAllocation, current: Decimal,
+    ) -> None:
+        filled = {}
+        for fill in dedupe_corrections(self.list_durable_executions(include_prior_history=True)):
+            identity = (fill.get("order_metadata") or {}).get("order_identity")
+            filled[identity] = filled.get(identity, money("0")) + money(fill["quantity"])
+        reserved, seen = money("0"), False
+        for pending in self.execution_store.list_submitted_orders(
+            order_role="entry", submitted_after=allocation.taken_at,
+        ):
+            if pending.get("account_id") != self.account_id:
+                raise ValueError("Conflicting durable reservation account")
+            if pending.get("order_identity") == order.order_identity:
+                seen = True
+            if pending.get("status") in {"Filled", "Cancelled", "ApiCancelled"}:
+                continue
+            remaining = money(pending["quantity"]) - filled.get(pending["order_identity"], money("0"))
+            if remaining < 0:
+                raise ValueError("Corrected fills exceed durable reservation quantity")
+            price = pending.get("stop_price") if pending.get("order_type") == "stop" else pending.get("benchmark_price")
+            if price is None or money(price) <= 0:
+                raise ValueError("Explicit admission price required for retained reservation")
+            reserved += remaining * money(price)
+        if not seen:
+            price = order.stop_price if order.order_type == "stop" else order.expected_price
+            if price is None or money(price) <= 0:
+                raise ValueError("Explicit admission price required for sleeve entry")
+            reserved += money(order.quantity) * money(price)
+        gross = sum(
+            (abs(money(item.position) * money(item.marketPrice)) for item in self.ib.portfolio(self.account_id)),
+            money("0"),
+        )
+        if gross + reserved > current:
+            raise ValueError("Owned sleeve headroom exhausted by all simultaneous durable reservations")
+
+    async def capital_entry_evidence(self, allocation: CapitalAllocation) -> dict[str, Any]:
+        if self._capital_allocation != allocation:
+            raise ValueError("Durable session allocation has not been bound")
+        self.capital_policy.require_entry_contract()
+        if self._account_updates is None:
+            raise ValueError("Owned account download required before entry")
+        self._account_updates.snapshot().require_current(
+            self.account_id, self._connection_generation, datetime.now(timezone.utc),
+        )
+        if self.capital_policy.profile == "account_total" and self.capital_policy.fraction == 1:
+            current = allocation.whole_e0_usd
+        else:
+            current = self.capital_sleeve_equity(allocation)
+        return {
+            "sleeve_equity_usd": float(money(current)),
+            "account_generation": self._connection_generation,
+            "account_event_sequence": self._broker_event_sequence,
+        }
 
     def _cash_ledger(self, values: List[Any], tag: str, account_id: Optional[str]) -> Optional[Dict[str, float]]:
         balances: Dict[str, float] = {}

@@ -445,8 +445,19 @@ def deployment_child(script, action, timeout):
 
 def main():
     if os.name == "posix" and os.getuid() == 0:
+        from capital_requalification import POLICY as CAPITAL_POLICY, main as capital_main
         from azure_commission import POLICY as COMMISSION_POLICY, main as commission_main
 
+        if not sys.argv[1:] and os.path.lexists(CAPITAL_POLICY) and os.path.lexists(COMMISSION_POLICY):
+            print("Conflicting first-install/requalification root selections; no operation performed", file=sys.stderr)
+            return 1
+        if not sys.argv[1:] and os.path.lexists(CAPITAL_POLICY):
+            try:
+                capital_main()
+                return 0
+            except Exception as error:
+                print("Capital policy requalification failed (" + type(error).__name__ + ")", file=sys.stderr)
+                return 1
         if sys.argv[1:] == ["--commission-abort"] or (not sys.argv[1:] and COMMISSION_POLICY.exists()):
             return commission_main()
     try:

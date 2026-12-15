@@ -35,7 +35,7 @@ NOW = datetime(2026, 12, 7, 22, tzinfo=timezone.utc)
 
 
 @pytest.fixture
-def stopped_host(tmp_path, monkeypatch):
+def stopped_host(tmp_path, monkeypatch, request):
     monkeypatch.setattr(stop, "verify_gateway_image", lambda host, expected: "sha256:" + expected)
     if os.name != "posix":
         pytest.skip("Native existing runtime lock and kernel boot evidence")
@@ -70,6 +70,19 @@ def stopped_host(tmp_path, monkeypatch):
         "vm_id": "/subscriptions/synthetic/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm",
         "release_sha": "a" * 40, "image_sha": "b" * 64, "calendar": calendar, "storage": "syntheticstorage",
     }
+    capital_settings = {"broker": {
+        "capital_policy_v2_enabled": False, "capital_profile": "account_total",
+        "capital_fraction": "1", "funding_policy": "broker_available_funds",
+        "ib_account_id": "DU-SYNTHETIC", "observed_cad_acceptance": None,
+    }}
+    if getattr(request, "param", None) == "capital":
+        calendar["last_day"] = "2026-12-08"
+        calendar["sessions"]["2026-12-08"] = {
+            "open": "2026-12-08T14:30:00+00:00", "close": "2026-12-08T21:00:00+00:00", "early_close": False,
+        }
+        runtime_policy.update(
+            schema=1, data_uuid="1" * 36, settings_sha=digest(capital_settings), ruleset_sha="c" * 64,
+        )
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     identity = Identity("2026-12-07", runtime_policy["vm_id"], boot, "a" * 40, digest(runtime_policy), digest(calendar), 1, "b" * 64)
     owner = {
@@ -159,6 +172,7 @@ def stopped_host(tmp_path, monkeypatch):
     return SimpleNamespace(
         data=data, roots=roots, binding=binding, policy=policy, identity=identity, owner=owner,
         chain=chain, storage=storage, host=Host(), receipts=receipts, documents=documents, trace=trace, clock=clock,
+        capital_settings=capital_settings,
     )
 
 
@@ -230,6 +244,74 @@ def test_stopped_writer_chain_preserves_and_restores_full_inventory_before_recei
     assert receipt["application_sha"] and receipt["expires_at"] != fixture.chain["broker"]["observed_at"]
     shutdown_receipt.verify_receipt(receipt, fixture.identity, fixture.owner, fixture.clock())
     stop.verify_stopped_receipt(receipt, fixture.data, fixture.host, fixture.storage, lambda: fixture.owner, clock=fixture.clock)
+
+
+@pytest.mark.parametrize("stopped_host", ["capital"], indirect=True)
+@pytest.mark.parametrize("fault", [None, "backup", "chain", "writer"])
+def test_native_capital_transition_requires_complete_authenticated_stopped_predecessor(
+    stopped_host, monkeypatch, fault,
+):
+    if os.getuid() != 0:
+        pytest.skip("Root/UID1000 private receipt ownership contract")
+    monkeypatch.syspath_prepend(str(DIRECTORY))
+    import capital_requalification as capital
+    import azure_resume
+
+    f = stopped_host
+    for path in azure_resume.roots(f.data).values():
+        path.mkdir(parents=True, exist_ok=True)
+    execute(f)
+    receipt = f.receipts.publish.call_args.args[0]
+    source = f.binding["policy"]
+    selected = copy.deepcopy(f.capital_settings)
+    selected["broker"].update(capital_policy_v2_enabled=True, capital_profile="cad_equity")
+    target = {**source, "settings_sha": digest(selected)}
+    f.owner.update(paused=True, recovery=receipt["backup"])
+    owner_before = copy.deepcopy(f.owner)
+    policy = {
+        "attempt_id": "2" * 32, "expires_at": (NOW + timedelta(minutes=14)).isoformat(),
+        "release_sha": target["release_sha"], "bot_image_sha": target["image_sha"],
+        "storage": target["storage"], "vm_id": target["vm_id"], "data_uuid": target["data_uuid"],
+    }
+    authorization = {
+        "schema": 1, "attempt_id": policy["attempt_id"], "expires_at": policy["expires_at"],
+        "source_runtime": source, "target_runtime": target,
+        "source_settings": f.capital_settings, "target_settings": selected,
+        "source_owner": {key: value for key, value in f.owner.items() if key != "observed_at"},
+        "recovery": receipt["backup"], "target_session": "2026-12-08",
+        "history_sha": "0" * 64, "stopped_history_reviewed": True,
+    }
+    instance = capital.Transition(
+        authorization, policy, f.data, f.host, SimpleNamespace(_read=lambda: f.owner), f.storage,
+    )
+    for path in (f.data / "deployment").iterdir():
+        if path.name.startswith(("receipt-", "stop-")):
+            os.chown(path, 1000, 1000)
+    authorization["history_sha"] = instance.history()
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    monkeypatch.setattr(capital, "datetime", Clock)
+    if fault == "backup":
+        name = receipt["backup"]["manifest"].removesuffix("manifest.json") + "data/trading-bot/db0.db"
+        f.storage.objects[name] = b"corrupted retained database"
+    elif fault == "chain":
+        chain_path = f.data / "deployment" / f"stop-{f.identity.sha}.json"
+        chain_path.write_bytes(b"{}")
+    elif fault == "writer":
+        f.documents[stop.BOT]["state"]["Running"] = True
+    if fault is None:
+        instance.prepare()
+        instance.require_target({"runtime_policy": target})
+        assert instance.original_containers
+    else:
+        with pytest.raises(LifecycleBlocked):
+            instance.prepare()
+    assert f.owner == owner_before
+    assert not (f.data / "commissioning").exists()
 
 
 @pytest.mark.parametrize("fault", [

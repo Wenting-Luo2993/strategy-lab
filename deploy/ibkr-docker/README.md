@@ -43,6 +43,41 @@ outbound IB account binding have focused offline coverage in this branch.
 Specific Azure creation, private credential import, Oracle cutover and scheduler
 arming remain separate approval gates.
 
+### Capital/funding selection and protected account qualification
+
+The [capital/funding design](../../docs/trading-bot-mvp/ibkr-integration/capital-and-funding-policy-design.md)
+defines the startup `BROKER__CAPITAL_POLICY_V2_ENABLED`,
+`BROKER__CAPITAL_PROFILE`, `BROKER__CAPITAL_FRACTION` and
+`BROKER__FUNDING_POLICY` settings. Defaults preserve whole-account behavior.
+Currency profiles require actual account-update equity, not currency cash.
+Cash-only explicitly refuses today's unbounded market/stop entry routes.
+No automatic FX, additional login or feature-flag entry authority exists.
+
+The isolated commissioned probe now mounts only each phase's mode-0700,
+UID1000 private directory and writes a bounded mode-0600
+`account-capture.json`. Never print/copy raw captures or independent expected
+amounts into logs, chat, source, taskboard or CI. The released
+`vibe.trading_bot.core.account_capture` offline module supports
+`--capture <private-file> --capabilities-only` and
+`--capture <private-file> --expected <private-file>`; stdout is fixed
+allowlisted metadata. The design records file protections, replay schema
+and limitations. Actual capture/VM qualification remains separate from
+source tests.
+
+First-run commissioning still refuses existing history/owner/daily/bootstrap
+controls. A later-session profile change instead requires the separate fixed
+root selection `/etc/strategy-lab/azure-capital-requalification.json`, with
+complete exact source/target identities/settings, paused unarmed owner,
+verified full predecessor stop/backup, original stopped writers, unchanged
+history, later session and an at-most-15-minute deadline. Only policy fields
+and fresh same-account/policy CAD acceptance may change. The same supported
+`azure-commission` no-argument wrapper emits a fresh target cold-login
+**candidate**, not activation/adoption, a grant, owner change or E0.
+First-install and requalification selections cannot coexist; abort remains
+available. Existing independent root adoption and fresh unarmed operator
+restore/reconciliation are mandatory. Never clear history, exclude settings
+from their hash or reuse expired proof to make a switch succeed.
+
 ### Guarded Azure stop: implementation, not deployment
 
 The approved B3 v1.1 order is provisional bot checkpoint -> fresh flat/settled

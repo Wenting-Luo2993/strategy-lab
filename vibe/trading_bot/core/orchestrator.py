@@ -445,6 +445,7 @@ class TradingOrchestrator:
                 account_base_currency=broker_config.ib_account_base_currency,
                 observed_cad_acceptance=broker_config.observed_cad_acceptance,
                 broker_mode=broker_config.mode,
+                capital_policy=broker_config.capital_policy,
                 model_code=broker_config.ib_model_code,
                 account_data_timeout_seconds=broker_config.ib_account_data_timeout_seconds,
                 market_data_type=broker_config.ib_market_data_type,
@@ -2233,6 +2234,7 @@ class TradingOrchestrator:
                         observed_cad_acceptance=self.config.broker.observed_cad_acceptance,
                         require_durable_state=self.azure_runtime is not None,
                         file_binding=risk_file_binding,
+                        capital_policy=self.config.broker.capital_policy,
                     )
                     self.logger.info(
                         "Account-level risk enabled: %s",
@@ -5825,6 +5827,17 @@ class TradingOrchestrator:
                 "session_equity": risk_manager.session_equity,
                 "entries_blocked_reason": risk_manager.entries_blocked_reason(),
             }
+            if risk_manager.capital_policy.enabled:
+                allocation = risk_manager.snapshot.capital_allocation if risk_manager.snapshot else None
+                status["portfolio_risk"]["capital_policy"] = {
+                    **risk_manager.capital_policy.model_dump(mode="json"),
+                    "policy_sha": risk_manager.capital_policy.sha,
+                    "allocated_session_equity_usd": allocation["allocated_e0_usd"] if allocation else None,
+                    "funding_headroom": None,
+                    "funding_headroom_status": "requires_current_entry_recheck",
+                    "no_borrowing_guarantee": False,
+                    "embedded_mark_time_known": False,
+                }
         return status
 
     async def run_backtest(

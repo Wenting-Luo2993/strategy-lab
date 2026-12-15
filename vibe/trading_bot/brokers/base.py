@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, ContextManager, Dict, List, Literal, Optional, Protocol
+from typing import Any, Callable, ContextManager, Dict, List, Literal, Optional, Protocol, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from vibe.common.models.account_evidence import AccountEvidence
 
 OrderSide = Literal["buy", "sell"]
 OrderType = Literal["market", "limit", "stop"]
@@ -225,6 +228,8 @@ class BrokerAccount:
     available_funds_currency: Optional[str] = None
     cash_balances: Optional[Dict[str, float]] = None
     settled_cash_balances: Optional[Dict[str, float]] = None
+    account_evidence: Optional[AccountEvidence] = None
+    account_evidence_error: Optional[str] = None
 
 
 class BrokerAPI(Protocol):

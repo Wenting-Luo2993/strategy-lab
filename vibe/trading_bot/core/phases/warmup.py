@@ -534,6 +534,10 @@ class WarmupPhaseManager(BasePhase):
                         session_date, self.config.broker.ib_account_id,
                         self.market_scheduler.get_open_time(now), now,
                     )
+                if risk_manager.capital_policy.enabled:
+                    self.orchestrator.exchange.bind_capital_allocation(
+                        risk_manager._allocation(), initial=False,
+                    )
                 self.logger.info(
                     "Step 4.6/6: Reusing session equity snapshot E0=$%.2f taken at %s",
                     existing.equity,
@@ -586,6 +590,19 @@ class WarmupPhaseManager(BasePhase):
                     f"NetLiquidation unavailable or non-positive: {account.broker_equity!r}"
                 )
             captured_at = valuation.decision_at if valuation else account_available_at
+            if risk_manager.capital_policy.enabled and (
+                await self.orchestrator.exchange.get_positions()
+                or await self.orchestrator.exchange.get_open_orders()
+            ):
+                raise ValueError("New capital allocation requires a fresh flat, order-free broker view")
+            allocation = await risk_manager.initial_capital_allocation(
+                account, self.orchestrator.exchange, equity, valuation,
+            )
+            if allocation is not None:
+                captured_at = get_market_now(self.market_scheduler)
+                if market_open is None or captured_at >= market_open:
+                    raise ValueError("New capital allocation requires completed pre-open evidence")
+                self.orchestrator.exchange.bind_capital_allocation(allocation, initial=True)
             if valuation is not None and valuation.account_base_currency == "CAD" and (
                 market_open is None or captured_at >= market_open
             ):
@@ -603,6 +620,7 @@ class WarmupPhaseManager(BasePhase):
                 native_equity_currency=getattr(account, "equity_currency", None) if valuation else None,
                 risk_valuation=valuation.to_dict() if valuation else None,
                 account_available_at=account_available_at if valuation else None,
+                capital_allocation=allocation,
             )
             risk_manager.record_snapshot(snapshot)
             if risk_manager.require_durable_state:
