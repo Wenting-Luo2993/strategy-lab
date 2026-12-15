@@ -1317,6 +1317,7 @@ approved read-only diagnostic; do not run the full production warm-up as a probe
 | 2026-11-16 recurrence: **recovered, EOD flat; dashboard backlog recovered and diagnostics deployed** | `385a516`: eleven retained `10197`, then `1100`/IBC stall; no observed legacy duplicate, but heavy host pressure. Approved Gateway recovery completed at 19:50:40 UTC, remote main `2a3c804`, same v1.4.14 image. Live bars resumed; a fresh 21:47 UTC read returned no nonzero positions or open orders. Approved v1.4.15 / `53016ce` bot-only deployment passed November 17 01:27 UTC, leaving Gateway unchanged. Operator-applied metric-ID migration and seven targeted retries resolved the backlog: all 110 dead letters have published successors, all 29 affected metric IDs verified remotely, failure evidence preserved. | Quote timeouts (QQQ/GOOGL), QQQ history timeout and P&L-cancellation errors remain unexplained. Parity: one match, three mismatches, one replay error; publication repair does not resolve these discrepancies. Upstream cause and next full session remain open. Request/host diagnostics are deployed; unattended recording remains off pending separate approval. See section L. |
 | 2026-12-15 Azure first commissioning: **aborted; no cold-recovery candidate** | Coordinator reports released e874 installed through the supported actual9d migration. First real probe completed a flat read-only account proof and private capture; commanded SIGTERM15 was followed by pinned Gateway exit1 within0.3s. Generic commissioning correctly refused before second login/candidate. Wrapper invocation independently added22deterministic source caches; original and observed helper tree pins and all failed evidence are retained. | Explicit `-B`, bounded e874 migration and finite schema3 vendor shutdown witnesses are source-reviewed/native-qualified but unpublished, not actual repair or new-profile host acceptance. No generic exit1 waiver, successful second proof, grant or arming follows. December15 private replay correctly accepts only whole-account mode and refuses both currency profiles for this capture's missing fields; see capital/funding design. |
 | 2026-12-15 Azure read-only readiness race: **aborted; local fix only** | Coordinator reports deployed main `a9317843b9873012df47d185e8a88490e1d12aa5`; attempt `80b1d14bbb054af0bb67e37ef0967cfa` reached TCP4002 and passed the exact read-only config gate before the immediate log check refused. SIGTERM15/exit1 followed supervisor abort; the probe was created but never started. | The source now waits for either unchanged IBC marker within the original startup deadline, with deterministic native regressions. Eventual login success is unproved; no marker/login-completed line was captured. The actual aborted attempt, earlier b722 history/archive and all controls remain retained. Deployment still needs a separately reviewed exact-a931 forward-migration path; no retry or host action occurred here. |
+| 2026-12-15 Azure config pipeline SIGPIPE: **aborted; source follow-up** | Coordinator independently correlates the exact main27 config exec command and exit141 by Docker execID, before the readiness wait or initial account probe. Logs contain login completion and read-only-true confirmation. Gateway exit1 followed supervisor SIGTERM15, not spontaneous failure. | Whole-input exact config matches replace early-closing `grep -q`; safety/readiness budgets stay unchanged. Current488, archived80b/b722 controls, all three histories, six stopped/created containers and four installed helpers remain retained. A separately reviewed exact-main27 migration is required; source qualification is not release/install or operational acceptance. |
 
 For each follow-up, append the UTC/ET timeline, deployed code/image, affected
 symbols/operations, sanitized evidence, confirmed cause versus hypotheses, approved
@@ -1525,3 +1526,59 @@ Earlier326-case package qualification remains evidence for the preceding
 revision, not a rerun of native package handovers or full release CI after this
 correction. Original actual controls, archives, histories and containers remain
 untouched; no publication or operational step occurred here.
+
+### December 15 Azure config-check SIGPIPE
+
+The coordinator reports ordinary PR14 and subsequent actual-main CI passed,
+then supported Observe/Prepare/Install/BuildImage genuinely succeeded on the
+original Azure VM at main `27f629c6fb1fc7efbd84e7ad97ba1952ce6f37bf`.
+These are coordinator observations, not host actions by this source session.
+The installed full helper tree remained
+`1251575533658e0e9fab9d9d7cf952df1f1662bcb552f44389a347b47084b088`;
+the original12-wheel lock and all earlier helpers/images/transactions were
+preserved. This supersedes the earlier *pending* rollout status above, not its
+historical failed-attempt evidence.
+
+The new real attempt `488a3bf0eb28434d988d5fbac7d8bcde` failed **before**
+the initial account probe and before the newly added readiness wait.
+Gateway started at2026-12-15T21:23:27.341362269Z and exited
+at21:23:37.349340015Z, non-OOM, restart count0. Private logs contain
+`Login has completed` and
+`Read-Only API checkbox is already set to: true`, without the inspected
+invalid-credentials/existing-session/Exception flags. Socket exec exited0
+at1797369816797199072ns; config exec exited141
+at1797369817028947282ns; supervisor SIGTERM15 followed
+at1797369817298550991ns. The coordinator subsequently matched the **exact**
+`bash -o pipefail -c` config command's `exec_create` and `exec_die`
+events by execID, not merely by nearest timestamp. The private root0600
+event evidence SHA256 is
+`5ae0e26f7e22de7ec3e8c45f32854176c56b4adb8fe2cc21aa22da59c77ab6f2`.
+Raw logs/config/account data are not copied here.
+
+**Confirmed cause:** each `tr -d '\r' ... | grep -qx ...` pipeline can
+close its reader immediately after an early matching line. With enough
+remaining config input, `tr` receives SIGPIPE and `pipefail` returns141
+despite a correct exact setting. Independent synthetic native Linux
+reproduction used approximately4MB with both settings near the beginning.
+This is distinct from the earlier a931 one-shot missing-marker race; extending
+readiness waits would not repair a failure that precedes the wait.
+
+The source fix retains CR stripping, both exact whole-line settings,
+`pipefail` and explicit refusal, but uses `grep -x ... >/dev/null` so both
+pipelines drain their complete input. No raw config is logged. The actual
+commissioning-flow regression executes that real shell command against large
+synthetic LF/CRLF inputs: valid settings reach both probes; each invalid field
+and prefix/suffix lookalike refuses before any probe/candidate and invokes the
+existing abort. The original300-second startup,900-second global/watchdog,
+90-second probe, exact IBC markers, market-hours refusal and controlled-stop
+witnesses remain unchanged.
+
+Reported actual state after failure: zero running containers, six retained
+containers total, new Gateway exited1 and probe created/never started;
+current488 explicitly aborted with dead supervisor, no candidate/restored
+observation/daily owner/grant/arming. Original80b and b722 are both archived
+with original active/aborted bytes unchanged; all four helper trees and
+original four container identities/images/restart/timestamps were independently
+rechecked unchanged by the coordinator. Private evidence and original history
+are retained. No attempt replay, host/cloud/broker action, push or publication
+is performed by this source follow-up.

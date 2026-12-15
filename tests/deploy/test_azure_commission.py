@@ -1009,6 +1009,7 @@ def disposable(tmp_path, monkeypatch, request):
         pytest.fail(str(args))
 
     monkeypatch.setattr(commission, "checked_run", run)
+    native_run = subprocess.run
     monkeypatch.setattr(commission.subprocess, "run", lambda args, **kwargs: SimpleNamespace(
         returncode=0, stdout=b"LoadState=not-found\nActiveState=inactive\n" if args[0] == "systemctl" else b"",
     ))
@@ -1016,7 +1017,58 @@ def disposable(tmp_path, monkeypatch, request):
         data=data, policy=p, calls=calls, containers=containers, control=control,
         work=data / "commissioning" / p["attempt_id"], base=base, run=run, retrieved=retrieved,
         credentials=generation, proof=proof, clock=clock,
+        native_run=native_run,
     )
+
+
+@NATIVE
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("readonly,session,valid", [
+    ("ReadOnlyApi=yes", "ExistingSessionDetectedAction=secondary", True),
+    ("ReadOnlyApi=no", "ExistingSessionDetectedAction=secondary", False),
+    ("ReadOnlyApi=yes", "ExistingSessionDetectedAction=primary", False),
+    ("prefixReadOnlyApi=yes", "ExistingSessionDetectedAction=secondary", False),
+    ("ReadOnlyApi=yes", "ExistingSessionDetectedAction=secondary-suffix", False),
+])
+def test_native_commission_config_consumes_large_input_and_requires_exact_lines(
+    disposable, monkeypatch, newline, readonly, session, valid,
+):
+    host = disposable
+    config = host.data / "synthetic-config.ini"
+    config.write_bytes((newline.join([
+        "# Synthetic IBC settings; never read the real credential-bearing config",
+        readonly, session, *(["# unrelated=" + "x" * 100] * 40000), "",
+    ])).encode())
+    original = commission.DockerHost.run
+    results = []
+
+    def run(self, args):
+        if args[0] == "exec":
+            # Execute the actual flow's shell command, changing only the synthetic input path.
+            command = [*args[2:-1], args[-1].replace(
+                "/home/ibgateway/ibc/config.ini", shlex.quote(str(config)),
+            )]
+            result = host.native_run(command, capture_output=True, timeout=10)
+            results.append(result.returncode)
+            assert result.stdout == b"" and result.stderr == b""
+            if result.returncode:
+                raise LifecycleBlocked("Reviewed Docker operation failed or exceeded its output bound")
+            return ""
+        return original(self, args)
+
+    monkeypatch.setattr(commission.DockerHost, "run", run)
+    if valid:
+        commission.commission()
+        assert results == [0, 0]
+        assert (host.work / "gateway-restore-evidence.json").exists()
+    else:
+        with pytest.raises(LifecycleBlocked, match="Reviewed Docker operation failed"):
+            commission.commission()
+        assert results == [1]
+        assert not any(command[-2:] == ["start", "probe"] for command in host.calls)
+        assert not (host.work / "gateway-restore-evidence.json").exists()
+        assert (host.control / "aborted.json").exists()
+    assert not any(row["state"]["Running"] for row in host.containers.values())
 
 
 @NATIVE

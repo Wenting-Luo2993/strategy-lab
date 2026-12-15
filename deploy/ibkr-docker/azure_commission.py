@@ -1024,9 +1024,9 @@ def _commission(policy, transition=None):
                 raise LifecycleBlocked("Gateway API liveness deadline expired")
             check()
             host.run(["exec", gateway, "bash", "-o", "pipefail", "-c",
-                      "tr -d '\\r' </home/ibgateway/ibc/config.ini | grep -qx 'ReadOnlyApi=yes' && "
+                      "tr -d '\\r' </home/ibgateway/ibc/config.ini | grep -x 'ReadOnlyApi=yes' >/dev/null && "
                       "tr -d '\\r' </home/ibgateway/ibc/config.ini | "
-                      "grep -qx 'ExistingSessionDetectedAction=secondary'"])
+                      "grep -x 'ExistingSessionDetectedAction=secondary' >/dev/null"])
             # TCP can open before IBC applies read-only mode; share the startup deadline.
             while time.monotonic() < deadline:
                 check()

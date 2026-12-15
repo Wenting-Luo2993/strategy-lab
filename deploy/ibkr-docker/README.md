@@ -88,6 +88,15 @@ refuses through the existing abort path; neither socket/config alone nor this
 local fix qualifies an actual login. See the retained
 [December 15 readiness incident](../../docs/trading-bot-mvp/ibkr-integration/gateway-troubleshooting.md#december-15-azure-read-only-confirmation-readiness-race).
 
+The static config pipelines strip CR and match complete lines using
+`grep -x ... >/dev/null`, **not** `grep -q`. Both matches must consume the
+complete input: early success can close the pipe while `tr` is writing,
+producing SIGPIPE/exit141 under the required `pipefail` even for valid config.
+Do not disable `pipefail`, accept141, display/read the actual secret-bearing
+config for debugging, or replace this gate with socket/log success. The
+[separate main27 config incident](../../docs/trading-bot-mvp/ibkr-integration/gateway-troubleshooting.md#december-15-azure-config-check-sigpipe)
+occurred before the read-only confirmation wait.
+
 ### Guarded Azure stop: implementation, not deployment
 
 The approved B3 v1.1 order is provisional bot checkpoint -> fresh flat/settled
