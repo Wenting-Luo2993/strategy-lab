@@ -1499,3 +1499,29 @@ the entire host-package suite passed. Portable Windows combined execution was
 136passed/271native skips, not native qualification. Taskboard validation and
 regeneration succeeded. No publication, real helper migration, candidate
 adoption, new login, currency allocation or production operation occurred.
+
+**Post-review source correction:** coordinator review found that the archived
+watchdog branch incorrectly rejected nonzero `systemctl show` results even when
+the unit was explicitly not-found/inactive. The current-watchdog branch already
+accepted that exact combination. The archive branch now mirrors it before
+checking the return code; loaded/inactive with nonzero status, loaded/active
+and unknown results remain refusals. The coordinator reports the actual archived
+b722 watchdogs absent/inactive; this source session did not recheck them.
+
+The same review identified two missing a931-only invariants. Both current and
+archived created containers now request Docker `.RestartCount` in the inspect
+schema and require an integer zero, in addition to the existing same-ID/image/
+labels/restart-policy/stopped checks. The final all-container name set must
+exactly match the combined created entries in both reviewed inventories, so a
+foreign stopped container also refuses. The historical e874 inspect schema,
+restart-count behavior and tolerance of unrelated stopped names remain unchanged.
+
+Correction qualification: **243 native Linux tests passed, no skips** across
+the complete commissioning and capital-requalification files. Added cases cover
+nonzero not-found/inactive success, nonzero loaded/inactive and loaded/active
+refusals, restarted current/archived containers, missing/noninteger restart
+counts, foreign stopped names, and an explicit historical-e874 behavior check.
+Earlier326-case package qualification remains evidence for the preceding
+revision, not a rerun of native package handovers or full release CI after this
+correction. Original actual controls, archives, histories and containers remain
+untouched; no publication or operational step occurred here.

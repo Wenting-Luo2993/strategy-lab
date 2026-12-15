@@ -499,7 +499,7 @@ def aborted_helper(tmp_path, monkeypatch):
             if phase == "initial":
                 entry["id"] = ("1" if service == "gateway" else "2") * 64
                 inspections[name] = {
-                    "id": entry["id"], "name": "/" + name, "image": image, "restart": "no",
+                    "id": entry["id"], "name": "/" + name, "image": image, "restart": "no", "restart_count": 0,
                     "labels": {"strategy-lab.commission": p["attempt_id"]},
                     "state": {"Running": False, "Restarting": False, "Dead": False, "OOMKilled": False,
                               "ExitCode": 1 if service == "gateway" else 0},
@@ -664,9 +664,22 @@ def test_aborted_helper_quiescence_is_read_only_exact_and_never_qualifies_gatewa
 
 
 @NATIVE
+def test_e874_quiescence_retains_historical_stopped_inventory_and_restart_semantics(aborted_helper):
+    c = aborted_helper
+    original = next(iter(c.inspections.values()))
+    original["restart_count"] = 1
+    c.inspections["foreign-stopped"] = copy.deepcopy(original)
+    commission.verify_aborted_helper_migration(str(c.path))
+    assert all(".RestartCount" not in command[2] for command in c.calls if command[0] == "inspect")
+
+
+@NATIVE
 @pytest.mark.parametrize("fault", [
     None, "archive-running", "archive-id", "archive-missing", "archive-supervisor",
     "archive-watchdog", "archive-bytes", "history-extra", "candidate", "archive-source",
+    "archive-watchdog-not-found", "archive-watchdog-error", "archive-watchdog-active-error",
+    "current-restarted", "archive-restarted", "current-restart-count-missing", "archive-restart-count-type",
+    "foreign-stopped",
 ])
 def test_a931_migration_quiescence_preserves_both_aborted_attempts(aborted_helper, monkeypatch, fault):
     c = aborted_helper
@@ -712,6 +725,7 @@ def test_a931_migration_quiescence_preserves_both_aborted_attempts(aborted_helpe
     ):
         c.review[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     old_container = c.inspections[c.active["containers"][0]["name"]]
+    current_container = c.inspections[active["containers"][0]["name"]]
     if fault == "archive-running":
         old_container["state"]["Running"] = True
     elif fault == "archive-id":
@@ -723,10 +737,17 @@ def test_a931_migration_quiescence_preserves_both_aborted_attempts(aborted_helpe
         archived["supervisor_pid"] = os.getpid()
         (archive / "active.json").write_text(json.dumps(archived))
         c.review["archived_active_sha256"] = hashlib.sha256((archive / "active.json").read_bytes()).hexdigest()
-    elif fault == "archive-watchdog":
+    elif fault in ("archive-watchdog", "archive-watchdog-not-found", "archive-watchdog-error",
+                   "archive-watchdog-active-error"):
         original = commission.subprocess.run
+        status = {
+            "archive-watchdog": (0, b"LoadState=loaded\nActiveState=active\n"),
+            "archive-watchdog-not-found": (4, b"LoadState=not-found\nActiveState=inactive\n"),
+            "archive-watchdog-error": (1, b"LoadState=loaded\nActiveState=inactive\n"),
+            "archive-watchdog-active-error": (1, b"LoadState=loaded\nActiveState=active\n"),
+        }[fault]
         monkeypatch.setattr(commission.subprocess, "run", lambda args, **kwargs: (
-            SimpleNamespace(returncode=0, stdout=b"LoadState=loaded\nActiveState=active\n")
+            SimpleNamespace(returncode=status[0], stdout=status[1])
             if old_attempt in args[2] else original(args, **kwargs)
         ))
     elif fault == "archive-bytes":
@@ -739,17 +760,28 @@ def test_a931_migration_quiescence_preserves_both_aborted_attempts(aborted_helpe
         request = json.loads((c.work / "request.json").read_bytes())
         request["release_sha"] = installation.READINESS_SHA
         (c.work / "request.json").write_text(json.dumps(request))
+    elif fault in ("current-restarted", "archive-restarted"):
+        (current_container if fault == "current-restarted" else old_container)["restart_count"] = 1
+    elif fault == "current-restart-count-missing":
+        del current_container["restart_count"]
+    elif fault == "archive-restart-count-type":
+        old_container["restart_count"] = False
+    elif fault == "foreign-stopped":
+        foreign = copy.deepcopy(old_container)
+        foreign["id"], foreign["name"] = "e" * 64, "/foreign-stopped"
+        c.inspections["foreign-stopped"] = foreign
     c.review["history_sha256"] = commission.commissioning_history_digest(c.root / "commissioning")
     c.path.write_text(json.dumps(c.review))
     before = commission.commissioning_history_digest(c.root / "commissioning")
     controls = {path: path.read_bytes() for directory in (commission.CONTROL, archive) for path in directory.iterdir()}
-    if fault:
+    if fault not in (None, "archive-watchdog-not-found"):
         with pytest.raises(LifecycleBlocked):
             commission.verify_aborted_readiness_migration(str(c.path))
     else:
         commission.verify_aborted_readiness_migration(str(c.path))
         assert any(command[-1] == c.active["containers"][0]["name"]
                    for command in c.calls if command[0] == "inspect")
+        assert all(".RestartCount" in command[2] for command in c.calls if command[0] == "inspect")
     assert commission.commissioning_history_digest(c.root / "commissioning") == before
     assert all(path.read_bytes() == body for path, body in controls.items())
     assert all(command[0] in ("ps", "container", "inspect", "no-owner") for command in c.calls)

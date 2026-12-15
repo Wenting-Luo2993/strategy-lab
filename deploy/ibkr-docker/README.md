@@ -758,7 +758,13 @@ supervisors dead, exact empty locks/control inventories and no daily/bootstrap
 authority. It retains and rechecks the committed9d/e874/a931 provenance chain,
 all three installed trees, e874 caches, archived/current controls and both
 histories. New target code performs read-only original container-ID/image/label/
-restart/stopped/non-OOM, watchdog, mount/layout/VM/no-owner/virgin-root checks.
+restart-policy/stopped/non-OOM, watchdog, mount/layout/VM/no-owner/virgin-root
+checks. Both attempts require an integer Docker `RestartCount` of zero, and
+the entire existing container-name set must equal their combined recorded
+created-container inventories; even a foreign stopped container refuses.
+An archived watchdog reported `LoadState=not-found` / `ActiveState=inactive`
+is accepted even when `systemctl show` exits nonzero, matching the current-unit
+gate. Nonzero loaded-unit results and active/unknown states still refuse.
 Exactly two histories and no recovery candidate are supported; a failed
 attempt's exit1 remains only a stopped-writer observation, never qualification.
 

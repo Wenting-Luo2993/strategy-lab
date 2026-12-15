@@ -484,7 +484,7 @@ def verify_aborted_helper_migration(review_path):
 def verify_aborted_readiness_migration(review_path):
     """Finite a931 no-cache migration; retain both failed attempts without qualifying them."""
     policy, active, host = _verify_aborted_helper_migration(
-        review_path, "a9317843b9873012df47d185e8a88490e1d12aa5",
+        review_path, "a9317843b9873012df47d185e8a88490e1d12aa5", never_restarted=True,
     )
     review = read_reviewed_manifest(Path(review_path))
     archive_id = review["archived_attempt_id"]
@@ -526,21 +526,27 @@ def verify_aborted_readiness_migration(review_path):
         "bot_image_sha": request.get("bot_image_sha"),
     } or not isinstance(request["bot_image_sha"], str) or re.fullmatch("[0-9a-f]{64}", request["bot_image_sha"]) is None:
         raise LifecycleBlocked("Original e874 archived request identity required")
-    _verify_stopped_commission_containers(host, {**request, "attempt_id": archive_id}, archived)
+    _verify_stopped_commission_containers(host, {**request, "attempt_id": archive_id}, archived,
+                                         never_restarted=True)
     for suffix in (".timer", ".service"):
         result = subprocess.run(
             ["systemctl", "show", "strategy-lab-commission-" + archive_id + suffix,
              "--property=LoadState,ActiveState,UnitFileState"], capture_output=True, timeout=10,
         )
         values = dict(line.split("=", 1) for line in result.stdout.decode().splitlines() if "=" in line)
-        if result.returncode or values.get("LoadState") not in ("not-found", "loaded") or values.get("ActiveState") != "inactive":
+        if values.get("LoadState") == "not-found" and values.get("ActiveState") == "inactive":
+            continue
+        if result.returncode or values.get("LoadState") != "loaded" or values.get("ActiveState") != "inactive":
             raise LifecycleBlocked("Archived commissioning watchdog is active or unknown")
+    expected_names = {entry["name"] for attempt in (active, archived) for entry in attempt["containers"] if "id" in entry}
+    if set(host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines()) != expected_names:
+        raise LifecycleBlocked("Only the exact created containers from both reviewed attempts may exist")
     if host.run(["ps", "-q"]).strip() or commissioning_history_digest(root) != review["history_sha256"]:
         raise LifecycleBlocked("Retained stopped writers or both histories changed during a931 review")
     require_no_owner(policy["storage"])
 
 
-def _verify_aborted_helper_migration(review_path, previous_release):
+def _verify_aborted_helper_migration(review_path, previous_release, *, never_restarted=False):
     review = read_reviewed_manifest(Path(review_path))
     policy = read_reviewed_manifest(POLICY)
     active = read_reviewed_manifest(CONTROL / "active.json")
@@ -604,7 +610,7 @@ def _verify_aborted_helper_migration(review_path, previous_release):
     host = DockerHost(DEPLOY, time.monotonic() + 60)
     if host.run(["ps", "-q"]).strip():
         raise LifecycleBlocked("All original and foreign containers must remain stopped")
-    _verify_stopped_commission_containers(host, policy, active)
+    _verify_stopped_commission_containers(host, policy, active, never_restarted=never_restarted)
     for phase in ("initial", "restored"):
         proof_path = root / "commissioning" / policy["attempt_id"] / phase / "proof.json"
         if proof_path.exists():
@@ -620,7 +626,7 @@ def _verify_aborted_helper_migration(review_path, previous_release):
     return policy, active, host
 
 
-def _verify_stopped_commission_containers(host, policy, active):
+def _verify_stopped_commission_containers(host, policy, active, *, never_restarted=False):
     existing = set(host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines())
     entries = active["containers"]
     names = [f'sl-commission-{policy["attempt_id"]}-{phase}-{service}'
@@ -644,13 +650,15 @@ def _verify_stopped_commission_containers(host, policy, active):
         actual = json.loads(host.run([
             "inspect", "--format",
             '{"id":{{json .Id}},"image":{{json .Image}},"name":{{json .Name}},'
-            '"labels":{{json .Config.Labels}},"restart":{{json .HostConfig.RestartPolicy.Name}},'
+            '"labels":{{json .Config.Labels}},"restart":{{json .HostConfig.RestartPolicy.Name}},' +
+            ('"restart_count":{{json .RestartCount}},' if never_restarted else '') +
             '"state":{{json .State}}}', entry["name"],
         ]))
         if (
             actual["id"] != entry["id"] or actual["image"] != entry["image"]
             or actual["name"] != "/" + entry["name"] or actual["restart"] != "no"
             or actual["labels"].get("strategy-lab.commission") != policy["attempt_id"]
+            or (never_restarted and (type(actual.get("restart_count")) is not int or actual["restart_count"] != 0))
             or any(actual["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
             or type(actual["state"].get("ExitCode")) is not int
         ):
