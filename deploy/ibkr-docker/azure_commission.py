@@ -524,7 +524,7 @@ def _commission(policy, transition=None):
             "#!/bin/sh\nset -eu\n"
             '[ "$#" -eq 0 ] || exit 2\n'
             "exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "
-            f"PYTHONDONTWRITEBYTECODE=1 {release.as_posix()}/venv/bin/python -I "
+            f"PYTHONDONTWRITEBYTECODE=1 {release.as_posix()}/venv/bin/python -I -B "
             f"{release.as_posix()}/launcher.py --commission-abort\n"
         )
     ):

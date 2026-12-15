@@ -128,7 +128,7 @@ def tree_digest(root, *, excluded=()):
     return sha256(json.dumps(entries, sort_keys=True).encode())
 
 
-def verify_bundle(bundle, expected_sha, *, sources=SOURCES):
+def verify_bundle(bundle, expected_sha, *, sources=SOURCES, source_caches=False):
     manifest = json.loads((bundle / "manifest.json").read_bytes())
     if (
         set(manifest) != {"schema", "release_sha", "candidate_only", "runtime", "source", "wheels", "requirements_sha"}
@@ -145,6 +145,8 @@ def verify_bundle(bundle, expected_sha, *, sources=SOURCES):
         if path.is_symlink():
             raise PreparationBlocked("Helper bundle aliases are unsupported")
         if path.is_file():
+            if source_caches and path.suffix == ".pyc":
+                continue
             name = path.relative_to(bundle / "source").as_posix()
             actual.add(name)
             if name not in manifest["source"] or hashlib.sha256(path.read_bytes()).hexdigest() != manifest["source"][name]:
@@ -427,7 +429,7 @@ def verify_previous(previous, previous_lock, workspace):
                  LEGACY_SOURCES if previous == LEGACY_SHA else
                  COMMISSION_SOURCES if previous == COMMISSION_SHA else PRE_COMMISSION_SOURCES)
     if previous != LEGACY_SHA:
-        verify_bundle(release, previous, sources=inventory)
+        verify_bundle(release, previous, sources=inventory, source_caches=previous == CACHED_COMMISSION_SHA)
     sources = {}
     for name in inventory:
         body = subprocess.check_output(["git", "-C", str(REPO), "show", f"{previous}:{name}"])
