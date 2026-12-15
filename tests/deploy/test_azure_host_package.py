@@ -3,6 +3,7 @@
 import hashlib
 import ast
 import json
+import marshal
 import os
 import py_compile
 import subprocess
@@ -207,6 +208,32 @@ def test_bytecode_verification_matches_real_compiler_and_refuses_altered_code(tm
         installation.verify_bytecode(cache, source, body)
 
 
+@pytest.mark.skipif(sys.version_info[:2] != (3, 12), reason="Pinned helper bytecode uses CPython3.12")
+@pytest.mark.parametrize("fault", [None, "reencoded", "filename", "nested-filename", "trailing", "code"])
+def test_pinned_venv_code_comparison_preserves_complete_code_and_recursive_original_paths(tmp_path, fault):
+    source = tmp_path / "source.py"
+    body = b"def nested():\n    return 1\n"
+    source.write_bytes(body)
+    cache = Path(py_compile.compile(str(source), doraise=True))
+    code = compile(body, str(source), "exec", dont_inherit=True)
+    if fault == "filename":
+        code = code.replace(co_filename="/untrusted/source.py")
+    elif fault == "nested-filename":
+        code = code.replace(co_consts=tuple(
+            item.replace(co_filename="/untrusted/nested.py") if isinstance(item, type(code)) else item
+            for item in code.co_consts
+        ))
+    elif fault == "code":
+        code = compile(b"def nested():\n    return 2\n", str(source), "exec", dont_inherit=True)
+    cache.write_bytes(cache.read_bytes()[:16] + marshal.dumps(code, 0 if fault == "reencoded" else 4)
+                      + (b"extra" if fault == "trailing" else b""))
+    if fault in (None, "reencoded"):
+        installation.verify_bytecode(cache, source, body, code_equality=True)
+    else:
+        with pytest.raises(installation.PreparationBlocked):
+            installation.verify_bytecode(cache, source, body, code_equality=True)
+
+
 native_migration = pytest.mark.skipif(
     sys.platform != "linux" or sys.version_info[:2] != (3, 12) or getattr(os, "getuid", lambda: -1)() != 0,
     reason="Disposable migration fixture requires native root Ubuntu24.04/Python3.12 with venv and visudo",
@@ -396,6 +423,54 @@ def test_cache_only_reconstruction_and_original_attempt_refuse_every_other_delta
         if migration is not None:
             migration.close()
     assert installation.tree_digest(c.release) == before
+
+
+@native_migration
+@pytest.mark.parametrize("fault", ["target", "daily-wrapper", "abort-wrapper", "daily-rule", "review", "old-tree"])
+def test_cache_worker_final_readbacks_refuse_intervening_changes_before_control_publication(
+    cache_only, monkeypatch, fault,
+):
+    c = cache_only
+    target = installation.RELEASES / ("f" * 40)
+    target.mkdir()
+    (target / "source").mkdir()
+    wrapper, rule = c.review.parent / "bin" / "resume", c.review.parent / "sudoers" / "resume"
+    wrapper.parent.mkdir()
+    rule.parent.mkdir()
+    monkeypatch.setattr(installation, "WRAPPER", wrapper)
+    monkeypatch.setattr(installation, "SUDOERS", rule)
+    wrapper.write_text(installation.wrapper(c.release, historical=True))
+    wrapper.chmod(0o755)
+    rule.write_bytes(installation.sudoers())
+    rule.chmod(0o440)
+    abort = wrapper.with_name("strategy-lab-azure-commission-abort")
+    abort.write_text(installation.abort_wrapper(c.release, historical=True))
+    abort.chmod(0o755)
+    abort_rule = rule.with_name("strategy-lab-azure-commission-abort")
+    abort_rule.write_text(f'ubuntu ALL=(root) NOPASSWD: {abort} ""\n')
+    abort_rule.chmod(0o440)
+    target_tree = installation.tree_digest(target)
+    mutation = {
+        "target": target / "unexpected", "daily-wrapper": wrapper, "abort-wrapper": abort,
+        "daily-rule": rule, "review": c.review, "old-tree": c.release / "unexpected",
+    }[fault]
+
+    def worker(command, **options):
+        assert command[:3] == [str(target / "venv" / "bin" / "python"), "-I", "-B"]
+        mutation.write_bytes(b"synthetic-intervening-write")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(installation.subprocess, "run", worker)
+    migration = installation.CacheOnlyMigration(c.review, c.original, c.transactions)
+    try:
+        migration.acquire()
+        with pytest.raises((installation.PreparationBlocked, ValueError)):
+            migration.check(target, target_tree)
+    finally:
+        migration.close()
+    assert mutation.read_bytes() == b"synthetic-intervening-write"
+    if fault != "daily-wrapper":
+        assert wrapper.read_bytes() == installation.wrapper(c.release, historical=True).encode()
 
 
 @pytest.fixture(scope="session")

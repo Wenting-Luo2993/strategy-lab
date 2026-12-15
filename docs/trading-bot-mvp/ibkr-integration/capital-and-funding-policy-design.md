@@ -330,6 +330,24 @@ aborted, stopped and unowned state under the lifecycle lock, with fresh target
 read-only checks before either wrapper changes. No actual follow-up installation
 or successful second login/cold candidate is claimed here.
 
+The same source follow-up adds a finite schema3 stateless shutdown profile for
+the exact pinned vendor image. Plain0/143 verification and schema2 stay intact;
+every exit1 observation instead needs fresh broker-proved original-process
+identity, successful exact-ID supported stop, pinned controls, bounded
+SIGTERM15/stop/die1 daemon events, no restart/OOM/SIGKILL, and exact anchored
+shutdown/IBC-exit1 lines from both log streams. Two independent cold logins
+must still have identical account/runtime and exact empty-snapshot evidence.
+Shared recovery validation binds the new profile/hash. It neither claims
+application-graceful shutdown nor persistence of excluded opaque settings.
+
+The coordinator's old b722 observation established only historical fixed
+substring flags, not this new full-line witness. The old attempt remains
+aborted; future genuine observations must satisfy the new contract. Native
+synthetic capture/validator tests are not actual host acceptance. No Docker
+health status or actual IBC jar version was established: the profile uses the
+recent read-only account proof, original live process and exact image/control
+hashes, not a fictional health status or today's upstream Dockerfile version.
+
 Source acceptance requires default parity, policy matrix, causal scope/unit
 checks, correction/fee-safe sleeves, native durable restart/final-send
 refusals, unchanged first-install restrictions and separate exact-target

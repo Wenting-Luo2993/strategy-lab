@@ -5,6 +5,7 @@ import base64
 import csv
 import hashlib
 import importlib.util
+import io
 import json
 import marshal
 import os
@@ -348,7 +349,7 @@ def install(bundle, sha):
     install_abort_controls(release)
 
 
-def verify_bytecode(path, source, body):
+def verify_bytecode(path, source, body, *, code_equality=False):
     raw = path.read_bytes()
     optimization = re.fullmatch(r".+\.cpython-312(?:\.opt-([12]))?\.pyc", path.name)
     if (
@@ -358,11 +359,31 @@ def verify_bytecode(path, source, body):
         raise PreparationBlocked("Installed helper bytecode header differs from the native runtime")
     # marshal reference flags depend on holding the code object, as import/py_compile do.
     code = compile(body, str(source), "exec", dont_inherit=True, optimize=int(optimization[1] or "0"))
+    if code_equality:
+        # Only the independently pinned, unchanged e874 venv uses semantic comparison.
+        def same(observed, expected):
+            if type(observed) is not type(expected):
+                return False
+            if isinstance(expected, type(code)):
+                return (observed == expected and observed.co_filename == expected.co_filename
+                        and same(observed.co_consts, expected.co_consts))
+            if isinstance(expected, tuple):
+                return len(observed) == len(expected) and all(same(a, b) for a, b in zip(observed, expected))
+            return observed == expected
+
+        try:
+            stream = io.BytesIO(raw[16:])
+            observed = marshal.load(stream)
+            if same(observed, code) and stream.tell() == len(raw) - 16:
+                return
+        except (ValueError, EOFError, TypeError):
+            pass
+        raise PreparationBlocked("Pinned helper bytecode code/path differs from its reviewed source")
     if raw[16:] != marshal.dumps(code):
         raise PreparationBlocked("Installed helper bytecode differs from its reviewed source")
 
 
-def compare_venv(actual, expected):
+def compare_venv(actual, expected, *, code_equality=False):
     """Compare with a freshly built trusted environment, never execute the old interpreter."""
     files = lambda root: {path.relative_to(root) for path in root.rglob("*")}
     if files(actual) != files(expected):
@@ -378,7 +399,7 @@ def compare_venv(actual, expected):
         elif fresh.suffix == ".pyc":
             source = Path(importlib.util.source_from_cache(str(old)))
             trusted = Path(importlib.util.source_from_cache(str(fresh)))
-            verify_bytecode(old, source, trusted.read_bytes())
+            verify_bytecode(old, source, trusted.read_bytes(), code_equality=code_equality)
         elif fresh.name == "RECORD":
             with fresh.open(newline="") as stream:
                 reference = {row[0]: bool(row[1]) for row in csv.reader(stream)}
@@ -446,7 +467,7 @@ def verify_previous(previous, previous_lock, workspace):
                 original = source.relative_to(release / "source").as_posix()
                 if original not in sources:
                     raise PreparationBlocked("Unknown predecessor helper bytecode")
-                verify_bytecode(path, source, sources[original])
+                verify_bytecode(path, source, sources[original], code_equality=previous == CACHED_COMMISSION_SHA)
     if (release / "launcher.py").read_bytes() != launcher(release).encode():
         raise PreparationBlocked("Predecessor launcher differs from the fixed installed helper")
     with tempfile.TemporaryDirectory(prefix="verify-", dir=workspace) as directory:
@@ -460,7 +481,7 @@ def verify_previous(previous, previous_lock, workspace):
         (reference / "wheels").symlink_to(release / "wheels", target_is_directory=True)
         (reference / "requirements.lock").write_bytes(lock)
         build_venv(reference)
-        compare_venv(release / "venv", reference / "venv")
+        compare_venv(release / "venv", reference / "venv", code_equality=previous == CACHED_COMMISSION_SHA)
     if tree_digest(release) != before:
         raise PreparationBlocked("Predecessor installation changed during verification")
     return before
@@ -542,9 +563,11 @@ class CacheOnlyMigration:
         if sha256(self.path.read_bytes()) != self.review_sha or reviewed_document(self.path) != self.document:
             raise PreparationBlocked("Reviewed cache migration selection changed")
         root_path(COMMISSION_CONTROL, directory=True, mode=0o700)
+        if {path.name for path in COMMISSION_CONTROL.iterdir()} != {"lifecycle.lock", "active.json", "aborted.json"}:
+            raise PreparationBlocked("Unknown commissioning controls must remain preserved for review")
         lock = COMMISSION_CONTROL / "lifecycle.lock"
         root_path(lock, mode=0o600)
-        if (lock.stat().st_dev, lock.stat().st_ino) != self.lock_identity:
+        if (lock.stat().st_dev, lock.stat().st_ino) != self.lock_identity or lock.stat().st_size != 0:
             raise PreparationBlocked("Original commissioning lifecycle lock changed")
         for path, key in (
             (COMMISSION_POLICY, "commission_policy_sha256"),
@@ -591,7 +614,7 @@ class CacheOnlyMigration:
             or tree_digest(release) != self.document["observed_tree_sha256"]
         ):
             raise PreparationBlocked("Original committed9d-to-e874 provenance and exact observed tree required")
-        excluded = set()
+        excluded, caches = set(), []
         source_root = release / "source"
         for path in source_root.rglob("*"):
             if path.is_file() and path.suffix == ".pyc":
@@ -608,15 +631,30 @@ class CacheOnlyMigration:
                     or int.from_bytes(raw[12:16], "little") != metadata.st_size & 0xFFFFFFFF
                 ):
                     raise PreparationBlocked("Generated helper cache header differs from its retained source")
-                verify_bytecode(path, source, source.read_bytes())
+                caches.append((path, source))
                 excluded.update((path.relative_to(release).as_posix(),
                                  path.parent.relative_to(release).as_posix()))
         if not excluded or tree_digest(release, excluded=excluded) != self.document["original_tree_sha256"]:
             raise PreparationBlocked("Observed predecessor differs by more than verified new source caches")
+        for path, source in caches:
+            verify_bytecode(path, source, source.read_bytes(), code_equality=True)
 
-    def check(self, release):
+    def check(self, release, target_tree):
+        def controls():
+            check_abort_controls([RELEASES / CACHED_COMMISSION_SHA, release], required=True)
+            root_path(WRAPPER, mode=0o755)
+            root_path(SUDOERS, mode=0o440)
+            if (
+                tree_digest(release) != target_tree or SUDOERS.read_bytes() != sudoers()
+                or WRAPPER.read_bytes() not in (
+                    wrapper(RELEASES / CACHED_COMMISSION_SHA, historical=True).encode(), wrapper(release).encode(),
+                )
+            ):
+                raise PreparationBlocked("Exact target and both recorded controls required before publication")
+
         self.local_check()
         self.check_tree(RELEASES / CACHED_COMMISSION_SHA)
+        controls()
         source = release / "source"
         script = (
             "import sys,logging\nlogging.disable(logging.CRITICAL)\n"
@@ -632,6 +670,7 @@ class CacheOnlyMigration:
         )
         self.local_check()
         self.check_tree(RELEASES / CACHED_COMMISSION_SHA)
+        controls()
 
     def close(self):
         if self.descriptor is not None:
@@ -680,6 +719,8 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None, cache_revi
         subprocess.run(["visudo", "-cf", str(SUDOERS)], check=True, capture_output=True, env=BUILD_ENV)
         if any(present(path.with_suffix(".new")) for path in (WRAPPER, SUDOERS)):
             raise PreparationBlocked("Unrecorded partial control installation requires operator review")
+        if cache is not None:
+            cache.check_tree(RELEASES / previous)
         legacy = verify_previous(previous, previous_lock, transactions)
         if previous in (RELEASED_SHA, COMMISSION_SHA) and legacy != previous_tree:
             raise PreparationBlocked("Actual predecessor installed helper differs from the independently established tree")
@@ -744,7 +785,7 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None, cache_revi
         ):
             raise PreparationBlocked("Predecessor controls changed before handover")
         if cache is not None:
-            cache.check(release)
+            cache.check(release, transaction["target_tree_sha256"])
         temporary = WRAPPER.with_suffix(".migration")
         if present(temporary):
             root_path(temporary, mode=0o755)
@@ -758,7 +799,7 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None, cache_revi
         if WRAPPER.read_bytes() != wrapper(release).encode() or tree_digest(release) != transaction["target_tree_sha256"]:
             raise PreparationBlocked("Migration handover readback differs")
         if cache is not None:
-            cache.check(release)
+            cache.check(release, transaction["target_tree_sha256"])
         install_abort_controls(release, previous=RELEASES / previous
                                if previous in (COMMISSION_SHA, CACHED_COMMISSION_SHA) else None)
         check_abort_controls([release], required=True)

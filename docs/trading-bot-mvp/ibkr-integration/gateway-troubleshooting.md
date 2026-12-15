@@ -1337,7 +1337,7 @@ flag under `python -I`; explicit interpreter `-B` prevents the mutation.
 
 The first Gateway process ran from01:12:20.483919692Z to01:12:41.579541568Z;
 the first read-only probe finished01:12:40.447693429Z. Retained daemon events
-bind start, commanded kill(signal15), stop and die(exit1); fixed logs include
+bind start, commanded kill(signal15), stop and die(exit1); fixed substring flags include
 login completion, received SIGTERM/shutdown, stopping IBC and IBC exit1, without
 OOM/Exception/SIGKILL evidence. Parent-verified public pinned startup script
 traps signals, stops Xvfb/socat before IBC and waits under `set -Eeo pipefail`;
@@ -1345,6 +1345,19 @@ therefore generic exit-code expectations are not sufficient to classify this
 vendor shutdown. The original commissioning failure remains failed. A distinct
 finite source/image/event/log-bound shutdown witness is not retrospective
 acceptance or permission to broaden `verify_gateway_stop(state)` beyond0/143.
+
+The unpublished follow-up implements schema3
+`pinned-readonly-stateless-sigterm-v1`: a just-completed read-only account proof,
+fresh original live process/image/StartedAt, supported exact-ID stop success,
+bounded original-daemon SIGTERM15/stop/die1 events, pinned control hashes,
+original stopped/no-OOM state and exact ordered anchored shutdown lines from
+both log streams. Every exit1 observation needs its own complete witness;
+schema2/plain0/143 semantics and two independent account/runtime-equal cold
+logins with an exact empty snapshot remain. Raw bounded logs/events stay private.
+The historical flags above are **not** a full-line witness and cannot qualify
+the failed attempt retrospectively. Neither Docker Health nor the actual IBC
+jar version was established. No command server, generic exit1 waiver, daily
+stop relaxation, helper installation or actual retry is performed by this source.
 
 At01:40:43.027364Z the coordinator completed private no-network replay using
 released e874/native3.12.3 after diagnosing a missing-pandas import and matching

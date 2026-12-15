@@ -704,6 +704,46 @@ This route grants no admission or recovery proof. A failed Gateway exit1 may be
 a preserved stopped writer for helper migration without qualifying a successful
 commissioning stop. Original failed commissioning is not retrospectively repaired.
 
+For e874 only, independently pinned original/observed reconstruction precedes
+code-object decoding. The unchanged venv is still matched against fresh trusted
+locked wheels. Complete-stream code equality, including recursive original
+filenames, handles marshal interning/reference-encoding differences without
+accepting any changed venv byte. Historical9d/796 comparison remains unchanged.
+
+#### Pinned controlled-stop commissioning evidence
+
+Legacy schema2 stateless evidence and plain `verify_gateway_stop(state)` retain
+their exact0/143 requirements. A newly captured exit1 can qualify only through
+schema3's `pinned-readonly-stateless-sigterm-v1` observation profile; a standalone
+exit1 remains failure. Both independent cold logins must still prove the same
+flat PAPER account/runtime and the exact intentionally empty settings snapshot.
+Mixed observations keep the existing0/143 contract for a normal stop; **each**
+exit1 observation requires its own complete witness.
+
+The producer first observes the just-completed successful read-only account
+proof and re-inspects the original still-running/non-OOM/non-dead/non-restarting
+container ID, pinned image and `StartedAt`. It stops that exact ID with the
+existing `docker stop --timeout60` command. Exit1 additionally requires a
+successful command, unchanged original process/image identity, bounded local
+daemon events (exactly one commanded signal15, stop and die1; no prior death,
+restart or SIGKILL), and original stopped/no-OOM state. Stop and die events may
+arrive in either order; daemon event delivery may lag physical `FinishedAt`.
+Wall/monotonic timing binds the complete stop and event-observation window.
+
+Exact independently pinned Gateway control hashes and source/runtime/account
+identity are mandatory. Both log streams are checked for exact ordered anchored
+shutdown/IBC-exit1 lines, not substring matches; exit11/137 prefixes, missing
+markers, exceptions, OOM or SIGKILL refuse. Raw bounded logs/events stay in new
+root0600 files in that private phase directory. Only normalized fixed markers,
+event/process metadata and hashes enter the root-reviewed witness. The shared
+stateless validator also checks schema3 during later recovery policy checks.
+
+This is a vendor-controlled stopped-writer plus empty-snapshot claim, **not**
+application-graceful shutdown or opaque-settings persistence. No IBC command
+server, port, new login, FX operation, daily-stop relaxation or entry authority
+is added. The original failed e874 attempt has no schema3 witness and stays
+failed; historical substring flags are not promoted into full-line proof.
+
 If UID1000 policy readers need metadata access, preserve the original root0600
 manifest and prepare a separately reviewed copy:
 

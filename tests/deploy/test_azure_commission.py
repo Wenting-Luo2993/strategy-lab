@@ -110,6 +110,208 @@ def evidence():
     return commission.stateless_evidence(p, proof["runtime_policy"], "e" * 64, rows, hashlib.sha256(empty).hexdigest())
 
 
+def stamp(ns):
+    seconds, fraction = divmod(ns, 10**9)
+    return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + f".{fraction:09d}Z"
+
+
+def controlled_witness(row, attempt, phase, offset=0):
+    base = int(NOW.timestamp()) * 10**9 + offset
+    requested = base + 2 * 10**9
+    name = f"sl-commission-{attempt}-{phase}-gateway"
+    event = {"container_id": row["container_id"], "image": commission.GATEWAY_IMAGE, "name": name}
+    return {
+        "schema": 1, "profile": commission.CONTROLLED_STOP_PROFILE,
+        "container_id": row["container_id"], "container_name": name,
+        "image_ref": commission.GATEWAY_IMAGE, "image_id": "sha256:" + commission.GATEWAY_ID,
+        "controls_sha256": dict(commission.CONTROLLED_STOP_CONTROLS),
+        "proof_sha256": digest(row["proof"]),
+        "pre_state": {"Running": True, "OOMKilled": False, "Dead": False, "Restarting": False,
+                      "StartedAt": stamp(base - 10**9)},
+        "post_started_at": stamp(base - 10**9), "finished_at": stamp(base + 2_350_000_000),
+        "proof_completed_ns": base + 10**9, "requested_ns": requested,
+        "returned_ns": base + 3 * 10**9, "observed_until_ns": base + 5_100_000_000,
+        "observed_ns": base + 5_200_000_000, "elapsed_ns": 3_200_000_000,
+        "command": ["stop", "--timeout", "60", row["container_id"]], "command_succeeded": True,
+        "events": [
+            {**event, "action": "kill", "time_ns": requested + 100_000_000, "signal": "15"},
+            {**event, "action": "stop", "time_ns": requested + 400_000_000},
+            {**event, "action": "die", "time_ns": requested + 413_000_000, "exit_code": "1"},
+        ],
+        "logs_sha256": "a" * 64,
+        "log_markers": [{"time_ns": requested + 110_000_000 + i * 10_000_000, "line": line}
+                        for i, line in enumerate(commission.SHUTDOWN_LINES)],
+    }
+
+
+@pytest.mark.parametrize("fault", [
+    None, "profile", "image", "controls", "id", "started", "restarting", "oom",
+    "proof", "stale", "clock", "timeout", "failed-command", "window", "event-id", "event-image",
+    "signal9", "signal2", "early-die", "duplicate", "restart-event", "missing-event", "exit11",
+    "exit137", "log-prefix", "log-missing", "log-order", "state137", "account",
+])
+def test_version3_controlled_stop_requires_every_independent_binding_without_weakening_plain_stop(fault):
+    document = copy.deepcopy(evidence())
+    document["schema"] = 3
+    document["shutdown_profile"] = commission.CONTROLLED_STOP_PROFILE
+    for phase, row, offset in zip(("initial", "restored"), document["observations"], (0, 20 * 10**9)):
+        row["gateway_state"]["ExitCode"] = 1
+        row["shutdown_witness"] = controlled_witness(row, document["attempt_id"], phase, offset)
+    row = document["observations"][0]
+    witness = row["shutdown_witness"]
+    if fault == "profile":
+        document["shutdown_profile"] = "generic-exit1"
+    elif fault == "image":
+        witness["image_id"] = "sha256:" + "f" * 64
+    elif fault == "controls":
+        witness["controls_sha256"] = {}
+    elif fault == "id":
+        witness["container_id"] = "f" * 64
+    elif fault == "started":
+        witness["post_started_at"] = stamp(int(NOW.timestamp()) * 10**9)
+    elif fault == "restarting":
+        witness["pre_state"]["Restarting"] = True
+    elif fault == "oom":
+        row["gateway_state"]["OOMKilled"] = True
+    elif fault == "proof":
+        witness["proof_sha256"] = "f" * 64
+    elif fault == "stale":
+        witness["requested_ns"] += 6 * 10**9
+    elif fault == "clock":
+        witness["elapsed_ns"] += 2 * 10**9
+    elif fault == "timeout":
+        witness["observed_ns"] += 100 * 10**9
+        witness["elapsed_ns"] += 100 * 10**9
+    elif fault == "failed-command":
+        witness["command_succeeded"] = False
+    elif fault == "window":
+        witness["events"][0]["time_ns"] = witness["requested_ns"] - 1
+    elif fault in ("event-id", "event-image"):
+        witness["events"][0]["container_id" if fault == "event-id" else "image"] = "foreign"
+    elif fault in ("signal9", "signal2"):
+        witness["events"][0]["signal"] = "9" if fault == "signal9" else "2"
+    elif fault == "early-die":
+        witness["events"][2]["time_ns"] = witness["events"][0]["time_ns"] - 1
+    elif fault == "duplicate":
+        witness["events"][1] = copy.deepcopy(witness["events"][0])
+    elif fault == "restart-event":
+        witness["events"].append({**witness["events"][0], "action": "restart"})
+    elif fault == "missing-event":
+        witness["events"].pop()
+    elif fault in ("exit11", "exit137"):
+        witness["events"][2]["exit_code"] = "11" if fault == "exit11" else "137"
+    elif fault == "log-prefix":
+        witness["log_markers"][2]["line"] += "1"
+    elif fault == "log-missing":
+        witness["log_markers"].pop()
+    elif fault == "log-order":
+        witness["log_markers"].reverse()
+    elif fault == "state137":
+        row["gateway_state"]["ExitCode"] = 137
+    elif fault == "account":
+        row["proof"]["broker"]["account_sha"] = "f" * 64
+        witness["proof_sha256"] = digest(row["proof"])
+    args = (document, {"synthetic": True}, {"synthetic": True}, "e" * 64,
+            {"gateway_image_sha": commission.GATEWAY_ID, "gateway_restore_evidence_sha": digest(document)})
+    if fault is None:
+        commission.validate_stateless_evidence(*args)
+        # Docker stop may precede or follow die; neither ordering alone establishes shutdown.
+        witness["events"][1]["time_ns"] = witness["events"][2]["time_ns"] + 1
+        args[-1]["gateway_restore_evidence_sha"] = digest(document)
+        commission.validate_stateless_evidence(*args)
+        with pytest.raises(LifecycleBlocked):
+            commission.verify_gateway_stop(row["gateway_state"])
+    else:
+        with pytest.raises(LifecycleBlocked):
+            commission.validate_stateless_evidence(*args)
+
+
+@pytest.mark.parametrize("fault", [None, "prefix11", "prefix137", "missing", "order", "exception", "sigkill", "timestamp"])
+def test_controlled_stop_log_classifier_is_anchored_and_checks_both_streams(fault):
+    start = int(NOW.timestamp()) * 10**9
+    lines = list(commission.SHUTDOWN_LINES)
+    if fault in ("prefix11", "prefix137"):
+        lines[2] = "IBC returned exit status " + ("11" if fault == "prefix11" else "137")
+    elif fault == "missing":
+        lines.pop()
+    elif fault == "order":
+        lines.reverse()
+    raw = b"STDOUT\n" + "\n".join(f"{stamp(start + i)} {line}" for i, line in enumerate(lines)).encode()
+    raw += b"\nSTDERR\n"
+    if fault in ("exception", "sigkill"):
+        raw += (stamp(start) + (" java.lang.Exception" if fault == "exception" else " SIGKILL")).encode()
+    elif fault == "timestamp":
+        raw += b"not-a-timestamp unknown"
+    if fault is None:
+        assert [item["line"] for item in commission.shutdown_log_markers(raw, start, start + 10)] == lines
+    else:
+        with pytest.raises(LifecycleBlocked):
+            commission.shutdown_log_markers(raw, start, start + 10)
+
+
+@NATIVE
+@pytest.mark.parametrize("indexed", [False, True])
+def test_actual_controlled_stop_collector_binds_native_command_events_both_logs_and_private_files(
+    tmp_path, monkeypatch, indexed,
+):
+    p = policy(tmp_path)
+    proof = evidence()["observations"][0]["proof"]
+    proof["runtime_policy"] = {
+        "release_sha": p["release_sha"], "image_sha": p["bot_image_sha"],
+        "storage": p["storage"], "vm_id": p["vm_id"], "data_uuid": p["data_uuid"],
+    }
+    row = {"proof": proof, "container_id": "1" * 64,
+           "gateway_state": {"Running": False, "OOMKilled": False, "Dead": False, "Restarting": False, "ExitCode": 1}}
+    expected = controlled_witness(row, p["attempt_id"], "initial")
+    entry = {"id": row["container_id"], "name": expected["container_name"],
+             "image": "sha256:" + (commission.GATEWAY_INDEX if indexed else commission.GATEWAY_ID)}
+    before = {"id": entry["id"], "image": entry["image"], "state": dict(expected["pre_state"])}
+    stopped = {"id": entry["id"], "image": entry["image"], "state": {
+        **row["gateway_state"], "StartedAt": expected["post_started_at"], "FinishedAt": expected["finished_at"],
+    }}
+    commands = []
+
+    class Host:
+        def inspect(self, value):
+            assert value == entry["id"]
+            return before if not commands else stopped
+
+        def run(self, args):
+            commands.append(args)
+            if args[0] == "stop":
+                assert args == expected["command"]
+                return ""
+            assert args[0] == "events" and args[-3:-1] == ["container=" + entry["id"], "--format"]
+            return "\n".join(json.dumps({
+                "Type": "container", "Action": item["action"], "timeNano": item["time_ns"],
+                "Actor": {"ID": entry["id"], "Attributes": {
+                    "image": commission.GATEWAY_IMAGE, "name": entry["name"],
+                    **({"signal": item["signal"]} if item["action"] == "kill" else
+                       {"exitCode": item["exit_code"]} if item["action"] == "die" else {}),
+                }},
+            }) for item in expected["events"])
+
+    logs = "\n".join(stamp(item["time_ns"]) + " " + item["line"] for item in expected["log_markers"]).encode()
+    monkeypatch.setattr(commission.subprocess, "run", lambda args, **options: (
+        commands.append(args) or SimpleNamespace(returncode=0, stdout=logs, stderr=b"")
+    ))
+    clock = iter(expected[key] - (2 * 10**9 if key == "observed_until_ns" else 0) for key in
+                 ("proof_completed_ns", "requested_ns", "returned_ns", "observed_until_ns", "observed_ns"))
+    mono = iter((100 * 10**9, 100 * 10**9 + expected["elapsed_ns"]))
+    monkeypatch.setattr(commission.time, "time_ns", lambda: next(clock))
+    monkeypatch.setattr(commission.time, "monotonic_ns", lambda: next(mono))
+    (tmp_path / "initial").mkdir()
+    actual, witness = commission.stop_commission_gateway(
+        Host(), entry, proof, dict(commission.CONTROLLED_STOP_CONTROLS), p, "initial", tmp_path,
+    )
+    assert actual == stopped and witness["image_id"] == entry["image"]
+    commission.validate_controlled_gateway_stop(witness, row, p["attempt_id"], "initial")
+    assert commands[-1][0:3] == ["docker", "logs", "--timestamps"]
+    for name in ("gateway-shutdown.log", "gateway-shutdown-events.jsonl"):
+        path = tmp_path / "initial" / name
+        assert path.stat().st_mode & 0o777 == 0o600 and path.stat().st_uid == 0
+
+
 @pytest.mark.parametrize("fault", [
     None, "one-login", "same-process", "account", "settings", "orders", "nonempty",
     "files", "image", "exit", "credential-version", "opaque-scan", "snapshot", "config",
@@ -750,6 +952,76 @@ def test_native_supervised_two_cold_logins_stop_before_evidence_and_never_touch_
             assert (root / "retained.db").read_bytes() == b"do not touch"
         else:
             assert not any(root.iterdir())
+
+
+@NATIVE
+@pytest.mark.parametrize("disposable", ["classic", "docker29"], indirect=True)
+def test_native_two_controlled_stops_emit_schema3_through_the_actual_commissioning_flow(disposable, monkeypatch):
+    host = disposable
+    host.proof["runtime_policy"] = {
+        "release_sha": host.policy["release_sha"], "image_sha": host.policy["bot_image_sha"],
+        "storage": host.policy["storage"], "vm_id": host.policy["vm_id"], "data_uuid": host.policy["data_uuid"],
+    }
+    # The disposable pinned-control transport serves one synthetic script, never real vendor code.
+    monkeypatch.setattr(commission, "CONTROLLED_STOP_CONTROLS", dict(commission.PINNED_CONTROLS))
+    run = commission.DockerHost.run
+    base = int(NOW.timestamp()) * 10**9
+
+    def row_and_phase(identity):
+        name = next(name for name, row in host.containers.items()
+                    if name.endswith("-gateway") and row["id"] == identity)
+        return host.containers[name], name, "restored" if "-restored-" in name else "initial"
+
+    def transport(self, args):
+        if args[0] == "events":
+            identity = next(value.removeprefix("container=") for value in args if value.startswith("container="))
+            state, name, phase = row_and_phase(identity)
+            row = {"container_id": identity, "proof": host.proof, "gateway_state": state["state"]}
+            witness = controlled_witness(row, host.policy["attempt_id"], phase,
+                                         20 * 10**9 if phase == "restored" else 0)
+            return "\n".join(json.dumps({
+                "Type": "container", "Action": item["action"], "timeNano": item["time_ns"],
+                "Actor": {"ID": identity, "Attributes": {
+                    "image": commission.GATEWAY_IMAGE, "name": name,
+                    **({"signal": "15"} if item["action"] == "kill" else
+                       {"exitCode": "1"} if item["action"] == "die" else {}),
+                }},
+            }) for item in witness["events"])
+        result = run(self, args)
+        if args[0] == "compose" and args[-2:] == ["start", "gateway"]:
+            name = json.loads(Path(args[2]).read_bytes())["services"]["gateway"]["container_name"]
+            offset = 20 * 10**9 if "-restored-" in name else 0
+            host.containers[name]["state"]["StartedAt"] = stamp(base + offset - 10**9)
+        elif args[0] == "stop":
+            state, _, phase = row_and_phase(args[-1])
+            state["state"]["ExitCode"] = 1
+            state["state"]["FinishedAt"] = stamp(base + (20 * 10**9 if phase == "restored" else 0) + 2_350_000_000)
+        return result
+
+    actual_subprocess = commission.subprocess.run
+
+    def logs(args, **options):
+        if args[:2] == ["docker", "logs"]:
+            _, _, phase = row_and_phase(args[-1])
+            offset = 20 * 10**9 if phase == "restored" else 0
+            raw = "\n".join(stamp(base + offset + 2_110_000_000 + i * 10_000_000) + " " + line
+                            for i, line in enumerate(commission.SHUTDOWN_LINES)).encode()
+            return SimpleNamespace(returncode=0, stdout=raw, stderr=b"")
+        return actual_subprocess(args, **options)
+
+    clock = iter(base + offset + point for offset in (0, 20 * 10**9)
+                 for point in (10**9, 2 * 10**9, 3 * 10**9, 3_100_000_000, 5_200_000_000))
+    mono = iter((100 * 10**9, 103_200_000_000, 120 * 10**9, 123_200_000_000))
+    monkeypatch.setattr(commission.DockerHost, "run", transport)
+    monkeypatch.setattr(commission.subprocess, "run", logs)
+    monkeypatch.setattr(commission.time, "time_ns", lambda: next(clock))
+    monkeypatch.setattr(commission.time, "monotonic_ns", lambda: next(mono))
+    commission.commission()
+    result = json.loads((host.work / "gateway-restore-evidence.json").read_bytes())
+    assert result["schema"] == 3 and result["shutdown_profile"] == commission.CONTROLLED_STOP_PROFILE
+    assert all(row["gateway_state"]["ExitCode"] == 1 and "shutdown_witness" in row for row in result["observations"])
+    assert not (host.control / "aborted.json").exists()
+    assert not commission.DAILY_POLICY.exists() and not commission.BOOTSTRAP.exists()
 
 
 @NATIVE
