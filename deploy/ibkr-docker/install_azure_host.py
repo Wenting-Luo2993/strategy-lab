@@ -63,6 +63,7 @@ CACHED_COMMISSION_SOURCES = (
 )
 PREDECESSORS = (LEGACY_SHA, MODERN_SHA, RELEASED_SHA, COMMISSION_SHA, CACHED_COMMISSION_SHA)
 READINESS_SHA = "a9317843b9873012df47d185e8a88490e1d12aa5"
+CONFIG_CHECK_SHA = "27f629c6fb1fc7efbd84e7ad97ba1952ce6f37bf"
 COMMISSION_POLICY = Path("/etc/strategy-lab/azure-commission.json")
 COMMISSION_CONTROL = Path("/var/lib/strategy-lab-commission")
 BUILD_ENV = {
@@ -222,7 +223,7 @@ def install_abort_controls(release, *, previous=None):
             if path.read_bytes() == body:
                 continue
             if previous is None or path != executable or path.read_bytes() != abort_wrapper(
-                previous, historical=previous.name != READINESS_SHA,
+                previous, historical=previous.name not in (READINESS_SHA, CONFIG_CHECK_SHA),
             ).encode():
                 raise PreparationBlocked("Unknown commissioning abort control; preserve it for review")
         temporary = path.with_suffix(".new")
@@ -363,7 +364,7 @@ def verify_bytecode(path, source, body, *, code_equality=False):
     # marshal reference flags depend on holding the code object, as import/py_compile do.
     code = compile(body, str(source), "exec", dont_inherit=True, optimize=int(optimization[1] or "0"))
     if code_equality:
-        # Tree-pinned e874/a931 venvs or e874-only source caches, never arbitrary bytecode.
+        # Tree-pinned e874/a931/main27 venvs or e874-only source caches, never arbitrary bytecode.
         def same(observed, expected):
             if type(observed) is not type(expected):
                 return False
@@ -434,7 +435,7 @@ def compare_venv(actual, expected, *, code_equality=False):
 
 
 def verify_previous(previous, previous_lock, workspace):
-    if previous not in (*PREDECESSORS, READINESS_SHA):
+    if previous not in (*PREDECESSORS, READINESS_SHA, CONFIG_CHECK_SHA):
         raise PreparationBlocked("Unknown helper predecessor")
     release = RELEASES / previous
     before = tree_digest(release)
@@ -449,7 +450,7 @@ def verify_previous(previous, previous_lock, workspace):
     _, pinned = wheel_lock(release / "wheels")
     if pinned.encode() != lock:
         raise PreparationBlocked("Predecessor wheels differ from the independently reviewed lock")
-    inventory = (CACHED_COMMISSION_SOURCES if previous in (CACHED_COMMISSION_SHA, READINESS_SHA) else
+    inventory = (CACHED_COMMISSION_SOURCES if previous in (CACHED_COMMISSION_SHA, READINESS_SHA, CONFIG_CHECK_SHA) else
                  LEGACY_SOURCES if previous == LEGACY_SHA else
                  COMMISSION_SOURCES if previous == COMMISSION_SHA else PRE_COMMISSION_SOURCES)
     if previous != LEGACY_SHA:
@@ -485,7 +486,7 @@ def verify_previous(previous, previous_lock, workspace):
         (reference / "requirements.lock").write_bytes(lock)
         build_venv(reference)
         compare_venv(release / "venv", reference / "venv",
-                     code_equality=previous in (CACHED_COMMISSION_SHA, READINESS_SHA))
+                     code_equality=previous in (CACHED_COMMISSION_SHA, READINESS_SHA, CONFIG_CHECK_SHA))
     if tree_digest(release) != before:
         raise PreparationBlocked("Predecessor installation changed during verification")
     return before
@@ -689,6 +690,9 @@ class CacheOnlyMigration:
 class AbortedReadinessMigration:
     """Only the unchanged a931 installation and two retained aborted attempts."""
 
+    previous_release = READINESS_SHA
+    verifier = "verify_aborted_readiness_migration"
+
     def __init__(self, path, previous_tree, transactions):
         self.path, self.descriptor = path, None
         self.document = reviewed_document(path)
@@ -772,12 +776,19 @@ class AbortedReadinessMigration:
             raise PreparationBlocked("Exact a931 policy and distinct original archived attempt required")
 
     def check_tree(self, release):
-        record = reviewed_document(self.original_record)
-        original = reviewed_document(self.original_record.parent / f"{COMMISSION_SHA}-{CACHED_COMMISSION_SHA}.json")
+        self._check_readiness_tree(
+            release, self.original_record, self.document["previous_tree_sha256"],
+            self.document["predecessor_transaction_sha256"],
+        )
+
+    @staticmethod
+    def _check_readiness_tree(release, original_record, previous_tree, transaction_sha):
+        record = reviewed_document(original_record)
+        original = reviewed_document(original_record.parent / f"{COMMISSION_SHA}-{CACHED_COMMISSION_SHA}.json")
         manifest = json.loads((release / "manifest.json").read_bytes())
         cached = RELEASES / CACHED_COMMISSION_SHA
         if (
-            sha256(self.original_record.read_bytes()) != self.document["predecessor_transaction_sha256"]
+            sha256(original_record.read_bytes()) != transaction_sha
             or set(record) != {
                 "schema", "from", "to", "previous_lock_sha256", "bundle_sha256", "legacy_tree_sha256",
                 "original_tree_sha256", "observed_tree_sha256", "cache_review_sha256",
@@ -785,13 +796,13 @@ class AbortedReadinessMigration:
             }
             or type(record["schema"]) is not int or record["schema"] != 1 or record["from"] != CACHED_COMMISSION_SHA
             or record["to"] != READINESS_SHA or record["state"] != "committed"
-            or record["target_tree_sha256"] != self.document["previous_tree_sha256"]
-            or tree_digest(release) != self.document["previous_tree_sha256"]
+            or record["target_tree_sha256"] != previous_tree
+            or tree_digest(release) != previous_tree
             or record["bundle_sha256"] != sha256(json.dumps(manifest, sort_keys=True).encode())
             or record["legacy_tree_sha256"] != record["observed_tree_sha256"]
             or tree_digest(cached) != record["observed_tree_sha256"]
             or sha256((cached / "requirements.lock").read_bytes()) != record["previous_lock_sha256"]
-            or sha256((self.original_record.parent / f"{COMMISSION_SHA}-{CACHED_COMMISSION_SHA}.json").read_bytes())
+            or sha256((original_record.parent / f"{COMMISSION_SHA}-{CACHED_COMMISSION_SHA}.json").read_bytes())
                != record["predecessor_transaction_sha256"]
             or set(original) != {
                 "schema", "from", "to", "previous_lock_sha256", "bundle_sha256",
@@ -809,15 +820,15 @@ class AbortedReadinessMigration:
     def check(self, release, target_tree):
         def controls():
             self.local_check()
-            self.check_tree(RELEASES / READINESS_SHA)
-            check_abort_controls([RELEASES / READINESS_SHA, release], required=True)
+            self.check_tree(RELEASES / self.previous_release)
+            check_abort_controls([RELEASES / self.previous_release, release], required=True)
             root_path(WRAPPER, mode=0o755)
             root_path(SUDOERS, mode=0o440)
             if (
                 tree_digest(release) != target_tree or SUDOERS.read_bytes() != sudoers()
-                or WRAPPER.read_bytes() not in (wrapper(RELEASES / READINESS_SHA).encode(), wrapper(release).encode())
+                or WRAPPER.read_bytes() not in (wrapper(RELEASES / self.previous_release).encode(), wrapper(release).encode())
             ):
-                raise PreparationBlocked("Exact target and nonhistorical a931 controls required before publication")
+                raise PreparationBlocked("Exact target and nonhistorical predecessor controls required before publication")
 
         controls()
         source = release / "source"
@@ -826,7 +837,7 @@ class AbortedReadinessMigration:
             "try:\n"
             f" sys.path[:0]=[{str(source)!r},{str(source / 'deploy' / 'ibkr-docker')!r}]\n"
             " import azure_commission\n"
-            f" azure_commission.verify_aborted_readiness_migration({str(self.path)!r})\n"
+            f" azure_commission.{self.verifier}({str(self.path)!r})\n"
             "except Exception:\n raise SystemExit(1)\n"
         )
         subprocess.run(
@@ -840,21 +851,140 @@ class AbortedReadinessMigration:
             os.close(self.descriptor)
 
 
+class AbortedConfigMigration(AbortedReadinessMigration):
+    """Only exact main27, its committed ancestry and three unmodified failed attempts."""
+
+    previous_release = CONFIG_CHECK_SHA
+    verifier = "verify_aborted_config_migration"
+
+    def __init__(self, path, previous_tree, transactions):
+        self.path, self.descriptor = path, None
+        self.document = reviewed_document(path)
+        fields = {
+            "schema", "previous_release", "previous_tree_sha256", "predecessor_transaction_sha256",
+            "commission_policy_sha256", "commission_active_sha256", "commission_aborted_sha256",
+            "history_sha256", "containers_sha256", "archived_attempts",
+        }
+        archives = self.document.get("archived_attempts") if isinstance(self.document, dict) else None
+        if (
+            not isinstance(self.document, dict) or set(self.document) != fields
+            or type(self.document["schema"]) is not int or self.document["schema"] != 1
+            or self.document["previous_release"] != CONFIG_CHECK_SHA
+            or self.document["previous_tree_sha256"] != previous_tree
+            or not isinstance(archives, list) or len(archives) != 2
+            or any(not isinstance(row, dict)
+                   or set(row) != {"attempt_id", "release_sha", "active_sha256", "aborted_sha256"} for row in archives)
+            or [row["release_sha"] for row in archives] != [CACHED_COMMISSION_SHA, READINESS_SHA]
+            or any(not isinstance(row["attempt_id"], str)
+                   or re.fullmatch("[0-9a-f]{32}", row["attempt_id"]) is None for row in archives)
+            or len({row["attempt_id"] for row in archives}) != 2
+            or any(not isinstance(value, str) or re.fullmatch("[0-9a-f]{64}", value) is None
+                   for document in (self.document, *archives) for key, value in document.items()
+                   if key.endswith("_sha256"))
+        ):
+            raise PreparationBlocked("Exact root-reviewed main27 tree, transaction, six containers and three attempts required")
+        self.review_sha = sha256(path.read_bytes())
+        self.original_record = transactions / f"{READINESS_SHA}-{CONFIG_CHECK_SHA}.json"
+
+    def local_check(self):
+        check_uncommissioned()
+        if reviewed_document(self.path) != self.document or sha256(self.path.read_bytes()) != self.review_sha:
+            raise PreparationBlocked("Root-reviewed main27 migration selection changed")
+        archives = self.document["archived_attempts"]
+        directories = {COMMISSION_CONTROL.with_name(COMMISSION_CONTROL.name + "-" + row["attempt_id"])
+                       for row in archives}
+        if set(COMMISSION_CONTROL.parent.glob(COMMISSION_CONTROL.name + "-*")) != directories:
+            raise PreparationBlocked("Only the two original archived control directories may exist")
+        attempts = []
+        selections = [(COMMISSION_CONTROL, self.document["commission_active_sha256"],
+                       self.document["commission_aborted_sha256"])]
+        selections += [(COMMISSION_CONTROL.with_name(COMMISSION_CONTROL.name + "-" + row["attempt_id"]),
+                        row["active_sha256"], row["aborted_sha256"]) for row in archives]
+        for directory, active_sha, aborted_sha in selections:
+            root_path(directory, directory=True, mode=0o700)
+            if {path.name for path in directory.iterdir()} != {"lifecycle.lock", "active.json", "aborted.json"}:
+                raise PreparationBlocked("Exact three retained aborted control inventories required")
+            lock = directory / "lifecycle.lock"
+            root_path(lock, mode=0o600)
+            if lock.stat().st_size != 0 or (
+                directory == COMMISSION_CONTROL
+                and (lock.stat().st_dev, lock.stat().st_ino) != self.lock_identity
+            ):
+                raise PreparationBlocked("Retained commissioning lifecycle lock changed")
+            active = reviewed_document(directory / "active.json")
+            if (
+                sha256((directory / "active.json").read_bytes()) != active_sha
+                or sha256((directory / "aborted.json").read_bytes()) != aborted_sha
+                or reviewed_document(directory / "aborted.json") != {"schema": 1, "automatic_resume": False}
+            ):
+                raise PreparationBlocked("Retained aborted controls changed")
+            expiry = datetime.fromisoformat(active["expires_at"])
+            if (
+                expiry.tzinfo is None or expiry.utcoffset() is None or expiry > datetime.now(timezone.utc)
+                or type(active["supervisor_pid"]) is not int or active["supervisor_pid"] <= 1
+                or not isinstance(active["supervisor_boot_id"], str)
+                or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", active["supervisor_boot_id"]) is None
+                or (active["supervisor_boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+                    and Path(f'/proc/{active["supervisor_pid"]}').exists())
+            ):
+                raise PreparationBlocked("All three original supervisors must be dead and their attempts expired")
+            attempts.append(active)
+        policy = reviewed_document(COMMISSION_POLICY)
+        if (
+            sha256(COMMISSION_POLICY.read_bytes()) != self.document["commission_policy_sha256"]
+            or policy["release_sha"] != CONFIG_CHECK_SHA
+            or any(attempts[0][key] != policy[key] for key in ("attempt_id", "expires_at"))
+            or [row["attempt_id"] for row in attempts[1:]] != [row["attempt_id"] for row in archives]
+            or len({row["attempt_id"] for row in attempts}) != 3
+            or any(any(row[key] != policy[key] for key in ("data_root", "data_uuid")) for row in attempts)
+        ):
+            raise PreparationBlocked("Exact main27 policy and distinct original archived attempts required")
+
+    def check_tree(self, release):
+        record = reviewed_document(self.original_record)
+        readiness = RELEASES / READINESS_SHA
+        manifest = json.loads((release / "manifest.json").read_bytes())
+        if (
+            sha256(self.original_record.read_bytes()) != self.document["predecessor_transaction_sha256"]
+            or set(record) != {
+                "schema", "from", "to", "previous_lock_sha256", "bundle_sha256", "legacy_tree_sha256",
+                "attempt_review_sha256", "predecessor_transaction_sha256", "history_sha256",
+                "state", "target_tree_sha256",
+            }
+            or type(record["schema"]) is not int or record["schema"] != 1
+            or record["from"] != READINESS_SHA or record["to"] != CONFIG_CHECK_SHA or record["state"] != "committed"
+            or any(not isinstance(record[key], str) or re.fullmatch("[0-9a-f]{64}", record[key]) is None
+                   for key in record if key.endswith("_sha256"))
+            or record["target_tree_sha256"] != self.document["previous_tree_sha256"]
+            or tree_digest(release) != self.document["previous_tree_sha256"]
+            or record["bundle_sha256"] != sha256(json.dumps(manifest, sort_keys=True).encode())
+            or tree_digest(readiness) != record["legacy_tree_sha256"]
+            or sha256((readiness / "requirements.lock").read_bytes()) != record["previous_lock_sha256"]
+        ):
+            raise PreparationBlocked("Exact committed a931-to-main27 provenance and unchanged installed tree required")
+        self._check_readiness_tree(
+            readiness, self.original_record.parent / f"{CACHED_COMMISSION_SHA}-{READINESS_SHA}.json",
+            record["legacy_tree_sha256"], record["predecessor_transaction_sha256"],
+        )
+
+
 def migrate(bundle, sha, previous, previous_lock, previous_tree=None, cache_review=None, attempt_review=None):
     """Resume only a complete recorded stage; unknown/partial stages require operator review."""
     readiness = previous == READINESS_SHA
-    if previous not in (*PREDECESSORS, READINESS_SHA) or sha == previous:
-        raise PreparationBlocked("Only the explicitly reviewed legacy053/a50/796/9d/e874/a931 forward migrations are supported")
-    if previous in (RELEASED_SHA, COMMISSION_SHA, CACHED_COMMISSION_SHA, READINESS_SHA) and (
+    config_check = previous == CONFIG_CHECK_SHA
+    aborted = readiness or config_check
+    if previous not in (*PREDECESSORS, READINESS_SHA, CONFIG_CHECK_SHA) or sha == previous:
+        raise PreparationBlocked("Only the explicitly reviewed legacy053/a50/796/9d/e874/a931/main27 forward migrations are supported")
+    if previous in (RELEASED_SHA, COMMISSION_SHA, CACHED_COMMISSION_SHA, READINESS_SHA, CONFIG_CHECK_SHA) and (
         not isinstance(previous_tree, str) or re.fullmatch("[0-9a-f]{64}", previous_tree) is None
     ):
-        raise PreparationBlocked("Exact796/9d/e874/a931 migration also requires independently established installed-tree provenance")
+        raise PreparationBlocked("Exact796/9d/e874/a931/main27 migration also requires independently established installed-tree provenance")
     if (previous == CACHED_COMMISSION_SHA) != (cache_review is not None):
         raise PreparationBlocked("Only the exact e874 route requires the separate root cache/attempt review")
-    if readiness != (attempt_review is not None):
-        raise PreparationBlocked("Only the exact a931 route requires its separate root aborted-attempt review")
-    previous_wrapper = wrapper(RELEASES / previous, historical=not readiness).encode()
-    abort_required = previous in (COMMISSION_SHA, CACHED_COMMISSION_SHA, READINESS_SHA)
+    if aborted != (attempt_review is not None):
+        raise PreparationBlocked("Only the exact a931/main27 routes require their separate root aborted-attempt review")
+    previous_wrapper = wrapper(RELEASES / previous, historical=not aborted).encode()
+    abort_required = previous in (COMMISSION_SHA, CACHED_COMMISSION_SHA, READINESS_SHA, CONFIG_CHECK_SHA)
     check_host(sha)
     subprocess.run(["git", "-c", f"safe.directory={REPO}", "-C", str(REPO),
                     "merge-base", "--is-ancestor", previous, sha],
@@ -881,6 +1011,9 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None, cache_revi
         elif readiness:
             cache = AbortedReadinessMigration(attempt_review, previous_tree, transactions)
             cache.acquire()
+        elif config_check:
+            cache = AbortedConfigMigration(attempt_review, previous_tree, transactions)
+            cache.acquire()
         if present(record.with_suffix(".new")):
             raise PreparationBlocked("Interrupted transaction write requires operator review; preserve all files")
         root_path(SUDOERS, mode=0o440)
@@ -893,14 +1026,14 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None, cache_revi
         if cache is not None:
             cache.check_tree(RELEASES / previous)
         legacy = verify_previous(previous, previous_lock, transactions)
-        if previous in (RELEASED_SHA, COMMISSION_SHA, READINESS_SHA) and legacy != previous_tree:
+        if previous in (RELEASED_SHA, COMMISSION_SHA, READINESS_SHA, CONFIG_CHECK_SHA) and legacy != previous_tree:
             raise PreparationBlocked("Actual predecessor installed helper differs from the independently established tree")
         release = RELEASES / sha
         binding = {
             "schema": 1, "from": previous, "to": sha, "previous_lock_sha256": previous_lock,
             "bundle_sha256": sha256(json.dumps(manifest, sort_keys=True).encode()), "legacy_tree_sha256": legacy,
         }
-        if readiness:
+        if aborted:
             cache.check_tree(RELEASES / previous)
             binding.update(
                 attempt_review_sha256=cache.review_sha,
@@ -980,8 +1113,12 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None, cache_revi
         install_abort_controls(release, previous=RELEASES / previous
                                if abort_required else None)
         check_abort_controls([release], required=True)
-        if readiness:
+        if aborted:
             cache.check(release, transaction["target_tree_sha256"])
+        if config_check:
+            check_abort_controls([release], required=True)
+            if WRAPPER.read_bytes() != wrapper(release).encode():
+                raise PreparationBlocked("Exact target wrappers required after final main27 quiescence")
         transaction["state"] = "committed"
         save_transaction(record, transaction)
     finally:
@@ -994,11 +1131,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--release-sha")
-    parser.add_argument("--migrate-from", help="Explicit exact legacy053/a50/796/9d/e874/a931 migration, never a daily operation")
+    parser.add_argument("--migrate-from", help="Explicit exact legacy053/a50/796/9d/e874/a931/main27 migration, never a daily operation")
     parser.add_argument("--previous-lock-sha256", help="Independently reviewed original predecessor bundle lock SHA256")
-    parser.add_argument("--previous-tree-sha256", help="Additional exact796/9d/e874/a931 installed tree provenance")
+    parser.add_argument("--previous-tree-sha256", help="Additional exact796/9d/e874/a931/main27 installed tree provenance")
     parser.add_argument("--cache-migration-review", type=Path, help="Separate root-reviewed expired aborted e874 cache-only migration")
-    parser.add_argument("--aborted-attempt-review", type=Path, help="Separate root-reviewed exact a931 two-aborted-attempt migration")
+    parser.add_argument("--aborted-attempt-review", type=Path, help="Separate root-reviewed exact a931 two-attempt or main27 three-attempt migration")
     parser.add_argument("--copy-reviewed-manifest", type=Path)
     args = parser.parse_args()
     if bool(args.migrate_from) != bool(args.previous_lock_sha256):

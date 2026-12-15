@@ -546,6 +546,115 @@ def verify_aborted_readiness_migration(review_path):
     require_no_owner(policy["storage"])
 
 
+def verify_aborted_config_migration(review_path):
+    """Finite main27 migration: preserve all three failures and exact stopped daemon state."""
+    policy, active, host = _verify_aborted_helper_migration(
+        review_path, "27f629c6fb1fc7efbd84e7ad97ba1952ce6f37bf", never_restarted=True,
+    )
+    review = read_reviewed_manifest(Path(review_path))
+    archives = review["archived_attempts"]
+    if (
+        type(active["schema"]) is not int
+        or not isinstance(archives, list) or len(archives) != 2
+        or any(not isinstance(row, dict)
+               or set(row) != {"attempt_id", "release_sha", "active_sha256", "aborted_sha256"} for row in archives)
+        or [row["release_sha"] for row in archives] != [
+            "e874babc225f1252897dee7aa8afb488dec4aead",
+            "a9317843b9873012df47d185e8a88490e1d12aa5",
+        ]
+        or any(set(row) != {"attempt_id", "release_sha", "active_sha256", "aborted_sha256"}
+               or not isinstance(row["attempt_id"], str)
+               or re.fullmatch("[0-9a-f]{32}", row["attempt_id"]) is None for row in archives)
+        or len({policy["attempt_id"], *(row["attempt_id"] for row in archives)}) != 3
+    ):
+        raise LifecycleBlocked("Exactly the original e874/a931 archived attempts required")
+    directories = {CONTROL.with_name(CONTROL.name + "-" + row["attempt_id"]) for row in archives}
+    if set(CONTROL.parent.glob(CONTROL.name + "-*")) != directories:
+        raise LifecycleBlocked("Only the two original archived control directories may exist")
+    if {path.name for path in CONTROL.iterdir()} != {"lifecycle.lock", "active.json", "aborted.json"}:
+        raise LifecycleBlocked("Exact original current controls required")
+    metadata = (CONTROL / "lifecycle.lock").lstat()
+    if (
+        not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_nlink != 1
+        or stat.S_IMODE(metadata.st_mode) != 0o600 or (CONTROL / "lifecycle.lock").read_bytes()
+    ):
+        raise LifecycleBlocked("Original empty current lifecycle lock required")
+    root = Path(policy["data_root"]) / "commissioning"
+    if {path.name for path in root.iterdir()} != {policy["attempt_id"], *(row["attempt_id"] for row in archives)}:
+        raise LifecycleBlocked("Only the three original retained commissioning histories are supported")
+    attempts, observed = [], []
+    for row in archives:
+        directory = CONTROL.with_name(CONTROL.name + "-" + row["attempt_id"])
+        root_directory(directory)
+        if {path.name for path in directory.iterdir()} != {"lifecycle.lock", "active.json", "aborted.json"}:
+            raise LifecycleBlocked("Exact original archived controls required")
+        lock = directory / "lifecycle.lock"
+        metadata = lock.lstat()
+        if (
+            not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_nlink != 1
+            or stat.S_IMODE(metadata.st_mode) != 0o600 or lock.read_bytes()
+        ):
+            raise LifecycleBlocked("Original empty archived lifecycle lock required")
+        archived = read_reviewed_manifest(directory / "active.json")
+        if (
+            hashlib.sha256((directory / "active.json").read_bytes()).hexdigest() != row["active_sha256"]
+            or hashlib.sha256((directory / "aborted.json").read_bytes()).hexdigest() != row["aborted_sha256"]
+            or read_reviewed_manifest(directory / "aborted.json") != {"schema": 1, "automatic_resume": False}
+            or set(archived) != set(active) or type(archived["schema"]) is not int or archived["schema"] != 1
+            or archived["attempt_id"] != row["attempt_id"]
+            or any(archived[key] != policy[key] for key in ("data_root", "data_uuid"))
+            or aware(datetime.fromisoformat(archived["expires_at"])) > datetime.now(timezone.utc)
+            or type(archived["supervisor_pid"]) is not int or archived["supervisor_pid"] <= 1
+            or not isinstance(archived["supervisor_boot_id"], str)
+            or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", archived["supervisor_boot_id"]) is None
+            or (archived["supervisor_boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+                and Path(f'/proc/{archived["supervisor_pid"]}').exists())
+        ):
+            raise LifecycleBlocked("Exact expired aborted archives and dead supervisors required")
+        request = read_reviewed_manifest(root / row["attempt_id"] / "request.json")
+        if request != {
+            **{key: policy[key] for key in ("storage", "vm_id", "data_uuid", "calendar_first", "calendar_last")},
+            "release_sha": row["release_sha"], "bot_image_sha": request.get("bot_image_sha"),
+        } or not isinstance(request["bot_image_sha"], str) or re.fullmatch("[0-9a-f]{64}", request["bot_image_sha"]) is None:
+            raise LifecycleBlocked("Original archived request source identity required")
+        attempts.append((archived, {**request, "attempt_id": row["attempt_id"]}))
+        for suffix in (".timer", ".service"):
+            result = subprocess.run(
+                ["systemctl", "show", "strategy-lab-commission-" + row["attempt_id"] + suffix,
+                 "--property=LoadState,ActiveState,UnitFileState"], capture_output=True, timeout=10,
+            )
+            values = dict(line.split("=", 1) for line in result.stdout.decode().splitlines() if "=" in line)
+            if values.get("LoadState") == "not-found" and values.get("ActiveState") == "inactive":
+                continue
+            if result.returncode or values.get("LoadState") != "loaded" or values.get("ActiveState") != "inactive":
+                raise LifecycleBlocked("Archived commissioning watchdog is active or unknown")
+    attempts.append((active, policy))
+    for attempt, request in attempts:
+        if (
+            [("id" in entry) for entry in attempt["containers"]] != [True, True, False, False]
+            or os.path.lexists(root / attempt["attempt_id"] / "gateway-restore-evidence.json")
+        ):
+            raise LifecycleBlocked("Exactly two created containers per aborted attempt and no candidate required")
+        rows = _verify_stopped_commission_containers(host, request, attempt, never_restarted=True)
+        if any(row["labels"] != {"strategy-lab.commission": attempt["attempt_id"]} for row in rows):
+            raise LifecycleBlocked("Exact original commissioning labels required")
+        if rows[0]["image"] not in ("sha256:" + GATEWAY_CONFIG, "sha256:" + GATEWAY_INDEX):
+            raise LifecycleBlocked("Original pinned Gateway image required")
+        observed.extend(rows)
+    if (
+        digest(observed) != review["containers_sha256"]
+        or set(host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines())
+           != {row["name"].removeprefix("/") for row in observed}
+        or host.run(["ps", "-q"]).strip()
+        or commissioning_history_digest(root) != review["history_sha256"]
+    ):
+        raise LifecycleBlocked("All six original stopped containers and complete three-attempt history must remain exact")
+    virgin(Path(policy["data_root"]))
+    if os.path.lexists(DAILY_POLICY) or os.path.lexists(BOOTSTRAP):
+        raise LifecycleBlocked("Migration cannot acquire daily or bootstrap authority")
+    require_no_owner(policy["storage"])
+
+
 def _verify_aborted_helper_migration(review_path, previous_release, *, never_restarted=False):
     review = read_reviewed_manifest(Path(review_path))
     policy = read_reviewed_manifest(POLICY)
@@ -633,6 +742,7 @@ def _verify_stopped_commission_containers(host, policy, active, *, never_restart
              for phase in ("initial", "restored") for service in ("gateway", "probe")]
     if not isinstance(entries, list) or [entry.get("name") for entry in entries] != names:
         raise LifecycleBlocked("Exact original four-container attempt inventory required")
+    observed = []
     for index, entry in enumerate(entries):
         if (
             set(entry) not in ({"name", "image"}, {"name", "image", "id"})
@@ -663,6 +773,8 @@ def _verify_stopped_commission_containers(host, policy, active, *, never_restart
             or type(actual["state"].get("ExitCode")) is not int
         ):
             raise LifecycleBlocked("Original container identity or stopped-writer state changed")
+        observed.append(actual)
+    return observed
 
 
 def compose_document(base, policy, work, phase):

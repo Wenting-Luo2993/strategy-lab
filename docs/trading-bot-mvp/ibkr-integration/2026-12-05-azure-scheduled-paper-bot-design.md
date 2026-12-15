@@ -7106,7 +7106,42 @@ Implementation/deployment tasks are on the
 records below. More RAM can remove one constraint; only complete-session
 evidence establishes improved collection.
 
+### December 15 main27 config gate and finite migration boundary
+
+Coordinator-reported ordinary PR14/actual-main CI and supported installation/
+image build reached main `27f629c6fb1fc7efbd84e7ad97ba1952ce6f37bf`.
+The subsequent actual488 attempt aborted before its initial probe: exact
+Docker execID correlation proves the config pipeline exited141 before the
+readiness wait, although login-completed/read-only-true markers were logged.
+This is a distinct whole-input pipeline defect, not failure of the bounded
+readiness fix or evidence of credential failure. The [incident record](gateway-troubleshooting.md#december-15-azure-config-check-sigpipe)
+preserves the timeline, cause, original retained state and source evidence.
+
+The source correction drains both CR-stripped exact-line matches without
+`grep -q`, preserving `pipefail`, exact settings, market refusal and all
+startup/global/watchdog/probe/stop witnesses. Installed main27 plus the third
+aborted attempt requires a **new finite source migration**, not reuse of the
+a931 two-attempt route. It binds independent full main27 tree/lock and committed
+ancestry, exactly three expired/dead/aborted controls/histories and the complete
+six-container original daemon state, with no owner/daily/bootstrap/candidate.
+Exact modern wrappers, unchanged no-argument sudo rules, lifecycle locking,
+repeated native target quiescence and ready/committed recovery remain mandatory.
+See the [review schema and supported source contract](../../../deploy/ibkr-docker/README.md#exact-main27-forward-migration-after-the-third-aborted-attempt).
+
+Only the independently tree-pinned main27 venv extends the established full
+code/type/nested-path comparator, after a new fresh standalone strict-native
+reproduction outside pytest proved the marshal-reference-only mismatch on
+the physical synthetic installation. No source-cache exception or older
+route/comparison change follows. The coordinator retains source acceptance,
+normal publication/release, actual installation/image and a fresh commissioning
+decision. No operational acceptance, currency allocation, attempt replay or
+host/cloud/broker action follows from source tests.
+
 ### Tracked work
+
+```taskboard-task
+{"id":"cicd-azure-main27-forward-migration","title":"Review exact main27 three-aborted-attempt migration","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Separate source prerequisite after new488 config exit141; actual predecessor main27 has three aborted histories. Finite route requires independent full tree/lock and committed a931-to-main27 plus original ancestry, exact modern controls, current/two-archive reviews and full six-container state digest. No source-cache exception or older route/comparison change. New standalone strict-native reproduction outside pytest justifies only tree-pinned main27 venv recursive comparison. Focused40native passes/173older package cases deselected/no skips include the actual historical chain/target venv, three interruption boundaries, late known-abort rollback refusal, ready recovery and committed retry. Complete four relevant native modules are being rerun; no push, installation, new login or host/cloud/broker operation.","acceptance":"Review exact finite selection, full ancestry/tree/lock, all three expired/dead/aborted controls and six original stopped/created containers, native int zero restarts, absent owner/daily/bootstrap/candidate, lifecycle locking, repeated native quiescence, exact final wrappers and ready/committed interruption recovery. Preserve all prior evidence and separate source from operational acceptance.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
 
 ```taskboard-task
 {"id":"cicd-azure-commission-config-sigpipe","title":"Review whole-input commissioning config checks","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"New main27 attempt488 failed before the account probe/readiness wait. Coordinator matched exact config exec_create/exec_die by execID: exit141; read-only-true and login-completed markers existed. Both exact CR-stripped pipelines now drain input instead of early-closing grep-q under pipefail. Ten native actual-flow large-input LF/CRLF cases pass, including each invalid field and exact-line lookalikes. Original budgets/markers/market guard/account/stop witnesses unchanged. Source-only; no push, installation, attempt replay or operations. Exact-main27 three-attempt migration is a distinct prerequisite.","acceptance":"Review real shell execution from the commissioning flow on large valid LF/CRLF settings and invalid/non-exact fields, with refusal before probe/candidate and existing safe abort. Preserve all failed controls/history/private evidence and distinguish source qualification from operational acceptance.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}

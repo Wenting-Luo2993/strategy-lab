@@ -787,6 +787,197 @@ def test_a931_migration_quiescence_preserves_both_aborted_attempts(aborted_helpe
     assert all(command[0] in ("ps", "container", "inspect", "no-owner") for command in c.calls)
 
 
+@pytest.fixture
+def three_aborted(aborted_helper):
+    c = aborted_helper
+    c.proof.unlink()
+    archives, attempts = [], [c.active]
+    original_attempt = c.policy["attempt_id"]
+    for number, release in enumerate((installation.READINESS_SHA, installation.CONFIG_CHECK_SHA), 1):
+        old = json.loads((commission.CONTROL / "active.json").read_bytes())
+        archive = commission.CONTROL.with_name(commission.CONTROL.name + "-" + old["attempt_id"])
+        if not (commission.CONTROL / "lifecycle.lock").exists():
+            (commission.CONTROL / "lifecycle.lock").write_bytes(b"")
+            (commission.CONTROL / "lifecycle.lock").chmod(0o600)
+        commission.CONTROL.rename(archive)
+        archives.append(archive)
+        commission.CONTROL.mkdir(mode=0o700)
+        (commission.CONTROL / "lifecycle.lock").write_bytes(b"")
+        (commission.CONTROL / "lifecycle.lock").chmod(0o600)
+        p = {**c.policy, "release_sha": release, "attempt_id": ("d" if number == 1 else "e") * 32}
+        active = copy.deepcopy(c.active)
+        active["attempt_id"] = p["attempt_id"]
+        for index, entry in enumerate(active["containers"]):
+            old_name = entry["name"]
+            entry["name"] = old_name.replace(original_attempt, p["attempt_id"])
+            if "id" in entry:
+                row = copy.deepcopy(c.inspections[old_name])
+                row["id"] = entry["id"] = str(1 + index + number * 2) * 64
+                row["name"] = "/" + entry["name"]
+                row["labels"]["strategy-lab.commission"] = p["attempt_id"]
+                c.inspections[entry["name"]] = row
+        work = c.root / "commissioning" / p["attempt_id"]
+        work.mkdir()
+        request = {key: p[key] for key in (
+            "release_sha", "bot_image_sha", "storage", "vm_id", "data_uuid", "calendar_first", "calendar_last",
+        )}
+        (work / "request.json").write_text(json.dumps(request))
+        (work / "request.json").chmod(0o444)
+        for path, body in (
+            (commission.POLICY, p), (commission.CONTROL / "active.json", active),
+            (commission.CONTROL / "aborted.json", {"schema": 1, "automatic_resume": False}),
+        ):
+            path.write_text(json.dumps(body))
+            path.chmod(0o600)
+        attempts.append(active)
+    review = {
+        "schema": 1, "previous_release": installation.CONFIG_CHECK_SHA,
+        "previous_tree_sha256": "a" * 64, "predecessor_transaction_sha256": "b" * 64,
+        "history_sha256": commission.commissioning_history_digest(c.root / "commissioning"),
+        "containers_sha256": digest(list(c.inspections.values())), "archived_attempts": [],
+    }
+    for archive, release in zip(archives, (installation.CACHED_COMMISSION_SHA, installation.READINESS_SHA)):
+        review["archived_attempts"].append({
+            "attempt_id": json.loads((archive / "active.json").read_bytes())["attempt_id"], "release_sha": release,
+            "active_sha256": hashlib.sha256((archive / "active.json").read_bytes()).hexdigest(),
+            "aborted_sha256": hashlib.sha256((archive / "aborted.json").read_bytes()).hexdigest(),
+        })
+    for path, key in (
+        (commission.POLICY, "commission_policy_sha256"),
+        (commission.CONTROL / "active.json", "commission_active_sha256"),
+        (commission.CONTROL / "aborted.json", "commission_aborted_sha256"),
+    ):
+        review[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    c.path.write_text(json.dumps(review))
+    return SimpleNamespace(**vars(c), current_policy=p, archives=archives, attempts=attempts, config_review=review)
+
+
+@NATIVE
+@pytest.mark.parametrize("which", [0, 1, 2])
+@pytest.mark.parametrize("fault", [
+    None, "running", "restarted", "restart-type", "id", "image", "labels", "state-timestamp",
+    "missing-container", "new-container", "supervisor", "unexpired", "not-aborted", "extra-control",
+    "lock-bytes", "watchdog-active", "watchdog-error", "watchdog-absent", "request-source", "candidate",
+])
+def test_main27_quiescence_checks_every_attempt_and_all_six_original_states(
+    three_aborted, monkeypatch, capsys, which, fault,
+):
+    c = three_aborted
+    directory = (*c.archives, commission.CONTROL)[which]
+    active = c.attempts[which]
+    selected = c.inspections[active["containers"][0]["name"]]
+    review = c.config_review
+    if fault == "running":
+        selected["state"]["Running"] = True
+    elif fault == "restarted":
+        selected["restart_count"] = 1
+    elif fault == "restart-type":
+        selected["restart_count"] = False
+    elif fault == "id":
+        selected["id"] = "f" * 64
+    elif fault == "image":
+        selected["image"] = "sha256:" + "f" * 64
+    elif fault == "labels":
+        selected["labels"]["foreign"] = "unreviewed"
+    elif fault == "state-timestamp":
+        selected["state"]["FinishedAt"] = "2026-12-15T21:00:00Z"
+    elif fault == "missing-container":
+        del c.inspections[active["containers"][0]["name"]]
+    elif fault == "new-container":
+        c.inspections[active["containers"][2]["name"]] = copy.deepcopy(selected)
+    elif fault in ("supervisor", "unexpired", "not-aborted"):
+        path = directory / ("aborted.json" if fault == "not-aborted" else "active.json")
+        body = json.loads(path.read_bytes())
+        body[{"supervisor": "supervisor_pid", "unexpired": "expires_at", "not-aborted": "automatic_resume"}[fault]] = (
+            os.getpid() if fault == "supervisor" else
+            (NOW + timedelta(days=1)).isoformat() if fault == "unexpired" else True
+        )
+        path.write_text(json.dumps(body))
+        pin = hashlib.sha256(path.read_bytes()).hexdigest()
+        if which == 2:
+            review["commission_aborted_sha256" if fault == "not-aborted" else "commission_active_sha256"] = pin
+        else:
+            review["archived_attempts"][which]["aborted_sha256" if fault == "not-aborted" else "active_sha256"] = pin
+    elif fault == "extra-control":
+        (directory / "foreign").write_bytes(b"preserve")
+    elif fault == "lock-bytes":
+        (directory / "lifecycle.lock").write_bytes(b"changed")
+    elif fault in ("watchdog-active", "watchdog-error", "watchdog-absent"):
+        original = commission.subprocess.run
+
+        def units(args, **kwargs):
+            if active["attempt_id"] in args[2]:
+                return SimpleNamespace(
+                    returncode=4 if fault == "watchdog-absent" else 1 if fault == "watchdog-error" else 0,
+                    stdout=(b"LoadState=not-found\nActiveState=inactive\n" if fault == "watchdog-absent" else
+                            b"LoadState=loaded\nActiveState=inactive\n" if fault == "watchdog-error" else
+                            b"LoadState=loaded\nActiveState=active\n"),
+                )
+            return original(args, **kwargs)
+
+        monkeypatch.setattr(commission.subprocess, "run", units)
+    elif fault in ("candidate", "request-source"):
+        work = c.root / "commissioning" / active["attempt_id"]
+        if fault == "candidate":
+            (work / "gateway-restore-evidence.json").write_bytes(b"{}")
+        else:
+            request = json.loads((work / "request.json").read_bytes())
+            request["release_sha"] = "f" * 40
+            (work / "request.json").write_text(json.dumps(request))
+        review["history_sha256"] = commission.commissioning_history_digest(c.root / "commissioning")
+    c.path.write_text(json.dumps(review))
+    before = commission.commissioning_history_digest(c.root / "commissioning")
+    controls = {path: path.read_bytes() for root in (*c.archives, commission.CONTROL) for path in root.iterdir()}
+    if fault in (None, "watchdog-absent"):
+        commission.verify_aborted_config_migration(str(c.path))
+        inspected = {command[-1] for command in c.calls if command[0] == "inspect"}
+        assert inspected == set(c.inspections)
+        assert all(".RestartCount" in command[2] for command in c.calls if command[0] == "inspect")
+    else:
+        with pytest.raises(LifecycleBlocked):
+            commission.verify_aborted_config_migration(str(c.path))
+    assert commission.commissioning_history_digest(c.root / "commissioning") == before
+    assert all(path.read_bytes() == body for path, body in controls.items())
+    assert all(command[0] in ("ps", "container", "inspect", "no-owner") for command in c.calls)
+    captured = capsys.readouterr()
+    assert captured.out == captured.err == ""
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    "foreign-stopped", "foreign-running", "archive-directory", "history-directory", "history-bytes",
+    "history-pin", "container-pin", "owner", "daily", "boot", "mount", "vm",
+])
+def test_main27_quiescence_refuses_additional_inventory_authority_or_changed_history(three_aborted, monkeypatch, fault):
+    c = three_aborted
+    if fault == "foreign-stopped":
+        c.inspections["foreign-stopped"] = copy.deepcopy(next(iter(c.inspections.values())))
+    elif fault == "foreign-running":
+        original = commission.DockerHost.run
+        monkeypatch.setattr(commission.DockerHost, "run", lambda self, args: (
+            "foreign" if args == ["ps", "-q"] else original(self, args)
+        ))
+    elif fault == "archive-directory":
+        commission.CONTROL.with_name(commission.CONTROL.name + "-" + "f" * 32).mkdir()
+    elif fault == "history-directory":
+        (c.root / "commissioning" / ("f" * 32)).mkdir()
+    elif fault == "history-bytes":
+        (c.work / "private").write_bytes(b"preserve")
+    elif fault in ("history-pin", "container-pin"):
+        c.config_review["history_sha256" if fault == "history-pin" else "containers_sha256"] = "f" * 64
+        c.path.write_text(json.dumps(c.config_review))
+    elif fault in ("owner", "mount"):
+        def refuse(*args):
+            raise LifecycleBlocked("synthetic refusal")
+        monkeypatch.setattr(commission, "require_no_owner" if fault == "owner" else "verify_data_mount", refuse)
+    elif fault in ("daily", "boot"):
+        (commission.DAILY_POLICY if fault == "daily" else commission.BOOTSTRAP).symlink_to(c.root / "missing")
+    elif fault == "vm":
+        monkeypatch.setattr(commission, "read_json_url", lambda *args: {"resourceId": "foreign"})
+    with pytest.raises(LifecycleBlocked):
+        commission.verify_aborted_config_migration(str(c.path))
+
+
 @NATIVE
 def test_deployment_readable_metadata_is_independent_root_owned_and_original_stays_private(tmp_path, monkeypatch):
     source = tmp_path / "original.json"

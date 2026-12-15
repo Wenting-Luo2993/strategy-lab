@@ -793,6 +793,72 @@ not just a pytest-parent discrepancy. Source caches remain forbidden for a931;
 the historical/e874 comparison flags and cache reconstruction are unchanged.
 See the [retained incident evidence](../../docs/trading-bot-mvp/ibkr-integration/gateway-troubleshooting.md#exact-a931-source-migration-follow-up).
 
+#### Exact main27 forward migration after the third aborted attempt
+
+The config SIGPIPE follow-up adds a separate finite route **only** from
+`27f629c6fb1fc7efbd84e7ad97ba1952ce6f37bf`. The earlier a931 two-attempt
+route cannot migrate this state. After normal source/release review, the
+coordinator-owned rollout uses the same installer flags as above, but selects
+that exact `--migrate-from`, its independently established original full tree
+and wheel lock, and a new root-owned mode-0600 `--aborted-attempt-review`.
+This is a source contract, not authorization or evidence of installation.
+
+The strict JSON review has exactly:
+
+| Field | Binding |
+|---|---|
+| `schema`, `previous_release` | Integer1 and the exact main27 SHA above |
+| `previous_tree_sha256` | Independently established original main27 complete installed tree, with no exclusions |
+| `predecessor_transaction_sha256` | Raw SHA256 of the committed a931-to-main27 transaction |
+| `commission_policy_sha256`, `commission_active_sha256`, `commission_aborted_sha256` | Raw SHA256 of the current original root policy and current active/aborted files |
+| `history_sha256` | `azure_commission.commissioning_history_digest` of the complete original commissioning root, exactly three attempts |
+| `containers_sha256` | `daily_lifecycle.digest` of the ordered six original inspect records described below |
+| `archived_attempts` | Exactly two objects, oldest first (e874, then a931); each has exactly `attempt_id`, `release_sha`, `active_sha256`, `aborted_sha256` |
+
+Archive IDs are distinct original32hex IDs, not user-selected new attempts.
+The full source release SHAs and raw original active/aborted file hashes must
+match their retained archives. No actual operator input pin is a product
+constant. Container digest order is e874 initial Gateway/probe, a931 initial
+Gateway/probe, main27 initial Gateway/probe. Each record is exactly the JSON
+inspect object returned by `_verify_stopped_commission_containers`:
+`id`, `image`, `name` (leading slash), `labels`, `restart`,
+`restart_count` and the complete Docker `state` (`.State`). Thus the
+independent digest also binds original exited/created status, timestamps and
+other daemon state, not just a weaker stopped boolean. Do not copy secret
+environment/config contents into the review.
+
+The current lifecycle lock remains held throughout migration. All three
+attempts must be expired/explicitly aborted with dead original supervisors,
+exact empty locks/control inventories, exactly two expected archive directories
+and no extra histories or candidate. Only each attempt's original initial
+Gateway/probe may have been created; exactly those six names/IDs/images,
+single commissioning labels, restart-policy `no`, native integer zero restart
+counts and stopped/non-OOM states must exist. Foreign stopped names also
+refuse. All three watchdog pairs and competing legacy units must be inactive
+or explicitly absent; nonzero loaded-unit/unknown state refuses.
+Mount/layout/VM/virgin-root/no-owner and absent daily/bootstrap gates still apply.
+
+The new route binds the committed a931-to-main27 record and complete existing
+9d/e874/a931 ancestry, locks, manifests and all four unchanged installed trees.
+It preserves every historical cache, transaction, log and control byte.
+Exact modern `-I -B` resume/abort wrappers and unchanged no-argument sudo rules
+are required. The target's isolated native verifier repeats checks before and
+after publication and after the final abort-wrapper readback; exact final
+target wrappers are rechecked before committing the transaction. Only complete
+recorded `ready`/`committed` stages may recover; there is no generic upgrade,
+source-cache exception, attempt reconciliation, candidate adoption, broker
+contact or authority grant.
+
+Main27's independently tree-pinned **venv only** uses the established full
+code/type/recursive nested-filename comparator against freshly reconstructed
+locked sources. A fresh standalone `python -I -B` process, importing the real
+installer without pytest, independently reproduced the strict Werkzeug
+marshal-reference mismatch on a physical synthetic main27 installation with
+unchanged before/after tree. Source caches remain forbidden and historical,
+e874 and a931 comparison flags remain unchanged. The retained
+[main27 incident](../../docs/trading-bot-mvp/ibkr-integration/gateway-troubleshooting.md#december-15-azure-config-check-sigpipe)
+distinguishes this source qualification from operational acceptance.
+
 #### Pinned controlled-stop commissioning evidence
 
 Legacy schema2 stateless evidence and plain `verify_gateway_stop(state)` retain

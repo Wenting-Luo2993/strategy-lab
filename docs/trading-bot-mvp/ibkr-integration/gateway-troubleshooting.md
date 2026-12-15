@@ -1582,3 +1582,65 @@ original four container identities/images/restart/timestamps were independently
 rechecked unchanged by the coordinator. Private evidence and original history
 are retained. No attempt replay, host/cloud/broker action, push or publication
 is performed by this source follow-up.
+
+#### Exact main27 source migration prerequisite
+
+The installed predecessor is now main27 with **three**, not two, aborted
+histories. A distinct exact-main27 route binds independently reviewed full
+tree/lock, the committed a931-to-main27 transaction and complete original
+9d/e874/a931 ancestry. The new strict root review pins current policy/controls,
+both original archived controls, all three retained histories and all six
+complete stopped/created daemon inspect records. IDs/images/labels, native
+integer zero restart counts, expiry/dead supervisors, all watchdogs, exact
+control/archive/history/container inventories, no candidates and absent
+owner/daily/bootstrap authority remain gates. No actual operational pin is
+hardcoded other than the finite supported predecessor source SHA.
+
+The current lifecycle lock remains held, target `-I -B` quiescence and full
+tree/control/history/native-state checks repeat before/after wrapper
+publication and after final abort-wrapper readback. The exact final target
+wrappers are checked again before durable commit. Complete ready/committed
+interruption recovery is supported without rewriting old releases,
+transactions, archives, histories, logs or private evidence. Historical/e874/
+a931 route selection, source-cache exceptions and comparison flags are
+unchanged. This migration neither reconciles an attempt nor starts another.
+The [runbook](../../../deploy/ibkr-docker/README.md#exact-main27-forward-migration-after-the-third-aborted-attempt)
+specifies the new review schema and six-record digest order.
+
+**New independent strict-native reproduction:** the initial actual synthetic
+main27 predecessor check refused even in the fixture's fresh standalone
+`-I -B` CLI verifier. A separate fresh `python -I -B` process then imported
+the real installer module directly, with **no pytest import and no copied/exec
+installer namespace**, on the same physical installation. Strict verification
+again refused at
+`venv/lib/python3.12/site-packages/werkzeug/datastructures/__pycache__/headers.cpython-312.pyc`:
+marshal payload32011 versus32021 bytes, first differing offset29609,
+bytes190 (`0xbe`) versus62 (`0x3e`). Full code and top filename were equal;
+the established complete recursive code/type/path comparator accepted.
+Synthetic full tree
+`65d91ed8aa04724664490760b83611d80f1429e9bf9781483b33e033f909d60f`
+was identical before/after. Reproducer and fixed non-secret result are retained
+in the source session artifacts (`strict_main27_reproducer.py`,
+`strict-main27-result.txt`); this is not an actual host comparison.
+
+Consequently only the independently tree-pinned main27 **venv** adds that
+existing comparator, with fresh locked native source reconstruction, exact
+types, complete nested paths and full marshal consumption. No main27 source
+cache, malformed/trailing payload or altered filename is accepted. Original
+historical, e874 and a931 flags/cache semantics are unchanged.
+
+Focused exact-main27 native qualification: **40 passed,173 deselected, no
+skips**. It includes the actual9d -> e874 -> a931 -> main27 installation
+chain, actual target native venv/build/manifest/transaction, ready-stage
+interruptions before/between/after wrapper publication and committed retry.
+An injected rollback to the known predecessor abort wrapper after final
+quiescence is refused before durable commit, then safely recovered through
+the recorded ready state. All four historical trees, original transactions,
+three control inventories and exact sudo rules remain unchanged.
+Main27 source-cache insertion, malformed/trailing marshal and foreign native
+filename mutations refuse. Separate protocol tests execute real read-only
+verification against synthetic Docker/cloud transports; only the package
+handover fixture stubs external quiescence. The earlier complete native
+commissioning/requalification/guarded-stop run passed377cases without skips;
+the complete four relevant modules are now being rerun on the combined source.
+Neither focused success nor pending full qualification is operational acceptance.
