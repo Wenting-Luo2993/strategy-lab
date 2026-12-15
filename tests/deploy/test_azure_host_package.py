@@ -335,6 +335,7 @@ def cache_only(tmp_path, monkeypatch):
     for key, path in (
         ("RELEASES", releases), ("COMMISSION_POLICY", tmp_path / "commission.json"),
         ("COMMISSION_CONTROL", tmp_path / "control"),
+        ("DAILY_POLICY", tmp_path / "daily.json"), ("BOOTSTRAP", tmp_path / "bootstrap.json"),
     ):
         monkeypatch.setattr(installation, key, path)
     review, document = cache_review(tmp_path, original, installation.tree_digest(release), record)
@@ -426,7 +427,9 @@ def test_cache_only_reconstruction_and_original_attempt_refuse_every_other_delta
 
 
 @native_migration
-@pytest.mark.parametrize("fault", ["target", "daily-wrapper", "abort-wrapper", "daily-rule", "review", "old-tree"])
+@pytest.mark.parametrize("fault", [
+    "target", "daily-wrapper", "abort-wrapper", "daily-rule", "review", "old-tree", "daily-policy", "bootstrap",
+])
 def test_cache_worker_final_readbacks_refuse_intervening_changes_before_control_publication(
     cache_only, monkeypatch, fault,
 ):
@@ -453,6 +456,7 @@ def test_cache_worker_final_readbacks_refuse_intervening_changes_before_control_
     mutation = {
         "target": target / "unexpected", "daily-wrapper": wrapper, "abort-wrapper": abort,
         "daily-rule": rule, "review": c.review, "old-tree": c.release / "unexpected",
+        "daily-policy": installation.DAILY_POLICY, "bootstrap": installation.BOOTSTRAP,
     }[fault]
 
     def worker(command, **options):

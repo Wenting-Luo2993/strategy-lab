@@ -1346,6 +1346,18 @@ vendor shutdown. The original commissioning failure remains failed. A distinct
 finite source/image/event/log-bound shutdown witness is not retrospective
 acceptance or permission to broaden `verify_gateway_stop(state)` beyond0/143.
 
+The retained event nanoseconds are start`1797297140669644982`,
+kill15`1797297161527197203`, stop`1797297161811284338` and
+die1`1797297161824692472`. Stop preceded die by about13ms; event delivery can
+lag physical finish. The parent fetched the public
+[pinned run.sh](https://raw.githubusercontent.com/gnzsnz/ib-gateway-docker/master/stable/scripts/run.sh)
+and [config template](https://raw.githubusercontent.com/gnzsnz/ib-gateway-docker/master/stable/config/ibc/config.ini.tmpl),
+then matched their SHA256 against the actual pinned container:
+`94cd5ef36d278ee2b0c0a684654a34c16c590f544b414f76b532250cf827047a`
+and `a45969ef75ba1fb9a1efe74cdbeabef184e80c09ef976e7899ac1ca2966a83c9`,
+respectively. Today's mutable upstream version label is not actual jar-version
+evidence; exact image/control hashes, not that label, bound this observation.
+
 The unpublished follow-up implements schema3
 `pinned-readonly-stateless-sigterm-v1`: a just-completed read-only account proof,
 fresh original live process/image/StartedAt, supported exact-ID stop success,

@@ -330,6 +330,16 @@ aborted, stopped and unowned state under the lifecycle lock, with fresh target
 read-only checks before either wrapper changes. No actual follow-up installation
 or successful second login/cold candidate is claimed here.
 
+Local qualification first refused newly added source caches at the existing
+inventory gate, then exposed a bytewise marshal comparison difference in an
+unchanged Werkzeug venv cache. The finite e874-only repair first reconstructs
+the independently pinned exact original physical tree, then checks complete
+code objects and every recursive original filename against trusted source.
+Marshal reference/interning encoding is not code identity. All other installed
+bytes stay pinned and historical9d/796 comparison remains unchanged. These were
+failed local migration qualifications and source corrections, not successful
+host transitions or permission to accept modified dependencies.
+
 The same source follow-up adds a finite schema3 stateless shutdown profile for
 the exact pinned vendor image. Plain0/143 verification and schema2 stay intact;
 every exit1 observation instead needs fresh broker-proved original-process
@@ -347,6 +357,14 @@ synthetic capture/validator tests are not actual host acceptance. No Docker
 health status or actual IBC jar version was established: the profile uses the
 recent read-only account proof, original live process and exact image/control
 hashes, not a fictional health status or today's upstream Dockerfile version.
+Source review additionally reproduced valid Docker RFC3339Nano precision being
+rejected and a helper-entry timestamp incorrectly refreshing an older completed
+probe. UTC precision0-9 now normalizes to exact integer nanoseconds; the original
+successful probe's recorded-ID/image `FinishedAt` is captured before logs/file
+operations and must remain within five seconds of our stop request. Actual-flow
+synthetic delayed-log and delayed-proof-persistence cases refuse without a
+second login/candidate. Repeated local migration readbacks also reject late
+daily/boot policy creation before either control publication.
 
 Source acceptance requires default parity, policy matrix, causal scope/unit
 checks, correction/fee-safe sleeves, native durable restart/final-send

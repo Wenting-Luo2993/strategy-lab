@@ -115,6 +115,26 @@ def stamp(ns):
     return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + f".{fraction:09d}Z"
 
 
+@pytest.mark.parametrize("fraction", ["", ".0", ".000000000", ".1", ".100000000", ".48391969", ".483919690", ".123456789"])
+def test_docker_process_time_accepts_rfc3339nano_precision_without_rounding(fraction):
+    base = commission.docker_time_ns("2026-12-15T01:12:20Z")
+    expected = int(fraction.removeprefix(".").ljust(9, "0"))
+    assert commission.docker_time_ns("2026-12-15T01:12:20" + fraction + "Z") == base + expected
+    assert commission.docker_time_ns("1970-01-01T00:00:00.000000001Z") == 1
+
+
+@pytest.mark.parametrize("value", [
+    None, 1, "", "2026-12-15T01:12:20.Z", "2026-12-15T01:12:20.1234567890Z",
+    "2026-12-15T01:12:20+00:00", "2026-12-15T01:12:20z", "2026-12-15 01:12:20Z",
+    "2026-02-29T01:12:20Z", "2026-13-15T01:12:20Z", "2026-12-15T24:12:20Z",
+    "2026-12-15T01:12:60Z", "0000-12-15T01:12:20Z", "2026-12-15T01:12:20Z\n",
+    "2026-12-15T01:12:20.\u0661Z",
+])
+def test_docker_process_time_refuses_invalid_format_or_calendar(value):
+    with pytest.raises(LifecycleBlocked):
+        commission.docker_time_ns(value)
+
+
 def controlled_witness(row, attempt, phase, offset=0):
     base = int(NOW.timestamp()) * 10**9 + offset
     requested = base + 2 * 10**9
@@ -129,7 +149,7 @@ def controlled_witness(row, attempt, phase, offset=0):
         "pre_state": {"Running": True, "OOMKilled": False, "Dead": False, "Restarting": False,
                       "StartedAt": stamp(base - 10**9)},
         "post_started_at": stamp(base - 10**9), "finished_at": stamp(base + 2_350_000_000),
-        "proof_completed_ns": base + 10**9, "requested_ns": requested,
+        "proof_completed_ns": base + 10**9, "probe_finished_at": stamp(base + 10**9), "requested_ns": requested,
         "returned_ns": base + 3 * 10**9, "observed_until_ns": base + 5_100_000_000,
         "observed_ns": base + 5_200_000_000, "elapsed_ns": 3_200_000_000,
         "command": ["stop", "--timeout", "60", row["container_id"]], "command_succeeded": True,
@@ -251,8 +271,9 @@ def test_controlled_stop_log_classifier_is_anchored_and_checks_both_streams(faul
 
 @NATIVE
 @pytest.mark.parametrize("indexed", [False, True])
+@pytest.mark.parametrize("proof_delay", [0, 6 * 10**9])
 def test_actual_controlled_stop_collector_binds_native_command_events_both_logs_and_private_files(
-    tmp_path, monkeypatch, indexed,
+    tmp_path, monkeypatch, indexed, proof_delay,
 ):
     p = policy(tmp_path)
     proof = evidence()["observations"][0]["proof"]
@@ -263,6 +284,11 @@ def test_actual_controlled_stop_collector_binds_native_command_events_both_logs_
     row = {"proof": proof, "container_id": "1" * 64,
            "gateway_state": {"Running": False, "OOMKilled": False, "Dead": False, "Restarting": False, "ExitCode": 1}}
     expected = controlled_witness(row, p["attempt_id"], "initial")
+    for key in ("requested_ns", "returned_ns", "observed_until_ns", "observed_ns"):
+        expected[key] += proof_delay
+    expected["finished_at"] = stamp(commission.docker_time_ns(expected["finished_at"]) + proof_delay)
+    for item in expected["events"] + expected["log_markers"]:
+        item["time_ns"] += proof_delay
     entry = {"id": row["container_id"], "name": expected["container_name"],
              "image": "sha256:" + (commission.GATEWAY_INDEX if indexed else commission.GATEWAY_ID)}
     before = {"id": entry["id"], "image": entry["image"], "state": dict(expected["pre_state"])}
@@ -296,13 +322,22 @@ def test_actual_controlled_stop_collector_binds_native_command_events_both_logs_
         commands.append(args) or SimpleNamespace(returncode=0, stdout=logs, stderr=b"")
     ))
     clock = iter(expected[key] - (2 * 10**9 if key == "observed_until_ns" else 0) for key in
-                 ("proof_completed_ns", "requested_ns", "returned_ns", "observed_until_ns", "observed_ns"))
+                 ("requested_ns", "returned_ns", "observed_until_ns", "observed_ns"))
     mono = iter((100 * 10**9, 100 * 10**9 + expected["elapsed_ns"]))
     monkeypatch.setattr(commission.time, "time_ns", lambda: next(clock))
     monkeypatch.setattr(commission.time, "monotonic_ns", lambda: next(mono))
     (tmp_path / "initial").mkdir()
+    if proof_delay:
+        with pytest.raises(LifecycleBlocked, match="Fresh proof and bounded"):
+            commission.stop_commission_gateway(
+                Host(), entry, proof, dict(commission.CONTROLLED_STOP_CONTROLS), p, "initial", tmp_path,
+                probe_finished_at=expected["probe_finished_at"],
+            )
+        assert not list((tmp_path / "initial").iterdir())
+        return
     actual, witness = commission.stop_commission_gateway(
         Host(), entry, proof, dict(commission.CONTROLLED_STOP_CONTROLS), p, "initial", tmp_path,
+        probe_finished_at=expected["probe_finished_at"],
     )
     assert actual == stopped and witness["image_id"] == entry["image"]
     commission.validate_controlled_gateway_stop(witness, row, p["attempt_id"], "initial")
@@ -798,6 +833,7 @@ def disposable(tmp_path, monkeypatch, request):
                             "image": gateway_docker_id if service == "gateway" else "sha256:" + p["bot_image_sha"],
                             "labels": spec["labels"], "mounts": [], "restart": "no",
                             "state": {"Running": False, "ExitCode": 0, "StartedAt": "synthetic",
+                                      "FinishedAt": stamp(int(NOW.timestamp()) * 10**9 + 10**9),
                                       "OOMKilled": False, "Dead": False, "Restarting": False},
                         }
                         containers[name] = row
@@ -956,7 +992,10 @@ def test_native_supervised_two_cold_logins_stop_before_evidence_and_never_touch_
 
 @NATIVE
 @pytest.mark.parametrize("disposable", ["classic", "docker29"], indirect=True)
-def test_native_two_controlled_stops_emit_schema3_through_the_actual_commissioning_flow(disposable, monkeypatch):
+@pytest.mark.parametrize("pause_after", [None, "probe-logs", "proof-file"])
+def test_native_two_controlled_stops_emit_schema3_through_the_actual_commissioning_flow(
+    disposable, monkeypatch, pause_after,
+):
     host = disposable
     host.proof["runtime_policy"] = {
         "release_sha": host.policy["release_sha"], "image_sha": host.policy["bot_image_sha"],
@@ -966,6 +1005,7 @@ def test_native_two_controlled_stops_emit_schema3_through_the_actual_commissioni
     monkeypatch.setattr(commission, "CONTROLLED_STOP_CONTROLS", dict(commission.PINNED_CONTROLS))
     run = commission.DockerHost.run
     base = int(NOW.timestamp()) * 10**9
+    delayed = [0]
 
     def row_and_phase(identity):
         name = next(name for name, row in host.containers.items()
@@ -978,7 +1018,7 @@ def test_native_two_controlled_stops_emit_schema3_through_the_actual_commissioni
             state, name, phase = row_and_phase(identity)
             row = {"container_id": identity, "proof": host.proof, "gateway_state": state["state"]}
             witness = controlled_witness(row, host.policy["attempt_id"], phase,
-                                         20 * 10**9 if phase == "restored" else 0)
+                                         (20 * 10**9 if phase == "restored" else 0) + delayed[0])
             return "\n".join(json.dumps({
                 "Type": "container", "Action": item["action"], "timeNano": item["time_ns"],
                 "Actor": {"ID": identity, "Attributes": {
@@ -992,11 +1032,29 @@ def test_native_two_controlled_stops_emit_schema3_through_the_actual_commissioni
             name = json.loads(Path(args[2]).read_bytes())["services"]["gateway"]["container_name"]
             offset = 20 * 10**9 if "-restored-" in name else 0
             host.containers[name]["state"]["StartedAt"] = stamp(base + offset - 10**9)
+        elif args[0] == "compose" and args[-2:] == ["start", "probe"]:
+            name = json.loads(Path(args[2]).read_bytes())["services"]["probe"]["container_name"]
+            offset = 20 * 10**9 if "-restored-" in name else 0
+            host.containers[name]["state"]["FinishedAt"] = stamp(base + offset + 10**9)
         elif args[0] == "stop":
             state, _, phase = row_and_phase(args[-1])
             state["state"]["ExitCode"] = 1
-            state["state"]["FinishedAt"] = stamp(base + (20 * 10**9 if phase == "restored" else 0) + 2_350_000_000)
+            state["state"]["FinishedAt"] = stamp(
+                base + (20 * 10**9 if phase == "restored" else 0) + 2_350_000_000 + delayed[0],
+            )
+        elif (
+            pause_after == "probe-logs" and args[0] == "logs"
+            and any(name.endswith("-probe") and row["id"] == args[-1] for name, row in host.containers.items())
+        ):
+            delayed[0] = 6 * 10**9
         return result
+
+    original_create = commission.create_once
+
+    def persist(path, body):
+        original_create(path, body)
+        if pause_after == "proof-file" and path.name == "proof.json":
+            delayed[0] = 6 * 10**9
 
     actual_subprocess = commission.subprocess.run
 
@@ -1004,18 +1062,26 @@ def test_native_two_controlled_stops_emit_schema3_through_the_actual_commissioni
         if args[:2] == ["docker", "logs"]:
             _, _, phase = row_and_phase(args[-1])
             offset = 20 * 10**9 if phase == "restored" else 0
-            raw = "\n".join(stamp(base + offset + 2_110_000_000 + i * 10_000_000) + " " + line
+            raw = "\n".join(stamp(base + offset + delayed[0] + 2_110_000_000 + i * 10_000_000) + " " + line
                             for i, line in enumerate(commission.SHUTDOWN_LINES)).encode()
             return SimpleNamespace(returncode=0, stdout=raw, stderr=b"")
         return actual_subprocess(args, **options)
 
     clock = iter(base + offset + point for offset in (0, 20 * 10**9)
-                 for point in (10**9, 2 * 10**9, 3 * 10**9, 3_100_000_000, 5_200_000_000))
+                 for point in (2 * 10**9, 3 * 10**9, 3_100_000_000, 5_200_000_000))
     mono = iter((100 * 10**9, 103_200_000_000, 120 * 10**9, 123_200_000_000))
     monkeypatch.setattr(commission.DockerHost, "run", transport)
+    monkeypatch.setattr(commission, "create_once", persist)
     monkeypatch.setattr(commission.subprocess, "run", logs)
-    monkeypatch.setattr(commission.time, "time_ns", lambda: next(clock))
+    monkeypatch.setattr(commission.time, "time_ns", lambda: next(clock) + delayed[0])
     monkeypatch.setattr(commission.time, "monotonic_ns", lambda: next(mono))
+    if pause_after:
+        with pytest.raises(LifecycleBlocked, match="Fresh proof and bounded"):
+            commission.commission()
+        assert (host.control / "aborted.json").exists()
+        assert not (host.work / "gateway-restore-evidence.json").exists()
+        assert sum(args[0] == "compose" and args[-2:] == ["start", "probe"] for args in host.calls) == 1
+        return
     commission.commission()
     result = json.loads((host.work / "gateway-restore-evidence.json").read_bytes())
     assert result["schema"] == 3 and result["shutdown_profile"] == commission.CONTROLLED_STOP_PROFILE

@@ -246,10 +246,14 @@ def verify_gateway_stop(state):
 def docker_time_ns(value):
     if not isinstance(value, str):
         raise LifecycleBlocked("Original nanosecond Docker process timestamp required")
-    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.(\d{9})Z", value or "")
+    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z", value, flags=re.ASCII)
     if match is None:
-        raise LifecycleBlocked("Original nanosecond Docker process timestamp required")
-    return int(datetime.fromisoformat(match[1] + "+00:00").timestamp()) * 10**9 + int(match[2])
+        raise LifecycleBlocked("Original UTC Docker process timestamp required")
+    try:
+        elapsed = datetime.fromisoformat(match[1] + "+00:00") - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise LifecycleBlocked("Valid Docker process calendar timestamp required") from exc
+    return (elapsed.days * 86400 + elapsed.seconds) * 10**9 + int((match[2] or "").ljust(9, "0"))
 
 
 def shutdown_log_markers(raw, since, until):
@@ -278,7 +282,7 @@ def validate_controlled_gateway_stop(witness, row, attempt, phase):
         "schema", "profile", "container_id", "container_name", "image_ref", "image_id", "controls_sha256",
         "proof_sha256", "pre_state", "post_started_at", "finished_at", "proof_completed_ns", "requested_ns",
         "returned_ns", "observed_until_ns", "observed_ns", "elapsed_ns", "command", "command_succeeded",
-        "events", "logs_sha256", "log_markers",
+        "events", "logs_sha256", "log_markers", "probe_finished_at",
     }
     if not isinstance(witness, dict) or set(witness) != required:
         raise LifecycleBlocked("Complete pinned controlled-stop witness required")
@@ -307,7 +311,8 @@ def validate_controlled_gateway_stop(witness, row, attempt, phase):
         raise LifecycleBlocked("Controlled stop differs from the original broker-proved pinned process")
     proof, request, returned, until, observed = (witness[key] for key in times[:5])
     if not (
-        docker_time_ns(before["StartedAt"]) < proof <= request <= docker_time_ns(witness["finished_at"])
+        proof == docker_time_ns(witness["probe_finished_at"])
+        and docker_time_ns(before["StartedAt"]) < proof <= request <= docker_time_ns(witness["finished_at"])
         <= returned <= until <= observed
         and request - proof <= 5 * 10**9 and observed - request <= 90 * 10**9
         and abs(observed - request - witness["elapsed_ns"]) <= 10**9
@@ -358,9 +363,9 @@ def validate_controlled_gateway_stop(witness, row, attempt, phase):
         raise LifecycleBlocked("Just-completed successful read-only account proof required")
 
 
-def stop_commission_gateway(host, entry, proof, controls, policy, phase, work):
+def stop_commission_gateway(host, entry, proof, controls, policy, phase, work, *, probe_finished_at):
     """Keep normal stops unchanged; exit1 needs an independently corroborated finite witness."""
-    completed = time.time_ns()
+    completed = docker_time_ns(probe_finished_at)
     before = host.inspect(entry["id"])
     pre_state = {key: before["state"].get(key) for key in ("Running", "OOMKilled", "Dead", "Restarting", "StartedAt")}
     if (
@@ -415,7 +420,8 @@ def stop_commission_gateway(host, entry, proof, controls, policy, phase, work):
         "container_name": entry["name"], "image_ref": GATEWAY_IMAGE, "image_id": entry["image"],
         "controls_sha256": controls, "proof_sha256": digest(proof), "pre_state": pre_state,
         "post_started_at": stopped["state"].get("StartedAt"), "finished_at": stopped["state"].get("FinishedAt"),
-        "proof_completed_ns": completed, "requested_ns": requested, "returned_ns": returned,
+        "proof_completed_ns": completed, "probe_finished_at": probe_finished_at,
+        "requested_ns": requested, "returned_ns": returned,
         "observed_until_ns": until, "observed_ns": time.time_ns(), "elapsed_ns": time.monotonic_ns() - mono,
         "command": command, "command_succeeded": True, "events": events,
         "logs_sha256": hashlib.sha256(raw_logs).hexdigest(), "log_markers": markers,
@@ -960,13 +966,22 @@ def _commission(policy, transition=None):
                 if time.monotonic() >= probe_deadline:
                     raise LifecycleBlocked("Read-only probe deadline expired")
                 time.sleep(1)
-            if host.inspect(probe)["state"]["ExitCode"] != 0:
+            probe_identity = next(entry for entry in state["containers"] if entry["name"] == probe)
+            completed_probe = host.inspect(probe_identity["id"])
+            if (
+                completed_probe["id"] != probe_identity["id"] or completed_probe["image"] != probe_identity["image"]
+                or any(completed_probe["state"].get(key) is not False
+                       for key in ("Running", "OOMKilled", "Dead", "Restarting"))
+                or type(completed_probe["state"].get("ExitCode")) is not int
+                or completed_probe["state"]["ExitCode"] != 0
+            ):
                 raise LifecycleBlocked("Read-only account/configuration proof failed")
-            proof = json.loads(host.run(["logs", probe]))
+            probe_finished_at = completed_probe["state"]["FinishedAt"]
+            proof = json.loads(host.run(["logs", probe_identity["id"]]))
             create_once(work / phase / "proof.json", json.dumps(proof, sort_keys=True).encode())
             identity = next(entry for entry in state["containers"] if entry["name"] == gateway)
             stopped, shutdown_witness = stop_commission_gateway(
-                host, identity, proof, observed_controls, policy, phase, work,
+                host, identity, proof, observed_controls, policy, phase, work, probe_finished_at=probe_finished_at,
             )
             inventory = {name: {"size": size, "sha256": sha}
                          for name, path in tree_files({"gateway/tws_settings": settings}, check).items()

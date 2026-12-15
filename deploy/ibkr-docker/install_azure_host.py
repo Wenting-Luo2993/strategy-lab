@@ -360,7 +360,7 @@ def verify_bytecode(path, source, body, *, code_equality=False):
     # marshal reference flags depend on holding the code object, as import/py_compile do.
     code = compile(body, str(source), "exec", dont_inherit=True, optimize=int(optimization[1] or "0"))
     if code_equality:
-        # Only the independently pinned, unchanged e874 venv uses semantic comparison.
+        # e874 only: pinned original venv or newly source-verified caches, never arbitrary bytecode.
         def same(observed, expected):
             if type(observed) is not type(expected):
                 return False
@@ -560,6 +560,11 @@ class CacheOnlyMigration:
         self.local_check()
 
     def local_check(self):
+        for path in (DAILY_POLICY, BOOTSTRAP):
+            if present(path.parent):
+                root_path(path.parent, directory=True)
+            if present(path):
+                raise PreparationBlocked("Cache migration requires absent daily and boot authority")
         if sha256(self.path.read_bytes()) != self.review_sha or reviewed_document(self.path) != self.document:
             raise PreparationBlocked("Reviewed cache migration selection changed")
         root_path(COMMISSION_CONTROL, directory=True, mode=0o700)

@@ -729,6 +729,12 @@ daemon events (exactly one commanded signal15, stop and die1; no prior death,
 restart or SIGKILL), and original stopped/no-OOM state. Stop and die events may
 arrive in either order; daemon event delivery may lag physical `FinishedAt`.
 Wall/monotonic timing binds the complete stop and event-observation window.
+The five-second freshness boundary is the original successful probe's actual
+`FinishedAt`, inspected by its recorded ID/image **before** retrieving logs or
+persisting the proof, not a reset helper-entry clock. Delayed log/file operations
+cannot refresh that evidence. Docker UTC RFC3339Nano timestamps accept0-9
+fractional digits and normalize exactly to integer nanoseconds without floats;
+invalid formats or calendar dates refuse.
 
 Exact independently pinned Gateway control hashes and source/runtime/account
 identity are mandatory. Both log streams are checked for exact ordered anchored
