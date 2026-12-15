@@ -1318,6 +1318,7 @@ approved read-only diagnostic; do not run the full production warm-up as a probe
 | 2026-12-15 Azure first commissioning: **aborted; no cold-recovery candidate** | Coordinator reports released e874 installed through the supported actual9d migration. First real probe completed a flat read-only account proof and private capture; commanded SIGTERM15 was followed by pinned Gateway exit1 within0.3s. Generic commissioning correctly refused before second login/candidate. Wrapper invocation independently added22deterministic source caches; original and observed helper tree pins and all failed evidence are retained. | Explicit `-B`, bounded e874 migration and finite schema3 vendor shutdown witnesses are source-reviewed/native-qualified but unpublished, not actual repair or new-profile host acceptance. No generic exit1 waiver, successful second proof, grant or arming follows. December15 private replay correctly accepts only whole-account mode and refuses both currency profiles for this capture's missing fields; see capital/funding design. |
 | 2026-12-15 Azure read-only readiness race: **aborted; local fix only** | Coordinator reports deployed main `a9317843b9873012df47d185e8a88490e1d12aa5`; attempt `80b1d14bbb054af0bb67e37ef0967cfa` reached TCP4002 and passed the exact read-only config gate before the immediate log check refused. SIGTERM15/exit1 followed supervisor abort; the probe was created but never started. | The source now waits for either unchanged IBC marker within the original startup deadline, with deterministic native regressions. Eventual login success is unproved; no marker/login-completed line was captured. The actual aborted attempt, earlier b722 history/archive and all controls remain retained. Deployment still needs a separately reviewed exact-a931 forward-migration path; no retry or host action occurred here. |
 | 2026-12-15 Azure config pipeline SIGPIPE: **aborted; source follow-up** | Coordinator independently correlates the exact main27 config exec command and exit141 by Docker execID, before the readiness wait or initial account probe. Logs contain login completion and read-only-true confirmation. Gateway exit1 followed supervisor SIGTERM15, not spontaneous failure. | Whole-input exact config matches replace early-closing `grep -q`; safety/readiness budgets stay unchanged. Current488, archived80b/b722 controls, all three histories, six stopped/created containers and four installed helpers remain retained. A separately reviewed exact-main27 migration is required; source qualification is not release/install or operational acceptance. |
+| 2026-12-15 Azure inherited-label Observe refusal: **source blocker; not installed** | Coordinator reports normal PR15/main281 CI passed, then guarded Observe refused genuine unchanged inherited image/Compose labels because the main27 route required singleton dictionaries. Bounded independent diagnostics confirm all six full records equal the original frozen pins and all original resources remain unchanged. | Remove only the singleton assertion, retain exact commissioning identity and complete independent digest, and qualify mutations without repinning. The separate operator assertion also needs a versioned correction. VM checkout/helper stay main27; no Prepare/install/image/login/policy change or commissioning replay occurred. |
 
 For each follow-up, append the UTC/ET timeline, deployed code/image, affected
 symbols/operations, sanitized evidence, confirmed cause versus hypotheses, approved
@@ -1674,3 +1675,72 @@ actual image execution, live external-quiescence validation or operational
 acceptance. No push/PR, cloud/host/broker operation, actual helper install,
 commissioning replay, candidate, grant, arming or currency allocation occurred.
 All publication and operational decisions remain with the coordinator.
+
+### December 15 Azure inherited-label Observe refusal
+
+After the preceding source phase, ordinary [PR15](https://github.com/Wenting-Luo2993/strategy-lab/pull/15)
+merged as `2813787a8e380ccc6aac6ad0f5f4cc4b7d9ab08b`, tree
+`e82e28b6c7b6d943d53494555bcb22069d61ce4f`, parents main27 and088.
+The coordinator reports exact-head PR run49663516159 and actual-main
+run49669729910 succeeded in all three jobs/every step, with full logs retained.
+Those CI results and the preceding590-case qualification apply to the
+**prior revision**, not this label correction.
+
+The subsequent guarded Observe refused before Prepare. Independent bounded
+read-only diagnostics, including a complete summary after the first transport
+was truncated, confirmed all six full Docker inspect records match the original
+independently frozen pins. Each has the correct commissioning identity but
+11 or18 labels, including inherited image/OCI and Compose labels. All four
+helper trees, all three aborted controls/histories and the original container
+IDs/images/stopped/non-OOM/native-zero-restart state remain unchanged.
+There was no Prepare, helper installation, image build, login, policy change
+or attempt replay. Actual VM checkout and installed helper remain main27;
+main281 is the new **source base**, not a new installed predecessor.
+These are coordinator observations, not live-host checks by this source session.
+
+**Confirmed source defect:** `verify_aborted_config_migration` required each
+entire label dictionary to equal only `{"strategy-lab.commission": attempt_id}`,
+although `_verify_stopped_commission_containers` already enforces that exact
+identity and `containers_sha256` already binds every full original dictionary.
+The singleton check rejects genuine unchanged inherited labels. A native
+regression against unmodified main281 reproduced exactly
+`LifecycleBlocked: Exact original commissioning labels required`.
+
+The local correction removes only those two singleton-check lines, only in
+the main27 route. Full inspect records and all labels are still digested
+without filtering; no review is regenerated from observations, and no
+installed-tree/transaction/history/container pin or predecessor route changes.
+The existing exact commissioning-label identity gate remains. The realistic
+synthetic three-attempt fixture now includes inherited OCI/Compose labels on
+**all six** records and keeps a separate frozen expected snapshot. One positive
+case and36 mutations pass: add/remove/change an inherited label, add a
+commission-label lookalike, or remove/change the real commission label, for
+each original container, against the unchanged review/digest. Commission
+identity mutations refuse at the identity gate; all other label changes
+refuse at the full digest gate.
+
+**This correction's native qualification:** focused37passed, then the complete
+commissioning, capital-requalification and guarded-stop modules
+**414 passed, no skips or deselections**, one warning, in22.35seconds.
+Disposable WSL Ubuntu24.04.1 / root CPython3.12.3 used the existing isolated
+venv and checksum-reverified Compose v2.40.3; no shared `/opt` or actual host
+was touched. Command:
+`python -B -m pytest tests/deploy/test_azure_commission.py tests/deploy/test_capital_requalification.py tests/deploy/test_azure_guarded_stop.py -q -p no:cacheprovider --durations=10 --tb=short`.
+Installer/package code is unchanged, so historical package rebuilds were not
+repeated; normal future PR/main CI must still run complete packaging.
+
+| File | Exact native-tested Git blob |
+|---|---|
+| `deploy/ibkr-docker/azure_commission.py` | `77f80903cda3b341361b290e7f2f3cb8e2ab1915` |
+| `tests/deploy/test_azure_commission.py` | `f1b27b255d331f6d523ea2ddb998a8b7dea08c43` |
+
+Red, focused and complete logs are retained in the source session artifacts
+as `main27-labels-red.txt`, `main27-labels-focused.txt` and
+`main27-labels-complete-native.txt`. Complete log SHA256:
+`8468eb2ea52466af9dcab219715df21fda9dd590a2c5df25cc1ed1e84cc8079a`.
+This is local source/protocol qualification, not corrected-revision CI,
+installation or operational acceptance. The coordinator retains source review,
+the separate versioned duplicate operator-assertion correction, publication
+and every host/cloud/broker operation. All original resources/private evidence
+remain preserved; no push, new PR, merge, repinning, candidate, grant, arming
+or currency-specific allocation is part of this follow-up.

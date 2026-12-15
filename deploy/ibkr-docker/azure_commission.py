@@ -636,8 +636,6 @@ def verify_aborted_config_migration(review_path):
         ):
             raise LifecycleBlocked("Exactly two created containers per aborted attempt and no candidate required")
         rows = _verify_stopped_commission_containers(host, request, attempt, never_restarted=True)
-        if any(row["labels"] != {"strategy-lab.commission": attempt["attempt_id"]} for row in rows):
-            raise LifecycleBlocked("Exact original commissioning labels required")
         if rows[0]["image"] not in ("sha256:" + GATEWAY_CONFIG, "sha256:" + GATEWAY_INDEX):
             raise LifecycleBlocked("Original pinned Gateway image required")
         observed.extend(rows)

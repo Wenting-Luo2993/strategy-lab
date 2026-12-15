@@ -7137,14 +7137,43 @@ normal publication/release, actual installation/image and a fresh commissioning
 decision. No operational acceptance, currency allocation, attempt replay or
 host/cloud/broker action follows from source tests.
 
+### December 15 inherited-label source correction before installation
+
+The coordinator reports normal PR15 merged main
+`2813787a8e380ccc6aac6ad0f5f4cc4b7d9ab08b` after exact PR/main CI passed
+all three jobs. Subsequent guarded Observe refused this route's erroneous
+singleton-label assertion before Prepare. Complete bounded independent
+diagnostics confirm all six full original inspect records still match the
+frozen pins, including inherited image/OCI/Compose labels; all four trees and
+three aborted controls/histories remain preserved. VM checkout/helper remain
+main27. Main281 is only this follow-up's source base; no281 migration route,
+repinning, new attempt or host action is needed or authorized here.
+
+The two-line source correction removes only the singleton assertion, retaining
+the existing exact commissioning identity gate and complete independently
+pinned label dictionaries/full-record digest. All six realistic inherited-label
+records are accepted unchanged;36 label mutations against fixed pins refuse.
+The [incident record](gateway-troubleshooting.md#december-15-azure-inherited-label-observe-refusal)
+records the native red reproduction, focused37passes and complete three-module
+414passes/no skips or deselections. Prior590 and PR/main successes are
+prior-revision evidence; unchanged installer/package handovers were not rebuilt.
+Local source review and the coordinator's separately versioned duplicate
+operator-assertion correction must precede any rollout decision. No corrected
+source publication, actual installation/image/login/policy change or operational
+acceptance occurred in this follow-up.
+
 ### Tracked work
 
 ```taskboard-task
-{"id":"cicd-azure-main27-forward-migration","title":"Review exact main27 three-aborted-attempt migration","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Separate source prerequisite after new488 config exit141; actual predecessor main27 has three aborted histories. Independent full tree/lock/committed ancestry, exact modern controls, current/two-archive review and full six-container state digest required. No source-cache or older-route/comparison change. New standalone strict-native reproduction outside pytest justifies only pinned main27 venv recursive comparison. Focused40passes plus final COMPLETE four-module native590passed/no skips or deselections (Ubuntu24.04.1/Python3.12.3,29m15s); all historical cases ran. Actual synthetic chain/target venv, three interruption boundaries, late abort rollback refusal, ready recovery and committed retry pass. Coordinator independently reviewed both source commits and reran the reproduction without concerns; final committed-identity/result readback remains. No publication or operations.","acceptance":"Review exact finite selection, full ancestry/tree/lock, all three expired/dead/aborted controls and six original stopped/created containers, native int zero restarts, absent owner/daily/bootstrap/candidate, lifecycle locking, repeated native quiescence, exact final wrappers and ready/committed interruption recovery. Preserve all prior evidence and separate source from operational acceptance.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"cicd-azure-main27-inherited-labels","title":"Review pinned full inherited-label correction before rollout","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Coordinator reports main281 Observe refused before Prepare on redundant singleton-label gate; all six independently frozen full records and original resources match. Installed helper/VM checkout remain27. Remove only two singleton-check lines in main27 route; keep exact commission identity and full label/state digest, no filtering/repinning/new predecessor. Native main281 red reproduction, focused37passed and complete protocol/dependent414passed/no skips/deselections qualify local source. Historical package code unchanged; prior590/PR/main successes apply only to prior revision. Separate operator-assertion correction, source review/publication and all operations stay with coordinator.","acceptance":"Review acceptance of all six realistic inherited-label records against a separate fixed full digest and refusal of adding/removing/changing inherited labels or commission identity/lookalikes on each container. Preserve every original pin/resource and existing gates; no publication/install/attempt replay follows from local tests.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-commission-config-sigpipe","title":"Review whole-input commissioning config checks","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"New main27 attempt488 failed before account probe/readiness wait; coordinator matched exact config exec_create/exec_die by execID: exit141 despite read-only-true/login markers. Both exact CR-stripped pipelines now drain input instead of early-closing grep-q under pipefail. Ten native actual-flow large-input LF/CRLF cases pass, including each invalid field and exact-line lookalikes; final complete four-module native590passed/no skips/deselections. Original budgets/markers/market guard/account/stop witnesses unchanged. Coordinator independently accepted source review subject to final identity/result readback; no publication, installation, attempt replay or operations. Exact-main27 three-attempt migration is separate.","acceptance":"Review real shell execution from the commissioning flow on large valid LF/CRLF settings and invalid/non-exact fields, with refusal before probe/candidate and existing safe abort. Preserve all failed controls/history/private evidence and distinguish source qualification from operational acceptance.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+{"id":"cicd-azure-main27-forward-migration","title":"Review exact main27 three-aborted-attempt migration","project":"deployment-cicd","status":"review","milestone":"Supervised paper MVP","note":"Original finite route source reviewed and merged by normal PR15 as main281; coordinator reports exact PR/main all3jobs/every step succeeded. Prior full native590passes included all historical cases, actual synthetic handovers, ready recovery and committed retry. Guarded Observe then refused a redundant singleton-label assertion before Prepare; independently frozen full labels/states still match. Installed predecessor remains27 with three aborted histories and all four original helpers preserved. Local two-line label correction is tracked separately; full provenance/lock/tree/control/history/digest, exact wrappers and all authority gates remain unchanged. No corrected source rollout or operational acceptance.","acceptance":"Review exact finite selection, full ancestry/tree/lock, all three expired/dead/aborted controls and six original stopped/created containers, native int zero restarts, absent owner/daily/bootstrap/candidate, lifecycle locking, repeated native quiescence, exact final wrappers and ready/committed interruption recovery. Preserve all prior evidence and separate source from operational acceptance.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
+```
+
+```taskboard-task
+{"id":"cicd-azure-commission-config-sigpipe","title":"Review whole-input commissioning config checks","project":"deployment-cicd","status":"done","milestone":"Supervised paper MVP","note":"Main27 attempt488 exact config exec141 was independently correlated before probe/readiness despite read-only/login markers. Whole-input exact CR-stripped fix passed ten native large-input LF/CRLF cases and prior complete590; coordinator accepted final source identity and normal PR15 merged main281, with exact PR/main all3jobs/every step successful. Current complete protocol/dependent414passes retain those shell cases. Source review acceptance is complete, not deployment: guarded Observe refused the separate main27 singleton-label gate before Prepare; installed helper remains27, no commissioning retry or operational acceptance.","acceptance":"Review real shell execution from the commissioning flow on large valid LF/CRLF settings and invalid/non-exact fields, with refusal before probe/candidate and existing safe abort. Preserve all failed controls/history/private evidence and distinguish source qualification from operational acceptance.","reviewed":"2026-12-15","depends_on":[],"refs":["azure-scheduled-paper-design","gateway-evidence"]}
 ```
 
 ```taskboard-task
