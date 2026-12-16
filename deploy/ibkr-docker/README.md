@@ -822,18 +822,24 @@ constant. Container digest order is e874 initial Gateway/probe, a931 initial
 Gateway/probe, main27 initial Gateway/probe. Each record is exactly the JSON
 inspect object returned by `_verify_stopped_commission_containers`:
 `id`, `image`, `name` (leading slash), `labels`, `restart`,
-`restart_count` and the complete Docker `state` (`.State`). Thus the
-independent digest also binds original exited/created status, timestamps and
-other daemon state, not just a weaker stopped boolean. Do not copy secret
-environment/config contents into the review.
+`restart_count` and the complete Docker `state` (`.State`). The complete
+`labels` dictionary includes inherited image/OCI and Compose labels, not just
+`strategy-lab.commission`. The existing container identity gate still requires
+that commissioning label to equal the original attempt ID; the independently
+frozen full-record digest rejects every added, removed or changed label.
+Do not filter labels or regenerate pins from a refused observation. Thus the
+digest also binds original exited/created status, timestamps and other daemon
+state, not just a weaker stopped boolean. Do not copy secret environment/config
+contents into the review.
 
 The current lifecycle lock remains held throughout migration. All three
 attempts must be expired/explicitly aborted with dead original supervisors,
 exact empty locks/control inventories, exactly two expected archive directories
 and no extra histories or candidate. Only each attempt's original initial
 Gateway/probe may have been created; exactly those six names/IDs/images,
-single commissioning labels, restart-policy `no`, native integer zero restart
-counts and stopped/non-OOM states must exist. Foreign stopped names also
+independently pinned full label dictionaries with the correct commissioning
+identity, restart-policy `no`, native integer zero restart counts and
+stopped/non-OOM states must exist. Foreign stopped names also
 refuse. All three watchdog pairs and competing legacy units must be inactive
 or explicitly absent; nonzero loaded-unit/unknown state refuses.
 Mount/layout/VM/virgin-root/no-owner and absent daily/bootstrap gates still apply.
@@ -858,6 +864,18 @@ unchanged before/after tree. Source caches remain forbidden and historical,
 e874 and a931 comparison flags remain unchanged. The retained
 [main27 incident](../../docs/trading-bot-mvp/ibkr-integration/gateway-troubleshooting.md#december-15-azure-config-check-sigpipe)
 distinguishes this source qualification from operational acceptance.
+
+**December 15 source-only rollout blocker:** the coordinator reports the
+ordinary PR15/main281 release passed CI, but guarded Observe refused before
+Prepare because this route incorrectly required singleton label dictionaries.
+All six original containers have inherited labels, and independently bounded
+diagnostics confirmed their full records still match the original frozen pins.
+Installed helper and VM checkout remain main27, not main281. The local
+correction removes only that redundant singleton test; the full digest and
+commission identity gate remain mandatory. The coordinator's duplicate operator
+assertion needs its own versioned correction and review before any installation.
+Neither correction is permission to repin, Prepare, retry or contact the broker.
+See the [incident and source qualification](../../docs/trading-bot-mvp/ibkr-integration/gateway-troubleshooting.md#december-15-azure-inherited-label-observe-refusal).
 
 #### Pinned controlled-stop commissioning evidence
 

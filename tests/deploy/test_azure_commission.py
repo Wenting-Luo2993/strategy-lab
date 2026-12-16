@@ -830,11 +830,37 @@ def three_aborted(aborted_helper):
             path.write_text(json.dumps(body))
             path.chmod(0o600)
         attempts.append(active)
+    reviewed_containers = copy.deepcopy(list(c.inspections.values()))
+    for row in reviewed_containers:
+        service = row["name"].rsplit("-", 1)[1]
+        row["labels"].update({
+            "org.opencontainers.image.created": "2026-12-01T00:00:00Z",
+            "org.opencontainers.image.revision": "a" * 40,
+            "org.opencontainers.image.source": "https://example.invalid/synthetic-image",
+            "org.opencontainers.image.version": "synthetic",
+            "com.docker.compose.config-hash": "f" * 64,
+            "com.docker.compose.container-number": "1",
+            "com.docker.compose.oneoff": "False",
+            "com.docker.compose.project": "sl-commission-" + row["labels"]["strategy-lab.commission"],
+            "com.docker.compose.service": service,
+            "com.docker.compose.version": "2.40.3",
+        })
+        if service == "probe":
+            row["labels"].update({
+                "org.opencontainers.image.title": "Synthetic probe",
+                "org.opencontainers.image.description": "Disposable test image",
+                "org.opencontainers.image.licenses": "MIT",
+                "org.opencontainers.image.url": "https://example.invalid/probe",
+                "org.opencontainers.image.vendor": "Synthetic",
+                "org.opencontainers.image.documentation": "https://example.invalid/probe/docs",
+                "org.opencontainers.image.authors": "",
+            })
+        c.inspections[row["name"].removeprefix("/")] = copy.deepcopy(row)
     review = {
         "schema": 1, "previous_release": installation.CONFIG_CHECK_SHA,
         "previous_tree_sha256": "a" * 64, "predecessor_transaction_sha256": "b" * 64,
         "history_sha256": commission.commissioning_history_digest(c.root / "commissioning"),
-        "containers_sha256": digest(list(c.inspections.values())), "archived_attempts": [],
+        "containers_sha256": digest(reviewed_containers), "archived_attempts": [],
     }
     for archive, release in zip(archives, (installation.CACHED_COMMISSION_SHA, installation.READINESS_SHA)):
         review["archived_attempts"].append({
@@ -849,7 +875,51 @@ def three_aborted(aborted_helper):
     ):
         review[key] = hashlib.sha256(path.read_bytes()).hexdigest()
     c.path.write_text(json.dumps(review))
-    return SimpleNamespace(**vars(c), current_policy=p, archives=archives, attempts=attempts, config_review=review)
+    return SimpleNamespace(
+        **vars(c), current_policy=p, archives=archives, attempts=attempts, config_review=review,
+        reviewed_containers=reviewed_containers,
+    )
+
+
+@NATIVE
+def test_main27_quiescence_accepts_pinned_full_inherited_labels_for_all_six_containers(three_aborted):
+    c = three_aborted
+    before = c.path.read_bytes()
+    commission.verify_aborted_config_migration(str(c.path))
+    assert {command[-1] for command in c.calls if command[0] == "inspect"} == set(c.inspections)
+    assert list(c.inspections.values()) == c.reviewed_containers
+    assert c.path.read_bytes() == before
+
+
+@NATIVE
+@pytest.mark.parametrize("which", range(6))
+@pytest.mark.parametrize("fault", [
+    "add-inherited", "remove-inherited", "change-inherited",
+    "add-commission-lookalike", "remove-commission", "change-commission",
+])
+def test_main27_quiescence_refuses_label_mutations_against_fixed_full_digest(three_aborted, which, fault):
+    c = three_aborted
+    labels = list(c.inspections.values())[which]["labels"]
+    before = c.path.read_bytes()
+    if fault == "add-inherited":
+        labels["org.opencontainers.image.unreviewed"] = "new"
+    elif fault == "remove-inherited":
+        del labels["org.opencontainers.image.source"]
+    elif fault == "change-inherited":
+        labels["org.opencontainers.image.source"] = "https://example.invalid/changed"
+    elif fault == "add-commission-lookalike":
+        labels["strategy-lab.commission.unreviewed"] = "new"
+    elif fault == "remove-commission":
+        del labels["strategy-lab.commission"]
+    else:
+        labels["strategy-lab.commission"] = "f" * 32
+    with pytest.raises(LifecycleBlocked, match=(
+        "Original container identity" if fault in ("remove-commission", "change-commission")
+        else "All six original stopped containers"
+    )):
+        commission.verify_aborted_config_migration(str(c.path))
+    assert c.config_review["containers_sha256"] == digest(c.reviewed_containers)
+    assert c.path.read_bytes() == before
 
 
 @NATIVE
