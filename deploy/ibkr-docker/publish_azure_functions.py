@@ -190,12 +190,21 @@ class OperatorAzure:
         _, site = self.request("GET", self.plan["app_id"])
         properties = site["properties"]
         storage = properties["functionAppConfig"]["deployment"]["storage"]
+        authentication = storage.get("authentication")
+        optional_auth_fields = {
+            "userAssignedIdentityResourceId", "storageAccountConnectionStringName",
+            "usernameSettingName", "passwordSettingName",
+        }
         if (
             properties.get("publicNetworkAccess") != "Disabled"
+            or not isinstance(authentication, dict)
+            or authentication.get("type") != "SystemAssignedIdentity"
+            or set(authentication) - ({"type"} | optional_auth_fields)
+            or any(authentication.get(field) is not None for field in optional_auth_fields)
             or storage != {
                 "type": "blobContainer",
                 "value": f"https://{self.plan['storage']}.blob.core.windows.net/packages",
-                "authentication": {"type": "SystemAssignedIdentity"},
+                "authentication": authentication,
             }
             or site.get("identity", {}).get("type") != "SystemAssigned"
             or not site.get("identity", {}).get("principalId")

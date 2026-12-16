@@ -1,5 +1,5 @@
 <!-- taskboard
-{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-15"}
+{"id":"azure-scheduled-paper-design","title":"Scheduled Azure paper-trading VM and safe shutdown design","projects":["execution-quality","live-reliability","deployment-cicd"],"status":"current","kind":"plan","reviewed":"2026-12-16"}
 -->
 # Scheduled Azure paper-trading design
 
@@ -7162,6 +7162,60 @@ operator-assertion correction must precede any rollout decision. No corrected
 source publication, actual installation/image/login/policy change or operational
 acceptance occurred in this follow-up.
 
+### December 16 controller publication preflight schema refusal
+
+**Observed incident, approximately 10:22 ET (15:22 UTC), 2026-12-16:**
+the coordinator reports that the exact released
+`publish_azure_functions.OperatorAzure.preflight`, using actual Azure GET and
+the selected user's OAuth, raised
+`PreparationBlocked('App ingress or destination MI differs from approved preparation')`
+before upload. This source-only follow-up starts from clean main
+`83aae1f7592e6973680a41ef103aba9bd670d862`; the publication module's last
+source-changing revision is `053ce752f1a0ef21d15436724a46e71013ab3ce0`.
+No Azure read or operation was repeated by this follow-up.
+
+The reported API `2024-11-01` response retained the exact approved
+`blobContainer` destination URL and `SystemAssignedIdentity` authentication.
+Azure also returned these known optional authentication fields as JSON null:
+`userAssignedIdentityResourceId`, `storageAccountConnectionStringName`,
+`usernameSettingName` and `passwordSettingName`. Public ingress remained
+`Disabled`, the app identity was `SystemAssigned` with a genuine principal,
+and runtime was Python 3.12. Exact equality against the minimal authentication
+dictionary incorrectly classified these null schema fields as destination
+identity drift; expected behavior is acceptance of this equivalent response.
+
+**Local source correction only:** accept each of those four named fields when
+absent or exactly null. Any nonnull value (including empty string, false or
+zero), unknown authentication field (even null), missing/different identity
+type or nonobject authentication still refuses. Exact outer storage keys,
+container type and URL, app identity/principal, disabled ingress and all private
+storage checks remain required. Source/package/approval/snapshot/readback,
+publication history, original deadline and uncertain-response guards are
+unchanged; no generic null-field stripping or identity fallback was added.
+
+Windows Python 3.12.10 focused preflight regressions: **42 passed, 36
+deselected**. Complete directly relevant publication module: **78 passed,
+no skips or deselections**. The actual-null-response regression also fails
+against the unchanged base module loaded in memory, reproducing the exact
+preflight refusal without altering the working source. Tests use synthetic responses and no real OAuth
+or Azure connection. They cover the actual null-field shape, minimal and
+partially populated optional fields, prohibited identity/credential/unknown
+variants, exact storage/type/principal and existing publication safeguards.
+These results qualify local source, not a released package or live activation.
+
+**Rollout and unresolved blocker:** no push, PR, merge, source release,
+package publication or activation occurred in this follow-up. The coordinator
+separately reports package-blob list/read `403 AuthorizationPermissionMismatch`;
+this schema fix does not address it, and no RBAC grant was authorized or
+performed. At the reported observation the controller had zero published
+functions, mode `heartbeat-only`, timer disabled, VM deallocated and owner
+unarmed. Startup/trading remain disabled. Review and normal source release,
+separately approved minimum-permission resolution and real publication/
+activation verification remain coordinator-owned; no replay or authority
+expansion follows from this fix. Earlier December 7 and December 14 evidence
+and deferred-MVP decisions above remain historical observations, not refreshed
+operational proof.
+
 ### Tracked work
 
 ```taskboard-task
@@ -7193,7 +7247,7 @@ acceptance occurred in this follow-up.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Commission the external unattended lifecycle controller","project":"deployment-cicd","status":"backlog","milestone":"Deferred unattended operation","note":"User selected supervised MVP: Functions package/publication/activation, actual Flex quota, Functions-MI scoped allow/deny and independent automated diagnostic/absence/delivered-alert qualification are later work, not first-MVP prerequisites. Accepted B4/B5 code/native CI and historical FC1/settings/role/foundation evidence remain preserved; none proves runtime activation or identity. No controller package/job/schedule is commissioned by this scope change. Do not repeat accepted-code or portal campaigns.","acceptance":"Before future controller reliance, verify actual service-specific quota, exact private package activation/privacy, minimum-scoped identity execution, independent diagnostics/query/failure/absence alerts and bounded ARM/storage/runtime controls. No quota/provider/support changes, publication or scheduling without specific authority.","reviewed":"2026-12-14","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Commission the external unattended lifecycle controller","project":"deployment-cicd","status":"backlog","milestone":"Deferred unattended operation","note":"User selected supervised MVP: Functions package/publication/activation, actual Flex quota, Functions-MI scoped allow/deny and independent automated diagnostic/absence/delivered-alert qualification are later work, not first-MVP prerequisites. Accepted B4/B5 code/native CI and historical FC1/settings/role/foundation evidence remain preserved; none proves runtime activation or identity. No controller package/job/schedule is commissioned by this scope change. Do not repeat accepted-code or portal campaigns. December16 source-only follow-up: coordinator's actual pre-upload refusal reproduced by Azure's four known null auth fields; local strict allowlist correction passes42focused/78complete publication cases on Python3.12.10. No release/publication/activation; separate reported blob list/read403 AuthorizationPermissionMismatch remains unresolved, with no RBAC grant. Startup/trading remain disabled; broader operational scope/state stays coordinator-owned.","acceptance":"Before future controller reliance, verify actual service-specific quota, exact private package activation/privacy, minimum-scoped identity execution, independent diagnostics/query/failure/absence alerts and bounded ARM/storage/runtime controls. No quota/provider/support changes, publication or scheduling without specific authority.","reviewed":"2026-12-16","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
