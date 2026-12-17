@@ -144,9 +144,9 @@ The deployment README gives the finite separate maintenance procedure.
 Initial exact404afdc native activation qualification passed8cases without
 skips, including later08:30/16:30 selectors, retained commissioning selection,
 deleted/malformed mapping and interrupted controls/completion. Those are source
-fixtures, not actual activation or close acceptance. Final integrated
-qualification and independent exact-source review remain pending; startup
-readiness is not inferred from these tests.
+fixtures, not actual activation or close acceptance. This initial result is
+historical; the final integrated qualification below supersedes its source
+coverage, not actual host acceptance. Startup readiness is not inferred.
 
 A subsequent coordinator trace of exacte6c3222 found the actual shell entry
 still fetched `origin main` in routine preflight before reaching that locally
@@ -162,8 +162,31 @@ foreign container, secrets/config, disk, market and genuine stop/receipt
 guards remain. Missing mapping with retained control evidence fails rather
 than falling back. Seventeen actual-shell cases pass for unavailable and
 advanced origin, wrong/partial/deleted binding, unchanged legacy behavior and
-the retained preflight failures. New installed-flag qualification and
-independent appended-source review remain pending; no actual close occurred.
+the retained preflight failures; no actual close occurred.
+
+Final source qualification at exact
+`82c3687e055dfdd5553110009fe710edff51cde1` completed on native Linux/Python3.12.3:
+installed activation/preparation selectors13passed (331.47s), complete
+`test_azure_host_package.py`218passed (2026.80s), and the nine coupled
+comparison/commission/capital/rollover/stop/resume/controller/runtime/shell
+modules826passed (142.10s), all without skips. The13selectors include
+eight activation cases and five cases already in the218; do not add them
+twice. Actual installed UID1000 read-only verification accepts the completed
+binding and refuses missing/malformed/interrupted publication. Bash syntax,
+workflow YAML and taskboard schema also pass. Earlier complete404/e6
+package-plus-activation226case results are historical, not exact82 evidence.
+Earlier local runtime selections failed solely for absent declared
+dependencies/working Compose CLI; those attempts were not accepted and the
+final suite used an isolated declared-dependency environment and actual
+Compose2.40.3 parser.
+
+The coordinator's independent source review through82 reported no blocking
+finding. The final evidence-only documentation successor changes no helper
+or production source. One new normal ready PR, all three exact-final-head
+automatic PR jobs, normal merge and all three merged-main jobs remain
+release gates before original-host qualification/activation. No actual
+rollover, host handover, stop receipt, broker session or trading acceptance
+is claimed by this local source qualification.
 
 Validation uses synthetic transport and native root filesystem/ownership
 fixtures, including the actual commissioning engine, real Compose parsing,
