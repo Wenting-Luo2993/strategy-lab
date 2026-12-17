@@ -39,7 +39,8 @@ start or wider boot window is introduced. Read-only qualification need not
 wait for target midnight because the existing configuration/account probe does
 not invoke live CAD risk admission. Actual live admission still requires
 target-date acceptance, current account/data/FX/E0/risk/warm-up evidence and
-human supervision. The maintenance operator must separately return the
+explicitly delegated session attendance, stopping at genuine human-only
+challenges rather than asserting physical user presence. The maintenance operator must separately return the
 original VM to deallocated; the source tool starts no trading session and
 creates no daily stop receipt. Partial/uncertain attempts cannot be replayed
 or erased by this route.

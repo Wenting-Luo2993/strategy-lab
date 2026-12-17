@@ -195,8 +195,9 @@ acceptance; this procedure does not waive that guard.
    deliberately no fabricated stop receipt or self-deallocation in this tool.
    Only then, on the selected date, the existing explicit `azure_operator.py`
    dispatcher may be used in **08:30 <= ET < 09:15**, with the new policy and
-   grant. Human supervision and actual account/data/FX/E0/risk/warm-up gates
-   remain mandatory. No source test constitutes operational acceptance.
+   grant. Explicit session attendance and actual account/data/FX/E0/risk/warm-up
+   gates remain mandatory; authority is not proof of an awake human. Stop at
+   any genuine human-only challenge. No source test is operational acceptance.
 
 Partial preparation/qualification/adoption/release is sticky: preserve the
 entire intent, original files, candidate, containers and cloud records.

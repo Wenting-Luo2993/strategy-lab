@@ -268,10 +268,15 @@ def check_host(sha):
     if 'VERSION_ID="24.04"' not in Path("/etc/os-release").read_text():
         raise PreparationBlocked("Reviewed Ubuntu24.04 host required")
     for args in (["branch", "--show-current"], ["rev-parse", "HEAD"], ["rev-parse", "origin/main"]):
-        result = subprocess.check_output(["git", "-C", str(REPO), *args], text=True, env=BUILD_ENV).strip()
+        result = subprocess.check_output(
+            ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO), *args], text=True, env=BUILD_ENV,
+        ).strip()
         if result != ("main" if args[0] == "branch" else sha):
             raise PreparationBlocked("Actual host must match the reviewed main revision")
-    if subprocess.check_output(["git", "-C", str(REPO), "status", "--porcelain"], text=True, env=BUILD_ENV).strip():
+    if subprocess.check_output(
+        ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO), "status", "--porcelain"],
+        text=True, env=BUILD_ENV,
+    ).strip():
         raise PreparationBlocked("Actual host source is not clean")
 
 
@@ -306,7 +311,9 @@ def build_release(bundle, sha, manifest):
     verify_bundle(release, sha)
     for name in manifest["source"]:
         path = release.joinpath("source", *name.split("/"))
-        original = subprocess.check_output(["git", "-C", str(REPO), "show", f"{sha}:{name}"])
+        original = subprocess.check_output(
+            ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO), "show", f"{sha}:{name}"], env=BUILD_ENV,
+        )
         if path.read_bytes() != original:
             raise PreparationBlocked("Installed source differs from actual reviewed main")
     build_venv(release)
@@ -458,7 +465,9 @@ def verify_previous(previous, previous_lock, workspace):
         verify_bundle(release, previous, sources=inventory, source_caches=previous == CACHED_COMMISSION_SHA)
     sources = {}
     for name in inventory:
-        body = subprocess.check_output(["git", "-C", str(REPO), "show", f"{previous}:{name}"])
+        body = subprocess.check_output(
+            ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO), "show", f"{previous}:{name}"], env=BUILD_ENV,
+        )
         if release.joinpath("source", *name.split("/")).read_bytes() != body:
             raise PreparationBlocked("Predecessor helper source differs from the supported installed revision")
         sources[name] = body
@@ -1130,11 +1139,12 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None, cache_revi
 
 def prepare_missed_first_sidecar(bundle, sha):
     """Finite83 sidecar, not a daily wrapper migration or startup capability."""
+    check_host(sha)
+    sys.path.insert(0, str(REPO))
     from missed_first_session import load_review, CONTROL, ABORT
     from vibe.trading_bot.core.daily_lifecycle import digest
     import fcntl
 
-    check_host(sha)
     review = load_review()
     selection = review["selection"]
     if selection["helper_release"] != sha:
