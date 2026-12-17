@@ -22,6 +22,7 @@ try:
     import install_azure_host
     import azure_runtime
     import azure_first_session_operator as operator
+    import first_session_review as review_builder
 finally:
     sys.path.remove(str(DIRECTORY))
 
@@ -316,6 +317,181 @@ def test_operator_persists_bounded_arm_identity_and_never_replays(fault):
     assert len(calls) == before
 
 
+@pytest.mark.parametrize("fault", [None, "other-key", "ciphertext", "digest"])
+def test_complete_sensitive_review_is_encrypted_and_authenticated(tmp_path, fault):
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    private = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    public = private.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    body = rollover.raw({"source_settings": {"supabase_key": "synthetic-private-value", "webhook": "synthetic-private-url"}})
+    envelope = review_builder.seal(body, public.decode())
+    assert b"synthetic-private" not in rollover.raw(envelope)
+    if fault == "other-key":
+        private = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    elif fault == "ciphertext":
+        encoded = base64.b64decode(envelope["ciphertext"])
+        envelope["ciphertext"] = base64.b64encode(bytes([encoded[0] ^ 1]) + encoded[1:]).decode()
+    elif fault == "digest":
+        envelope["sha256"] = "0" * 64
+    pem = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    if fault:
+        with pytest.raises((ValueError, InvalidTag, LifecycleBlocked)):
+            review_builder.unseal(envelope, pem)
+    else:
+        output = tmp_path / "private-review.json"
+        review_builder.write_operator_file(output, review_builder.unseal(envelope, pem))
+        assert output.read_bytes() == body
+        with pytest.raises(FileExistsError):
+            review_builder.write_operator_file(output, b"never replace")
+
+
+@NATIVE
+def test_frozen_model_script_preserves_complete_models_without_observation(tmp_path, monkeypatch, capsys):
+    import logging
+    import signal
+    class Model:
+        def __init__(self, body=None):
+            self.body = copy.deepcopy(body or selection()["source_settings"])
+            self.body.update(supabase_key="synthetic-private-key", webhook="synthetic-private-webhook")
+
+        def model_dump(self, **kwargs):
+            return copy.deepcopy(self.body)
+
+        @classmethod
+        def model_validate(cls, body):
+            return cls(body)
+    source = Model()
+    runtime = {**selection()["source_runtime"], "settings_sha": digest(source.model_dump(mode="json"))}
+    request = tmp_path / "request.json"
+    request.write_bytes(rollover.raw({
+        "request": {"release_sha": rollover.PREDECESSOR}, "source_runtime": runtime,
+        "target_acceptance": {key: value for key, value in
+                              selection()["target_settings"]["broker"]["observed_cad_acceptance"].items()
+                              if key in {"session_date", "accepted_at", "expires_at"}},
+    }))
+    calls = []
+
+    def configuration(request, settings):
+        calls.append(request["release_sha"])
+        return {**runtime, "settings_sha": digest(settings.model_dump(mode="json"))}
+
+    monkeypatch.setitem(sys.modules, "vibe.trading_bot.core.commission_probe",
+                        SimpleNamespace(AppSettings=Model, configuration=configuration))
+    monkeypatch.setattr(signal, "alarm", lambda *args: None)
+    monkeypatch.setattr(signal, "signal", lambda *args: None)
+    monkeypatch.setattr(logging, "disable", lambda *args: None)
+    output = tmp_path / "models.json"
+    script = review_builder.MODEL_SCRIPT.replace('Path("/review-request.json")', f"Path({str(request)!r})").replace(
+        'Path("/review-output/models.json")', f"Path({str(output)!r})",
+    )
+    exec(compile(script, "frozen-configuration-only.py", "exec"), {})
+    models = json.loads(output.read_bytes())
+    assert calls == [rollover.PREDECESSOR, rollover.PREDECESSOR]
+    assert models["source_settings"]["supabase_key"] == models["target_settings"]["supabase_key"] == "synthetic-private-key"
+    assert models["target_runtime"]["settings_sha"] == digest(models["target_settings"])
+    assert models["source_settings"] != models["target_settings"]
+    assert capsys.readouterr().out == ""
+    assert output.stat().st_mode & 0o777 == 0o600
+
+
+@NATIVE
+def test_native_actual_compose_keeps_settings_networkless_and_environment_literal(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+
+    standalone = os.environ.get("STRATEGY_LAB_TEST_COMPOSE_BINARY")
+    docker = shutil.which("docker")
+    if not standalone and not docker:
+        pytest.skip("Actual Compose parser required")
+    command = [standalone] if standalone else [docker, "compose"]
+    path = tmp_path / "settings.json"
+    literal = "synthetic-$DO_NOT_EXPAND-${DO_NOT_EXPAND}"
+    monkeypatch.setenv("DO_NOT_EXPAND", "synthetic-poison")
+    environment = tmp_path / "synthetic.env"
+    environment.write_text("SYNTHETIC=" + literal + "\n")
+    original = tmp_path / "original.json"
+    original.write_bytes(rollover.raw({"services": {"trading-bot": {
+        "image": "sha256:" + selection()["source_runtime"]["image_sha"],
+        "environment": {"EXPLICIT": literal.replace("$", "$$")},
+        "env_file": [{"path": str(environment), "format": "raw", "required": True}],
+    }}}))
+
+    def parse(file, *options):
+        parsed = subprocess.run([*command, "-f", str(file), "config", "--format", "json", *options],
+                                check=True, capture_output=True, text=True, timeout=30)
+        return json.loads(parsed.stdout)["services"]
+
+    base = parse(original, "--no-env-resolution", "--no-interpolate")["trading-bot"]
+    path.write_bytes(rollover.raw(review_builder.settings_compose(
+        base, selection()["source_runtime"], tmp_path, "f" * 32,
+    )))
+    services = parse(path)
+    assert set(services) == {"settings"}
+    assert services["settings"]["environment"] == parse(original)["trading-bot"]["environment"]
+    assert "synthetic-poison" not in str(services["settings"]["environment"])
+    assert json.loads(path.read_bytes())["services"]["settings"]["env_file"] == base["env_file"]
+    assert services["settings"]["network_mode"] == "none"
+    assert services["settings"]["entrypoint"] == ["/app/venv/bin/python", "-c", review_builder.MODEL_SCRIPT]
+
+
+@NATIVE
+@pytest.mark.parametrize("failed", [False, True])
+def test_native_derivation_runs_only_networkless_config_container_and_retains_it(tmp_path, monkeypatch, failed):
+    import azure_stop
+
+    directory = tmp_path / "private"
+    directory.mkdir(mode=0o700)
+    runtime = selection()["source_runtime"]
+    attempt = "f" * 32
+    name = "sl-first-settings-" + attempt
+    calls = []
+    row = {"id": "1" * 64, "image": "sha256:" + runtime["image_sha"], "state": {"Running": False}}
+
+    class Host:
+        deploy = tmp_path / "deploy"
+
+        def inspect(self, value):
+            assert value == name
+            return copy.deepcopy(row)
+
+        def run(self, args):
+            calls.append(args)
+            if args[-5:] == ["config", "--format", "json", "--no-env-resolution", "--no-interpolate"]:
+                return json.dumps({"services": {"trading-bot": {
+                    "environment": {"SYNTHETIC": "private-value"},
+                    "env_file": [{"path": "/synthetic-private.env", "format": "raw"}],
+                }}})
+            if args[-2:] == ["start", "settings"] and not failed:
+                path = directory / "output" / "models.json"
+                path.write_bytes(rollover.raw({"source_settings": {"complete": True}, "target_settings": {}}))
+                path.chmod(0o600)
+                os.chown(path, 1000, 1000)
+            if args[0] == "wait":
+                return "1" if failed else "0"
+            return ""
+
+    host = Host()
+    monkeypatch.setattr(azure_stop, "DockerHost", lambda *args: host)
+    if failed:
+        with pytest.raises(LifecycleBlocked):
+            review_builder.derive_models(host, runtime, directory, attempt, {}, {})
+    else:
+        models, retained = review_builder.derive_models(host, runtime, directory, attempt, {}, {})
+        assert models["source_settings"] == {"complete": True} and retained == row
+        assert (directory / "output" / "models.json").stat().st_uid == 0
+    config = json.loads((directory / "compose.json").read_bytes())
+    assert set(config["services"]) == {"settings"}
+    service = config["services"]["settings"]
+    assert service["network_mode"] == "none" and service["logging"] == {"driver": "none"}
+    assert service["read_only"] and not service["privileged"] and service["cap_drop"] == ["ALL"]
+    assert service["image"] == "sha256:" + runtime["image_sha"]
+    assert ["stop", "--time", "1", name] in calls
+    assert not any(args[0] in {"run", "rm", "pull", "build"} for args in calls)
+    assert (directory / "compose.json").exists()
+
+
 def proof(document, manifest, runtime):
     observed = {
         "proof": {"schema": 1, "runtime_policy": runtime, "broker": {
@@ -334,7 +510,7 @@ def proof(document, manifest, runtime):
 
 
 @pytest.fixture
-def native_rollover(tmp_path, monkeypatch):
+def native_rollover(tmp_path, monkeypatch, request):
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -368,6 +544,16 @@ def native_rollover(tmp_path, monkeypatch):
     monkeypatch.setattr(install_azure_host, "sudoers", lambda: b"synthetic exact sudoers")
     monkeypatch.setattr(install_azure_host, "check_abort_controls", lambda *args, **kwargs: None)
     document = selection()
+    normalized = getattr(request, "param", None) == "normalized"
+    if normalized:
+        for key in ("source_settings", "target_settings"):
+            acceptance = document[key]["broker"]["observed_cad_acceptance"]
+            for name in ("accepted_at", "expires_at"):
+                acceptance[name] = acceptance[name].replace("+00:00", "Z")
+        document["source_runtime"]["settings_sha"] = digest(document["source_settings"])
+        document["target_runtime"]["settings_sha"] = digest(document["target_settings"])
+        document["source_owner"]["config_sha"] = digest(document["source_runtime"])
+        document["source_owner"]["first_install"]["policy_sha"] = digest(document["source_runtime"])
     root = tmp_path / "disk"
     root.mkdir(mode=0o700)
     (root / "commissioning").mkdir(mode=0o700)
@@ -387,6 +573,11 @@ def native_rollover(tmp_path, monkeypatch):
         },
     }
     target_manifest = copy.deepcopy(manifest)
+    if normalized:
+        template = json.loads(manifest["config"][azure_runtime.CAD_ACCEPTANCE_KEY])
+        for key in ("accepted_at", "expires_at"):
+            template[key] = template[key].replace("Z", "+00:00")
+        manifest["config"][azure_runtime.CAD_ACCEPTANCE_KEY] = json.dumps(template)
     target_manifest["config"][azure_runtime.CAD_ACCEPTANCE_KEY] = json.dumps({
         k: v for k, v in document["target_settings"]["broker"]["observed_cad_acceptance"].items() if k != "account_id"
     })
@@ -497,6 +688,116 @@ def native_rollover(tmp_path, monkeypatch):
 
 
 @NATIVE
+@pytest.mark.parametrize("login_reviewed", [True, False])
+def test_native_private_builder_derives_bound_review_without_exporting_settings(
+        native_rollover, monkeypatch, capsys, login_reviewed):
+    import azure.storage.blob
+    import azure_stop
+    import vibe.trading_bot.core.azure_coordination as coordination
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    fixture = native_rollover
+    previous = fixture.instance
+    for name in ("BOOTSTRAP", "COMMISSION_BASE", "CONTROL", "DAILY", "EVIDENCE", "POLICY",
+                 "PREPARATION", "READABLE", "STOP"):
+        monkeypatch.setattr(review_builder, name, getattr(rollover, name))
+    monkeypatch.setattr(review_builder, "datetime", rollover.datetime)
+    input_path = rollover.DAILY.parent / "review-input.json"
+    monkeypatch.setattr(review_builder, "INPUT", input_path)
+    old = install_azure_host.RELEASES / rollover.PREDECESSOR
+    lock = old / "requirements.lock"
+    lock.write_bytes(b"synthetic-original-lock")
+    document = previous.document
+    document["previous_tree_sha256"] = install_azure_host.tree_digest(old)
+    document["previous_lock_sha256"] = hashlib.sha256(lock.read_bytes()).hexdigest()
+    private = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    public = private.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    thin = {key: value for key, value in document.items() if key not in {
+        "source_runtime", "target_runtime", "source_owner", "source_settings", "target_settings",
+    }}
+    thin.update(
+        operator_public_key=public.decode(), controller_policy_path=previous.review["controller_policy_path"],
+        exclusive_paper_login_reviewed=login_reviewed,
+        target_acceptance={key: value for key, value in
+                           document["target_settings"]["broker"]["observed_cad_acceptance"].items()
+                           if key in {"session_date", "accepted_at", "expires_at"}},
+    )
+    input_path.write_bytes(rollover.raw(thin))
+    input_path.chmod(0o600)
+    # This fixture starts before a full root review exists; only its own synthetic input is removed.
+    rollover.POLICY.unlink()
+    checks = []
+    monkeypatch.setattr(install_azure_host, "check_host", lambda sha: checks.append(sha))
+    monkeypatch.setattr(coordination, "read_json_url",
+                        lambda *args: {"resourceId": document["source_runtime"]["vm_id"]})
+    clients = {"control": fixture.cloud, "receipts": fixture.receipts, "backups": fixture.backups}
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.container = clients[kwargs["container_name"]]
+
+        def __enter__(self):
+            return self.container
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr(azure.storage.blob, "ContainerClient", Client)
+    host = previous.host
+    old_run = host.run
+    host.deploy = Path("/synthetic/deploy")
+    host.run = lambda args: rollover.PREDECESSOR if args[0] == "image" else old_run(args)
+    monkeypatch.setattr(azure_stop, "DockerHost", lambda *args: host)
+
+    def derive(host, runtime, directory, attempt, request, acceptance):
+        assert runtime == document["source_runtime"] and request["release_sha"] == rollover.PREDECESSOR
+        assert set(acceptance) == {"session_date", "accepted_at", "expires_at"}
+        name = "sl-first-settings-" + attempt
+        fixture.containers[name] = copy.deepcopy(next(iter(fixture.containers.values())))
+        return ({key: document[key] for key in ("source_settings", "target_settings", "target_runtime")},
+                fixture.containers[name])
+
+    monkeypatch.setattr(review_builder, "derive_models", derive)
+    if not login_reviewed:
+        with pytest.raises(LifecycleBlocked):
+            review_builder.build_review()
+        assert checks == [] and fixture.cloud.writes == [] and not rollover.POLICY.exists()
+        assert not any(name.startswith("sl-first-settings-") for name in fixture.containers)
+        return
+    review_builder.build_review()
+    full = azure_runtime.read_reviewed_manifest(rollover.POLICY)
+    assert checks == [document["helper_release"]]
+    assert full["selection"]["source_settings"] == document["source_settings"]
+    assert full["selection"]["target_settings"] == document["target_settings"]
+    artifact = "first-session-reviews/" + document["attempt_id"] + ".encrypted.json"
+    encrypted = fixture.receipts.documents[artifact]
+    pem = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    assert json.loads(review_builder.unseal(encrypted, pem)) == full
+    assert b"synthetic-unchanged-policy" not in rollover.raw(encrypted)
+    assert fixture.cloud.writes == [] and fixture.cloud.documents["owner.json"] == document["source_owner"]
+    assert rollover.POLICY.stat().st_mode & 0o777 == 0o600
+    assert "DU-SYNTHETIC" not in capsys.readouterr().out
+    for path, body in fixture.originals.items():
+        assert Path(path).read_bytes() == body
+
+
+@NATIVE
+@pytest.mark.parametrize("native_rollover", ["normalized"], indirect=True)
+def test_native_manifest_dates_match_real_model_normalization_without_hash_exclusions(native_rollover):
+    fixture = native_rollover
+    document = fixture.instance.document
+    assert document["source_settings"]["broker"]["observed_cad_acceptance"]["accepted_at"].endswith("Z")
+    source_manifest = azure_runtime.read_reviewed_manifest(
+        Path(azure_runtime.read_reviewed_manifest(rollover.DAILY)["credentials_manifest"]),
+    )
+    assert json.loads(source_manifest["config"][azure_runtime.CAD_ACCEPTANCE_KEY])["accepted_at"].endswith("+00:00")
+    assert document["source_runtime"]["settings_sha"] == digest(document["source_settings"])
+    fixture.operator.run("qualify")
+    assert fixture.calls == ["uid1000-hydrate", "readonly-cold-login"]
+
+
+@NATIVE
 def test_native_qualify_independent_adoption_and_release_preserve_predecessor(native_rollover):
     fixture = native_rollover
     instance = fixture.instance
@@ -527,6 +828,51 @@ def test_native_qualify_independent_adoption_and_release_preserve_predecessor(na
         fixture.operator.run("release")
     assert not (instance.root / "deployment").exists()
     assert not (instance.root / "history").exists()
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [None, "foreign-receipt", "tampered-artifact", "wrong-attempt", "wrong-record"])
+def test_native_derivation_artifact_is_exact_not_a_receipt_prefix_bypass(native_rollover, fault):
+    fixture = native_rollover
+    original = fixture.instance
+    name = "sl-first-settings-" + original.document["attempt_id"]
+    fixture.containers[name] = copy.deepcopy(next(iter(fixture.containers.values())))
+    original.review["containers"] = copy.deepcopy(fixture.containers)
+    rollover.POLICY.write_bytes(rollover.raw(original.review))
+    artifact = "first-session-reviews/" + original.document["attempt_id"] + ".encrypted.json"
+    fixture.receipts.documents[artifact] = {"schema": 1, "ciphertext": "synthetic-encrypted-only"}
+    directory = rollover.CONTROL / ("review-" + original.document["attempt_id"])
+    directory.mkdir(mode=0o700)
+    derived = {
+        "schema": 1, "review_sha": digest(original.review),
+        "encrypted_sha256": hashlib.sha256(rollover.raw(fixture.receipts.documents[artifact])).hexdigest(),
+    }
+    if fault == "wrong-record":
+        derived["review_sha"] = "0" * 64
+    path = directory / "derived.json"
+    path.write_bytes(rollover.raw(derived))
+    path.chmod(0o600)
+    if fault == "foreign-receipt":
+        fixture.receipts.documents["first-session-reviews/another.encrypted.json"] = {}
+    elif fault == "tampered-artifact":
+        fixture.receipts.documents[artifact]["ciphertext"] = "changed"
+    elif fault == "wrong-attempt":
+        fixture.receipts.documents[artifact.replace("f" * 32, "0" * 32)] = fixture.receipts.documents.pop(artifact)
+    fixture.freeze()
+
+    def qualify():
+        instance = rollover.Rollover(
+            original.review, original.host, fixture.cloud, fixture.receipts, fixture.backups, clock=lambda: NOW,
+        )
+        instance.qualify()
+
+    if fault:
+        with pytest.raises((LifecycleBlocked, KeyError)):
+            qualify()
+        assert fixture.calls == []
+    else:
+        qualify()
+        assert fixture.calls == ["uid1000-hydrate", "readonly-cold-login"]
 
 
 @NATIVE

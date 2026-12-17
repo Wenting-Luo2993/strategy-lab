@@ -41,6 +41,13 @@ def raw(document):
     return json.dumps(document, sort_keys=True, allow_nan=False).encode()
 
 
+def acceptance_template(document):
+    result = {key: value for key, value in document.items() if key != "account_id"}
+    for key in ("accepted_at", "expires_at"):
+        result[key] = aware(datetime.fromisoformat(result[key])).astimezone(timezone.utc).isoformat()
+    return result
+
+
 def validate_selection(document, now):
     fields = {
         "schema", "attempt_id", "expires_at", "helper_release", "previous_tree_sha256",
@@ -156,6 +163,23 @@ class Rollover:
         self.abort_control, self.abort_argument = ABORT, "--first-session-rollover-abort"
         self.frozen = False
         self.action = None
+        self.review_artifact = None
+        if "sl-first-settings-" + self.document["attempt_id"] in review["containers"]:
+            from azure_runtime import read_reviewed_manifest
+            from install_azure_host import root_path
+
+            path = CONTROL / ("review-" + self.document["attempt_id"]) / "derived.json"
+            root_path(path, mode=0o600)
+            derived = read_reviewed_manifest(path)
+            if (set(derived) != {"schema", "review_sha", "encrypted_sha256"}
+                    or derived["schema"] != 1 or derived["review_sha"] != digest(review)):
+                raise LifecycleBlocked("Exact root-private frozen settings derivation required")
+            self.review_artifact = "first-session-reviews/" + self.document["attempt_id"] + ".encrypted.json"
+            encrypted = receipts.get_blob_client(self.review_artifact).download_blob(
+                offset=0, length=262145, timeout=10,
+            ).readall()
+            if len(encrypted) > 262144 or hashlib.sha256(encrypted).hexdigest() != derived["encrypted_sha256"]:
+                raise LifecycleBlocked("Exact encrypted full-review delivery artifact changed")
 
     def cloud_read(self, name):
         downloaded = self.control.get_blob_client(name).download_blob(timeout=10)
@@ -168,9 +192,9 @@ class Rollover:
         names = {row.name for row in self.control.list_blobs(timeout=10)}
         if not {"owner.json", "controller.json"} <= names or names - allowed:
             raise LifecycleBlocked("Claim, dispatcher, pending operation or other cloud history excludes rollover")
-        if next(iter(self.receipts.list_blobs(timeout=10)), None) is not None or next(
-            iter(self.backups.list_blobs(name_starts_with="sets/", timeout=10)), None
-        ) is not None:
+        expected_receipts = {self.review_artifact} if self.review_artifact else set()
+        if ({row.name for row in self.receipts.list_blobs(timeout=10)} != expected_receipts
+                or next(iter(self.backups.list_blobs(timeout=10)), None) is not None):
             raise LifecycleBlocked("Existing stop/recovery history requires the normal recovery route")
         expected = self.target_owner if target else self.document["source_owner"]
         if self.frozen:
@@ -246,7 +270,8 @@ class Rollover:
             if (
                 actual != original or actual["restart"] != "no"
                 or any(actual["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
-                or re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
+                or (re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
+                    and not (self.review_artifact and name == "sl-first-settings-" + self.document["attempt_id"]))
             ):
                 raise LifecycleBlocked("Only exact retained stopped commissioning containers may precede genesis")
 
@@ -303,10 +328,10 @@ class Rollover:
             daily != expected_daily or controller != self.review["controller_policy"]
             or controller["runtime_policy"] != self.document["source_runtime"]
             or read_reviewed_manifest(READABLE) != old or old_copy != new_copy
-            or previous != {key: value for key, value in
-                            self.document["source_settings"]["broker"]["observed_cad_acceptance"].items()
-                            if key != "account_id"}
-            or acceptance != {key: value for key, value in full.items() if key != "account_id"}
+            or acceptance_template(previous) != acceptance_template(
+                self.document["source_settings"]["broker"]["observed_cad_acceptance"],
+            )
+            or acceptance_template(acceptance) != acceptance_template(full)
             or stop["data_root"] != str(self.root) or stop["data_uuid"] != self.document["source_runtime"]["data_uuid"]
             or stop["binding"] != "/run/strategy-lab/bootstrap.json"
             or stop["credentials_manifest"] != str(source_credentials)

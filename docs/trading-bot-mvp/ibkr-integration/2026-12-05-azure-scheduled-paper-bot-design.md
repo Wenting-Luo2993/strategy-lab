@@ -34,6 +34,20 @@ independent adoption publishes exact target policies and an unarmed
 generation-two authority with the **same one-use genesis lineage**. Controller
 pause is released only by an explicit completed-state operation.
 
+The original probe retained a runtime hash, not the secret-bearing complete
+`AppSettings` model. A separate guarded configuration-only step now uses the
+unchanged83 image/interpreter with network disabled, no Gateway/application
+entrypoint, no trading mounts and discarded logs. It reproduces the exact
+original complete settings hash before deriving only the explicitly selected
+acceptance-date delta. Complete models/full review remain root-private. An
+RSA-OAEP/AES-GCM envelope is delivered to the same selected operator, who
+decrypts directly into its protected private-review file without displaying
+values. Only the exact root-hash-bound encrypted review object in
+`receipts/first-session-reviews/<attempt>.encrypted.json` and the separately
+named stopped `sl-first-settings-<attempt>` container are admitted; neither is
+a stop receipt or either required cold broker login. All other receipt,
+backup, control and container history still refuses this finite route.
+
 No Functions platform, new allocation policy, symbol/cap change, unattended
 start or wider boot window is introduced. Read-only qualification need not
 wait for target midnight because the existing configuration/account probe does
@@ -46,8 +60,11 @@ creates no daily stop receipt. Partial/uncertain attempts cannot be replayed
 or erased by this route.
 
 Validation uses synthetic transport and native root filesystem/ownership
-fixtures, including the actual commissioning engine and installed83 sidecar
-preparation. Actual host review, release/install approval, two real target
+fixtures, including the actual commissioning engine, real Compose parsing,
+complete-model script protocol, encrypted transport/tamper rejection and
+installed83 sidecar preparation. Image settings and broker interactions are
+synthetic in source tests, not actual private-host acceptance. Actual host
+review, release/install approval, two real target
 logins, independent adoption, original-resource shutdown and supervised
 session observation remain coordinator-owned gates. Earlier operational
 observations and unpublished private evidence are not superseded by this

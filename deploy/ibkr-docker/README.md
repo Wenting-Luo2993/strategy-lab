@@ -94,7 +94,8 @@ records the gap and source-only acceptance. Any bootstrap, genesis intent
 (including a partial file), journal/trading root, restore/start/failure history,
 claim, dispatcher blob (even empty), pending/uncertain operation, receipt or
 recovery set excludes this route. Do not remove any of these to qualify.
-Only original stopped commissioning containers are allowed. A parked
+Only original stopped commissioning containers and the exact separately named
+configuration-only derivation container are allowed. A parked
 pre-genesis host is **not** a completed daily stop/backup.
 
 The sidecar preserves installed runtime83 source/image, original daily and
@@ -115,14 +116,68 @@ Its exact top-level keys are:
 | `commission` | Existing schema-1 bounded commissioning policy, same attempt/deadline, original source83/image/storage/VM/disk/calendar, `exclusive_paper_login_reviewed:true`. `credentials_manifest` is `/etc/strategy-lab/credentials-rollover-<attempt_id>.json`. |
 | `files` | Raw SHA256 map for all six original root JSON documents: daily, stop, adopted evidence, deployment-readable credentials, daily's original credentials manifest, and original controller policy. Paths must be direct `/etc/strategy-lab/*.json` files. |
 | `trees` | Existing retained-tree digests from `commissioning_history_digest`: data-root `commissioning`, `/var/lib/strategy-lab-session-preparation`, current `/var/lib/strategy-lab-commission` and **all** its archived attempt directories. Contents/modes/ownership remain bound. |
-| `containers` | Exact name-to-`DockerHost.inspect` document map of **every** original stopped commissioning container, not just the accepted attempt. No production/foreign container may be included. |
+| `containers` | Exact name-to-`DockerHost.inspect` document map of **every** original stopped commissioning container, not just the accepted attempt, plus the exact separately root-bound `sl-first-settings-<attempt>` configuration container when derived below. No production/foreign container may be included. |
 | `target_credentials` | Complete existing version-pinned credential manifest; only the dated CAD acceptance template changes, matching `target_settings` exactly (without the privately hydrated `account_id`). |
 | `controller_policy_path` | Original root-reviewed controller policy JSON path; runtime must equal `source_runtime`. Retain its exact `job_seconds` (supervised policy uses 600). |
 | `controller_policy` | Complete exact original controller policy at that path. The selected operator independently verifies this binding before cloud writes. |
 
-Use the reviewed source functions to compute these exact bindings privately;
-never substitute redacted settings or a guessed tree. Policy/credential
-templates must already reflect the operator's fresh explicit acceptance.
+The complete settings include private Supabase/webhook fields: never print
+them, reconstruct them manually, copy them through ARM stdout, or substitute a
+redacted model. The supported **configuration-only review derivation** is:
+
+1. On the existing operator workstation, in a directory whose ACL permits only
+   the selected user (and required system administrators), run
+   `python deploy/ibkr-docker/first_session_review.py --create-key <private-review-key.pem>`.
+   Deliver **only** the generated `.pub` public key to the original guest.
+   Never send the private key or Azure operator credentials to the VM.
+2. After normal reviewed-main release and the separately approved clean-host
+   source advance, root creates mode-0600
+   `/etc/strategy-lab/azure-first-session-review-input.json`. Its exact keys are
+   `schema:1`, fresh `attempt_id`, `expires_at` within 15 minutes,
+   `helper_release`, independently verified `previous_tree_sha256` and
+   `previous_lock_sha256`, explicit `target_session`, fresh `target_grant`,
+   `controller_policy_path`, the explicitly reviewed
+   `exclusive_paper_login_reviewed:true`, `operator_public_key` (complete PEM public-key
+   string), and `target_acceptance` containing **only**
+   `session_date`, `accepted_at`, `expires_at`. This is the operator's new dated
+   acceptance; policy/account/caps are not supplied as editable replacements.
+3. Root invokes the reviewed source with the original immutable83 interpreter:
+   `/opt/strategy-lab-host/releases/83aae1f7592e6973680a41ef103aba9bd670d862/venv/bin/python -B deploy/ibkr-docker/first_session_review.py --build`.
+   It verifies original VM/owner/controls/disk/quiescence and frozen image, then
+   uses only a generated harness-controlled settings service:
+   `network_mode:none`, read-only filesystem, UID1000, no capabilities, bounded
+   resources/45-second interpreter alarm, no Docker logs, no Gateway/app
+   entrypoint and no trading mounts. Inside the **unchanged image**, its real
+   `AppSettings()` and `commission_probe.configuration` must reproduce the
+   entire original runtime/settings hash. Only the three explicitly selected
+   acceptance dates are replaced; the real model validates/serializes the
+   complete target and computes its honest new runtime.
+4. Both complete models and all source bindings are retained root-private under
+   `/var/lib/strategy-lab-first-session-rollovers/review-<attempt>/`; the exact
+   full review is written mode-0600 at the fixed policy path above. The stopped
+   `sl-first-settings-<attempt>` container remains separately identified; it
+   is **not** a broker login or either cold-login proof. The full review is
+   encrypted with a fresh AES256-GCM key wrapped by RSA3072-OAEP to the operator
+   public key. Only that ciphertext is uploaded create-only to
+   `receipts/first-session-reviews/<attempt>.encrypted.json`, using the existing
+   VM receipts Contributor permission; control remains Reader. The locally
+   root-bound full-review/ciphertext hashes permit **only this exact object**
+   and this exact stopped settings container through the subsequent gate.
+   It is a review transport artifact, never a daily stop/recovery receipt.
+5. On the original selected-user workstation, run
+   `python deploy/ibkr-docker/first_session_review.py --download --storage <original-storage> --attempt <same-attempt> --subscription <original-subscription> --tenant <original-tenant> --principal-id <previously-selected-user-object-id> --private-key <private-review-key.pem> --output <private-local-review.json>`.
+   It authenticates the same selected user, downloads only the exact ciphertext,
+   verifies authenticated decryption/full checksum/selection, and writes the
+   complete review directly to the protected local file without displaying
+   any settings values. Retain all private/key/ciphertext evidence; no agent
+   needs to inspect secret values or transport a plaintext credential export.
+
+The original absolute 15-minute deadline covers derivation, preparation,
+qualification and adoption; do not extend/rewrite it to repair partial progress.
+Canonical model serialization may normalize `+00:00` to `Z`; template matching
+compares those timestamps semantically without excluding anything from the
+complete settings hash. Policy/credential templates must reflect the
+operator's actual fresh explicit acceptance.
 The existing read-only probe constructs full `AppSettings`, verifies their
 hash, and checks the account, positions and orders; it does not invoke live
 CAD risk admission. Qualification may therefore run before target-date
