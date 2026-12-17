@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from docker_identity import canonical_container_inspect
 from missed_first_session import (
     BOOTSTRAP, COMMISSION_BASE, CONTROL, DAILY, EVIDENCE, POLICY, PREDECESSOR,
-    PREPARATION, READABLE, STOP, raw, validate_selection,
+    PREPARATION, READABLE, STOP, raw, read_source_credentials, validate_selection,
 )
 from vibe.trading_bot.core.daily_lifecycle import Identity, LifecycleBlocked, SessionManifest, aware, digest
 from vibe.trading_bot.core.first_install import create_once, validate_first_install
@@ -242,6 +242,7 @@ def retirement_snapshot(path, release, now):
     ):
         raise LifecycleBlocked("Only failed-before-derivation input and lock may be retired")
     daily = read_reviewed_manifest(DAILY)
+    read_source_credentials(daily)
     runtime, root = daily["runtime_policy"], Path(daily["data_root"])
     if runtime["release_sha"] != PREDECESSOR or (root / "first-session-rollovers").exists():
         raise LifecycleBlocked("Frozen83 with no rollover workspace required")
@@ -418,6 +419,7 @@ def build_review(input_path=None):
     installation.check_host(document["helper_release"])
     outside_market(now)
     daily = read_reviewed_manifest(DAILY)
+    manifest = rollover.read_source_credentials(daily)
     runtime = daily["runtime_policy"]
     root = Path(daily["data_root"])
     if runtime["release_sha"] != PREDECESSOR or BOOTSTRAP.exists() or POLICY.exists():
@@ -529,7 +531,6 @@ def build_review(input_path=None):
         validate_selection(selection, datetime.now(timezone.utc))
         controller_path = Path(document["controller_policy_path"])
         credentials = Path(daily["credentials_manifest"])
-        manifest = read_reviewed_manifest(credentials)
         target_manifest = copy.deepcopy(manifest)
         template = {key: value for key, value in
                     models["target_settings"]["broker"]["observed_cad_acceptance"].items() if key != "account_id"}

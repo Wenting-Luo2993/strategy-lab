@@ -15,7 +15,7 @@ import stat
 import sys
 import time
 from contextlib import ExitStack
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from docker_identity import canonical_container_inspect
@@ -47,6 +47,35 @@ def acceptance_template(document):
     for key in ("accepted_at", "expires_at"):
         result[key] = aware(datetime.fromisoformat(result[key])).astimezone(timezone.utc).isoformat()
     return result
+
+
+def read_source_credentials(daily):
+    """Keep the original readable copy; only its historical acceptance dates may differ."""
+    from azure_runtime import CAD_ACCEPTANCE_KEY, read_reviewed_manifest, strict_json, validate_manifest
+
+    authoritative = read_reviewed_manifest(Path(daily["credentials_manifest"]))
+    readable = read_reviewed_manifest(READABLE)
+    remaining = []
+    for manifest in (authoritative, readable):
+        validate_manifest(manifest)
+        if CAD_ACCEPTANCE_KEY not in manifest["config"]:
+            raise LifecycleBlocked("Complete original dated CAD acceptance metadata required")
+        template = strict_json(manifest["config"][CAD_ACCEPTANCE_KEY])
+        try:
+            session = date.fromisoformat(template["session_date"])
+            accepted = aware(datetime.fromisoformat(template["accepted_at"]))
+            expires = aware(datetime.fromisoformat(template["expires_at"]))
+        except (TypeError, ValueError):
+            raise LifecycleBlocked("Canonical historical CAD acceptance dates required") from None
+        if (template["policy"] != "SUPERVISED_PAPER_OBSERVED_CAD_V1_UNBOUNDED_MARK_ERROR"
+                or session.isoformat() != template["session_date"] or accepted >= expires):
+            raise LifecycleBlocked("Original supervised-paper CAD acceptance policy and valid dates required")
+        body = copy.deepcopy(manifest)
+        body["config"].pop(CAD_ACCEPTANCE_KEY)
+        remaining.append(body)
+    if remaining[0] != remaining[1]:
+        raise LifecycleBlocked("Original readable metadata may differ only in the three CAD acceptance dates")
+    return authoritative
 
 
 def next_preparable_session(calendar, original_day, now):
@@ -546,7 +575,7 @@ class Rollover:
         controller = read_reviewed_manifest(controller_path)
         validate_policy(controller)
         validate_stop_policy(stop)
-        old = read_reviewed_manifest(source_credentials)
+        old = read_source_credentials(daily)
         target = self.review["target_credentials"]
         validate_manifest(old)
         validate_manifest(target)
@@ -557,7 +586,7 @@ class Rollover:
         if (
             daily != expected_daily or controller != self.review["controller_policy"]
             or controller["runtime_policy"] != self.document["source_runtime"]
-            or read_reviewed_manifest(READABLE) != old or old_copy != new_copy
+            or old_copy != new_copy
             or acceptance_template(previous) != acceptance_template(
                 self.document["source_settings"]["broker"]["observed_cad_acceptance"],
             )

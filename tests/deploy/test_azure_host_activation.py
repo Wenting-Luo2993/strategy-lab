@@ -181,9 +181,9 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
 
 
 @native_migration
-@pytest.mark.parametrize("native_rollover", ["activation"], indirect=True)
 @pytest.mark.parametrize("failure", [None, "abort-control", "completion"])
-@pytest.mark.parametrize("probes", [False, True])
+@pytest.mark.parametrize("native_rollover,probes", [("activation", False), ("historical-activation", True)],
+                         indirect=["native_rollover"])
 def test_actual_unused83_host_handover_is_pinned_and_partial_failure_is_sticky(
     closed_activation, monkeypatch, failure, probes,
 ):
