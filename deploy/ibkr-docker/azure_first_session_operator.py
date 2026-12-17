@@ -81,6 +81,7 @@ class OperatorRollover:
         if status == 202:
             headers = {key.lower(): value for key, value in headers.items()}
             url = self.arm.status_url(headers.get("azure-asyncoperation") or headers.get("location"))
+            status_required = bool(headers.get("azure-asyncoperation"))
             previous = dict(pending)
             pending.update(operation_url=url, result_url=(
                 self.arm.status_url(headers["location"]) if headers.get("location") else None
@@ -90,6 +91,10 @@ class OperatorRollover:
                 self.check()
                 status, _, result = self.arm.poll(url)
                 state = result.get("status")
+                if state in {"Failed", "Canceled", "Cancelled"}:
+                    raise LifecycleBlocked("Root rollover command failed; no replay")
+                if state is None and (status_required or (result and "value" not in result)):
+                    raise LifecycleBlocked("Resource provisioning is not root command completion")
                 if status in {200, 204} and state in {None, "Succeeded"}:
                     if "value" not in result:
                         if not headers.get("location"):
