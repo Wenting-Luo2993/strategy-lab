@@ -356,7 +356,7 @@ def test_operator_cli_identity_is_explicit_and_never_uses_service_credentials(mo
     assert credential.get_token("https://storage.azure.com/.default").token == "synthetic"
     assert len(calls) == 2
     assert all("--subscription" in command for command in calls)
-    assert "--tenant" in calls[1]
+    assert "--tenant" not in calls[1]  # az account rejects tenant plus subscription on supported Windows CLI.
     assert not any("login" in command for command in calls)
     with pytest.raises(LifecycleBlocked):
         credential.get_token("https://vault.azure.net/.default")
@@ -366,7 +366,9 @@ def test_operator_cli_identity_is_explicit_and_never_uses_service_credentials(mo
         credential.get_token("https://storage.azure.com/.default")
 
 
-@pytest.mark.parametrize("fault", ["subscription", "tenant", "service", "cloud", "expired", "token_target", "login_absent"])
+@pytest.mark.parametrize("fault", [
+    "subscription", "tenant", "service", "cloud", "expired", "token_target", "token_tenant", "login_absent",
+])
 def test_operator_cli_rejects_wrong_context_or_missing_login_without_leaking_output(monkeypatch, fault):
     monkeypatch.setattr(operator.shutil, "which", lambda name: "synthetic-az")
     monkeypatch.setattr(operator.time, "time", lambda: 1000)
@@ -383,7 +385,8 @@ def test_operator_cli_rejects_wrong_context_or_missing_login_without_leaking_out
         if fault == "service":
             account["user"]["type"] = "servicePrincipal"
         token = {"accessToken": "private-synthetic", "expires_on": 1001 if fault == "expired" else 2000,
-                 "subscription": "wrong" if fault == "token_target" else VM.split("/")[2], "tenant": TENANT}
+                 "subscription": "wrong" if fault == "token_target" else VM.split("/")[2],
+                 "tenant": "wrong" if fault == "token_tenant" else TENANT}
         return SimpleNamespace(stdout=json.dumps(account if arguments[2] == "show" else token).encode())
 
     monkeypatch.setattr(operator.subprocess, "run", run)

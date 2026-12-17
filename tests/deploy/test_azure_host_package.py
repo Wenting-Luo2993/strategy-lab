@@ -72,7 +72,7 @@ def test_verified_bundle_imports_actual_host_source_without_trading_application(
         f"import sys;sys.path[:0]=[{str(output / 'source')!r},"
         f"{str(output / 'source' / 'deploy' / 'ibkr-docker')!r}];"
         f"sys.path.extend({[p for p in sys.path if (Path(p) / 'azure' / 'storage' / 'blob').is_dir()]!r});"
-        "import azure_resume,azure_stop;"
+        "import azure_resume,azure_stop,missed_first_session;"
         "assert 'vibe.trading_bot.main' not in sys.modules;"
         "assert 'vibe.trading_bot.brokers.interactive_brokers' not in sys.modules;"
         "assert str(azure_resume.DEPLOY)=='/opt/strategy-lab/deploy/ibkr-docker'"
@@ -1019,6 +1019,59 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
         private=private, bundle=bundle, sha=head, pin=hashlib.sha256((old_bundle / "requirements.lock").read_bytes()).hexdigest(),
         previous=previous, target=releases / head, record=root / "migrations" / f"{previous}-{head}.json",
     )
+
+
+@native_migration
+@pytest.mark.parametrize("fault", [None, "tree", "wrapper"])
+def test_actual83_sidecar_preparation_retains_installed_wrappers_and_bot_identity(
+    tmp_path, monkeypatch, native_wheels, request, fault,
+):
+    monkeypatch.syspath_prepend(str(DIRECTORY))
+    import missed_first_session as rollover
+
+    host = installed_host(tmp_path, monkeypatch, native_wheels, request, installation.UNUSED_FIRST_SHA)
+    review = {"selection": {
+        "helper_release": host.sha, "previous_tree_sha256": host.before,
+        "previous_lock_sha256": host.pin,
+    }}
+    monkeypatch.setattr(rollover, "load_review", lambda: review)
+    control, abort = host.root / "rollover", host.root / "bin" / "rollover-abort"
+    monkeypatch.setattr(rollover, "CONTROL", control)
+    monkeypatch.setattr(rollover, "ABORT", abort)
+    before = host.wrapper.read_bytes(), host.sudoers.read_bytes()
+    old_abort = host.wrapper.with_name("strategy-lab-azure-commission-abort")
+    old_abort_body = old_abort.read_bytes()
+    actual_run = installation.subprocess.run
+    probes = []
+
+    def run(command, **kwargs):
+        if command[-1] == "--first-session-rollover-inspect":
+            probes.append(command)
+            assert installation.tree_digest(host.old) == host.before
+            assert (host.wrapper.read_bytes(), host.sudoers.read_bytes()) == before
+            assert (host.target / "source" / "deploy" / "ibkr-docker" / "missed_first_session.py").is_file()
+            return SimpleNamespace(returncode=0)
+        return actual_run(command, **kwargs)
+
+    monkeypatch.setattr(installation.subprocess, "run", run)
+    if fault == "tree":
+        review["selection"]["previous_tree_sha256"] = "0" * 64
+    elif fault == "wrapper":
+        host.wrapper.write_bytes(b"unknown control")
+    if fault is None:
+        installation.prepare_missed_first_sidecar(host.bundle, host.sha)
+        assert len(probes) == 1
+        assert (control / ("prepared-" + host.sha + ".json")).is_file()
+        assert abort.read_bytes() == installation.wrapper(host.target).replace(
+            "/launcher.py\n", "/launcher.py --first-session-rollover-abort\n",
+        ).encode()
+        assert (host.wrapper.read_bytes(), host.sudoers.read_bytes()) == before
+    else:
+        with pytest.raises(preparation.PreparationBlocked):
+            installation.prepare_missed_first_sidecar(host.bundle, host.sha)
+        assert probes == [] and not abort.exists()
+    assert installation.tree_digest(host.old) == host.before
+    assert old_abort.read_bytes() == old_abort_body
 
 
 def isolated_previous_verifier(namespace, source, *, git_environment=None, standalone=False):

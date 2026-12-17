@@ -258,6 +258,7 @@ jobs:
           sudo -n "$(command -v python)" -B -m pytest \
             tests/deploy/test_azure_commission.py \
             tests/deploy/test_capital_requalification.py \
+            tests/deploy/test_missed_first_session.py \
             tests/deploy/test_azure_guarded_stop.py -q -p no:cacheprovider
 
   azure-runtime:

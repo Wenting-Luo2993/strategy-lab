@@ -3,6 +3,55 @@
 -->
 # Scheduled Azure paper-trading design
 
+## Unused first-session rollover
+
+**Source implementation, not operational acceptance (2026-12-17 UTC).** The
+released83 first-ever operator grant is bound to an exact session and complete
+settings/runtime identity. Refreshing its explicit CAD acceptance for a later
+date changes that identity. First-run commissioning correctly refuses an
+existing owner/daily state; capital requalification correctly requires a real
+paused predecessor with completed stop and authenticated recovery. Neither
+route can honestly handle a never-started, pre-genesis missed first session.
+Initial parking must not be relabelled a completed daily stop.
+
+The [canonical runbook](../../../deploy/ibkr-docker/README.md#missed-first-ever-operator-session-unused-runtime83-grant-only)
+adds only a finite83 selected-operator/root sidecar route. It preserves the frozen
+bot/image/daily helper and every original commissioning/preparation artifact,
+reconstructs the exact installed predecessor, and requires complete root review,
+fresh same-account/policy acceptance, next eligible full-session selection,
+unchanged credential versions, account/configuration and limits. It refuses any
+bootstrap, claim, dispatcher, pending operation, genesis/history or recovery.
+Root local exclusion, selected-user renewable cloud leases, conditional
+owner/controller updates and create-only versioned intent retain old authority
+and all failure evidence. Only the already signed-in selected operator owns
+control writes and leases, using bounded original-VM Run Command for root
+phases. The VM managed identity remains control Reader; operator tokens never
+reach the guest. Subscription-only token requests retain explicit selected-user,
+tenant and subscription checks without the Windows CLI's incompatible combined
+tenant/subscription arguments.
+Two genuine isolated cold logins produce only a new target candidate;
+independent adoption publishes exact target policies and an unarmed
+generation-two authority with the **same one-use genesis lineage**. Controller
+pause is released only by an explicit completed-state operation.
+
+No Functions platform, new allocation policy, symbol/cap change, unattended
+start or wider boot window is introduced. Read-only qualification need not
+wait for target midnight because the existing configuration/account probe does
+not invoke live CAD risk admission. Actual live admission still requires
+target-date acceptance, current account/data/FX/E0/risk/warm-up evidence and
+human supervision. The maintenance operator must separately return the
+original VM to deallocated; the source tool starts no trading session and
+creates no daily stop receipt. Partial/uncertain attempts cannot be replayed
+or erased by this route.
+
+Validation uses synthetic transport and native root filesystem/ownership
+fixtures, including the actual commissioning engine and installed83 sidecar
+preparation. Actual host review, release/install approval, two real target
+logins, independent adoption, original-resource shutdown and supervised
+session observation remain coordinator-owned gates. Earlier operational
+observations and unpublished private evidence are not superseded by this
+source record.
+
 ## Supervised-paper observed CAD candidate (2026-12-14 UTC)
 
 **Local integration only:** exact completed CAD source

@@ -1,0 +1,579 @@
+"""Root-only, one-use rollover of an unused first-ever operator grant.
+
+The installed bot and daily helper remain at the exact supported predecessor.
+This sidecar never starts the trading application or manufactures a stop receipt.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+import time
+from contextlib import ExitStack
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from vibe.trading_bot.core.daily_lifecycle import Identity, LifecycleBlocked, SessionManifest, aware, digest
+from vibe.trading_bot.core.first_install import create_once, validate_first_install
+from vibe.trading_bot.core.shutdown_receipt import strict_document
+
+PREDECESSOR = "83aae1f7592e6973680a41ef103aba9bd670d862"
+POLICY = Path("/etc/strategy-lab/azure-missed-first-session.json")
+APPROVAL = Path("/etc/strategy-lab/azure-missed-first-session-adoption.json")
+CONTROL = Path("/var/lib/strategy-lab-first-session-rollovers")
+ABORT = Path("/usr/local/sbin/strategy-lab-first-session-rollover-abort")
+DAILY = Path("/etc/strategy-lab/azure-daily.json")
+STOP = Path("/etc/strategy-lab/azure-stop.json")
+EVIDENCE = Path("/etc/strategy-lab/gateway-restore-evidence.json")
+READABLE = Path("/etc/strategy-lab/azure-credentials-readable.json")
+HYDRATION = Path("/etc/strategy-lab/azure-rollover-hydration.json")
+PREPARATION = Path("/var/lib/strategy-lab-session-preparation")
+COMMISSION_BASE = Path("/var/lib/strategy-lab-commission")
+BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
+
+
+def raw(document):
+    return json.dumps(document, sort_keys=True, allow_nan=False).encode()
+
+
+def validate_selection(document, now):
+    fields = {
+        "schema", "attempt_id", "expires_at", "helper_release", "previous_tree_sha256",
+        "previous_lock_sha256", "source_runtime", "target_runtime", "source_settings",
+        "target_settings", "source_owner", "target_session", "target_grant",
+    }
+    if (
+        set(document) != fields or type(document["schema"]) is not int or document["schema"] != 1
+        or any(re.fullmatch("[0-9a-f]{32}", document[key]) is None
+               for key in ("attempt_id", "target_grant"))
+        or re.fullmatch("[0-9a-f]{40}", document["helper_release"]) is None
+        or document["helper_release"] == PREDECESSOR
+        or any(re.fullmatch("[0-9a-f]{64}", document[key]) is None
+               for key in ("previous_tree_sha256", "previous_lock_sha256"))
+        or not now < aware(datetime.fromisoformat(document["expires_at"])) <= now + timedelta(minutes=15)
+    ):
+        raise LifecycleBlocked("Exact bounded unused-first-session selection required")
+    source, target = document["source_runtime"], document["target_runtime"]
+    from azure_controller import validate_policy
+
+    for runtime in (source, target):
+        validate_policy({"schema": 1, "storage": runtime["storage"], "runtime_policy": runtime, "job_seconds": 600})
+    if (
+        source["release_sha"] != PREDECESSOR or set(source) != set(target)
+        or any(source[key] != target[key] for key in source if key != "settings_sha")
+    ):
+        raise LifecycleBlocked("Rollover cannot change installed source, image, host, calendar or ruleset")
+    old, new = copy.deepcopy(document["source_settings"]), copy.deepcopy(document["target_settings"])
+    if digest(old) != source["settings_sha"] or digest(new) != target["settings_sha"]:
+        raise LifecycleBlocked("Complete settings hashes required; no digest exclusions")
+    previous = old["broker"].pop("observed_cad_acceptance")
+    acceptance = new["broker"].pop("observed_cad_acceptance")
+    if (
+        old != new or not isinstance(previous, dict) or not isinstance(acceptance, dict)
+        or set(previous) != {"account_id", "policy", "session_date", "accepted_at", "expires_at"}
+        or set(previous) != set(acceptance)
+        or any(previous[key] != acceptance[key] for key in ("account_id", "policy"))
+        or acceptance["session_date"] != document["target_session"]
+        or not aware(datetime.fromisoformat(previous["accepted_at"]))
+        < aware(datetime.fromisoformat(acceptance["accepted_at"])) <= now
+        < aware(datetime.fromisoformat(acceptance["expires_at"]))
+    ):
+        raise LifecycleBlocked("Only fresh explicit same-account same-policy dated CAD acceptance may change")
+    owner = document["source_owner"]
+    if (
+        set(owner) != {
+            "schema", "owner_vm", "generation", "release_sha", "image_sha", "config_sha",
+            "calendar_sha", "armed", "paused", "recovery", "gateway_sha", "admission", "first_install",
+        }
+        or owner["generation"] != 1 or type(owner["generation"]) is not int
+        or owner["recovery"] is not None or owner["gateway_sha"] != digest({})
+        or owner["armed"] is not False or owner["paused"] is not False
+        or not isinstance(owner["first_install"], dict)
+    ):
+        raise LifecycleBlocked("Only exact never-started generation-one new-history authority may roll")
+    original_day = owner["admission"]["session"]
+    identity = Identity(original_day, source["vm_id"], "unused-grant", source["release_sha"],
+                        digest(source), digest(source["calendar"]), 1, source["image_sha"])
+    validate_first_install(owner["first_install"], source, {**owner, "observed_at": now.isoformat()}, identity, now)
+    if (
+        owner["first_install"]["account_id"] != old["broker"]["ib_account_id"]
+        or owner["first_install"]["dashboard_account_id"] != old["dashboard"]["account_id"]
+        or old["broker"]["ib_account_base_currency"] != "CAD"
+    ):
+        raise LifecycleBlocked("Original genesis account/dashboard identities and CAD policy must agree with settings")
+    calendar = SessionManifest(source["calendar"], digest(source["calendar"]))
+    previous_session = calendar.sessions.get(original_day)
+    eligible = [row for day, row in sorted(calendar.sessions.items())
+                if day > original_day and row is not None and row.eligible]
+    if (
+        previous["session_date"] != original_day or previous_session is None
+        or now < previous_session.closes or not eligible or eligible[0].day != document["target_session"]
+        or now >= eligible[0].opens - timedelta(hours=1)
+        or document["target_grant"] == owner["admission"]["grant_id"]
+    ):
+        raise LifecycleBlocked("Only the explicitly selected next eligible session before its boot window may roll")
+    result = copy.deepcopy(owner)
+    result.update(generation=2, config_sha=digest(target))
+    result["admission"].update(session=document["target_session"], grant_id=document["target_grant"])
+    result["first_install"].update(
+        policy_sha=digest(target), owner_generation=2, session=document["target_session"],
+        grant_id=document["target_grant"],
+    )
+    target_identity = Identity(document["target_session"], target["vm_id"], "unused-grant",
+                               target["release_sha"], digest(target), digest(target["calendar"]), 2, target["image_sha"])
+    validate_first_install(result["first_install"], target, {**result, "observed_at": now.isoformat()},
+                           target_identity, now)
+    return result
+
+
+def load_review():
+    from azure_runtime import read_reviewed_manifest
+    from install_azure_host import root_path
+
+    root_path(POLICY, mode=0o600)
+    review = read_reviewed_manifest(POLICY)
+    if set(review) != {"selection", "commission", "files", "trees", "containers", "target_credentials",
+                       "controller_policy_path", "controller_policy"}:
+        raise LifecycleBlocked("Complete fixed rollover review required")
+    validate_selection(review["selection"], datetime.now(timezone.utc))
+    return review
+
+
+class Rollover:
+    def __init__(self, review, host, control, receipts, backups, *, clock=lambda: datetime.now(timezone.utc)):
+        self.review, self.document = review, review["selection"]
+        self.host, self.control, self.receipts, self.backups, self.clock = host, control, receipts, backups, clock
+        self.target_owner = validate_selection(self.document, clock())
+        self.root = Path(self.document["source_owner"]["first_install"]["data_root"])
+        self.directory = CONTROL / self.document["attempt_id"]
+        self.workspace = self.root / "first-session-rollovers"
+        self.helper_release = self.document["helper_release"]
+        self.abort_control, self.abort_argument = ABORT, "--first-session-rollover-abort"
+        self.frozen = False
+        self.action = None
+
+    def cloud_read(self, name):
+        downloaded = self.control.get_blob_client(name).download_blob(timeout=10)
+        return strict_document(downloaded.readall()), downloaded.properties.etag
+
+    def cloud_check(self, *, target=False):
+        prefix = f"first-session-rollovers/{self.document['attempt_id']}"
+        allowed = {"owner.json", "controller.json", prefix + ".json"}
+        allowed.update(prefix + "/" + action + ".json" for action in ("qualify", "adopt", "release"))
+        names = {row.name for row in self.control.list_blobs(timeout=10)}
+        if not {"owner.json", "controller.json"} <= names or names - allowed:
+            raise LifecycleBlocked("Claim, dispatcher, pending operation or other cloud history excludes rollover")
+        if next(iter(self.receipts.list_blobs(timeout=10)), None) is not None or next(
+            iter(self.backups.list_blobs(name_starts_with="sets/", timeout=10)), None
+        ) is not None:
+            raise LifecycleBlocked("Existing stop/recovery history requires the normal recovery route")
+        expected = self.target_owner if target else self.document["source_owner"]
+        if self.frozen:
+            if not target:
+                expected = {**expected, "paused": True}
+            if self.cloud_read(prefix + ".json")[0] != {
+                "schema": 1, "review_sha": digest(self.review), "source_owner": self.document["source_owner"],
+            }:
+                raise LifecycleBlocked("Original operator-created cloud rollover intent required")
+            phase = self.cloud_read(prefix + "/" + self.action + ".json")[0]
+            if (phase.get("schema") != 1 or phase.get("review_sha") != digest(self.review)
+                    or phase.get("action") != self.action or phase.get("state") != "pending"):
+                raise LifecycleBlocked("Current one-use operator phase intent is missing or uncertain")
+            for name in ("owner.json", "controller.json"):
+                lease = self.control.get_blob_client(name).get_blob_properties(timeout=10).lease
+                if lease.status != "locked" or lease.state != "leased":
+                    raise LifecycleBlocked("Selected operator must retain both cloud authority leases")
+        if self.cloud_read("owner.json")[0] != expected:
+            raise LifecycleBlocked("Exact unused predecessor owner changed during rollover")
+        policy = self.review["controller_policy"]
+        if target:
+            policy = {**policy, "runtime_policy": self.document["target_runtime"]}
+        if self.cloud_read("controller.json")[0] != {
+            "schema": 1, "paused": self.frozen, "cost_paused": False, "policy_sha": digest(policy),
+        }:
+            raise LifecycleBlocked("Exact operator-held controller policy/pause required")
+
+    def local_check(self, *, files=True):
+        import azure_commission as commission
+        from azure_runtime import verify_data_mount, verify_deploy_links
+        from install_azure_host import RELEASES, WRAPPER, SUDOERS, check_abort_controls, root_path, tree_digest, wrapper, sudoers
+        from azure_runtime import read_reviewed_manifest
+
+        if self.clock() >= aware(datetime.fromisoformat(self.document["expires_at"])):
+            raise LifecycleBlocked("Original rollover deadline expired; preserve paused partial progress")
+        validate_selection(self.document, self.clock())
+        if read_reviewed_manifest(POLICY) != self.review:
+            raise LifecycleBlocked("Fixed root rollover review changed during operation")
+        verify_data_mount(self.root, self.document["source_runtime"]["data_uuid"])
+        verify_deploy_links(commission.DEPLOY, self.root)
+        commission.virgin(self.root)
+        if os.path.lexists(BOOTSTRAP):
+            raise LifecycleBlocked("Any bootstrap excludes unused-first-session rollover")
+        if tree_digest(RELEASES / PREDECESSOR) != self.document["previous_tree_sha256"]:
+            raise LifecycleBlocked("Frozen installed predecessor helper changed")
+        for path, body in ((WRAPPER, wrapper(RELEASES / PREDECESSOR).encode()), (SUDOERS, sudoers())):
+            root_path(path, mode=0o755 if path == WRAPPER else 0o440)
+            if path.read_bytes() != body:
+                raise LifecycleBlocked("Original daily wrapper/sudoers must remain unchanged")
+        check_abort_controls([RELEASES / PREDECESSOR], required=True)
+        if files:
+            for filename, checksum in self.review["files"].items():
+                path = Path(filename)
+                root_path(path)
+                if hashlib.sha256(path.read_bytes()).hexdigest() != checksum:
+                    raise LifecycleBlocked("Original root-reviewed policy/metadata changed")
+        for filename, checksum in self.review["trees"].items():
+            if commission.commissioning_history_digest(Path(filename)) != checksum:
+                raise LifecycleBlocked("Original controls, preparation or commissioning history changed")
+        expected_names = set(self.review["containers"])
+        actual_names = set(self.host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines())
+        allowed = set()
+        active = self.directory / "commission" / "active.json"
+        if active.exists():
+            state = strict_document(active.read_bytes())
+            if state["attempt_id"] != self.document["attempt_id"]:
+                raise LifecycleBlocked("Foreign rollover commissioning control")
+            allowed = {entry["name"] for entry in state["containers"]}
+        if not expected_names <= actual_names or actual_names - expected_names - allowed:
+            raise LifecycleBlocked("Missing predecessor or foreign container")
+        for name, original in self.review["containers"].items():
+            actual = self.host.inspect(name)
+            if (
+                actual != original or actual["restart"] != "no"
+                or any(actual["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
+                or re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
+            ):
+                raise LifecycleBlocked("Only exact retained stopped commissioning containers may precede genesis")
+
+    def check(self):
+        self.local_check()
+        self.cloud_check()
+
+    def require_target(self, evidence):
+        self.check()
+        runtime = self.document["target_runtime"]
+        broker = evidence["observations"][0]["proof"]["broker"]
+        settings = self.document["target_settings"]["broker"]
+        if (
+            evidence["runtime_policy"] != runtime
+            or broker["account_sha"] != digest({
+                "account": self.document["source_owner"]["first_install"]["account_id"],
+                "currency": settings["ib_account_base_currency"],
+            })
+        ):
+            raise LifecycleBlocked("Actual fresh target settings/account cold-login proof differs from review")
+
+    def documents(self):
+        """Only fixed policy selections change; preserve originals in the one-use intent."""
+        from azure_runtime import read_reviewed_manifest, validate_manifest, CAD_ACCEPTANCE_KEY, strict_json
+        from azure_controller import validate_policy
+        from azure_stop import validate_stop_policy
+
+        daily = read_reviewed_manifest(DAILY)
+        stop = read_reviewed_manifest(STOP)
+        source_credentials = Path(daily["credentials_manifest"])
+        controller_path = Path(self.review["controller_policy_path"])
+        required = {str(path) for path in (DAILY, STOP, EVIDENCE, READABLE, source_credentials, controller_path)}
+        if set(self.review["files"]) != required:
+            raise LifecycleBlocked("All six exact root policy/metadata sources must be bound")
+        if any(Path(name).parent != DAILY.parent or Path(name).suffix != ".json" for name in required):
+            raise LifecycleBlocked("Only original fixed /etc/strategy-lab JSON policy sources supported")
+        expected_daily = {
+            "schema": 1, "runtime_policy": self.document["source_runtime"],
+            "credentials_manifest": str(source_credentials), "data_root": str(self.root),
+            "first_install": self.document["source_owner"]["first_install"],
+        }
+        controller = read_reviewed_manifest(controller_path)
+        validate_policy(controller)
+        validate_stop_policy(stop)
+        old = read_reviewed_manifest(source_credentials)
+        target = self.review["target_credentials"]
+        validate_manifest(old)
+        validate_manifest(target)
+        old_copy, new_copy = copy.deepcopy(old), copy.deepcopy(target)
+        previous = strict_json(old_copy["config"].pop(CAD_ACCEPTANCE_KEY))
+        acceptance = strict_json(new_copy["config"].pop(CAD_ACCEPTANCE_KEY))
+        full = self.document["target_settings"]["broker"]["observed_cad_acceptance"]
+        if (
+            daily != expected_daily or controller != self.review["controller_policy"]
+            or controller["runtime_policy"] != self.document["source_runtime"]
+            or read_reviewed_manifest(READABLE) != old or old_copy != new_copy
+            or previous != {key: value for key, value in
+                            self.document["source_settings"]["broker"]["observed_cad_acceptance"].items()
+                            if key != "account_id"}
+            or acceptance != {key: value for key, value in full.items() if key != "account_id"}
+            or stop["data_root"] != str(self.root) or stop["data_uuid"] != self.document["source_runtime"]["data_uuid"]
+            or stop["binding"] != "/run/strategy-lab/bootstrap.json"
+            or stop["credentials_manifest"] != str(source_credentials)
+            or stop["schema"] != 2 or stop["gateway_nonsecret_files"] != []
+            or stop["gateway_restore_evidence_sha"] != digest(read_reviewed_manifest(EVIDENCE))
+        ):
+            raise LifecycleBlocked("Original complete policies or unchanged credential versions/config disagree")
+        from azure_commission import validate_stateless_evidence
+
+        evidence = read_reviewed_manifest(EVIDENCE)
+        validate_stateless_evidence(evidence, self.document["source_runtime"], old,
+                                   evidence["gateway_config_sha"], stop)
+        if evidence["observations"][0]["proof"]["broker"]["account_sha"] != digest({
+            "account": self.document["source_owner"]["first_install"]["account_id"], "currency": "CAD",
+        }):
+            raise LifecycleBlocked("Original authenticated account proof differs from unused genesis authority")
+        expected_trees = {str(self.root / "commissioning"), str(PREPARATION), str(COMMISSION_BASE)}
+        expected_trees.update(str(path) for path in COMMISSION_BASE.parent.glob(COMMISSION_BASE.name + "-*"))
+        if set(self.review["trees"]) != expected_trees:
+            raise LifecycleBlocked("Complete original commissioning/control/preparation trees required")
+        if not self.review["containers"]:
+            raise LifecycleBlocked("Exact retained commissioning container inventory required")
+        controller_state = {"schema": 1, "paused": False, "cost_paused": False, "policy_sha": digest(controller)}
+        target_credentials = DAILY.with_name("credentials-rollover-" + self.document["attempt_id"] + ".json")
+        return daily, stop, controller, controller_state, target_credentials
+
+    def qualify(self):
+        import azure_commission as commission
+        from azure_runtime import read_reviewed_manifest
+
+        self.frozen, self.action = True, "qualify"
+        daily, stop, controller, controller_state, credentials_path = self.documents()
+        self.check()
+        policy = copy.deepcopy(self.review["commission"])
+        if policy != {
+            "schema": 1, "attempt_id": self.document["attempt_id"], "data_root": str(self.root),
+            "data_uuid": self.document["target_runtime"]["data_uuid"],
+            "release_sha": PREDECESSOR, "bot_image_sha": self.document["target_runtime"]["image_sha"],
+            "credentials_manifest": str(credentials_path), "storage": self.document["target_runtime"]["storage"],
+            "vm_id": self.document["target_runtime"]["vm_id"],
+            "calendar_first": self.document["target_runtime"]["calendar"]["first_day"],
+            "calendar_last": self.document["target_runtime"]["calendar"]["last_day"],
+            "expires_at": self.document["expires_at"], "exclusive_paper_login_reviewed": True,
+        }:
+            raise LifecycleBlocked("Exact separately reviewed bounded target qualification required")
+        commission.validate_policy(policy, self.clock())
+        if any(os.path.lexists(path) for path in (credentials_path, HYDRATION, APPROVAL)):
+            raise LifecycleBlocked("Earlier partial rollover metadata must be preserved, not reused")
+        if self.directory.exists():
+            raise LifecycleBlocked("One-use rollover already attempted; no automatic retry or rollback")
+        self.directory.mkdir(mode=0o700)
+        commission.fsync_directory(self.directory.parent)
+        originals = {name: Path(name).read_bytes().decode("utf-8") for name in self.review["files"]}
+        create_once(self.directory / "intent.json", raw({"schema": 1, "review": self.review, "originals": originals}))
+        create_once(self.directory / "paused.json", raw({"schema": 1, "no_automatic_resume": True}))
+        self.check()
+        create_once(credentials_path, raw(self.review["target_credentials"]))
+        credentials_path.chmod(0o640)
+        os.chown(credentials_path, 0, 1000)
+        with credentials_path.open("rb") as stream:
+            os.fsync(stream.fileno())
+        create_once(HYDRATION, raw({
+            "schema": 1, "data_root": str(self.root),
+            "data_uuid": self.document["source_runtime"]["data_uuid"],
+            "credentials_manifest": str(credentials_path),
+        }))
+        HYDRATION.chmod(0o640)
+        os.chown(HYDRATION, 0, 1000)
+        with HYDRATION.open("rb") as stream:
+            os.fsync(stream.fileno())
+        # Hydrate only approved same-version credentials through the existing UID1000 path.
+        from azure_resume import deployment_child
+
+        script = str(Path(commission.__file__).with_name("missed_first_session.py"))
+        code, output = deployment_child(script, "--hydrate", 120)
+        if code:
+            raise LifecycleBlocked("Fresh target credential hydration failed; owner remains paused")
+        commission.CONTROL = self.directory / "commission"
+        commission.ABORT_CONTROL = ABORT
+        commission._commission(policy, self)
+        candidate = self.workspace / self.document["attempt_id"] / "gateway-restore-evidence.json"
+        evidence = read_reviewed_manifest(candidate)
+        self.require_target(evidence)
+        self.check()
+        create_once(self.directory / "qualified.json", raw({"schema": 1, "evidence_sha": digest(evidence)}))
+        return {"schema": 1, "review_sha": digest(self.review), "action": "qualify", "evidence_sha": digest(evidence)}
+
+    def adopt(self):
+        from azure_runtime import read_reviewed_manifest
+        from install_azure_host import root_path, write_new, sync_directory
+
+        self.frozen, self.action = True, "adopt"
+        daily, stop, controller, controller_state, credentials_path = self.documents()
+        self.check()
+        intent = read_reviewed_manifest(self.directory / "intent.json")
+        qualified = read_reviewed_manifest(self.directory / "qualified.json")
+        root_path(APPROVAL, mode=0o600)
+        approval = read_reviewed_manifest(APPROVAL)
+        if (
+            intent["review"] != self.review or qualified["schema"] != 1
+            or approval != {
+                "schema": 1, "review_sha": digest(self.review), "evidence_sha": qualified["evidence_sha"],
+                "independently_reviewed": True,
+            }
+        ):
+            raise LifecycleBlocked("Separate exact independently reviewed qualification adoption required")
+        evidence = read_reviewed_manifest(self.workspace / self.document["attempt_id"] / "gateway-restore-evidence.json")
+        self.require_target(evidence)
+        if digest(evidence) != qualified["evidence_sha"]:
+            raise LifecycleBlocked("Qualified evidence changed before adoption")
+        from azure_commission import validate_stateless_evidence
+
+        validate_stateless_evidence(
+            evidence, self.document["target_runtime"], self.review["target_credentials"],
+            evidence["gateway_config_sha"], {
+                "gateway_image_sha": stop["gateway_image_sha"], "gateway_restore_evidence_sha": digest(evidence),
+            },
+        )
+        if self.host.run(["ps", "-q"]).strip():
+            raise LifecycleBlocked("All containers must be stopped before adoption")
+        target_runtime = self.document["target_runtime"]
+        target_controller = {**controller, "runtime_policy": target_runtime}
+        target_daily = {**daily, "runtime_policy": target_runtime, "credentials_manifest": str(credentials_path),
+                        "first_install": self.target_owner["first_install"]}
+        target_stop = {**stop, "credentials_manifest": str(credentials_path),
+                       "gateway_restore_evidence_sha": digest(evidence)}
+        staged = {DAILY: target_daily, STOP: target_stop, EVIDENCE: evidence, READABLE: self.review["target_credentials"]}
+        create_once(self.directory / "adopting.json", raw({
+            "schema": 1, "target_owner": self.target_owner, "controller_policy": target_controller,
+            "target_files": {str(path): value for path, value in staged.items()},
+        }))
+        create_once(self.directory / "controller-policy.json", raw(target_controller))
+        for path, document in staged.items():
+            root_path(path)
+            metadata = path.stat()
+            temporary = path.with_name(path.name + ".rollover-" + self.document["attempt_id"])
+            write_new(temporary, raw(document), stat.S_IMODE(metadata.st_mode))
+            os.chown(temporary, metadata.st_uid, metadata.st_gid)
+            with temporary.open("rb") as stream:
+                os.fsync(stream.fileno())
+            if hashlib.sha256(path.read_bytes()).hexdigest() != self.review["files"][str(path)]:
+                raise LifecycleBlocked("Root policy changed before publication; preserve paused partial progress")
+            os.replace(temporary, path)
+            sync_directory(path.parent)
+            if read_reviewed_manifest(path) != document:
+                raise LifecycleBlocked("Root policy publication readback failed; preserve paused partial progress")
+        self.local_check(files=False)
+        self.cloud_check()
+        create_once(self.directory / "staged.json", raw({
+            "schema": 1, "target_owner_sha": digest(self.target_owner), "controller_paused": True,
+        }))
+        return {
+            "schema": 1, "review_sha": digest(self.review), "action": "adopt",
+            "target_owner_sha": digest(self.target_owner), "controller_policy_sha": digest(target_controller),
+        }
+
+    def release(self):
+        from azure_runtime import read_reviewed_manifest
+
+        self.frozen, self.action = True, "release"
+        committed = read_reviewed_manifest(self.directory / "staged.json")
+        adopting = read_reviewed_manifest(self.directory / "adopting.json")
+        if (
+            committed != {"schema": 1, "target_owner_sha": digest(self.target_owner), "controller_paused": True}
+            or adopting["target_owner"] != self.target_owner
+        ):
+            raise LifecycleBlocked("Exact completed adoption is required before operator release")
+        self.local_check(files=False)
+        if self.host.run(["ps", "-q"]).strip():
+            raise LifecycleBlocked("All containers must remain off before release")
+        for path, document in adopting["target_files"].items():
+            if read_reviewed_manifest(Path(path)) != document:
+                raise LifecycleBlocked("Adopted target policies changed before release")
+        self.cloud_check(target=True)
+        adopted = self.cloud_read(f"first-session-rollovers/{self.document['attempt_id']}/adopt.json")[0]
+        if (adopted.get("state") != "completed" or adopted.get("review_sha") != digest(self.review)
+                or adopted.get("result") != {
+                    "schema": 1, "review_sha": digest(self.review), "action": "adopt",
+                    "target_owner_sha": digest(self.target_owner),
+                    "controller_policy_sha": digest(adopting["controller_policy"]),
+                }):
+            raise LifecycleBlocked("Exact external operator's completed adoption required")
+        policy = adopting["controller_policy"]
+        expected = {"schema": 1, "paused": True, "cost_paused": False, "policy_sha": digest(policy)}
+        create_once(self.directory / "release-ready.json", raw({"schema": 1, "controller": expected}))
+        return {
+            "schema": 1, "review_sha": digest(self.review), "action": "release",
+            "target_owner_sha": digest(self.target_owner), "controller_policy_sha": digest(policy),
+        }
+
+
+def main(action):
+    import azure_commission as commission
+    from azure_runtime import hydrate, read_reviewed_manifest
+    from install_azure_host import root_path, RELEASES, wrapper
+
+    if action == "--hydrate":
+        if os.getuid() != 1000:
+            raise LifecycleBlocked("Hydration requires deployment UID1000")
+        hydration = read_reviewed_manifest(HYDRATION)
+        if set(hydration) != {"schema", "data_root", "data_uuid", "credentials_manifest"} or hydration["schema"] != 1:
+            raise LifecycleBlocked("Exact root-selected target hydration required")
+        hydrate(read_reviewed_manifest(Path(hydration["credentials_manifest"])), commission.DEPLOY,
+                Path(hydration["data_root"]), hydration["data_uuid"])
+        return
+    if sys.platform != "linux" or os.getuid() != 0:
+        raise LifecycleBlocked("Explicit root operator sidecar required")
+    if action == "--first-session-rollover-abort":
+        root_path(POLICY, mode=0o600)
+        document = read_reviewed_manifest(POLICY)["selection"]
+        if re.fullmatch("[0-9a-f]{32}", document["attempt_id"]) is None:
+            raise LifecycleBlocked("Original rollover attempt identity required")
+        directory = CONTROL / document["attempt_id"]
+        commission.CONTROL = directory / "commission"
+        commission.abort()
+        return
+    review = load_review()
+    document = review["selection"]
+    directory = CONTROL / document["attempt_id"]
+    if action not in ("--first-session-rollover-qualify", "--first-session-rollover-adopt",
+                      "--first-session-rollover-release", "--first-session-rollover-inspect"):
+        raise LifecycleBlocked("Explicit qualification or independently reviewed adoption required")
+    release = Path(__file__).resolve().parents[3]
+    manifest = read_reviewed_manifest(release / "manifest.json")
+    if manifest["release_sha"] != document["helper_release"] or manifest["candidate_only"] is not False:
+        raise LifecycleBlocked("Exact separately installed reviewed-main sidecar required")
+    root_path(CONTROL, directory=True, mode=0o700)
+    if not action.endswith("-inspect"):
+        prepared = read_reviewed_manifest(CONTROL / ("prepared-" + document["helper_release"] + ".json"))
+        if prepared != {"schema": 1, "review_sha": digest(review)}:
+            raise LifecycleBlocked("Exact supported sidecar preparation is required")
+        root_path(ABORT, mode=0o755)
+        if ABORT.read_bytes() != wrapper(release).replace(
+            "/launcher.py\n", "/launcher.py --first-session-rollover-abort\n",
+        ).encode():
+            raise LifecycleBlocked("Independent exact root-only rollover abort control required")
+    from azure.storage.blob import ContainerClient
+    from vibe.trading_bot.core.azure_coordination import StorageManagedIdentity
+    from azure_stop import DockerHost
+    import fcntl
+
+    with ExitStack() as stack:
+        descriptor = os.open(CONTROL / "operation.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        stack.callback(os.close, descriptor)
+        root_path(CONTROL / "operation.lock", mode=0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        clients = [stack.enter_context(ContainerClient(
+            account_url=f"https://{document['source_runtime']['storage']}.blob.core.windows.net",
+            container_name=name, credential=StorageManagedIdentity(), retry_total=0,
+            connection_timeout=5, read_timeout=10, logging_enable=False, use_env_settings=False,
+        )) for name in ("control", "receipts", "backups")]
+        instance = Rollover(review, DockerHost(commission.DEPLOY, time.monotonic() + 900), *clients)
+        if action.endswith("-inspect"):
+            instance.documents()
+            instance.check()
+            if instance.host.run(["ps", "-q"]).strip():
+                raise LifecycleBlocked("All containers must remain stopped")
+        elif action.endswith("-qualify"):
+            result = instance.qualify()
+            print("SL_ROLLOVER " + json.dumps(result, sort_keys=True))
+        elif action.endswith("-adopt"):
+            result = instance.adopt()
+            print("SL_ROLLOVER " + json.dumps(result, sort_keys=True))
+        else:
+            result = instance.release()
+            print("SL_ROLLOVER " + json.dumps(result, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) == 2 else "")

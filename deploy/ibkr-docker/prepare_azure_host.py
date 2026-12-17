@@ -11,6 +11,9 @@ from email.parser import BytesParser
 from pathlib import Path
 
 SOURCES = (
+    "deploy/ibkr-docker/missed_first_session.py",
+    "deploy/ibkr-docker/install_azure_host.py",
+    "deploy/ibkr-docker/prepare_azure_host.py",
     "deploy/ibkr-docker/docker_identity.py",
     "deploy/ibkr-docker/capital_requalification.py",
     "deploy/ibkr-docker/azure_commission.py",
