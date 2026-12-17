@@ -1442,6 +1442,7 @@ def activation_snapshot(sha, *, switched=False):
     root_path(rollover.POLICY, mode=0o600)
     review = read_reviewed_manifest(rollover.POLICY)
     selection = review["selection"]
+    rollover.verify_retirement_link(selection)
     attempt = selection["attempt_id"]
     if (re.fullmatch("[0-9a-f]{32}", attempt) is None or selection["helper_release"] != sha
             or selection["source_runtime"]["release_sha"] != UNUSED_FIRST_SHA):
@@ -1603,7 +1604,7 @@ def activation_snapshot(sha, *, switched=False):
         names = {row.name for row in control.list_blobs(timeout=10)}
         expected = {"owner.json", "controller.json", prefix + ".json",
                     *(prefix + "/" + phase + ".json" for phase in ("qualify", "adopt", "release"))}
-        if names != expected or next(iter(clients["backups"].list_blobs(timeout=10)), None) is not None:
+        if names != expected:
             raise PreparationBlocked("Dispatch/claim/daily/recovery or foreign cloud state excludes activation")
         for name in sorted(names):
             blob = control.get_blob_client(name)
@@ -1636,9 +1637,11 @@ def activation_snapshot(sha, *, switched=False):
                 raise PreparationBlocked("Every original operator phase must have completed exact readback")
         derived = read_reviewed_manifest(rollover.CONTROL / ("review-" + attempt) / "derived.json")
         artifact = "first-session-reviews/" + attempt + ".encrypted.json"
-        if (derived["review_sha"] != digest(review)
-                or {row.name for row in clients["receipts"].list_blobs(timeout=10)} != {artifact}):
+        if derived["review_sha"] != digest(review):
             raise PreparationBlocked("Exact retained encrypted review transport required")
+        rollover.verify_preparation_artifacts(
+            selection, clients["receipts"], clients["backups"], review_artifact=artifact,
+        )
         encrypted = clients["receipts"].get_blob_client(artifact).download_blob(
             offset=0, length=262145, timeout=10,
         ).readall()

@@ -86,14 +86,21 @@ start trading. It applies only to the exact installed
 `83aae1f7592e6973680a41ef103aba9bd670d862` helper/bot lineage with generation-one,
 unarmed, unpaused, unused `operator_session` authority, `recovery:null`, and
 the explicit new-history authorization. The earlier full session must have
-closed; select exactly the next eligible full calendar session, before its
-08:30 ET boot window. No Functions deployment is required.
+closed; explicitly select the earliest later eligible full calendar session
+whose 08:30 ET qualification/activation boundary has not passed. A missed
+cutoff does not stop engineering: use the reviewed calendar to prepare the
+next preparable session, skipping already-passed eligible days and closed
+days. Never silently retarget an existing attempt. No Functions deployment
+is required; midday startup and unattended operation remain separate,
+deferred work.
 
 The [source contract](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#unused-first-session-rollover)
 records the gap and source-only acceptance. Any bootstrap, genesis intent
 (including a partial file), journal/trading root, restore/start/failure history,
 claim, dispatcher blob (even empty), pending/uncertain operation, receipt or
 recovery set excludes this route. Do not remove any of these to qualify.
+Only the exact authenticated December8 nontrading probe pair described below
+is a supported historical object exception, not a daily receipt/backup.
 Only original stopped commissioning containers and the exact separately named
 configuration-only derivation container are allowed. A parked
 pre-genesis host is **not** a completed daily stop/backup.
@@ -112,7 +119,7 @@ Its exact top-level keys are:
 
 | Key | Required content |
 | --- | --- |
-| `selection` | Schema 1; fresh 32-hex `attempt_id` and `target_grant`; `expires_at` within 15 minutes; exact new `helper_release`; independently established `previous_tree_sha256` and `previous_lock_sha256`; complete `source_runtime`, `target_runtime`, `source_settings`, `target_settings`, exact persisted `source_owner`, explicit `target_session`. No fields excluded from hashes. |
+| `selection` | Schema 1; fresh 32-hex `attempt_id` and `target_grant`; `expires_at` within 15 minutes; exact new `helper_release`; independently established `previous_tree_sha256` and `previous_lock_sha256`; complete `source_runtime`, `target_runtime`, `source_settings`, `target_settings`, exact persisted `source_owner`, explicit `target_session`. Optional `preparation` is exactly the authenticated artifact/retirement binding below. No fields excluded from hashes. |
 | `commission` | Existing schema-1 bounded commissioning policy, same attempt/deadline, original source83/image/storage/VM/disk/calendar, `exclusive_paper_login_reviewed:true`. `credentials_manifest` is `/etc/strategy-lab/credentials-rollover-<attempt_id>.json`. |
 | `files` | Raw SHA256 map for all six original root JSON documents: daily, stop, adopted evidence, deployment-readable credentials, daily's original credentials manifest, and original controller policy. Paths must be direct `/etc/strategy-lab/*.json` files. |
 | `trees` | Existing retained-tree digests from `commissioning_history_digest`: data-root `commissioning`, `/var/lib/strategy-lab-session-preparation`, current `/var/lib/strategy-lab-commission` and **all** its archived attempt directories. Contents/modes/ownership remain bound. |
@@ -184,6 +191,110 @@ CAD risk admission. Qualification may therefore run before target-date
 midnight. Actual startup/risk still requires the target ET date and unexpired
 acceptance; this procedure does not waive that guard.
 
+##### Preserved probes and an expired pre-derivation input
+
+This source route is **not host acceptance or permission to operate**. Release
+and exact-head/main CI, independent review, approved maintenance and real VM-MI
+authentication still precede its use. The original source83/image, account,
+owner/genesis lineage, financial policy, credentials and history stay unchanged.
+
+The only supported retained probe path, in **each** of receipts and backups, is
+`commissioning/nontrading-20261208-04450e1e2b3e88dd5433491e/probe.json`.
+Both canonical UTF-8 compact sorted JSON bodies must be identical, at most
+1024 bytes, with exactly `schema:1`, `kind:"non-trading-identity-probe"`,
+`release_sha:"053ce752f1a0ef21d15436724a46e71013ab3ce0"`, that exact trailing-slash
+prefix, and `utc`. Payload UTC and service creation/last-modified times must
+fall inside the original December8 21:19:14.7906655Z--21:25:38.4084495Z interval
+(the validator uses conservative inward microsecond bounds). Authentication
+uses ETag-conditional bounded reads, stable properties and repeated complete
+inventories. Added/deleted/changed/unequal objects, unknown names, authorization
+failures and uncertain reads refuse. There is no `commissioning/` exemption,
+permission change or false-empty fallback. The selected operator need not gain
+backup-list permission: the root observer uses the existing VM managed identity.
+
+Preserving the authenticated pair **in place** is the selected alternative.
+Copy/verify/archive/delete would add writes, deletion authority, new identities
+and interruption/reconciliation cases, while still needing all coupled guards
+to recognize retained evidence. It is not implemented. Empty receipts/backups
+remain supported. Later guards permit only this exact reviewed pair plus the
+current root-hash-bound encrypted review object, never older review objects.
+
+Only an already expired, genuinely failed-**before-derivation** input can be
+retired. The fixed original input must remain byte-identical; CONTROL must
+contain only its original `operation.lock` and fully closed earlier retirement
+records. There must be no review directory, settings container, rollover
+workspace/policy, cloud phase/claim/dispatcher, bootstrap or trading/genesis/
+recovery history. All original commissioning containers must be stopped and
+independently match their protected baseline. No abort/reconcile action against
+the original commissioning attempt is used.
+
+Under separate approved outside-market maintenance, from the exact clean
+reviewed-main checkout, use the original83 interpreter shown in derivation
+step3 with these **separate** actions:
+
+1. `first_session_review.py --observe-probes --helper-release <exact-main-sha>`
+   authenticates both containers and emits only `SL_PROBE_BASELINE` metadata/
+   hashes. Privately retain that exact manifest. A 403 is a blocker, not empty.
+2. `first_session_review.py --observe-retirement --helper-release <exact-main-sha>`
+   emits the current full private snapshot's digest in `SL_PREPARATION`.
+   Independently compare original owner/controller, six policy hashes, all
+   original trees/container identities and immutable83 bindings against the
+   protected original baseline. The observation does not retire anything.
+3. Preserve the actual failed output/context and original local selection in
+   a protected, independently reviewed exact-byte evidence bundle (1--262144
+   bytes). Deliver it root-owned0600 at
+   `/etc/strategy-lab/azure-first-session-retirement-evidence-<expired-attempt-id>.bin`.
+   Do not fabricate failure evidence, put private contents in stdout/Git, or
+   replace the original input/selection. Never include operator tokens or
+   private keys in the bundle. Root creates0600
+   `/etc/strategy-lab/azure-first-session-retirement-review.json` with exactly
+   `schema:1`, original `attempt_id`, exact current `helper_release`,
+   `expires_at` future and at most ten minutes, `snapshot_sha256` from step2,
+   raw `failure_evidence_sha256`, and
+   `failure_observed_before_derivation:true`. Unknown failure location refuses.
+4. With the specific retirement approval, invoke
+   `first_session_review.py --retire-prederivation`. Under the original lock it
+   authenticates/rechecks the snapshot and evidence, preserves exact original
+   `input.json` and `failure-evidence.bin`, writes immutable `intent.json`,
+   rechecks unchanged state and closes before its separate deadline with
+   `closed.json`, all under
+   `/var/lib/strategy-lab-first-session-rollovers/retirements/<expired-attempt>/`.
+   Original owner/controller/input/commissioning/history are never rewritten.
+   Retain the returned chain-head digest. Every original input ID/grant is
+   retired, not extended; the unused genesis authority itself is not consumed.
+   Partial/missing/malformed/branched journals block every successor. A lost
+   response requires read-only verification of the exact retained closure;
+   never retry retirement or remove a barrier.
+5. Explicitly approve a **fresh** eligible target, different attempt ID/grant,
+   original independent frozen83 tree/lock/controller bindings, new dated CAD
+   acceptance and a genuinely new15-minute deadline. Create a new root0600 file
+   `/etc/strategy-lab/azure-first-session-review-input-<fresh-attempt-id>.json`
+   with the existing thin-input keys plus exactly:
+   `preparation:{"schema":1,"previous_retirement_sha256":"<exact-closed-head>","artifacts":<step1-manifest>}`.
+   The manifest has exactly `schema:1`, `profile:"nontrading053-20261208-v1"`,
+   `receipts` and `backups`; each list is empty or contains the single exact
+   object binding with `name`, `etag`, `version_id`, `size`, `sha256`.
+   Paired lists must agree in count. The build reauthenticates actual objects,
+   original policies/owner/controller/ETags/trees/containers and the complete
+   retirement chain; a changed original binding is not requalified by retirement.
+6. Invoke the original83 interpreter on the reviewed source with
+   `first_session_review.py --build --input <exact-new-versioned-file>`, then
+   follow the existing private-review/sidecar/qualify/adopt/release/activation
+   sequence. A versioned input without a closed predecessor refuses.
+   No implicit latest-input selector exists: bare `--build` still selects the
+   unchanged original input and refuses its expired/retired authority.
+
+Committed retirement is historical evidence, not renewable permission:
+its ten-minute deadline is checked for its transaction, not re-applied to a
+later explicitly approved fresh build. The new15-minute attempt and separate
+activation retain their own real deadlines. For example, the unchanged
+December16 owner may prepare December18 after December17's cutoff, if the
+reviewed calendar makes December18 the next preparable full session and all
+work completes before December18 08:30 ET. This does **not** permit a
+December17 midday start; actual startup remains target-date08:30 <= ET <09:15.
+Exhausted reviewed calendar coverage is a real blocker, not permission to
+invent a business day or modify runtime83's calendar.
+
 **Supported sequence (each changing batch needs separate operator approval):**
 
 1. Release reviewed source through normal `main`; create an installable bundle
@@ -193,7 +304,13 @@ acceptance; this procedure does not waive that guard.
    Do not run `deploy.sh bot`, rebuild/tag the frozen image, or replace its
    runtime with the sidecar's source SHA.
 2. Root runs
-   `python3 -B deploy/ibkr-docker/install_azure_host.py --bundle <bundle> --release-sha <main-sha> --prepare-missed-first-session-sidecar`.
+   `(umask 022; python3 -B deploy/ibkr-docker/install_azure_host.py --bundle <bundle> --release-sha <main-sha> --prepare-missed-first-session-sidecar)`.
+   Use this process-local standard umask for the **public helper code**, not a
+   global private-file permission change: the existing installer creates its
+   release root with0755 filtered by the caller's umask. Inheriting077 leaves
+   it0700 and prevents the required real UID1000 execution. Protected input,
+   intent, settings and evidence files/directories retain explicit0600/0700;
+   never loosen those or skip the installed proof.
    This reconstructs/verifies the installed83 source/dependency tree, builds
    a separate immutable release, performs authenticated read-only inspection,
    installs one fixed **root-only** rollover abort wrapper (no sudoers), and

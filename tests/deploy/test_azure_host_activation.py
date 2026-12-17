@@ -18,7 +18,7 @@ from test_azure_host_package import (
     installed_host, installation, native_migration, native_wheels, preparation,
 )
 from test_missed_first_session import (
-    NOW, azure_commission, azure_runtime, native_rollover, rollover,
+    NOW, azure_commission, azure_runtime, native_rollover, original_probes, rollover,
 )
 from vibe.trading_bot.core.daily_lifecycle import digest
 
@@ -56,6 +56,11 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
     review, selection = fixture.instance.review, fixture.instance.document
     selection.update(helper_release=host.sha, previous_tree_sha256=host.before, previous_lock_sha256=host.pin)
     fixture.instance.helper_release = host.sha
+    if request.node.callspec.params.get("probes", False):
+        selection["preparation"] = {
+            "schema": 1, "previous_retirement_sha256": None,
+            "artifacts": original_probes(fixture.receipts, fixture.backups),
+        }
     original = next(iter(fixture.containers.values()))
     for number in range(1, 10):
         fixture.containers[f"sl-commission-{number:032x}-initial-probe"] = {
@@ -178,8 +183,9 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
 @native_migration
 @pytest.mark.parametrize("native_rollover", ["activation"], indirect=True)
 @pytest.mark.parametrize("failure", [None, "abort-control", "completion"])
+@pytest.mark.parametrize("probes", [False, True])
 def test_actual_unused83_host_handover_is_pinned_and_partial_failure_is_sticky(
-    closed_activation, monkeypatch, failure,
+    closed_activation, monkeypatch, failure, probes,
 ):
     fixture = closed_activation
     host = fixture.host

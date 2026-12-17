@@ -9,7 +9,7 @@ import os
 import re
 import sys
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -24,6 +24,7 @@ from vibe.trading_bot.core.first_install import create_once, validate_first_inst
 from vibe.trading_bot.core.shutdown_receipt import strict_document
 
 INPUT = Path("/etc/strategy-lab/azure-first-session-review-input.json")
+RETIRE_REVIEW = Path("/etc/strategy-lab/azure-first-session-retirement-review.json")
 
 # Executed by the original image's interpreter, with no network or application entrypoint.
 MODEL_SCRIPT = """
@@ -174,7 +175,232 @@ def derive_models(host, runtime, directory, attempt, request, acceptance):
     return read_reviewed_manifest(path), host.inspect(name)
 
 
-def build_review():
+def read_input(path, now, *, fresh=True):
+    from azure_runtime import read_reviewed_manifest
+    from install_azure_host import root_path
+    from missed_first_session import validate_preparation
+
+    root_path(path.parent, directory=True)
+    root_path(path, mode=0o600)
+    document = read_reviewed_manifest(path)
+    fields = {
+        "schema", "attempt_id", "expires_at", "helper_release", "previous_tree_sha256",
+        "previous_lock_sha256", "target_session", "target_grant", "target_acceptance",
+        "controller_policy_path", "operator_public_key", "exclusive_paper_login_reviewed",
+    }
+    if (set(document) not in (fields, fields | {"preparation"})
+            or type(document["schema"]) is not int or document["schema"] != 1
+            or document["exclusive_paper_login_reviewed"] is not True
+            or any(not isinstance(document[key], str) or re.fullmatch("[0-9a-f]{32}", document[key]) is None
+                   for key in ("attempt_id", "target_grant"))
+            or re.fullmatch("[0-9a-f]{40}", document["helper_release"]) is None
+            or any(re.fullmatch("[0-9a-f]{64}", document[key]) is None
+                   for key in ("previous_tree_sha256", "previous_lock_sha256"))
+            or set(document["target_acceptance"]) != {"session_date", "accepted_at", "expires_at"}
+            or document["target_acceptance"]["session_date"] != document["target_session"]
+            or path.parent != INPUT.parent
+            or (path != INPUT and path.name != "azure-first-session-review-input-" + document["attempt_id"] + ".json")):
+        raise LifecycleBlocked("Exact private explicitly selected preparation input required")
+    expiry = aware(datetime.fromisoformat(document["expires_at"]))
+    if (fresh and not now < expiry <= now + timedelta(minutes=15)) or (not fresh and now < expiry):
+        raise LifecycleBlocked("Original preparation deadline must be fresh, or expired for retirement only")
+    validate_preparation(document.get("preparation"))
+    return document
+
+
+@contextmanager
+def preparation_lock():
+    import fcntl
+    from install_azure_host import root_path
+
+    root_path(CONTROL, directory=True, mode=0o700)
+    descriptor = os.open(CONTROL / "operation.lock", os.O_RDWR | os.O_NOFOLLOW)
+    try:
+        root_path(CONTROL / "operation.lock", mode=0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def retirement_snapshot(path, release, now):
+    """Authenticate the unused host and only known nonsecret probes; never stop a process."""
+    import install_azure_host as installation
+    from azure_commission import outside_market, virgin, DEPLOY, commissioning_history_digest
+    from azure_runtime import read_reviewed_manifest, verify_data_mount, verify_deploy_links
+    from azure_stop import DockerHost
+    from azure.storage.blob import ContainerClient
+    from vibe.trading_bot.core.azure_coordination import StorageManagedIdentity, read_json_url
+
+    if sys.platform != "linux" or os.getuid() != 0:
+        raise LifecycleBlocked("Original-host root preparation retirement required")
+    document = read_input(path, now, fresh=False)
+    installation.check_host(release)
+    outside_market(now)
+    if os.path.lexists(BOOTSTRAP) or os.path.lexists(POLICY) or any(
+        p.name not in {"operation.lock", "retirements"} for p in CONTROL.iterdir()
+    ):
+        raise LifecycleBlocked("Only failed-before-derivation input and lock may be retired")
+    daily = read_reviewed_manifest(DAILY)
+    runtime, root = daily["runtime_policy"], Path(daily["data_root"])
+    if runtime["release_sha"] != PREDECESSOR or (root / "first-session-rollovers").exists():
+        raise LifecycleBlocked("Frozen83 with no rollover workspace required")
+    for filename, body, mode in (
+        (installation.WRAPPER, installation.wrapper(installation.RELEASES / PREDECESSOR).encode(), 0o755),
+        (installation.SUDOERS, installation.sudoers(), 0o440),
+    ):
+        installation.root_path(filename, mode=mode)
+        if filename.read_bytes() != body:
+            raise LifecycleBlocked("Original unused83 controls changed")
+    installation.check_abort_controls([installation.RELEASES / PREDECESSOR], required=True)
+    original = installation.RELEASES / PREDECESSOR
+    if (installation.tree_digest(original) != document["previous_tree_sha256"]
+            or hashlib.sha256((original / "requirements.lock").read_bytes()).hexdigest()
+            != document["previous_lock_sha256"]):
+        raise LifecycleBlocked("Original immutable83 tree/lock changed")
+    if read_json_url("http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01",
+                     {"Metadata": "true"}).get("resourceId") != runtime["vm_id"]:
+        raise LifecycleBlocked("Original VM differs")
+    virgin(root)
+    verify_data_mount(root, runtime["data_uuid"])
+    verify_deploy_links(DEPLOY, root)
+    host = DockerHost(DEPLOY, time.monotonic() + 90)
+    names = host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines()
+    containers = {name: strict_document(canonical_container_inspect(host.inspect(name))) for name in names}
+    if host.run(["ps", "-q"]).strip() or any(
+        re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
+        or row["restart"] != "no"
+        or any(row["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
+        for name, row in containers.items()
+    ):
+        raise LifecycleBlocked("Only the exact retained stopped commissioning containers may remain")
+    if host.run(["image", "inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+                 "sha256:" + runtime["image_sha"]]).strip() != PREDECESSOR:
+        raise LifecycleBlocked("Original frozen local image label required")
+    with ExitStack() as stack:
+        clients = {name: stack.enter_context(ContainerClient(
+            account_url=f"https://{runtime['storage']}.blob.core.windows.net",
+            container_name=name, credential=StorageManagedIdentity(), retry_total=0,
+            connection_timeout=5, read_timeout=10, logging_enable=False, use_env_settings=False,
+        )) for name in ("control", "receipts", "backups")}
+        if {row.name for row in clients["control"].list_blobs(timeout=10)} != {"owner.json", "controller.json"}:
+            raise LifecycleBlocked("Any phase/claim/dispatcher excludes pre-derivation retirement")
+        cloud, authority_metadata = {}, {}
+        for name in ("owner.json", "controller.json"):
+            blob = clients["control"].get_blob_client(name)
+            properties = blob.get_blob_properties(timeout=10)
+            if properties.lease.status != "unlocked":
+                raise LifecycleBlocked("Active authority writer excludes retirement")
+            from azure.core import MatchConditions
+
+            cloud[name] = strict_document(blob.download_blob(
+                timeout=10, etag=properties.etag, match_condition=MatchConditions.IfNotModified,
+            ).readall())
+            after = blob.get_blob_properties(timeout=10)
+            if (after.etag != properties.etag or after.version_id != properties.version_id
+                    or after.lease.status != "unlocked"):
+                raise LifecycleBlocked("Original authority changed during retirement observation")
+            authority_metadata[name] = {"etag": properties.etag, "version_id": properties.version_id}
+        owner = cloud["owner.json"]
+        controller = read_reviewed_manifest(Path(document["controller_policy_path"]))
+        if (controller["runtime_policy"] != runtime or cloud["controller.json"] != {
+            "schema": 1, "paused": False, "cost_paused": False, "policy_sha": digest(controller),
+        }):
+            raise LifecycleBlocked("Original unpaused unchanged controller policy required")
+        identity = Identity(owner["admission"]["session"], runtime["vm_id"], "unused-grant", PREDECESSOR,
+                            digest(runtime), digest(runtime["calendar"]), 1, runtime["image_sha"])
+        validate_first_install(daily["first_install"], runtime, {**owner, "observed_at": now.isoformat()}, identity, now)
+        if (owner["generation"] != 1 or owner["paused"] is not False or owner["armed"] is not False
+                or owner["recovery"] is not None or owner["gateway_sha"] != digest({})):
+            raise LifecycleBlocked("Original genuinely unused genesis owner required")
+        from missed_first_session import observe_probe_pair
+
+        inventory = observe_probe_pair(clients["receipts"], clients["backups"])
+    files = (DAILY, STOP, EVIDENCE, READABLE, Path(daily["credentials_manifest"]),
+             Path(document["controller_policy_path"]))
+    for filename in files:
+        installation.root_path(filename)
+    trees = (root / "commissioning", PREPARATION, COMMISSION_BASE,
+             *COMMISSION_BASE.parent.glob(COMMISSION_BASE.name + "-*"))
+    return {
+        "schema": 1, "input_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "source_runtime_sha256": digest(runtime), "owner_sha256": digest(owner),
+        "controller_sha256": digest(cloud["controller.json"]), "artifacts": inventory,
+        "authority_metadata": authority_metadata,
+        "files": {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
+        "trees": {str(p): commissioning_history_digest(p) for p in trees},
+        "containers": containers, "release": release,
+    }
+
+
+def retire_prederivation(path, *, observe_release=None):
+    import install_azure_host as installation
+    from azure_runtime import read_reviewed_manifest
+    from missed_first_session import verify_retirement_link, retirement_history
+
+    now = datetime.now(timezone.utc)
+    with preparation_lock():
+        document = read_input(path, now, fresh=False)
+        verify_retirement_link(document)
+        if observe_release is not None:
+            return digest(retirement_snapshot(path, observe_release, now))
+        installation.root_path(RETIRE_REVIEW, mode=0o600)
+        review = read_reviewed_manifest(RETIRE_REVIEW)
+        fields = {"schema", "attempt_id", "helper_release", "expires_at", "snapshot_sha256",
+                  "failure_evidence_sha256", "failure_observed_before_derivation"}
+        if (set(review) != fields or type(review["schema"]) is not int or review["schema"] != 1
+                or review["attempt_id"] != document["attempt_id"]
+                or review["failure_observed_before_derivation"] is not True
+                or any(re.fullmatch("[0-9a-f]{64}", review[key]) is None
+                       for key in ("snapshot_sha256", "failure_evidence_sha256"))
+                or not now < aware(datetime.fromisoformat(review["expires_at"])) <= now + timedelta(minutes=10)):
+            raise LifecycleBlocked("Fresh independently reviewed exact pre-derivation retirement required")
+        snapshot = retirement_snapshot(path, review["helper_release"], now)
+        if digest(snapshot) != review["snapshot_sha256"]:
+            raise LifecycleBlocked("Reviewed failed preparation state changed")
+        evidence = INPUT.parent / ("azure-first-session-retirement-evidence-" + document["attempt_id"] + ".bin")
+        installation.root_path(evidence, mode=0o600)
+        if not 1 <= evidence.stat().st_size <= 262144:
+            raise LifecycleBlocked("Bounded original failure/selection evidence bundle required")
+        failure = evidence.read_bytes()
+        if hashlib.sha256(failure).hexdigest() != review["failure_evidence_sha256"]:
+            raise LifecycleBlocked("Independently reviewed original failure/selection evidence changed")
+        history = CONTROL / "retirements"
+        history.mkdir(mode=0o700, exist_ok=True)
+        installation.sync_directory(CONTROL)
+        installation.root_path(history, directory=True, mode=0o700)
+        directory = history / document["attempt_id"]
+        directory.mkdir(mode=0o700)
+        installation.sync_directory(directory.parent)
+        create_once(directory / "input.json", path.read_bytes())
+        create_once(directory / "failure-evidence.bin", failure)
+        intent = {"schema": 1, "review": review, "input_sha256": snapshot["input_sha256"],
+                  "snapshot": snapshot, "started_at": now.isoformat()}
+        create_once(directory / "intent.json", raw(intent))
+        if retirement_snapshot(path, review["helper_release"], datetime.now(timezone.utc)) != snapshot:
+            raise LifecycleBlocked("Preparation changed during retirement; retain sticky partial journal")
+        closed_at = datetime.now(timezone.utc)
+        if not now <= closed_at < aware(datetime.fromisoformat(review["expires_at"])):
+            raise LifecycleBlocked("Retirement approval expired; retain sticky partial journal")
+        create_once(directory / "closed.json", raw({
+            "schema": 1, "intent_sha256": digest(intent), "closed_at": closed_at.isoformat(),
+        }))
+        head, _ = retirement_history()
+        return head
+
+
+def observe_probes(path, release):
+    from missed_first_session import verify_retirement_link
+
+    with preparation_lock():
+        verify_retirement_link(read_input(path, datetime.now(timezone.utc), fresh=False))
+        before = retirement_snapshot(path, release, datetime.now(timezone.utc))
+        if retirement_snapshot(path, release, datetime.now(timezone.utc)) != before:
+            raise LifecycleBlocked("Original failed preparation changed during probe observation")
+        return before["artifacts"]
+
+
+def build_review(input_path=None):
     import fcntl
     import install_azure_host as installation
     import missed_first_session as rollover
@@ -186,23 +412,9 @@ def build_review():
 
     if sys.platform != "linux" or os.getuid() != 0:
         raise LifecycleBlocked("Explicit original-host root private derivation required")
-    installation.root_path(INPUT, mode=0o600)
-    document = read_reviewed_manifest(INPUT)
-    fields = {
-        "schema", "attempt_id", "expires_at", "helper_release", "previous_tree_sha256",
-        "previous_lock_sha256", "target_session", "target_grant", "target_acceptance",
-        "controller_policy_path", "operator_public_key", "exclusive_paper_login_reviewed",
-    }
+    input_path = INPUT if input_path is None else input_path
     now = datetime.now(timezone.utc)
-    if (set(document) != fields or type(document["schema"]) is not int or document["schema"] != 1
-            or document["exclusive_paper_login_reviewed"] is not True
-            or any(re.fullmatch("[0-9a-f]{32}", document[key]) is None for key in ("attempt_id", "target_grant"))
-            or any(re.fullmatch("[0-9a-f]{64}", document[key]) is None
-                   for key in ("previous_tree_sha256", "previous_lock_sha256"))
-            or set(document["target_acceptance"]) != {"session_date", "accepted_at", "expires_at"}
-            or document["target_acceptance"]["session_date"] != document["target_session"]
-            or not now < aware(datetime.fromisoformat(document["expires_at"])) <= now + timedelta(minutes=15)):
-        raise LifecycleBlocked("Exact short-lived private review derivation input required")
+    document = read_input(input_path, now)
     installation.check_host(document["helper_release"])
     outside_market(now)
     daily = read_reviewed_manifest(DAILY)
@@ -234,28 +446,46 @@ def build_review():
         stack.callback(os.close, descriptor)
         installation.root_path(CONTROL / "operation.lock", mode=0o600)
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if any(path.name != "operation.lock" for path in CONTROL.iterdir()):
+        retired = rollover.verify_retirement_link(document)
+        if input_path != INPUT and retired is None:
+            raise LifecycleBlocked("A versioned successor input requires an exact closed prior retirement")
+        if any(path.name not in {"operation.lock", "retirements"} for path in CONTROL.iterdir()):
             raise LifecycleBlocked("Retained or uncertain first-session preparation excludes a new derivation")
         clients = {name: stack.enter_context(ContainerClient(
             account_url=f"https://{runtime['storage']}.blob.core.windows.net",
             container_name=name, credential=StorageManagedIdentity(), retry_total=0,
             connection_timeout=5, read_timeout=10, logging_enable=False, use_env_settings=False,
         )) for name in ("control", "receipts", "backups")}
-        if ({row.name for row in clients["control"].list_blobs(timeout=10)} != {"owner.json", "controller.json"}
-                or any(next(clients[name].list_blobs(timeout=10), None) is not None for name in ("receipts", "backups"))):
+        if {row.name for row in clients["control"].list_blobs(timeout=10)} != {"owner.json", "controller.json"}:
             raise LifecycleBlocked("Claims, attempts, receipts or recovery exclude private first-session derivation")
+        rollover.verify_preparation_artifacts(document, clients["receipts"], clients["backups"])
         owner = strict_document(clients["control"].get_blob_client("owner.json").download_blob(timeout=10).readall())
+        if retired is not None:
+            controller = strict_document(clients["control"].get_blob_client("controller.json").download_blob(
+                timeout=10).readall())
+            if (digest(owner) != retired["owner_sha256"] or digest(controller) != retired["controller_sha256"]
+                    or digest(runtime) != retired["source_runtime_sha256"]
+                    or any(hashlib.sha256(Path(p).read_bytes()).hexdigest() != value
+                           for p, value in retired["files"].items())
+                    or any(commissioning_history_digest(Path(p)) != value
+                           for p, value in retired["trees"].items())
+                    or retired["artifacts"] != document["preparation"]["artifacts"]):
+                raise LifecycleBlocked("Retirement cannot authorize changed original authority or policies")
+            for name, binding in retired["authority_metadata"].items():
+                properties = clients["control"].get_blob_client(name).get_blob_properties(timeout=10)
+                if (properties.lease.status != "unlocked"
+                        or {"etag": properties.etag, "version_id": properties.version_id} != binding):
+                    raise LifecycleBlocked("Original retired authority was written or leased")
         identity = Identity(owner["admission"]["session"], runtime["vm_id"], "unused-grant", runtime["release_sha"],
                             digest(runtime), digest(runtime["calendar"]), 1, runtime["image_sha"])
         validate_first_install(daily["first_install"], runtime, {**owner, "observed_at": now.isoformat()}, identity, now)
         calendar = SessionManifest(runtime["calendar"], digest(runtime["calendar"]))
-        eligible = [row for day, row in sorted(calendar.sessions.items())
-                    if day > identity.session and row is not None and row.eligible]
+        target_session = rollover.next_preparable_session(calendar, identity.session, now)
         if (owner["generation"] != 1 or owner["paused"] is not False or owner["armed"] is not False
                 or owner["recovery"] is not None or owner["gateway_sha"] != digest({})
-                or not eligible or eligible[0].day != document["target_session"]
+                or target_session is None or target_session.day != document["target_session"]
                 or now < calendar.sessions[identity.session].closes
-                or now >= eligible[0].opens - timedelta(hours=1)):
+                or now >= target_session.opens - timedelta(hours=1)):
             raise LifecycleBlocked("Only the genuinely unused missed first-session authority may derive settings")
         virgin(root)
         verify_data_mount(root, runtime["data_uuid"])
@@ -269,6 +499,10 @@ def build_review():
                 re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
                 for name in original_containers)):
             raise LifecycleBlocked("Only original stopped commissioning containers may precede derivation")
+        if retired is not None and {
+            name: strict_document(canonical_container_inspect(row)) for name, row in original_containers.items()
+        } != retired["containers"]:
+            raise LifecycleBlocked("Retirement cannot authorize changed original stopped containers")
         if host.run(["image", "inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}',
                      "sha256:" + runtime["image_sha"]]).strip() != PREDECESSOR:
             raise LifecycleBlocked("Original frozen local image label required; no pull/build")
@@ -351,6 +585,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group(required=True)
     actions.add_argument("--build", action="store_true")
+    actions.add_argument("--observe-retirement", action="store_true")
+    actions.add_argument("--retire-prederivation", action="store_true")
+    actions.add_argument("--observe-probes", action="store_true")
     actions.add_argument("--create-key", type=Path)
     actions.add_argument("--download", action="store_true")
     parser.add_argument("--private-key", type=Path)
@@ -360,10 +597,27 @@ def main():
     parser.add_argument("--subscription")
     parser.add_argument("--tenant")
     parser.add_argument("--principal-id")
+    parser.add_argument("--input", type=Path)
+    parser.add_argument("--helper-release")
     args = parser.parse_args()
     try:
         if args.build:
-            build_review()
+            build_review(args.input)
+        elif args.observe_probes:
+            if not args.helper_release:
+                raise LifecycleBlocked("Exact reviewed-main helper release required")
+            print("SL_PROBE_BASELINE " + json.dumps(observe_probes(
+                INPUT if args.input is None else args.input, args.helper_release,
+            ), sort_keys=True))
+        elif args.observe_retirement or args.retire_prederivation:
+            if args.observe_retirement and not args.helper_release:
+                raise LifecycleBlocked("Exact reviewed-main helper release required for observation")
+            checksum = retire_prederivation(
+                INPUT if args.input is None else args.input,
+                observe_release=args.helper_release if args.observe_retirement else None,
+            )
+            print("SL_PREPARATION " + json.dumps({"schema": 1, "sha256": checksum,
+                                                "action": "observe" if args.observe_retirement else "retired"}))
         elif args.create_key:
             from cryptography.hazmat.primitives import serialization
             from cryptography.hazmat.primitives.asymmetric import rsa
