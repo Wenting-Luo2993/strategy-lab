@@ -233,6 +233,8 @@ def build_review():
         stack.callback(os.close, descriptor)
         installation.root_path(CONTROL / "operation.lock", mode=0o600)
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if any(path.name != "operation.lock" for path in CONTROL.iterdir()):
+            raise LifecycleBlocked("Retained or uncertain first-session preparation excludes a new derivation")
         clients = {name: stack.enter_context(ContainerClient(
             account_url=f"https://{runtime['storage']}.blob.core.windows.net",
             container_name=name, credential=StorageManagedIdentity(), retry_total=0,

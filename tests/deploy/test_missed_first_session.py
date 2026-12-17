@@ -688,9 +688,9 @@ def native_rollover(tmp_path, monkeypatch, request):
 
 
 @NATIVE
-@pytest.mark.parametrize("login_reviewed", [True, False])
+@pytest.mark.parametrize("login_reviewed,prior_attempt", [(True, False), (False, False), (True, True)])
 def test_native_private_builder_derives_bound_review_without_exporting_settings(
-        native_rollover, monkeypatch, capsys, login_reviewed):
+        native_rollover, monkeypatch, capsys, login_reviewed, prior_attempt):
     import azure.storage.blob
     import azure_stop
     import vibe.trading_bot.core.azure_coordination as coordination
@@ -759,10 +759,13 @@ def test_native_private_builder_derives_bound_review_without_exporting_settings(
                 fixture.containers[name])
 
     monkeypatch.setattr(review_builder, "derive_models", derive)
-    if not login_reviewed:
+    if prior_attempt:
+        (rollover.CONTROL / ("review-" + "0" * 32)).mkdir(mode=0o700)
+    if not login_reviewed or prior_attempt:
         with pytest.raises(LifecycleBlocked):
             review_builder.build_review()
-        assert checks == [] and fixture.cloud.writes == [] and not rollover.POLICY.exists()
+        assert checks == ([document["helper_release"]] if prior_attempt else [])
+        assert fixture.cloud.writes == [] and not rollover.POLICY.exists()
         assert not any(name.startswith("sl-first-settings-") for name in fixture.containers)
         return
     review_builder.build_review()
