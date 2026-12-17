@@ -79,6 +79,15 @@ defect. No ownership freshness tolerance, clock, observed timestamp, financial
 policy or startup window is relaxed. Source qualification is not an actual
 morning dispatcher invocation or private-host/date acceptance.
 
+Main5ae0023 automatic CI run49976891210 attempt1 remains **cancelled**, not
+accepted: azure-host-package job154048384959 exceeded its35minute job cap.
+Its actual log records the final synthetic suite's496passed/13.55s at
+2026-12-17T05:10:36Z and subsequent cleanup; no assertion failure was observed.
+Only that GitHub job's runner budget increases from35 to60minutes, retaining
+all cases, steps and native operation deadlines. The15minute rollover and
+600second controller budgets are unchanged. Normal automatic exact-head PR
+and merged-main CI acceptance remain required before release/operations.
+
 Validation uses synthetic transport and native root filesystem/ownership
 fixtures, including the actual commissioning engine, real Compose parsing,
 complete-model script protocol, encrypted transport/tamper rejection and

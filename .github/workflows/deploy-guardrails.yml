@@ -159,8 +159,9 @@ jobs:
 
   azure-host-package:
     runs-on: ubuntu-24.04
-    # Expanded native qualification took 25m50s; retain complete migration coverage.
-    timeout-minutes: 35
+    # Main run49976891210 finished its final 496-case suite and reached cleanup,
+    # but the 35m job cap cancelled it. Retain all native cases/step deadlines.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
