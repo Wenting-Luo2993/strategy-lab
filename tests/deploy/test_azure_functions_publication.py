@@ -301,8 +301,44 @@ def test_noninteractive_publish_refuses_before_identity_or_cloud(package, tmp_pa
     assert SECRET not in str(capsys.readouterr())
 
 
-@pytest.mark.parametrize("fault", [None, "ingress", "destination", "identity", "sharedkey", "anonymous", "https", "tls", "container"])
-def test_actual_preflight_uses_only_selected_app_storage_and_private_container(package, fault):
+@pytest.mark.parametrize(("fault", "authentication"), [
+    (fault, None) for fault in [
+        None, "ingress", "destination", "identity", "sharedkey", "anonymous",
+        "https", "tls", "container", "storage_type", "storage_url", "storage_unknown",
+        "principal",
+    ]
+] + [
+    pytest.param(None, {
+        "type": "SystemAssignedIdentity",
+        "userAssignedIdentityResourceId": None,
+        "storageAccountConnectionStringName": None,
+        "usernameSettingName": None,
+        "passwordSettingName": None,
+    }, id="actual-azure-null-authentication"),
+] + [
+    pytest.param(None, {"type": "SystemAssignedIdentity", field: None}, id=f"absent-or-null-{field}")
+    for field in [
+        "userAssignedIdentityResourceId", "storageAccountConnectionStringName",
+        "usernameSettingName", "passwordSettingName",
+    ]
+] + [
+    pytest.param("authentication", {"type": "SystemAssignedIdentity", field: value},
+                 id=f"reject-{field}-{value!r}")
+    for field in [
+        "userAssignedIdentityResourceId", "storageAccountConnectionStringName",
+        "usernameSettingName", "passwordSettingName", "unknown",
+    ]
+    for value in ["alternative", "", False, 0]
+] + [
+    pytest.param("authentication", {"type": "SystemAssignedIdentity", "unknown": None},
+                 id="reject-unknown-null"),
+    pytest.param("authentication", {"userAssignedIdentityResourceId": None},
+                 id="reject-missing-authentication-type"),
+    pytest.param("authentication", {"type": "UserAssignedIdentity"},
+                 id="reject-user-assigned-authentication"),
+    pytest.param("authentication", [], id="reject-nonobject-authentication"),
+])
+def test_actual_preflight_uses_only_selected_app_storage_and_private_container(package, fault, authentication):
     azure = object.__new__(publication.OperatorAzure)
     azure.plan = package[2]
     site = {
@@ -316,6 +352,9 @@ def test_actual_preflight_uses_only_selected_app_storage_and_private_container(p
             }}},
         },
     }
+    storage = site["properties"]["functionAppConfig"]["deployment"]["storage"]
+    if authentication is not None:
+        storage["authentication"] = authentication
     account = {"properties": {"allowSharedKeyAccess": False, "allowBlobPublicAccess": False,
                               "supportsHttpsTrafficOnly": True, "minimumTlsVersion": "TLS1_2"}}
     if fault == "ingress":
@@ -324,6 +363,14 @@ def test_actual_preflight_uses_only_selected_app_storage_and_private_container(p
         site["properties"]["functionAppConfig"]["deployment"]["storage"]["authentication"]["type"] = "StorageAccountConnectionString"
     elif fault == "identity":
         site["identity"]["type"] = "UserAssigned"
+    elif fault == "principal":
+        site["identity"]["principalId"] = None
+    elif fault == "storage_type":
+        storage["type"] = "another"
+    elif fault == "storage_url":
+        storage["value"] = "https://another.blob.core.windows.net/packages"
+    elif fault == "storage_unknown":
+        storage["unknown"] = None
     elif fault in {"sharedkey", "anonymous", "https", "tls"}:
         key, value = {
             "sharedkey": ("allowSharedKeyAccess", True),
@@ -344,6 +391,8 @@ def test_actual_preflight_uses_only_selected_app_storage_and_private_container(p
     if fault:
         with pytest.raises(publication.PreparationBlocked):
             azure.preflight()
+        if fault not in {"sharedkey", "anonymous", "https", "tls", "container"}:
+            assert calls == [("GET", azure.plan["app_id"])]
     else:
         azure.preflight()
         assert calls == [
