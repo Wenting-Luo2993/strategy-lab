@@ -137,8 +137,8 @@ whole installed tree, fixed paths, actual executable bytes, bound rule
 hashes/metadata and stable session/grant/lineage/runtime/config/calendar/data
 identity. Root additionally verifies the protected rule bytes. Legitimate
 owner/bootstrap transitions do not re-demand virgin state or reuse maintenance
-expiry. Stop uses clean local bound new-main source without fetching future
-main, while continuing to validate actual runtime83 and genuine stop gates.
+expiry. The installed stop helper uses clean local bound new-main source while
+continuing to validate actual runtime83 and genuine stop gates.
 The deployment README gives the finite separate maintenance procedure.
 
 Initial exact404afdc native activation qualification passed8cases without
@@ -147,6 +147,23 @@ deleted/malformed mapping and interrupted controls/completion. Those are source
 fixtures, not actual activation or close acceptance. Final integrated
 qualification and independent exact-source review remain pending; startup
 readiness is not inferred from these tests.
+
+A subsequent coordinator trace of exacte6c3222 found the actual shell entry
+still fetched `origin main` in routine preflight before reaching that locally
+bound helper. Helper-local verification therefore had not qualified the full
+close route's GitHub independence. A real Bash/UID/local-Git regression
+reproduced `git fetch failed` with an unavailable origin before any synthetic
+stop. The appended correction selects an internal activated-stop mode only
+from fixed activation/control evidence and requires the installed UID1000
+helper's completed-mapping `--verify-host` check. Only that route replaces
+remote ancestry/fetch with exact local installed source verification; the
+legacy route still fetches and all UID/tools/Docker/main/clean, legacy unit,
+foreign container, secrets/config, disk, market and genuine stop/receipt
+guards remain. Missing mapping with retained control evidence fails rather
+than falling back. Seventeen actual-shell cases pass for unavailable and
+advanced origin, wrong/partial/deleted binding, unchanged legacy behavior and
+the retained preflight failures. New installed-flag qualification and
+independent appended-source review remain pending; no actual close occurred.
 
 Validation uses synthetic transport and native root filesystem/ownership
 fixtures, including the actual commissioning engine, real Compose parsing,

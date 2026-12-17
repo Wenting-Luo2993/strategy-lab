@@ -193,6 +193,12 @@ def test_actual_unused83_host_handover_is_pinned_and_partial_failure_is_sticky(
         with pytest.raises(OSError):
             installation.activate_unused_first_host(host.sha)
         assert not installation.HOST_ACTIVATION.with_suffix(".committed.json").exists()
+        blocked = fixture.real_run(
+            [str(host.target / "venv/bin/python"), "-I", "-B", str(host.target / "stop_launcher.py"), "--verify-host"],
+            user=1000, group=1000, extra_groups=(), cwd="/", env=installation.BUILD_ENV,
+            capture_output=True, timeout=90,
+        )
+        assert blocked.returncode == 1
     else:
         original_review = installation.HOST_ACTIVATION_REVIEW.read_bytes()
         expired = json.loads(original_review)
@@ -234,7 +240,7 @@ def test_actual_unused83_host_handover_is_pinned_and_partial_failure_is_sticky(
         assert host.wrapper.read_bytes() == installation.wrapper(host.target).encode()
         assert len(fixture.snapshot["containers"]) == 15
         script = f"""
-import sys, json
+import sys, json, subprocess
 from pathlib import Path
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -255,6 +261,14 @@ def wrong(*args): raise AssertionError("Retained commissioning must not run")
 r.AzureOwnerReader = lambda storage: SimpleNamespace(_read=selected)
 c.main = wrong
 sys.argv = ["launcher.py"]
+def verify_host():
+    return subprocess.run(
+        [{str(host.target / 'venv/bin/python')!r}, "-I", "-B",
+         {str(host.target / 'stop_launcher.py')!r}, "--verify-host"],
+        user=1000, group=1000, extra_groups=(), cwd="/", env=h.BUILD_ENV,
+        capture_output=True, timeout=90,
+    )
+assert verify_host().returncode == 0
 for hour, minute in [(13,30), (21,30)]:
     class Clock(datetime):
         @classmethod
@@ -270,6 +284,7 @@ for mutation in ["missing", "malformed"]:
     if mutation == "missing": h.HOST_ACTIVATION.unlink()
     else: h.HOST_ACTIVATION.write_bytes(b"{{malformed")
     assert r.main() == 1
+    assert verify_host().returncode == 1
     h.HOST_ACTIVATION.write_bytes(original)
     h.HOST_ACTIVATION.chmod(0o644)
 print("installed-selector-gates-ok")

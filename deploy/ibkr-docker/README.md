@@ -260,6 +260,10 @@ acceptance; this procedure does not waive that guard.
    The version-two preparation record must match the complete unchanged
    installed-N tree, and its source must match the exact reviewed Git commit.
    It does not hydrate credentials or invoke a broker.
+   Later activated `deploy.sh azure-stop` retains every routine preflight
+   guard but verifies exact pinned Git/source locally through the installed
+   UID1000 helper's read-only `--verify-host`; it never fetches future main
+   before close. Non-activated routes retain their original fetch behavior.
 
    Independently review that observation. Root creates mode-0600
    `/etc/strategy-lab/azure-host-activation-review.json` containing exactly
