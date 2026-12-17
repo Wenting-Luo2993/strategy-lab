@@ -7203,7 +7203,7 @@ partially populated optional fields, prohibited identity/credential/unknown
 variants, exact storage/type/principal and existing publication safeguards.
 These results qualify local source, not a released package or live activation.
 
-**Rollout and unresolved blocker:** no push, PR, merge, source release,
+**Initial rollout state and blocker:** no push, PR, merge, source release,
 package publication or activation occurred in this follow-up. The coordinator
 separately reports package-blob list/read `403 AuthorizationPermissionMismatch`;
 this schema fix does not address it, and no RBAC grant was authorized or
@@ -7215,6 +7215,29 @@ activation verification remain coordinator-owned; no replay or authority
 expansion follows from this fix. Earlier December 7 and December 14 evidence
 and deferred-MVP decisions above remain historical observations, not refreshed
 operational proof.
+
+**Package-access amendment, 2026-12-17 02:33:22 UTC (December 16
+21:33:22 ET), coordinator-reported:** the selected publisher's applicable
+role was inherited subscription `Owner`, with no package Blob data role;
+an exact blob GET also returned `403 AuthorizationPermissionMismatch`.
+These refusals remain prior evidence, not a current unresolved access blocker.
+After the user's explicit response to "Authorize this container-scoped grant",
+the coordinator applied only `Storage Blob Data Contributor` to the same
+signed-in user at
+`stslfuncyfgcto4v/blobServices/default/containers/packages`. Exact grant
+readback and real OAuth blob listing succeeded at the timestamp above,
+resolving the reported package-access blocker, not qualifying upload,
+publication or runtime activation.
+
+The coordinator verified the original parked/unarmed baseline at
+02:34:20 UTC. No trading-storage/VM permission, app setting, publication,
+owner or VM change occurred in that batch. The local publisher source fix
+`60eed864d467442452cb14ea9db0b41619b9e420` remains unreleased;
+no controller publication or activation is claimed. This amendment changes
+documentation only: no package/runtime deadline or code change. The
+coordinator's separate inactive Functions policy staging (570 seconds,
+required by the native builder's <=570 limit) versus the unchanged supervised
+operator policy (600 seconds) is outside this source correction.
 
 ### Tracked work
 
@@ -7247,7 +7270,7 @@ operational proof.
 ```
 
 ```taskboard-task
-{"id":"cicd-azure-controller","title":"Commission the external unattended lifecycle controller","project":"deployment-cicd","status":"backlog","milestone":"Deferred unattended operation","note":"User selected supervised MVP: Functions package/publication/activation, actual Flex quota, Functions-MI scoped allow/deny and independent automated diagnostic/absence/delivered-alert qualification are later work, not first-MVP prerequisites. Accepted B4/B5 code/native CI and historical FC1/settings/role/foundation evidence remain preserved; none proves runtime activation or identity. No controller package/job/schedule is commissioned by this scope change. Do not repeat accepted-code or portal campaigns. December16 source-only follow-up: coordinator's actual pre-upload refusal reproduced by Azure's four known null auth fields; local strict allowlist correction passes42focused/78complete publication cases on Python3.12.10. No release/publication/activation; separate reported blob list/read403 AuthorizationPermissionMismatch remains unresolved, with no RBAC grant. Startup/trading remain disabled; broader operational scope/state stays coordinator-owned.","acceptance":"Before future controller reliance, verify actual service-specific quota, exact private package activation/privacy, minimum-scoped identity execution, independent diagnostics/query/failure/absence alerts and bounded ARM/storage/runtime controls. No quota/provider/support changes, publication or scheduling without specific authority.","reviewed":"2026-12-16","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
+{"id":"cicd-azure-controller","title":"Commission the external unattended lifecycle controller","project":"deployment-cicd","status":"backlog","milestone":"Deferred unattended operation","note":"User selected supervised MVP: Functions package/publication/activation, actual Flex quota, Functions-MI scoped allow/deny and independent automated diagnostic/absence/delivered-alert qualification are later work, not first-MVP prerequisites. Accepted B4/B5 code/native CI and historical FC1/settings/role/foundation evidence remain preserved; none proves runtime activation or identity. No controller package/job/schedule is commissioned by this scope change. Do not repeat accepted-code or portal campaigns. December16 source-only follow-up: coordinator's actual pre-upload refusal reproduced by Azure's four known null auth fields; local strict allowlist correction passes42focused/78complete publication cases on Python3.12.10. Source fix remains unreleased, with no publication/activation. Prior blob list/read/exact GET403 AuthorizationPermissionMismatch is preserved; coordinator reports explicit user-authorized Storage Blob Data Contributor grant only to the same signed-in user at the packages container, exact readback and real OAuth listing success December17T02:33:22Z. Package access resolved; original parked/unarmed baseline verified02:34:20Z. No trading-storage/VM permission, app setting, publication, owner or VM change. Startup/trading remain disabled; broader operational scope/state stays coordinator-owned.","acceptance":"Before future controller reliance, verify actual service-specific quota, exact private package activation/privacy, minimum-scoped identity execution, independent diagnostics/query/failure/absence alerts and bounded ARM/storage/runtime controls. No quota/provider/support changes, publication or scheduling without specific authority.","reviewed":"2026-12-16","depends_on":["execution-azure-design-review","reliability-azure-lifecycle"],"refs":["azure-scheduled-paper-design"]}
 ```
 
 ```taskboard-task
