@@ -462,6 +462,9 @@ class Controller:
             if not session.opens - timedelta(hours=1) <= now < session.opens - timedelta(minutes=15):
                 return "outside_boot_window"
             owner = self.owner()
+            now = aware(self.clock())
+            if not session.opens - timedelta(hours=1) <= now < session.opens - timedelta(minutes=15):
+                return "outside_boot_window"
             grant = owner.get("admission")
             if owner.get("armed") is False and (
                 not isinstance(grant, dict) or grant.get("mode") != "operator_session"
