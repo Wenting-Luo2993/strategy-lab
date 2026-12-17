@@ -78,6 +78,194 @@ available. Existing independent root adoption and fresh unarmed operator
 restore/reconciliation are mandatory. Never clear history, exclude settings
 from their hash or reuse expired proof to make a switch succeed.
 
+#### Missed first-ever operator session (unused runtime83 grant only)
+
+This is a **selected-operator/root supervised maintenance transition**, not first-run
+commissioning, capital-policy requalification, daily stop, or permission to
+start trading. It applies only to the exact installed
+`83aae1f7592e6973680a41ef103aba9bd670d862` helper/bot lineage with generation-one,
+unarmed, unpaused, unused `operator_session` authority, `recovery:null`, and
+the explicit new-history authorization. The earlier full session must have
+closed; select exactly the next eligible full calendar session, before its
+08:30 ET boot window. No Functions deployment is required.
+
+The [source contract](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#unused-first-session-rollover)
+records the gap and source-only acceptance. Any bootstrap, genesis intent
+(including a partial file), journal/trading root, restore/start/failure history,
+claim, dispatcher blob (even empty), pending/uncertain operation, receipt or
+recovery set excludes this route. Do not remove any of these to qualify.
+Only original stopped commissioning containers and the exact separately named
+configuration-only derivation container are allowed. A parked
+pre-genesis host is **not** a completed daily stop/backup.
+
+The sidecar preserves installed runtime83 source/image, original daily and
+commission-abort wrappers, sudoers, all credential versions, account/dashboard
+identities, calendar, ruleset, five symbols, whole-account CAD policy and every
+numerical limit. Only the complete settings' explicit CAD acceptance
+`session_date`, `accepted_at`, and `expires_at` change. Full settings/runtime
+hashes change honestly. The same genesis lineage is retained, owner generation
+advances to two, and a fresh grant replaces the unused old grant.
+
+**Private review input:** root-owned mode-0600
+`/etc/strategy-lab/azure-missed-first-session.json`. Never put it in Git/chat.
+Its exact top-level keys are:
+
+| Key | Required content |
+| --- | --- |
+| `selection` | Schema 1; fresh 32-hex `attempt_id` and `target_grant`; `expires_at` within 15 minutes; exact new `helper_release`; independently established `previous_tree_sha256` and `previous_lock_sha256`; complete `source_runtime`, `target_runtime`, `source_settings`, `target_settings`, exact persisted `source_owner`, explicit `target_session`. No fields excluded from hashes. |
+| `commission` | Existing schema-1 bounded commissioning policy, same attempt/deadline, original source83/image/storage/VM/disk/calendar, `exclusive_paper_login_reviewed:true`. `credentials_manifest` is `/etc/strategy-lab/credentials-rollover-<attempt_id>.json`. |
+| `files` | Raw SHA256 map for all six original root JSON documents: daily, stop, adopted evidence, deployment-readable credentials, daily's original credentials manifest, and original controller policy. Paths must be direct `/etc/strategy-lab/*.json` files. |
+| `trees` | Existing retained-tree digests from `commissioning_history_digest`: data-root `commissioning`, `/var/lib/strategy-lab-session-preparation`, current `/var/lib/strategy-lab-commission` and **all** its archived attempt directories. Contents/modes/ownership remain bound. |
+| `containers` | Exact name-to-`DockerHost.inspect` document map of **every** original stopped commissioning container, not just the accepted attempt, plus the exact separately root-bound `sl-first-settings-<attempt>` configuration container when derived below. No production/foreign container may be included. |
+| `target_credentials` | Complete existing version-pinned credential manifest; only the dated CAD acceptance template changes, matching `target_settings` exactly (without the privately hydrated `account_id`). |
+| `controller_policy_path` | Original root-reviewed controller policy JSON path; runtime must equal `source_runtime`. Retain its exact `job_seconds` (supervised policy uses 600). |
+| `controller_policy` | Complete exact original controller policy at that path. The selected operator independently verifies this binding before cloud writes. |
+
+The complete settings include private Supabase/webhook fields: never print
+them, reconstruct them manually, copy them through ARM stdout, or substitute a
+redacted model. The supported **configuration-only review derivation** is:
+
+1. On the existing operator workstation, in a directory whose ACL permits only
+   the selected user (and required system administrators), run
+   `python deploy/ibkr-docker/first_session_review.py --create-key <private-review-key.pem>`.
+   Deliver **only** the generated `.pub` public key to the original guest.
+   Never send the private key or Azure operator credentials to the VM.
+2. After normal reviewed-main release and the separately approved clean-host
+   source advance, root creates mode-0600
+   `/etc/strategy-lab/azure-first-session-review-input.json`. Its exact keys are
+   `schema:1`, fresh `attempt_id`, `expires_at` within 15 minutes,
+   `helper_release`, independently verified `previous_tree_sha256` and
+   `previous_lock_sha256`, explicit `target_session`, fresh `target_grant`,
+   `controller_policy_path`, the explicitly reviewed
+   `exclusive_paper_login_reviewed:true`, `operator_public_key` (complete PEM public-key
+   string), and `target_acceptance` containing **only**
+   `session_date`, `accepted_at`, `expires_at`. This is the operator's new dated
+   acceptance; policy/account/caps are not supplied as editable replacements.
+3. Root invokes the reviewed source with the original immutable83 interpreter:
+   `/opt/strategy-lab-host/releases/83aae1f7592e6973680a41ef103aba9bd670d862/venv/bin/python -B deploy/ibkr-docker/first_session_review.py --build`.
+   It verifies original VM/owner/controls/disk/quiescence and frozen image, then
+   uses only a generated harness-controlled settings service:
+   `network_mode:none`, read-only filesystem, UID1000, no capabilities, bounded
+   resources/45-second interpreter alarm, no Docker logs, no Gateway/app
+   entrypoint and no trading mounts. Inside the **unchanged image**, its real
+   `AppSettings()` and `commission_probe.configuration` must reproduce the
+   entire original runtime/settings hash. Only the three explicitly selected
+   acceptance dates are replaced; the real model validates/serializes the
+   complete target and computes its honest new runtime.
+4. Both complete models and all source bindings are retained root-private under
+   `/var/lib/strategy-lab-first-session-rollovers/review-<attempt>/`; the exact
+   full review is written mode-0600 at the fixed policy path above. The stopped
+   `sl-first-settings-<attempt>` container remains separately identified; it
+   is **not** a broker login or either cold-login proof. The full review is
+   encrypted with a fresh AES256-GCM key wrapped by RSA3072-OAEP to the operator
+   public key. Only that ciphertext is uploaded create-only to
+   `receipts/first-session-reviews/<attempt>.encrypted.json`, using the existing
+   VM receipts Contributor permission; control remains Reader. The locally
+   root-bound full-review/ciphertext hashes permit **only this exact object**
+   and this exact stopped settings container through the subsequent gate.
+   It is a review transport artifact, never a daily stop/recovery receipt.
+5. On the original selected-user workstation, run
+   `python deploy/ibkr-docker/first_session_review.py --download --storage <original-storage> --attempt <same-attempt> --subscription <original-subscription> --tenant <original-tenant> --principal-id <previously-selected-user-object-id> --private-key <private-review-key.pem> --output <private-local-review.json>`.
+   It authenticates the same selected user, downloads only the exact ciphertext,
+   verifies authenticated decryption/full checksum/selection, and writes the
+   complete review directly to the protected local file without displaying
+   any settings values. Retain all private/key/ciphertext evidence; no agent
+   needs to inspect secret values or transport a plaintext credential export.
+
+The original absolute 15-minute deadline covers derivation, preparation,
+qualification and adoption; do not extend/rewrite it to repair partial progress.
+Canonical model serialization may normalize `+00:00` to `Z`; template matching
+compares those timestamps semantically without excluding anything from the
+complete settings hash. Policy/credential templates must reflect the
+operator's actual fresh explicit acceptance.
+The existing read-only probe constructs full `AppSettings`, verifies their
+hash, and checks the account, positions and orders; it does not invoke live
+CAD risk admission. Qualification may therefore run before target-date
+midnight. Actual startup/risk still requires the target ET date and unexpired
+acceptance; this procedure does not waive that guard.
+
+**Supported sequence (each changing batch needs separate operator approval):**
+
+1. Release reviewed source through normal `main`; create an installable bundle
+   with `prepare_azure_host.py` and the existing pinned native wheelhouse.
+   Under the separately approved original-host maintenance identity, keep the
+   bot/Gateway off and advance only the clean checkout to that exact main.
+   Do not run `deploy.sh bot`, rebuild/tag the frozen image, or replace its
+   runtime with the sidecar's source SHA.
+2. Root runs
+   `python3 -B deploy/ibkr-docker/install_azure_host.py --bundle <bundle> --release-sha <main-sha> --prepare-missed-first-session-sidecar`.
+   This reconstructs/verifies the installed83 source/dependency tree, builds
+   a separate immutable release, performs authenticated read-only inspection,
+   installs one fixed **root-only** rollover abort wrapper (no sudoers), and
+   records the exact review. It does not switch either original wrapper,
+   hydrate credentials, change an owner, or log in.
+3. Keep the same full review privately on the selected operator workstation.
+   From that exact clean reviewed-main checkout, the already signed-in
+   **user** runs
+   `python deploy/ibkr-docker/azure_first_session_operator.py --review <private-local-review.json> --subscription <original-subscription> --tenant <original-tenant> --principal-id <previously-selected-user-object-id> --action qualify`.
+   It holds/renews owner/controller blob leases, persists create-only cloud
+   intent, and CAS-pauses controller then owner. Through bounded ARM Run Command
+   on the **already running original maintenance VM**, it invokes only the
+   pinned isolated sidecar. Root checks the exact authenticated pause, intent
+   and still-held operator leases; under local exclusion it archives original
+   owner/policies, hydrates exact same-version target credentials as UID1000,
+   and runs two genuine isolated read-only cold logins. The VM's managed
+   identity remains **control Reader**, never leases/writes control; operator
+   tokens are never sent to the guest. The selected CLI uses subscription-only
+   token requests and independently checks returned tenant/subscription,
+   the token's exact previously selected user object ID and
+   signed-in user context; no `az login`, principal substitution or credential
+   fallback is provided. Original controls/history are never reconciled, moved,
+   aborted or overwritten. The separate bounded watchdog/abort stops only this
+   attempt. All target containers must stop before a candidate.
+4. Independently review the private candidate at
+   `<data-root>/first-session-rollovers/<attempt_id>/gateway-restore-evidence.json`.
+   Within the original deadline, root creates mode-0600
+   `/etc/strategy-lab/azure-missed-first-session-adoption.json` with exactly
+   `{"schema":1,"review_sha":"<digest(full-review)>","evidence_sha":"<digest(candidate)>","independently_reviewed":true}`.
+   Invoke the same workstation command with `--action adopt`. Root rechecks
+   original history, unchanged authority, stopped writers and actual target
+   proof; publishes exact target daily/stop/evidence/readable metadata and a
+   create-only local `staged.json`; then returns the exact target hashes.
+   Only after that real root result does the **selected operator** conditionally
+   publish target controller policy and new unarmed owner **last**. The cloud
+   controller stays paused. An external create-only phase journal is marked
+   completed only after exact CAS readbacks. No old authority is erased.
+5. Verify the create-only `staged.json` under
+   `/var/lib/strategy-lab-first-session-rollovers/<attempt_id>/`, exact target
+   policies/owner, and all containers off. Use its sibling
+   `controller-policy.json` as the **new** supervised operator policy; the
+   original dated controller file remains historical. Local staging alone is
+   **not** cloud adoption: require the matching completed
+   `control/first-session-rollovers/<attempt_id>/adopt.json`.
+   Invoke the workstation command with `--action release` only after review.
+   Root rechecks all committed target files, stopped containers and authenticated
+   operator-held target authority; only after the actual exact root result does
+   the selected operator CAS-clear controller pause, never `armed`.
+   Copy the non-secret target controller policy through the approved operator
+   channel, not a raw private settings/account export.
+6. The maintenance operator separately confirms stopped original/target
+   containers and exact original VM identity, and returns that VM to
+   **deallocated** through the approved bounded maintenance procedure. There is
+   deliberately no fabricated stop receipt or self-deallocation in this tool.
+   Only then, on the selected date, the existing explicit `azure_operator.py`
+   dispatcher may be used in **08:30 <= ET < 09:15**, with the new policy and
+   grant. Explicit session attendance and actual account/data/FX/E0/risk/warm-up
+   gates remain mandatory; authority is not proof of an awake human. Stop at
+   any genuine human-only challenge. No source test is operational acceptance.
+
+Partial preparation/qualification/adoption/release is sticky: preserve the
+entire intent, original files, candidate, containers and cloud records.
+Never delete them or rerun to clear uncertainty. Before owner publication,
+controller pause prevents startup; adoption retains that pause until the
+separate committed-state release. Any pending cloud phase, lost root/ARM result
+or lost CAS response requires exact
+authenticated reconciliation, not replay. If an isolated probe must be stopped,
+root may invoke `/usr/local/sbin/strategy-lab-first-session-rollover-abort`;
+it works after expiry, without credential/owner/market prerequisites, and only
+stops that attempt's identified containers. It does not unpause, grant,
+flatten/cancel orders, delete evidence or deallocate the VM.
+
 Gateway TCP readiness is not IBC read-only confirmation. After the exact
 `ReadOnlyApi=yes` / `ExistingSessionDetectedAction=secondary` config gate,
 commissioning polls for either original IBC read-only-true marker within the

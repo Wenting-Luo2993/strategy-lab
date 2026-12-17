@@ -1724,6 +1724,48 @@ def test_native_requalification_engine_preserves_stopped_history_and_only_emits_
 
 
 @NATIVE
+def test_native_rollover_sidecar_qualifies_frozen_bot_without_rebinding_installed_source(disposable, monkeypatch):
+    host = disposable
+    helper_release = "9" * 40
+    manifest = Path(commission.__file__).resolve().parents[3] / "manifest.json"
+    manifest.write_text(json.dumps({"release_sha": helper_release, "candidate_only": False}))
+    release = manifest.parent
+    argument = "--first-session-rollover-abort"
+    commission.ABORT_CONTROL.write_text(installation.wrapper(release).replace(
+        "/launcher.py\n", "/launcher.py " + argument + "\n",
+    ))
+    commission.DAILY_POLICY.write_text("unchanged original daily policy")
+    checks = []
+
+    def run(arguments, **kwargs):
+        if arguments[0] == "git" and "branch" not in arguments and "status" not in arguments:
+            return helper_release.encode()
+        if arguments[0] == "systemd-run":
+            assert arguments[-1] == argument
+            host.calls.append(arguments)
+            return b""
+        return host.run(arguments, **kwargs)
+
+    monkeypatch.setattr(commission, "checked_run", run)
+    monkeypatch.setattr(commission, "require_no_owner", lambda *args: pytest.fail("unused owner erased/bypassed"))
+    transition = SimpleNamespace(
+        helper_release=helper_release, abort_argument=argument,
+        workspace=host.data / "first-session-rollovers",
+        check=lambda: checks.append("exact-unused-owner-and-history"),
+        require_target=lambda result: checks.append("fresh-target-proof"),
+    )
+    commission._commission(host.policy, transition)
+    candidate = transition.workspace / host.policy["attempt_id"] / "gateway-restore-evidence.json"
+    assert candidate.is_file()
+    assert checks.count("fresh-target-proof") == 1
+    assert commission.DAILY_POLICY.read_text() == "unchanged original daily policy"
+    assert not host.work.exists()
+    assert len([row for row in host.calls if row[:2] == ["image", "inspect"]]) == 2
+    assert not any(word in row for row in host.calls for word in ("build", "placeOrder", "cancelOrder"))
+    assert "vibe.trading_bot.main" not in str(host.calls)
+
+
+@NATIVE
 def test_fresh_reviewed_attempt_archives_expired_stopped_control_without_reusing_history(disposable):
     host = disposable
     commission.commission()

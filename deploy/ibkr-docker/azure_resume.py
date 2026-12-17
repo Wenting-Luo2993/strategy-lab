@@ -445,6 +445,19 @@ def deployment_child(script, action, timeout):
 
 def main():
     if os.name == "posix" and os.getuid() == 0:
+        if len(sys.argv) == 2 and sys.argv[1] in {
+            "--first-session-rollover-qualify", "--first-session-rollover-adopt", "--first-session-rollover-abort",
+            "--first-session-rollover-release", "--first-session-rollover-inspect",
+        }:
+            from missed_first_session import main as rollover_main
+
+            try:
+                rollover_main(sys.argv[1])
+                return 0
+            except Exception as error:
+                print("First-session rollover failed (" + type(error).__name__ +
+                      "); preserve paused partial progress and all original evidence; no automatic retry.", file=sys.stderr)
+                return 1
         from capital_requalification import POLICY as CAPITAL_POLICY, main as capital_main
         from azure_commission import POLICY as COMMISSION_POLICY, main as commission_main
 

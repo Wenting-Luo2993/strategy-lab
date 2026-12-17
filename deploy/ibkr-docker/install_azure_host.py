@@ -64,11 +64,12 @@ CACHED_COMMISSION_SOURCES = (
 PREDECESSORS = (LEGACY_SHA, MODERN_SHA, RELEASED_SHA, COMMISSION_SHA, CACHED_COMMISSION_SHA)
 READINESS_SHA = "a9317843b9873012df47d185e8a88490e1d12aa5"
 CONFIG_CHECK_SHA = "27f629c6fb1fc7efbd84e7ad97ba1952ce6f37bf"
+UNUSED_FIRST_SHA = "83aae1f7592e6973680a41ef103aba9bd670d862"
 COMMISSION_POLICY = Path("/etc/strategy-lab/azure-commission.json")
 COMMISSION_CONTROL = Path("/var/lib/strategy-lab-commission")
 BUILD_ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
-    "PYTHONDONTWRITEBYTECODE": "1", "PIP_CONFIG_FILE": "/dev/null",
+    "PYTHONDONTWRITEBYTECODE": "1", "PIP_CONFIG_FILE": "/dev/null", "GIT_OPTIONAL_LOCKS": "0",
 }
 
 
@@ -267,10 +268,15 @@ def check_host(sha):
     if 'VERSION_ID="24.04"' not in Path("/etc/os-release").read_text():
         raise PreparationBlocked("Reviewed Ubuntu24.04 host required")
     for args in (["branch", "--show-current"], ["rev-parse", "HEAD"], ["rev-parse", "origin/main"]):
-        result = subprocess.check_output(["git", "-C", str(REPO), *args], text=True).strip()
+        result = subprocess.check_output(
+            ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO), *args], text=True, env=BUILD_ENV,
+        ).strip()
         if result != ("main" if args[0] == "branch" else sha):
             raise PreparationBlocked("Actual host must match the reviewed main revision")
-    if subprocess.check_output(["git", "-C", str(REPO), "status", "--porcelain"], text=True).strip():
+    if subprocess.check_output(
+        ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO), "status", "--porcelain"],
+        text=True, env=BUILD_ENV,
+    ).strip():
         raise PreparationBlocked("Actual host source is not clean")
 
 
@@ -305,7 +311,9 @@ def build_release(bundle, sha, manifest):
     verify_bundle(release, sha)
     for name in manifest["source"]:
         path = release.joinpath("source", *name.split("/"))
-        original = subprocess.check_output(["git", "-C", str(REPO), "show", f"{sha}:{name}"])
+        original = subprocess.check_output(
+            ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO), "show", f"{sha}:{name}"], env=BUILD_ENV,
+        )
         if path.read_bytes() != original:
             raise PreparationBlocked("Installed source differs from actual reviewed main")
     build_venv(release)
@@ -435,7 +443,7 @@ def compare_venv(actual, expected, *, code_equality=False):
 
 
 def verify_previous(previous, previous_lock, workspace):
-    if previous not in (*PREDECESSORS, READINESS_SHA, CONFIG_CHECK_SHA):
+    if previous not in (*PREDECESSORS, READINESS_SHA, CONFIG_CHECK_SHA, UNUSED_FIRST_SHA):
         raise PreparationBlocked("Unknown helper predecessor")
     release = RELEASES / previous
     before = tree_digest(release)
@@ -450,14 +458,16 @@ def verify_previous(previous, previous_lock, workspace):
     _, pinned = wheel_lock(release / "wheels")
     if pinned.encode() != lock:
         raise PreparationBlocked("Predecessor wheels differ from the independently reviewed lock")
-    inventory = (CACHED_COMMISSION_SOURCES if previous in (CACHED_COMMISSION_SHA, READINESS_SHA, CONFIG_CHECK_SHA) else
+    inventory = (CACHED_COMMISSION_SOURCES if previous in (CACHED_COMMISSION_SHA, READINESS_SHA, CONFIG_CHECK_SHA, UNUSED_FIRST_SHA) else
                  LEGACY_SOURCES if previous == LEGACY_SHA else
                  COMMISSION_SOURCES if previous == COMMISSION_SHA else PRE_COMMISSION_SOURCES)
     if previous != LEGACY_SHA:
         verify_bundle(release, previous, sources=inventory, source_caches=previous == CACHED_COMMISSION_SHA)
     sources = {}
     for name in inventory:
-        body = subprocess.check_output(["git", "-C", str(REPO), "show", f"{previous}:{name}"])
+        body = subprocess.check_output(
+            ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO), "show", f"{previous}:{name}"], env=BUILD_ENV,
+        )
         if release.joinpath("source", *name.split("/")).read_bytes() != body:
             raise PreparationBlocked("Predecessor helper source differs from the supported installed revision")
         sources[name] = body
@@ -486,7 +496,7 @@ def verify_previous(previous, previous_lock, workspace):
         (reference / "requirements.lock").write_bytes(lock)
         build_venv(reference)
         compare_venv(release / "venv", reference / "venv",
-                     code_equality=previous in (CACHED_COMMISSION_SHA, READINESS_SHA, CONFIG_CHECK_SHA))
+                     code_equality=previous in (CACHED_COMMISSION_SHA, READINESS_SHA, CONFIG_CHECK_SHA, UNUSED_FIRST_SHA))
     if tree_digest(release) != before:
         raise PreparationBlocked("Predecessor installation changed during verification")
     return before
@@ -1127,6 +1137,62 @@ def migrate(bundle, sha, previous, previous_lock, previous_tree=None, cache_revi
         os.close(descriptor)
 
 
+def prepare_missed_first_sidecar(bundle, sha):
+    """Finite83 sidecar, not a daily wrapper migration or startup capability."""
+    check_host(sha)
+    sys.path.insert(0, str(REPO))
+    from missed_first_session import load_review, CONTROL, ABORT
+    from vibe.trading_bot.core.daily_lifecycle import digest
+    import fcntl
+
+    review = load_review()
+    selection = review["selection"]
+    if selection["helper_release"] != sha:
+        raise PreparationBlocked("Reviewed sidecar release differs from exact current main")
+    manifest = verify_bundle(bundle, sha)
+    check_parents()
+    descriptor = os.open(RELEASES.parent / "install.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        root_path(RELEASES.parent / "install.lock", mode=0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        subprocess.run(["git", "-c", f"safe.directory={REPO}", "-C", str(REPO),
+                        "merge-base", "--is-ancestor", UNUSED_FIRST_SHA, sha],
+                       check=True, capture_output=True, env=BUILD_ENV)
+        for path, body, mode in (
+            (WRAPPER, wrapper(RELEASES / UNUSED_FIRST_SHA).encode(), 0o755),
+            (SUDOERS, sudoers(), 0o440),
+        ):
+            root_path(path, mode=mode)
+            if path.read_bytes() != body:
+                raise PreparationBlocked("Only the exact unchanged83 installed daily controls are supported")
+        check_abort_controls([RELEASES / UNUSED_FIRST_SHA], required=True)
+        observed = verify_previous(UNUSED_FIRST_SHA, selection["previous_lock_sha256"], RELEASES.parent)
+        if observed != selection["previous_tree_sha256"]:
+            raise PreparationBlocked("Independently reviewed frozen83 helper tree differs")
+        release = RELEASES / sha
+        CONTROL.mkdir(mode=0o700, exist_ok=True)
+        root_path(CONTROL, directory=True, mode=0o700)
+        sync_directory(CONTROL.parent)
+        # A partial preparation is retained, never silently rebuilt or adopted.
+        intent = CONTROL / ("preparing-" + sha + ".json")
+        write_new(intent, json.dumps({"schema": 1, "review_sha": digest(review)}, sort_keys=True).encode(), 0o600)
+        build_release(bundle, sha, manifest)
+        subprocess.run(
+            [str(release / "venv/bin/python"), "-I", "-B", str(release / "launcher.py"),
+             "--first-session-rollover-inspect"],
+            check=True, capture_output=True, timeout=180, env=BUILD_ENV,
+        )
+        if tree_digest(RELEASES / UNUSED_FIRST_SHA) != observed:
+            raise PreparationBlocked("Original installed helper changed during sidecar preparation")
+        write_new(ABORT, wrapper(release).replace(
+            "/launcher.py\n", "/launcher.py --first-session-rollover-abort\n",
+        ).encode(), 0o755)
+        write_new(CONTROL / ("prepared-" + sha + ".json"),
+                  json.dumps({"schema": 1, "review_sha": digest(review)}, sort_keys=True).encode(), 0o600)
+    finally:
+        os.close(descriptor)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path)
@@ -1137,6 +1203,8 @@ def main():
     parser.add_argument("--cache-migration-review", type=Path, help="Separate root-reviewed expired aborted e874 cache-only migration")
     parser.add_argument("--aborted-attempt-review", type=Path, help="Separate root-reviewed exact a931 two-attempt or main27 three-attempt migration")
     parser.add_argument("--copy-reviewed-manifest", type=Path)
+    parser.add_argument("--prepare-missed-first-session-sidecar", action="store_true",
+                        help="Root-only finite83 unused-genesis sidecar; never switches the daily wrapper")
     args = parser.parse_args()
     if bool(args.migrate_from) != bool(args.previous_lock_sha256):
         parser.error("--migrate-from and --previous-lock-sha256 must be supplied together")
@@ -1147,7 +1215,14 @@ def main():
     if args.aborted_attempt_review and not args.migrate_from:
         parser.error("--aborted-attempt-review requires --migrate-from")
     try:
-        if args.copy_reviewed_manifest:
+        if args.prepare_missed_first_session_sidecar:
+            if (not args.bundle or not args.release_sha or any((
+                args.copy_reviewed_manifest, args.migrate_from, args.previous_lock_sha256,
+                args.previous_tree_sha256, args.cache_migration_review, args.aborted_attempt_review,
+            ))):
+                parser.error("Sidecar preparation requires only --bundle and --release-sha")
+            prepare_missed_first_sidecar(args.bundle, args.release_sha)
+        elif args.copy_reviewed_manifest:
             if any((args.bundle, args.release_sha, args.migrate_from, args.previous_tree_sha256,
                     args.cache_migration_review, args.aborted_attempt_review)):
                 parser.error("Metadata copying is separate from helper installation/migration")

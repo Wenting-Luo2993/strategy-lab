@@ -55,8 +55,7 @@ class OperatorIdentity:
             or account.get("environmentName") != "AzureCloud"
         ):
             raise LifecycleBlocked("Selected public-cloud operator user context differs from approval")
-        token = read(["get-access-token", "--tenant", self.tenant,
-                      "--resource", scopes[0].removesuffix(".default")])
+        token = read(["get-access-token", "--resource", scopes[0].removesuffix(".default")])
         value, expiry = token.get("accessToken"), token.get("expires_on")
         if (
             token.get("subscription") != self.subscription or token.get("tenant") != self.tenant

@@ -3,6 +3,73 @@
 -->
 # Scheduled Azure paper-trading design
 
+## Unused first-session rollover
+
+**Source implementation, not operational acceptance (2026-12-17 UTC).** The
+released83 first-ever operator grant is bound to an exact session and complete
+settings/runtime identity. Refreshing its explicit CAD acceptance for a later
+date changes that identity. First-run commissioning correctly refuses an
+existing owner/daily state; capital requalification correctly requires a real
+paused predecessor with completed stop and authenticated recovery. Neither
+route can honestly handle a never-started, pre-genesis missed first session.
+Initial parking must not be relabelled a completed daily stop.
+
+The [canonical runbook](../../../deploy/ibkr-docker/README.md#missed-first-ever-operator-session-unused-runtime83-grant-only)
+adds only a finite83 selected-operator/root sidecar route. It preserves the frozen
+bot/image/daily helper and every original commissioning/preparation artifact,
+reconstructs the exact installed predecessor, and requires complete root review,
+fresh same-account/policy acceptance, next eligible full-session selection,
+unchanged credential versions, account/configuration and limits. It refuses any
+bootstrap, claim, dispatcher, pending operation, genesis/history or recovery.
+Root local exclusion, selected-user renewable cloud leases, conditional
+owner/controller updates and create-only versioned intent retain old authority
+and all failure evidence. Only the already signed-in selected operator owns
+control writes and leases, using bounded original-VM Run Command for root
+phases. The VM managed identity remains control Reader; operator tokens never
+reach the guest. Subscription-only token requests retain explicit selected-user,
+tenant and subscription checks without the Windows CLI's incompatible combined
+tenant/subscription arguments.
+Two genuine isolated cold logins produce only a new target candidate;
+independent adoption publishes exact target policies and an unarmed
+generation-two authority with the **same one-use genesis lineage**. Controller
+pause is released only by an explicit completed-state operation.
+
+The original probe retained a runtime hash, not the secret-bearing complete
+`AppSettings` model. A separate guarded configuration-only step now uses the
+unchanged83 image/interpreter with network disabled, no Gateway/application
+entrypoint, no trading mounts and discarded logs. It reproduces the exact
+original complete settings hash before deriving only the explicitly selected
+acceptance-date delta. Complete models/full review remain root-private. An
+RSA-OAEP/AES-GCM envelope is delivered to the same selected operator, who
+decrypts directly into its protected private-review file without displaying
+values. Only the exact root-hash-bound encrypted review object in
+`receipts/first-session-reviews/<attempt>.encrypted.json` and the separately
+named stopped `sl-first-settings-<attempt>` container are admitted; neither is
+a stop receipt or either required cold broker login. All other receipt,
+backup, control and container history still refuses this finite route.
+
+No Functions platform, new allocation policy, symbol/cap change, unattended
+start or wider boot window is introduced. Read-only qualification need not
+wait for target midnight because the existing configuration/account probe does
+not invoke live CAD risk admission. Actual live admission still requires
+target-date acceptance, current account/data/FX/E0/risk/warm-up evidence and
+explicitly delegated session attendance, stopping at genuine human-only
+challenges rather than asserting physical user presence. The maintenance operator must separately return the
+original VM to deallocated; the source tool starts no trading session and
+creates no daily stop receipt. Partial/uncertain attempts cannot be replayed
+or erased by this route.
+
+Validation uses synthetic transport and native root filesystem/ownership
+fixtures, including the actual commissioning engine, real Compose parsing,
+complete-model script protocol, encrypted transport/tamper rejection and
+installed83 sidecar preparation. Image settings and broker interactions are
+synthetic in source tests, not actual private-host acceptance. Actual host
+review, release/install approval, two real target
+logins, independent adoption, original-resource shutdown and supervised
+session observation remain coordinator-owned gates. Earlier operational
+observations and unpublished private evidence are not superseded by this
+source record.
+
 ## Supervised-paper observed CAD candidate (2026-12-14 UTC)
 
 **Local integration only:** exact completed CAD source

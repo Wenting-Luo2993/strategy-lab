@@ -923,7 +923,8 @@ def _commission(policy, transition=None):
         transition.check()
     release = Path(__file__).resolve().parents[3]
     installed = read_reviewed_manifest(release / "manifest.json")
-    if installed["release_sha"] != policy["release_sha"] or installed["candidate_only"] is not False:
+    helper_release = getattr(transition, "helper_release", policy["release_sha"])
+    if installed["release_sha"] != helper_release or installed["candidate_only"] is not False:
         raise LifecycleBlocked("Installed reviewed-main helper differs from commissioning policy")
     abort_control = ABORT_CONTROL
     if (
@@ -934,14 +935,14 @@ def _commission(policy, transition=None):
             '[ "$#" -eq 0 ] || exit 2\n'
             "exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "
             f"PYTHONDONTWRITEBYTECODE=1 {release.as_posix()}/venv/bin/python -I -B "
-            f"{release.as_posix()}/launcher.py --commission-abort\n"
+            f"{release.as_posix()}/launcher.py {getattr(transition, 'abort_argument', '--commission-abort')}\n"
         )
     ):
         raise LifecycleBlocked("Installed exact no-argument abort control required before starting")
     repo = DEPLOY.parents[1]
     for arguments, expected in (
-        (["branch", "--show-current"], "main"), (["rev-parse", "HEAD"], policy["release_sha"]),
-        (["rev-parse", "origin/main"], policy["release_sha"]), (["status", "--porcelain"], ""),
+        (["branch", "--show-current"], "main"), (["rev-parse", "HEAD"], helper_release),
+        (["rev-parse", "origin/main"], helper_release), (["status", "--porcelain"], ""),
     ):
         if checked_run(["git", "-c", f"safe.directory={repo}", "-C", str(repo), *arguments]).decode().strip() != expected:
             raise LifecycleBlocked("Actual clean reviewed-main source required")
@@ -1034,7 +1035,7 @@ def _commission(policy, transition=None):
     CONTROL.mkdir(mode=0o700, exist_ok=True)
     root_directory(CONTROL)
     reconcile_previous(policy, now)
-    workspace = root / "commissioning"
+    workspace = getattr(transition, "workspace", root / "commissioning")
     workspace.mkdir(mode=0o700, exist_ok=True)
     root_directory(workspace)
     work = workspace / policy["attempt_id"]
@@ -1072,7 +1073,8 @@ def _commission(policy, transition=None):
     checked_run([
         "systemd-run", "--unit=" + timer, "--on-active=900s", "--timer-property=AccuracySec=1s",
         "/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONDONTWRITEBYTECODE=1",
-        str(release / "venv/bin/python"), "-I", "-B", str(release / "launcher.py"), "--commission-abort",
+        str(release / "venv/bin/python"), "-I", "-B", str(release / "launcher.py"),
+        getattr(transition, "abort_argument", "--commission-abort"),
     ])
     if checked_run(["systemctl", "show", timer + ".timer", "--property=ActiveState", "--value"]).strip() != b"active":
         raise LifecycleBlocked("Independent abort timer was not armed; no login allowed")
