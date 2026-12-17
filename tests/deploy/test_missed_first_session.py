@@ -30,6 +30,7 @@ finally:
 from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked, digest
 
 NOW = datetime(2026, 12, 17, 3, tzinfo=timezone.utc)
+OBSERVED_CAD_POLICY = "SUPERVISED_PAPER_OBSERVED_CAD_V1_UNBOUNDED_MARK_ERROR"
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +40,7 @@ def host_modules(monkeypatch):
 
 def selection():
     old_acceptance = {
-        "account_id": "DU-SYNTHETIC", "policy": "synthetic-unchanged-policy",
+        "account_id": "DU-SYNTHETIC", "policy": OBSERVED_CAD_POLICY,
         "session_date": "2026-12-16", "accepted_at": "2026-12-16T02:00:00+00:00",
         "expires_at": "2026-12-17T02:00:00+00:00",
     }
@@ -641,7 +642,7 @@ def proof(document, manifest, runtime):
 
 @pytest.fixture
 def native_rollover(tmp_path, monkeypatch, request):
-    if getattr(request, "param", None) == "activation":
+    if getattr(request, "param", None) in {"activation", "historical-activation"}:
         temporary = tempfile.TemporaryDirectory(prefix="sl-rollover-activation-")
         request.addfinalizer(temporary.cleanup)
         tmp_path = Path(temporary.name)
@@ -731,12 +732,18 @@ def native_rollover(tmp_path, monkeypatch, request):
         "gateway_restore_evidence_sha": digest(old_evidence), "deadline_seconds": 900,
         "gateway_recovery_mode": azure_commission.MODE,
     }
+    readable = copy.deepcopy(manifest)
+    if getattr(request, "param", None) in {"historical", "historical-activation"}:
+        template = json.loads(readable["config"][azure_runtime.CAD_ACCEPTANCE_KEY])
+        template.update(session_date="2026-12-14", accepted_at="2026-12-14T02:00:00Z",
+                        expires_at="2026-12-15T02:00:00Z")
+        readable["config"][azure_runtime.CAD_ACCEPTANCE_KEY] = json.dumps(template)
     files = {rollover.DAILY: daily, rollover.STOP: stop, rollover.EVIDENCE: old_evidence,
-             rollover.READABLE: manifest, credentials: manifest, controller_path: controller}
+             rollover.READABLE: readable, credentials: manifest, controller_path: controller}
     for path, body in files.items():
         path.write_bytes(rollover.raw(body))
         path.chmod(0o600)
-        if getattr(request, "param", None) == "activation" and path in (
+        if getattr(request, "param", None) in {"activation", "historical-activation"} and path in (
             rollover.DAILY, rollover.STOP, rollover.EVIDENCE, rollover.READABLE,
         ):
             path.chmod(0o640)
@@ -936,6 +943,7 @@ def native_builder(native_rollover, monkeypatch):
 
 
 @NATIVE
+@pytest.mark.parametrize("native_rollover", [None, "historical"], indirect=True)
 @pytest.mark.parametrize("login_reviewed,prior_attempt,reordered", [
     (True, False, False), (False, False, False), (True, True, False), (True, False, True),
 ])
@@ -969,12 +977,89 @@ def test_native_private_builder_derives_bound_review_without_exporting_settings(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
     )
     assert json.loads(review_builder.unseal(encrypted, pem)) == full
-    assert b"synthetic-unchanged-policy" not in rollover.raw(encrypted)
+    assert OBSERVED_CAD_POLICY.encode() not in rollover.raw(encrypted)
     assert fixture.cloud.writes == [] and fixture.cloud.documents["owner.json"] == document["source_owner"]
     assert rollover.POLICY.stat().st_mode & 0o777 == 0o600
     assert "DU-SYNTHETIC" not in capsys.readouterr().out
     for path, body in fixture.originals.items():
         assert Path(path).read_bytes() == body
+
+
+@NATIVE
+@pytest.mark.parametrize("native_rollover", ["historical"], indirect=True)
+def test_native_historical_readable_dates_are_bound_without_rewriting_originals(native_rollover):
+    fixture = native_rollover
+    credentials = Path(azure_runtime.read_reviewed_manifest(rollover.DAILY)["credentials_manifest"])
+    assert rollover.READABLE.read_bytes() != credentials.read_bytes()
+    fixture.instance.documents()
+    for path, body in fixture.originals.items():
+        assert Path(path).read_bytes() == body
+    assert fixture.cloud.writes == fixture.receipts.writes == fixture.backups.writes == []
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    "vault", "version", "config", "currency", "symbols", "extra-root", "missing-acceptance",
+    "policy", "shared-policy", "account", "missing-date", "extra-date", "nonstring-date",
+    "bad-date", "compact-date", "naive-time", "bad-time", "reversed-time", "equal-time",
+    "malformed-json", "duplicate-key",
+])
+def test_native_readable_metadata_faults_refuse_before_any_derivation(native_builder, fault):
+    fixture = native_builder
+    metadata = azure_runtime.read_reviewed_manifest(rollover.READABLE)
+    template = json.loads(metadata["config"][azure_runtime.CAD_ACCEPTANCE_KEY])
+    if fault == "vault":
+        metadata["vault"] = "other-vault"
+    elif fault == "version":
+        metadata["versions"][next(iter(metadata["versions"]))] = "2" * 32
+    elif fault == "config":
+        metadata["config"]["BROKER__IB_ACCOUNT_DATA_TIMEOUT_SECONDS"] = "5"
+    elif fault == "currency":
+        metadata["config"]["BROKER__IB_ACCOUNT_BASE_CURRENCY"] = "USD"
+    elif fault == "symbols":
+        metadata["config"]["DASHBOARD__SYMBOLS"] = '["QQQ"]'
+    elif fault == "extra-root":
+        metadata["risk"] = "changed"
+    elif fault in {"policy", "shared-policy"}:
+        template["policy"] = "unreviewed-policy"
+    elif fault == "account":
+        template["account_id"] = "DU-OTHER"
+    elif fault == "missing-date":
+        del template["session_date"]
+    elif fault == "extra-date":
+        template["renewed_at"] = NOW.isoformat()
+    elif fault == "nonstring-date":
+        template["session_date"] = True
+    elif fault == "bad-date":
+        template["session_date"] = "2026-02-30"
+    elif fault == "compact-date":
+        template["session_date"] = "20261216"
+    elif fault == "naive-time":
+        template["accepted_at"] = "2026-12-16T02:00:00"
+    elif fault == "bad-time":
+        template["expires_at"] = "tomorrow"
+    elif fault == "reversed-time":
+        template["accepted_at"], template["expires_at"] = template["expires_at"], template["accepted_at"]
+    elif fault == "equal-time":
+        template["accepted_at"] = template["expires_at"]
+    metadata["config"][azure_runtime.CAD_ACCEPTANCE_KEY] = json.dumps(template)
+    if fault == "missing-acceptance":
+        del metadata["config"][azure_runtime.CAD_ACCEPTANCE_KEY]
+    elif fault == "malformed-json":
+        metadata["config"][azure_runtime.CAD_ACCEPTANCE_KEY] = "{"
+    elif fault == "duplicate-key":
+        metadata["config"][azure_runtime.CAD_ACCEPTANCE_KEY] = json.dumps(template)[:-1] + ', "policy":"other"}'
+    rollover.READABLE.write_bytes(rollover.raw(metadata))
+    if fault == "shared-policy":
+        credentials = Path(azure_runtime.read_reviewed_manifest(rollover.DAILY)["credentials_manifest"])
+        credentials.write_bytes(rollover.raw(metadata))
+    before = {path: Path(path).read_bytes() for path in fixture.originals}
+    with pytest.raises((LifecycleBlocked, azure_runtime.RuntimeBlocked)):
+        review_builder.build_review()
+    assert not rollover.POLICY.exists() and not list(rollover.CONTROL.iterdir())
+    assert not any(name.startswith("sl-first-settings-") for name in fixture.containers)
+    assert fixture.cloud.writes == fixture.receipts.writes == fixture.backups.writes == []
+    assert all(Path(path).read_bytes() == body for path, body in before.items())
 
 
 @pytest.fixture
@@ -1031,6 +1116,7 @@ def approve_retirement(fixture):
 
 
 @NATIVE
+@pytest.mark.parametrize("native_rollover", [None, "historical"], indirect=True)
 @pytest.mark.parametrize("fresh_fault", [
     None, "missing-link", "old-id", "old-grant", "changed-file", "changed-container",
     "deleted-probe", "partial-retirement", "changed-evidence", "changed-tree",
@@ -1220,7 +1306,8 @@ def test_native_manifest_dates_match_real_model_normalization_without_hash_exclu
 
 
 @NATIVE
-@pytest.mark.parametrize("probes", [False, True])
+@pytest.mark.parametrize("native_rollover,probes", [(None, False), ("historical", True)],
+                         indirect=["native_rollover"])
 def test_native_qualify_independent_adoption_and_release_preserve_predecessor(native_rollover, probes):
     fixture = native_rollover
     instance = fixture.instance
@@ -1306,7 +1393,7 @@ def test_native_derivation_artifact_is_exact_not_a_receipt_prefix_bypass(native_
 
 @NATIVE
 @pytest.mark.parametrize("fault", ["claim", "dispatch", "pending", "receipt", "backup", "owner",
-                                  "container", "policy", "history", "bootstrap", "lost-lease"])
+                                  "container", "policy", "readable-dates", "history", "bootstrap", "lost-lease"])
 def test_native_preflight_faults_refuse_before_mutation(native_rollover, fault):
     fixture = native_rollover
     instance = fixture.instance
@@ -1324,6 +1411,12 @@ def test_native_preflight_faults_refuse_before_mutation(native_rollover, fault):
         next(iter(fixture.containers.values()))["state"]["Running"] = True
     elif fault == "policy":
         rollover.DAILY.write_bytes(b'{"changed":true}')
+    elif fault == "readable-dates":
+        metadata = azure_runtime.read_reviewed_manifest(rollover.READABLE)
+        template = json.loads(metadata["config"][azure_runtime.CAD_ACCEPTANCE_KEY])
+        template["session_date"] = "2026-12-14"
+        metadata["config"][azure_runtime.CAD_ACCEPTANCE_KEY] = json.dumps(template)
+        rollover.READABLE.write_bytes(rollover.raw(metadata))
     elif fault == "history":
         (instance.root / "data" / "trading-bot").mkdir(parents=True)
         (instance.root / "data" / "trading-bot" / "journal.db").write_bytes(b"history")
