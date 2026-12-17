@@ -114,11 +114,39 @@ path. Existing `deploy.sh azure-stop` and `azure-stop-check` execute checkout
 source as deployment UID1000, not the installed root daily wrapper.
 `azure_stop.main` requires checkout HEAD to equal the running runtime release;
 new helper source plus unchanged runtime83 does not satisfy that check.
-Installing only a new daily/abort wrapper would not solve it. A narrowly bound
-host-only activation is under design review; no such activation, checkout
-exception, immutable83 modification or image rebuild is authorized or claimed
-by the comparison fix. Startup readiness remains blocked until the complete
-reviewed installed close path is qualified.
+Installing only a new daily/abort wrapper would not solve it.
+
+The coordinator approved the bounded source-only implementation: extend the
+existing root installer for one unused83 predecessor, only after genuinely
+closed target qualification/adoption/release and before any dispatch,
+claim/bootstrap/trading history. The already-prepared new helper has its true
+reviewed-main identity and a versioned complete preparation-tree binding;
+installed source bytes are checked against that exact Git commit. Frozen83,
+runtime/image83, policies, original raw evidence and existing sudoers remain
+unchanged. A fresh independently reviewed, at-most-ten-minute activation
+intent is separate from the expired qualification authority and must close
+before target08:30 ET. Partial controls or missing/tampered completion evidence
+remain sticky; there is no replay, fallback into retained commissioning,
+automatic rollback or new arbitrary root action.
+
+The transaction switches daily/abort executables consistently and installs
+the fixed unprivileged stop launcher. Actual UID1000 isolated execution proves
+new installed interpreter/module/control resolution without Docker/broker
+execution or a fabricated stop/receipt. Subsequent start/stop verifies the
+whole installed tree, fixed paths, actual executable bytes, bound rule
+hashes/metadata and stable session/grant/lineage/runtime/config/calendar/data
+identity. Root additionally verifies the protected rule bytes. Legitimate
+owner/bootstrap transitions do not re-demand virgin state or reuse maintenance
+expiry. Stop uses clean local bound new-main source without fetching future
+main, while continuing to validate actual runtime83 and genuine stop gates.
+The deployment README gives the finite separate maintenance procedure.
+
+Initial exact404afdc native activation qualification passed8cases without
+skips, including later08:30/16:30 selectors, retained commissioning selection,
+deleted/malformed mapping and interrupted controls/completion. Those are source
+fixtures, not actual activation or close acceptance. Final integrated
+qualification and independent exact-source review remain pending; startup
+readiness is not inferred from these tests.
 
 Validation uses synthetic transport and native root filesystem/ownership
 fixtures, including the actual commissioning engine, real Compose parsing,

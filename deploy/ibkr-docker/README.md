@@ -244,7 +244,62 @@ acceptance; this procedure does not waive that guard.
    the selected operator CAS-clear controller pause, never `armed`.
    Copy the non-secret target controller policy through the approved operator
    channel, not a raw private settings/account export.
-6. The maintenance operator separately confirms stopped original/target
+6. **Qualify safe close before deallocating or dispatching.** Frozen83's raw
+   mount-array comparison and checkout-source equality do not support the
+   corrected host-source/runtime83 close path. Only after all three actual
+   rollover phases are **completed**, root uses the already prepared exact
+   same reviewed-main helper `<main-sha>`; never rebuild/edit frozen83 or
+   reuse the expired qualification authority. From the clean exact checkout:
+   `/opt/strategy-lab-host/releases/<main-sha>/venv/bin/python -B deploy/ibkr-docker/install_azure_host.py --inspect-unused-first-session-host --release-sha <main-sha>`.
+   Capture that non-secret hashes/paths-only observation in a root-owned
+   mode-0600 file outside Git; do not print the private full rollover review.
+   The inspector requires the exact retained original/configuration/four
+   target containers, all off, genuine closed qualification/adoption/release,
+   unchanged policies/credentials/images/VM/disk, inactive supervisors and
+   watchdogs, and no dispatch/claim/bootstrap/trading/recovery history.
+   The version-two preparation record must match the complete unchanged
+   installed-N tree, and its source must match the exact reviewed Git commit.
+   It does not hydrate credentials or invoke a broker.
+
+   Independently review that observation. Root creates mode-0600
+   `/etc/strategy-lab/azure-host-activation-review.json` containing exactly
+   `{"schema":1,"activation_id":"<fresh-32-hex>","expires_at":"<fresh-aware-UTC-time>","snapshot_sha256":"<digest(observation)>","independently_reviewed":true}`.
+   `digest` is the existing sorted-JSON SHA256 from
+   `vibe.trading_bot.core.daily_lifecycle`; this is not the raw file hash.
+   The separate activation deadline must be future, at most ten minutes,
+   and the whole transaction must finish before the target08:30 ET boot
+   window. With separate approval, run the same exact interpreter/installer
+   with `--activate-unused-first-session-host --release-sha <main-sha>`.
+
+   Under install/rollover/deployment exclusion, it creates durable private
+   intent at `/var/lib/strategy-lab-host-activation/`, retains original
+   control bytes and both immutable releases, and switches the existing
+   no-argument daily/commission-abort executables to their true new source.
+   Both original sudoers remain byte-identical. One fixed **unprivileged**
+   `/usr/local/sbin/strategy-lab-azure-stop` runs only as UID1000; no new
+   sudo grant is installed. Actual isolated installed-N imports and the
+   corrected in-memory mount comparison are checked as UID1000, not through
+   checkout/system/frozen83 modules. This is not a stop or broker test.
+   Root checks actual sudoers bytes; the unprivileged verifier checks their
+   restricted ownership/modes and root-bound hashes without reading/copying
+   the root-only0440 files.
+
+   Require root `completed.json` plus the exact public hashes/paths-only
+   `/etc/strategy-lab/azure-host-activation.json` and its sibling
+   `azure-host-activation.committed.json`. Pending/missing/malformed mapping,
+   changed code/control/metadata or any partial/unknown publication refuses;
+   preserve everything and reconcile independently, never rerun/rollback.
+   The original commission selector stays historical and hash-bound, not
+   deleted to force daily mode. Only a valid committed mapping selects daily
+   mode; its absence after handover cannot silently return to commissioning.
+   Later real start/stop checks do **not** reuse the maintenance expiry,
+   virgin observation or full pre-start owner bytes. They retain stable
+   session/grant/lineage/generation/runtime83/data bindings alongside the
+   unchanged actual date/window/owner/bootstrap/account/risk checks.
+   Existing `deploy.sh azure-stop` and `azure-stop-check` select the pinned
+   unprivileged implementation, with actual operational Compose/data paths
+   and exact clean bound sourceN/main; no future-main fetch is required.
+7. The maintenance operator separately confirms stopped original/target
    containers and exact original VM identity, and returns that VM to
    **deallocated** through the approved bounded maintenance procedure. There is
    deliberately no fabricated stop receipt or self-deallocation in this tool.

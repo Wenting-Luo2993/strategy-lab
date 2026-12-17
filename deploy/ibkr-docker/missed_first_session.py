@@ -528,7 +528,7 @@ class Rollover:
 def main(action):
     import azure_commission as commission
     from azure_runtime import hydrate, read_reviewed_manifest
-    from install_azure_host import root_path, RELEASES, wrapper
+    from install_azure_host import root_path, RELEASES, tree_digest, wrapper
 
     if action == "--hydrate":
         if os.getuid() != 1000:
@@ -563,7 +563,7 @@ def main(action):
     root_path(CONTROL, directory=True, mode=0o700)
     if not action.endswith("-inspect"):
         prepared = read_reviewed_manifest(CONTROL / ("prepared-" + document["helper_release"] + ".json"))
-        if prepared != {"schema": 1, "review_sha": digest(review)}:
+        if prepared != {"schema": 2, "review_sha": digest(review), "tree_sha256": tree_digest(release)}:
             raise LifecycleBlocked("Exact supported sidecar preparation is required")
         root_path(ABORT, mode=0o755)
         if ABORT.read_bytes() != wrapper(release).replace(

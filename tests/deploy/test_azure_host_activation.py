@@ -42,7 +42,6 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
     monkeypatch.setattr(installation, "HOST_ACTIVATION_STATE", host.root / "host-activation")
     monkeypatch.setattr(installation, "DEPLOY_LOCK", host.root / "deploy.lock")
     monkeypatch.setattr(rollover, "ABORT", host.root / "bin" / "rollover-abort")
-    monkeypatch.setattr(installation, "datetime", rollover.datetime)
     review, selection = fixture.instance.review, fixture.instance.document
     selection.update(helper_release=host.sha, previous_tree_sha256=host.before, previous_lock_sha256=host.pin)
     fixture.instance.helper_release = host.sha
@@ -114,6 +113,13 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
     rollover.APPROVAL.chmod(0o600)
     fixture.operator.run("adopt")
     fixture.operator.run("release")
+
+    class ActivationClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW + timedelta(minutes=20)
+
+    monkeypatch.setattr(installation, "datetime", ActivationClock)
     fixture.cloud.leased = False
     for cloud in (fixture.cloud, fixture.receipts, fixture.backups):
         cloud.close = lambda: None
@@ -149,7 +155,8 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
     installation.COMMISSION_POLICY.chmod(0o600)
     snapshot = installation.activation_snapshot(host.sha)
     approval = {
-        "schema": 1, "activation_id": "e" * 32, "expires_at": (NOW + timedelta(minutes=5)).isoformat(),
+        "schema": 1, "activation_id": "e" * 32,
+        "expires_at": (ActivationClock.now() + timedelta(minutes=5)).isoformat(),
         "snapshot_sha256": digest(snapshot), "independently_reviewed": True,
     }
     installation.HOST_ACTIVATION_REVIEW.write_bytes(rollover.raw(approval))
@@ -187,6 +194,21 @@ def test_actual_unused83_host_handover_is_pinned_and_partial_failure_is_sticky(
             installation.activate_unused_first_host(host.sha)
         assert not installation.HOST_ACTIVATION.with_suffix(".committed.json").exists()
     else:
+        original_review = installation.HOST_ACTIVATION_REVIEW.read_bytes()
+        expired = json.loads(original_review)
+        expired["expires_at"] = NOW.isoformat()
+        installation.HOST_ACTIVATION_REVIEW.write_bytes(rollover.raw(expired))
+        with pytest.raises(preparation.PreparationBlocked, match="deadline"):
+            installation.activate_unused_first_host(host.sha)
+        installation.HOST_ACTIVATION_REVIEW.write_bytes(original_review)
+        assert not installation.HOST_ACTIVATION_STATE.exists()
+        prepared_environment = host.target / "venv" / "pyvenv.cfg"
+        original_environment = prepared_environment.read_bytes()
+        prepared_environment.write_bytes(original_environment + b"\nforeign = true\n")
+        with pytest.raises(preparation.PreparationBlocked):
+            installation.activate_unused_first_host(host.sha)
+        prepared_environment.write_bytes(original_environment)
+        assert not installation.HOST_ACTIVATION_STATE.exists()
         original_owner = copy.deepcopy(fixture.rollover.cloud.documents["owner.json"])
         fixture.rollover.cloud.documents["owner.json"]["config_sha"] = "0" * 64
         with pytest.raises(preparation.PreparationBlocked):

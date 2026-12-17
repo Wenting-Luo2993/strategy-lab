@@ -1221,7 +1221,8 @@ def prepare_missed_first_sidecar(bundle, sha):
             "/launcher.py\n", "/launcher.py --first-session-rollover-abort\n",
         ).encode(), 0o755)
         write_new(CONTROL / ("prepared-" + sha + ".json"),
-                  json.dumps({"schema": 1, "review_sha": digest(review)}, sort_keys=True).encode(), 0o600)
+                  json.dumps({"schema": 2, "review_sha": digest(review),
+                              "tree_sha256": tree_digest(release)}, sort_keys=True).encode(), 0o600)
     finally:
         os.close(descriptor)
 
@@ -1451,7 +1452,7 @@ def activation_snapshot(sha, *, switched=False):
     if (
         originals["review"] != review
         or read_reviewed_manifest(rollover.CONTROL / ("prepared-" + sha + ".json"))
-        != {"schema": 1, "review_sha": digest(review)}
+        != {"schema": 2, "review_sha": digest(review), "tree_sha256": tree_digest(RELEASES / sha)}
         or read_reviewed_manifest(rollover.APPROVAL) != {
             "schema": 1, "review_sha": digest(review), "evidence_sha": qualified["evidence_sha"],
             "independently_reviewed": True,
@@ -1488,6 +1489,13 @@ def activation_snapshot(sha, *, switched=False):
         raise PreparationBlocked("Bootstrap or another active root lifecycle selection excludes host activation")
     release = RELEASES / sha
     manifest = verify_bundle(release, sha)
+    for name, checksum in manifest["source"].items():
+        original = subprocess.check_output(
+            ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO), "show", f"{sha}:{name}"],
+            env=BUILD_ENV, timeout=15,
+        )
+        if sha256(original) != checksum:
+            raise PreparationBlocked("Prepared installed source differs from the exact reviewed main commit")
     if tree_digest(RELEASES / UNUSED_FIRST_SHA) != selection["previous_tree_sha256"]:
         raise PreparationBlocked("Original frozen83 helper changed")
     for filename, (body, mode) in activation_control_bodies(
@@ -1663,7 +1671,8 @@ def activate_unused_first_host(sha):
     import fcntl
     from contextlib import ExitStack
     import missed_first_session as rollover
-    from vibe.trading_bot.core.daily_lifecycle import aware, digest
+    from vibe.trading_bot.core.daily_lifecycle import SessionManifest, aware, digest
+    from azure_runtime import read_reviewed_manifest
 
     check_host(sha)
     review = reviewed_document(HOST_ACTIVATION_REVIEW)
@@ -1674,8 +1683,13 @@ def activate_unused_first_host(sha):
             or re.fullmatch("[0-9a-f]{64}", review["snapshot_sha256"]) is None):
         raise PreparationBlocked("Separate exact independently reviewed host activation intent required")
     deadline = aware(datetime.fromisoformat(review["expires_at"]))
-    if not datetime.now(timezone.utc) < deadline <= datetime.now(timezone.utc) + timedelta(minutes=10):
+    now = datetime.now(timezone.utc)
+    if not now < deadline <= now + timedelta(minutes=10):
         raise PreparationBlocked("Separate short host activation deadline required; never reuse rollover authority")
+    selection = read_reviewed_manifest(rollover.POLICY)["selection"]
+    runtime = selection["target_runtime"]
+    session = SessionManifest(runtime["calendar"], digest(runtime["calendar"])).sessions[selection["target_session"]]
+    deadline = min(deadline, session.opens - timedelta(hours=1))
     check_parents()
     with ExitStack() as stack:
         for path in (RELEASES.parent / "install.lock", rollover.CONTROL / "operation.lock"):
@@ -1772,6 +1786,8 @@ def activate_unused_first_host(sha):
         sync_directory(HOST_ACTIVATION.parent)
         if HOST_ACTIVATION.read_bytes() != json.dumps(record, sort_keys=True).encode():
             raise PreparationBlocked("Host activation publication readback failed; preserve all progress")
+        if datetime.now(timezone.utc) >= deadline:
+            raise PreparationBlocked("Original activation/first-boot deadline expired before completion barrier")
         write_new(HOST_ACTIVATION.with_suffix(".committed.json"), json.dumps({
             "schema": 1, "record_sha256": sha256(HOST_ACTIVATION.read_bytes()),
         }, sort_keys=True).encode(), 0o644)
