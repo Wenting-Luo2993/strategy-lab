@@ -119,18 +119,37 @@ class ArmClient:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     def status_url(self, url):
-        parsed = urllib.parse.urlsplit(url)
-        query = urllib.parse.parse_qs(parsed.query, strict_parsing=True)
+        if (not isinstance(url, str) or len(url) > 8192
+                or any(ord(char) <= 32 or ord(char) >= 127 for char in url)):
+            raise LifecycleBlocked("ARM polling URL is missing or unbounded")
+        try:
+            parsed = urllib.parse.urlsplit(url)
+            query = urllib.parse.parse_qs(
+                parsed.query, strict_parsing=True, keep_blank_values=True, max_num_fields=6,
+            )
+        except ValueError:
+            raise LifecycleBlocked("ARM polling URL has an invalid operation query") from None
+        guid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+        legacy = set(query) in ({"api-version"}, {"api-version", "monitor"}) and (
+            "monitor" not in query or query["monitor"] == ["true"]
+        )
+        signed = set(query) == {"api-version", "p", "t", "c", "s", "h"} and (
+            all(len(values) == 1 for values in query.values())
+            and re.fullmatch(guid, query["p"][0]) is not None
+            and re.fullmatch(r"[0-9]{1,19}", query["t"][0]) is not None
+            and all(re.fullmatch(r"[A-Za-z0-9_-]{1,4096}", query[key][0]) is not None
+                    for key in ("c", "s", "h"))
+            and re.fullmatch(guid, parsed.path.rsplit("/", 1)[-1]) is not None
+        )
         if (
-            parsed.scheme != "https" or parsed.netloc != "management.azure.com" or parsed.fragment
+            not url.startswith(ARM_ROOT + "/") or parsed.netloc != "management.azure.com"
+            or "#" in url or "%" in parsed.query
             or re.fullmatch(
                 rf"/subscriptions/{re.escape(self.subscription)}/providers/Microsoft\.Compute/"
-                r"locations/eastus/operations/[0-9a-fA-F-]{32,36}", parsed.path,
+                rf"locations/eastus/operations/(?:[0-9a-fA-F]{{32}}|{guid})", parsed.path,
             ) is None
-            or set(query) - {"api-version", "monitor"}
+            or not (legacy or signed)
             or query.get("api-version") != [API_VERSION]
-            or ("monitor" in query and query["monitor"] != ["true"])
-            or len(url) > 8192
         ):
             raise LifecycleBlocked("ARM polling URL is outside the pinned operation endpoint")
         return url
@@ -206,7 +225,8 @@ def guest_script(action, receipt=None):
 def guest_result(document, marker):
     rows = document.get("value")
     if (
-        not isinstance(rows, list) or not rows
+        document.get("status") not in (None, "Succeeded")
+        or not isinstance(rows, list) or not rows
         or any(not isinstance(row, dict) or not row.get("code", "").endswith("/succeeded") for row in rows)
         or any(row.get("message", "") for row in rows if "/StdErr/" in row["code"])
     ):
@@ -323,7 +343,8 @@ class Controller:
         if status == 202:
             headers = {name.lower(): value for name, value in headers.items()}
             url = headers.get("azure-asyncoperation") or headers.get("location")
-            row["pending"].update(url=self.arm.status_url(url), uncertain=False)
+            row["pending"].update(url=self.arm.status_url(url), uncertain=False,
+                                  status_required=bool(headers.get("azure-asyncoperation")))
             if action == "runCommand" and headers.get("location"):
                 row["pending"]["result_url"] = self.arm.status_url(headers["location"])
             self.persist()
@@ -338,6 +359,9 @@ class Controller:
         pending = row["pending"]
         if pending["uncertain"] or not pending["url"]:
             raise LifecycleBlocked("Lost mutation response requires operator reconciliation, never replay")
+        status_required = pending.get("status_required", True)
+        if type(status_required) is not bool:
+            raise LifecycleBlocked("ARM pending operation completion contract is malformed")
         until = min(self.deadline, time.monotonic() + (poll_seconds if poll_seconds is not None else self.policy["job_seconds"]))
         while time.monotonic() < until:
             self.check()
@@ -345,6 +369,10 @@ class Controller:
             phase = document.get("status")
             if phase in {"Failed", "Canceled", "Cancelled"}:
                 raise LifecycleBlocked("ARM asynchronous operation failed")
+            if phase is None and (status_required or (
+                document and (pending["action"] != "runCommand" or "value" not in document)
+            )):
+                raise LifecycleBlocked("Resource provisioning is not ARM operation completion")
             if status in {200, 204} and phase in {None, "Succeeded"}:
                 if pending["action"] == "runCommand" and "value" not in document:
                     if not pending.get("result_url"):

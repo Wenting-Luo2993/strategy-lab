@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import sys
+from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -34,6 +35,16 @@ finally:
 VM = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-strategylab-paper-eus/providers/Microsoft.Compute/virtualMachines/vm-strategylab-paper-eus"
 TENANT = "00000000-0000-0000-0000-000000000009"
 GRANT = "4" * 32
+
+
+def signed_operation_url(vm=VM, operation="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"):
+    subscription = vm.split("/")[2]
+    return (
+        module.ARM_ROOT + f"/subscriptions/{subscription}/providers/Microsoft.Compute/locations/eastus/"
+        f"operations/{operation}"
+        "?p=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb&api-version=2024-11-01&t=639015231234567890"
+        "&c=" + "A" * 2588 + "&s=" + "B" * 342 + "&h=" + "C" * 43
+    )
 
 
 def operator_controller(d, **kwargs):
@@ -655,6 +666,198 @@ def test_operation_urls_and_guest_results_never_accept_other_scopes_or_202():
         module.guest_script("azure-stop-check", "2026-12-07/a; echo injected")
 
 
+def test_native_signed_compute_status_url_preserves_exact_header_bytes():
+    url = signed_operation_url()
+    assert module.ArmClient(VM, None).status_url(url) == url
+
+
+def test_native_signed_status_url_enforces_exact_total_length_boundary():
+    url = signed_operation_url().replace("A" * 2588, "A" * 4096)
+    url = url.replace("B" * 342, "B" * (342 + 8192 - len(url)))
+    assert len(url) == 8192 and module.ArmClient(VM, None).status_url(url) == url
+    with pytest.raises(LifecycleBlocked):
+        module.ArmClient(VM, None).status_url(url + "C")
+
+
+@pytest.mark.parametrize("contract", [None, "false", 0])
+def test_retained_pending_without_completion_kind_or_with_malformed_kind_cannot_credit_provisioning(dispatcher, contract):
+    d = dispatcher
+    controller = module.Controller(d.policy, d.cloud, d.receipts, d.arm,
+                                   clock=lambda: d.clock.value, sleep=d.advance)
+    pending = {"action": "deallocate", "uncertain": False, "url": signed_operation_url()}
+    if contract is not None:
+        pending["status_required"] = contract
+    row = {"pending": pending}
+    d.arm.polls = [(200, {}, {})]
+    with pytest.raises(LifecycleBlocked):
+        controller.wait(row)
+    assert row["pending"] == pending
+
+
+@pytest.mark.parametrize("change", [
+    lambda url: None,
+    lambda url: b"https://management.azure.com/",
+    lambda url: " " + url,
+    lambda url: url + "\n",
+    lambda url: url.replace("https:", "http:"),
+    lambda url: url.replace("https:", "HTTPS:"),
+    lambda url: url.replace("management.azure.com", "management.azure.com.invalid"),
+    lambda url: url.replace("management.azure.com", "management.azure.com:443"),
+    lambda url: url.replace("management.azure.com", "user@management.azure.com"),
+    lambda url: url.replace("management.azure.com", "[invalid"),
+    lambda url: url + "#",
+    lambda url: url.replace("00000000-0000-0000-0000-000000000001", "0" * 36),
+    lambda url: url.replace("eastus", "westus"),
+    lambda url: url.replace("Microsoft.Compute", "Microsoft.Resources"),
+    lambda url: url.replace("/operations/", "/operationResults/"),
+    lambda url: url.replace("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "a" * 32),
+    lambda url: url.replace("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "a" * 33 + "---"),
+    lambda url: url.replace("2024-11-01", "2024-03-01"),
+    lambda url: url.replace("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "b" * 32),
+    lambda url: url.replace("t=639015231234567890", "t="),
+    lambda url: url.replace("t=639015231234567890", "t=+639015231234567890"),
+    lambda url: url.replace("t=639015231234567890", "t=" + "9" * 20),
+    lambda url: url.replace("t=639015231234567890", "t=63901523123456789x"),
+    lambda url: url.replace("&c=" + "A" * 2588, "&c="),
+    lambda url: url.replace("&s=" + "B" * 342, ""),
+    lambda url: url.replace("&h=" + "C" * 43, "&h=" + "C" * 43 + "="),
+    lambda url: url.replace("&c=", "&c=%41"),
+    lambda url: url.replace("?p=", "?%70="),
+    lambda url: url.replace("&s=", "&s=+"),
+    lambda url: url.replace("&h=", "&h=/"),
+    lambda url: url.replace("&h=", "&h=\u00e9"),
+    lambda url: url.replace("A" * 2588, "A" * 4097),
+    lambda url: url.replace("B" * 342, "B" * 4097),
+    lambda url: url.replace("C" * 43, "C" * 4097),
+    lambda url: url.replace("A" * 2588, "A" * 4096).replace("B" * 342, "B" * 4096),
+    lambda url: url + "&p=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    lambda url: url + "&h=",
+    lambda url: url + "&api-version=2024-11-01",
+    lambda url: url + "&monitor=true",
+    lambda url: url + "&extra=",
+    lambda url: url + "&",
+])
+def test_native_signed_status_url_refuses_untrusted_profiles_before_authentication(change):
+    with pytest.raises(LifecycleBlocked):
+        module.ArmClient(VM, None).poll(change(signed_operation_url()))
+
+
+@pytest.mark.parametrize("key,old", [("c", "A" * 2588), ("s", "B" * 342), ("h", "C" * 43)])
+def test_signed_token_bounds_allow_rotation_without_freezing_observed_lengths(key, old):
+    url = signed_operation_url().replace(f"{key}={old}", f"{key}=" + "z_9-" * 1024)
+    assert module.ArmClient(VM, None).status_url(url) == url
+
+
+@pytest.mark.parametrize("operation", ["a" * 32, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"])
+@pytest.mark.parametrize("monitor", ["", "&monitor=true"])
+def test_legacy_compute_status_url_profile_remains_supported(operation, monitor):
+    url = signed_operation_url(operation=operation).split("?")[0] + "?api-version=2024-11-01" + monitor
+    arm = module.ArmClient(VM, None)
+    assert arm.status_url(url) == url
+    for suffix in ("&api-version=", "&monitor=", "&extra="):
+        with pytest.raises(LifecycleBlocked):
+            arm.status_url(url + suffix)
+
+
+@pytest.mark.parametrize("kind", ["controller", "supervised-operator"])
+@pytest.mark.parametrize("fault", [
+    None, "location-only", "invalid-header", "failed", "cancelled", "provisioning", "empty-status",
+    "lost-post", "lost-status", "lost-result", "failed-result",
+])
+def test_native_signed_arm_transport_through_controller_preserves_one_post_and_sticky_failure(dispatcher, kind, fault):
+    import urllib.error
+
+    d = dispatcher
+    if kind == "supervised-operator":
+        owner = d.cloud.get("owner.json")
+        owner.update(armed=False, admission={"session": "2026-12-07", "mode": "operator_session", "grant_id": GRANT})
+        d.cloud.put("owner.json", owner)
+    scopes, requests, responses = [], [], {}
+    arm = module.ArmClient(VM, SimpleNamespace(get_token=lambda scope: (
+        scopes.append(scope) or SimpleNamespace(token="synthetic-arm-only")
+    )), sleep=d.advance)
+    assert any(isinstance(handler, module.NoRedirect) for handler in arm.opener.handlers)
+
+    def response(status, headers, document):
+        return nullcontext(SimpleNamespace(
+            status=status, headers=headers, read=lambda limit: json.dumps(document).encode(),
+        ))
+
+    class Opener:
+        def open(self, request, timeout):
+            requests.append((request.method, request.full_url))
+            assert request.get_header("Authorization") == "Bearer synthetic-arm-only"
+            if request.full_url.endswith("/instanceView?api-version=2024-11-01"):
+                return response(200, {}, {"statuses": [{"code": "PowerState/" + d.arm.power_state}]})
+            if request.method == "POST":
+                action = module.urllib.parse.urlsplit(request.full_url).path.rsplit("/", 1)[1]
+                body = json.loads(request.data) if request.data else {}
+                _, _, result = d.arm.begin(action, request.get_header("X-ms-client-request-id"),
+                                            body.get("script", [None])[0])
+                if fault == "lost-post":
+                    raise urllib.error.URLError("synthetic accepted mutation, response unavailable")
+                index = sum(method == "POST" for method, _ in requests)
+                url = signed_operation_url(operation=f"{index:08x}-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+                location = signed_operation_url(operation=f"{index:08x}-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+                terminal = {"status": "Succeeded"}
+                if fault == "failed":
+                    terminal = {"status": "Failed"}
+                elif fault == "cancelled":
+                    terminal = {"status": "Cancelled"}
+                elif fault == "provisioning":
+                    terminal = {"properties": {"provisioningState": "Succeeded"}}
+                elif fault == "empty-status":
+                    terminal = {}
+                responses[url] = [(202, {}, {"status": "InProgress"}),
+                                  (202 if fault in {"failed", "cancelled"} else 200, {}, terminal)]
+                responses[location] = [(200, {}, result)]
+                if fault == "location-only" and action != "runCommand":
+                    responses[location] = [(204, {}, {})]
+                if fault == "lost-result":
+                    responses[location] = [(202, {}, {"status": "InProgress"})]
+                elif fault == "failed-result":
+                    responses[location] = [(200, {}, {**result, "status": "Failed"})]
+                headers = {"Azure-AsyncOperation": url + ("&h=" if fault == "invalid-header" else "")}
+                if fault == "location-only":
+                    headers = {"Location": location}
+                elif action == "runCommand":
+                    headers["Location"] = location
+                return response(202, headers, {})
+            if fault == "lost-status":
+                raise urllib.error.URLError("synthetic polling response unavailable")
+            return response(*responses[request.full_url].pop(0))
+
+    arm.opener = Opener()
+
+    def invoke():
+        arguments = dict(clock=lambda: d.clock.value, sleep=d.advance)
+        if kind == "supervised-operator":
+            return operator.OperatorController(d.policy, d.cloud, d.receipts, arm, session="2026-12-07",
+                                               grant_id=GRANT, **arguments).dispatch()
+        return module.Controller(d.policy, d.cloud, d.receipts, arm, **arguments).dispatch()
+
+    if fault not in {None, "location-only"}:
+        with pytest.raises(LifecycleBlocked):
+            invoke()
+        assert d.cloud.get("dispatch.json")["blocked"] and d.cloud.get("owner.json")["paused"]
+        before = list(requests)
+        with pytest.raises(LifecycleBlocked):
+            invoke()
+        assert [row for row in requests if row[0] == "POST"] == [row for row in before if row[0] == "POST"]
+        assert sum(action == "start" for action, _ in d.arm.actions) == 1
+        assert not any(action == "deallocate" for action, _ in d.arm.actions)
+    else:
+        assert invoke() == "initialized_not_entry_admitted"
+        d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+        assert invoke() == "deallocated"
+        assert sum(action == "start" for action, _ in d.arm.actions) == 1
+        assert sum(action == "deallocate" for action, _ in d.arm.actions) == 1
+        assert len({url for method, url in requests if method == "POST"}) == 3
+        assert not d.cloud.get("dispatch.json")["blocked"]
+    assert scopes and set(scopes) == {"https://management.azure.com/.default"}
+    assert any(method == "POST" for method, _ in requests)
+
+
 def test_same_calendar_manifest_uses_dst_and_refuses_missing_coverage():
     from vibe.trading_bot.core.daily_lifecycle import SessionManifest
 
@@ -716,7 +919,7 @@ def test_lost_deallocation_response_is_observed_without_retry_or_automatic_adopt
     assert sum(action == "deallocate" for action, _ in d.arm.actions) == 1
 
 
-@pytest.mark.parametrize("method,code,count", [("GET", 403, 1), ("GET", 429, 3), ("POST", 503, 1)])
+@pytest.mark.parametrize("method,code,count", [("GET", 302, 1), ("GET", 403, 1), ("GET", 429, 3), ("POST", 503, 1)])
 def test_actual_arm_client_bounded_retries_never_escalate_or_repeat_post(method, code, count):
     import urllib.error
 

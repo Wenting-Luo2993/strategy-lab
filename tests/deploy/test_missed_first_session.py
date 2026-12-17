@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import tempfile
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -382,8 +383,14 @@ def test_operator_requires_the_previously_selected_user_token(monkeypatch, fault
         assert identity.get_token("https://storage.azure.com/.default") is token
 
 
-@pytest.mark.parametrize("fault", [None, "lost-post", "lost-result", "wrong-proof", "claim", "already-pending"])
-def test_operator_persists_bounded_arm_identity_and_never_replays(fault):
+@pytest.mark.parametrize("signed", [False, True])
+@pytest.mark.parametrize("fault", [
+    None, "location-only", "lost-post", "lost-result", "wrong-proof", "claim", "already-pending", "invalid-header",
+    "failed", "cancelled", "unknown", "provisioning", "empty-status", "failed-result", "cli-provisioning", "lost-status",
+])
+def test_operator_persists_bounded_arm_identity_and_never_replays(fault, signed):
+    import urllib.error
+
     document = selection()
     policy = {"schema": 1, "storage": document["source_runtime"]["storage"],
               "runtime_policy": document["source_runtime"], "job_seconds": 600}
@@ -397,55 +404,103 @@ def test_operator_persists_bounded_arm_identity_and_never_replays(fault):
         cloud.documents["first-installs/real-lineage.json"] = {}
     elif fault == "already-pending":
         cloud.documents[prefix + ".json"] = {}
-    calls = []
+    calls, scopes, polls = [], [], []
+    vm = document["source_runtime"]["vm_id"]
 
-    class Arm:
-        def power(self):
-            return "running"
+    def operation_url(operation):
+        query = "?api-version=2024-11-01"
+        if signed:
+            query = ("?p=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb&api-version=2024-11-01&t=639015231234567890"
+                     "&c=" + "A" * 2588 + "&s=" + "B" * 342 + "&h=" + "C" * 43)
+        return (operator.ARM_ROOT + "/subscriptions/" + vm.split("/")[2]
+                + "/providers/Microsoft.Compute/locations/eastus/operations/" + operation + query)
 
-        def status_url(self, url):
-            assert url in {"bounded-status", "bounded-result"}
-            return url
+    status_url = operation_url("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+    result_url = operation_url("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+    arm = operator.ArmClient(vm, SimpleNamespace(get_token=lambda scope: (
+        scopes.append(scope) or SimpleNamespace(token="synthetic-arm-only")
+    )), sleep=lambda seconds: None)
 
-        def begin(self, action, request, script):
-            calls.append(action)
-            assert cloud.documents[prefix + "/qualify.json"]["request_id"] == request
-            assert cloud.documents["owner.json"]["paused"] and cloud.documents["controller.json"]["paused"]
-            assert document["helper_release"] in script and "Bearer" not in script
-            if fault == "lost-post":
-                raise TimeoutError("synthetic response unavailable")
-            return 202, {"Azure-AsyncOperation": "bounded-status", "Location": "bounded-result"}, {}
+    def response(status, headers, result):
+        return nullcontext(SimpleNamespace(
+            status=status, headers=headers, read=lambda limit: json.dumps(result).encode(),
+        ))
 
-        def poll(self, url):
-            if url == "bounded-status":
-                return 200, {}, {"status": "Succeeded"}
+    class Opener:
+        def open(self, request, timeout):
+            assert request.get_header("Authorization") == "Bearer synthetic-arm-only"
+            if request.full_url.endswith("/instanceView?api-version=2024-11-01"):
+                return response(200, {}, {"statuses": [{"code": "PowerState/running"}]})
+            if request.method == "POST":
+                calls.append(request.full_url)
+                assert request.full_url == operator.ARM_ROOT + vm + "/runCommand?api-version=2024-11-01"
+                assert cloud.documents[prefix + "/qualify.json"]["request_id"] == request.get_header("X-ms-client-request-id")
+                assert cloud.documents["owner.json"]["paused"] and cloud.documents["controller.json"]["paused"]
+                script = json.loads(request.data)["script"][0]
+                assert document["helper_release"] in script and "Bearer" not in script
+                if fault == "lost-post":
+                    raise urllib.error.URLError("synthetic accepted command, response unavailable")
+                headers = {
+                    "Azure-AsyncOperation": status_url + ("&api-version=" if fault == "invalid-header" else ""),
+                    "Location": result_url,
+                }
+                if fault == "location-only":
+                    headers = {"Location": result_url}
+                return response(202, headers, {})
+            polls.append(request.full_url)
+            if fault == "lost-status":
+                raise urllib.error.URLError("synthetic polling response unavailable")
+            if request.full_url == status_url:
+                if len(polls) == 1 and fault in {"failed", "cancelled"}:
+                    return response(202, {}, {"status": "Failed" if fault == "failed" else "Cancelled"})
+                if fault == "unknown":
+                    return response(200, {}, {"status": "Unknown"})
+                if fault == "provisioning":
+                    return response(200, {}, {"properties": {"provisioningState": "Succeeded"}})
+                if fault == "empty-status":
+                    return response(200, {}, {})
+                return response(200, {}, {"status": "Succeeded"})
+            assert request.full_url == result_url
             if fault == "lost-result":
-                return 202, {}, {"status": "InProgress"}
+                return response(202, {}, {"status": "InProgress"})
             result = {"schema": 1, "review_sha": digest(review), "action": "qualify", "evidence_sha": "5" * 64}
             if fault == "wrong-proof":
                 result["review_sha"] = "0" * 64
-            return 200, {}, {"value": [{
+            output = {"value": [{
                 "code": "ComponentStatus/StdOut/succeeded", "message": "SL_ROLLOVER " + json.dumps(result),
             }]}
+            if fault == "failed-result":
+                output["status"] = "Failed"
+            elif fault == "cli-provisioning":
+                output["value"] = [{
+                    "code": "ProvisioningState/succeeded",
+                    "message": "[stdout]\nSL_ROLLOVER " + json.dumps(result) + "\n[stderr]\n",
+                }]
+            return response(200, {}, output)
 
-    runner = operator.OperatorRollover(review, cloud, Arm(), clock=lambda: NOW)
+    arm.opener = Opener()
+    runner = operator.OperatorRollover(review, cloud, arm, clock=lambda: NOW, sleep=lambda seconds: None)
     runner.leases = {name: object() for name in ("owner.json", "controller.json")}
-    if fault:
-        with pytest.raises((LifecycleBlocked, TimeoutError)):
+    if fault not in {None, "location-only"}:
+        with pytest.raises(LifecycleBlocked):
             runner.run("qualify")
     else:
         runner.run("qualify")
         phase = cloud.documents[prefix + "/qualify.json"]
-        assert phase["state"] == "completed" and phase["operation_url"] == "bounded-status"
+        assert phase["state"] == "completed"
+        assert phase["operation_url"] == (result_url if fault == "location-only" else status_url)
+        assert phase["result_url"] == result_url
+        assert polls == ([result_url] if fault == "location-only" else [status_url, result_url])
     if fault not in {"claim", "already-pending"}:
         assert cloud.documents["controller.json"]["paused"] is True
         assert len(calls) == 1
-        if fault:
+        if fault not in {None, "location-only"}:
             assert cloud.documents[prefix + "/qualify.json"]["state"] == "pending"
     before = len(calls)
     with pytest.raises(LifecycleBlocked):
         runner.run("qualify")
     assert len(calls) == before
+    assert scopes and set(scopes) == {"https://management.azure.com/.default"}
 
 
 @pytest.mark.parametrize("fault", [None, "other-key", "ciphertext", "digest"])

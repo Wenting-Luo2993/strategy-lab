@@ -489,6 +489,111 @@ cold login, adoption, activation or a session. Documentation-only successors
 record results without changing a00 production/tests. Publication and every
 operational batch remain held for independent review and separate authorization.
 
+### Signed Compute polling after accepted-input retirement
+
+**Coordinator-reported December17 evidence; no guest/cloud/broker operation by
+this source session.** PR22 subsequently merged as
+`e1e0cd40f2da8630b3bf32e815405f2b8038dc92`, tree
+`07085659a1270d08a85b54298a01a10770a919bd`; exact automatic PR50164989641 and
+main50172364126 each passed all three jobs. Accepted-main local preparation
+and original guest source/bundle continuation completed23:00:13Z. Actual VM-MI
+probe/full snapshot checks completed23:02:01Z; finite original-input retirement
+completed23:02:42Z with retained closure head
+`7de1ab2b253a127f1cac3c91282f8eded445fe82693b977482fd88ad3200a1c1`.
+No fresh target input, derivation, settings container, rollover phase, sidecar
+qualification/adoption/activation, bootstrap or trading followed. Last full
+guest quiescence23:03:55Z preserved original owner/controller, unused genesis,
+frozen83/helper/image, ten stopped original containers and all history.
+Original-resource deallocated readback23:05:45Z confirmed maintenance parking
+and Functions0, not a trading shutdown receipt or next-session readiness.
+
+Both original VM start and deallocate POSTs were each accepted **once202**.
+The native e1e0 `ArmClient.status_url` then refused the real signed async
+headers: it allowed only `api-version` and optional `monitor`, whereas both
+actual headers had exactly six singleton names `p,api-version,t,c,s,h`.
+The coordinator reconciled original-resource running/parked state read-only;
+neither POST was repeated and no guard was relaxed. Both headers were3237
+characters at the same pinned HTTPS host/subscription/eastus Compute operation
+path and exact2024-11-01 API. Nonsecret measured value lengths were p36,
+API10, t18, c2588, s342 and h43; p/operation were canonical GUIDs, t decimal,
+and c/s/h matched unpadded `[A-Za-z0-9_-]+`. No real query value was requested,
+copied or needed here.
+
+`OperatorRollover.guest` shares that exact gate after its create-only phase,
+CAS pause and accepted Run Command. This is a high-confidence **shared-gate
+qualification risk**, not an observed failed actual Run Command: no new
+session's REST202 Run Command header has yet been obtained. Source release
+must precede minting fresh finite authority; an unforeseen real header/result
+shape must still stop for review rather than be rewritten or replayed.
+
+The bounded correction retains both exact legacy and signed profiles described
+in the [canonical procedure](../../../deploy/ibkr-docker/README.md#arm-polling-is-not-mutation-replay-or-guest-completion).
+It validates raw ASCII before parsing, preserves blank/duplicate fields for
+refusal, limits query count and field/total lengths, and returns the original
+URL without reconstruction. Legacy32-hex and canonical36-GUID operations remain;
+signed operations/p require canonical GUIDs. No arbitrary query keys, encoded
+aliases, redirects, foreign endpoint, new OAuth audience or IAM fallback were
+added. The4096 per-token/8192 whole-URL bounds permit the observed shape and
+bounded rotations without freezing the current certificate/signature lengths.
+They are deliberately finite client limits, not cryptographic verification or
+a universal Azure guarantee.
+
+[Microsoft's async-operation contract](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations)
+supports following Azure-AsyncOperation first, using Location otherwise,
+authenticated status polling, at least4KB URL support and an explicit `status`
+in Azure-AsyncOperation bodies. It does **not** enumerate these observed signed
+query tokens. Closely coupled native regressions also exposed unsafe terminal
+interpretation in the finite operator:202 Failed/Cancelled could be polled past,
+and provisioning-only/empty tracking or a Failed Location result with an
+otherwise valid marker could be credited. These source defects, unlike the
+actual URL rejection, were found with synthetic transport. The correction
+requires explicit tracking status, retains a bounded Location-only terminal
+route, refuses failure even on202, and never treats resource provisioning or
+failed guest output as completion. New controller pending records persist the
+status-kind flag; absent legacy flags conservatively require status and
+nonboolean flags refuse. Genuine REST stdout/component proof is still required;
+the unrelated CLI literal stdout/stderr shape remains unsupported.
+
+Source/tests commit `3a5c71bf613b14767274af8611acc54fa2a80406`, tree
+`40a1dcabfdff7cbfe36598829525b643bff9c8b1`, is a normal descendant of accepted
+e1e0. On accepted e1e0, the synthetic actual-shape URL genuinely fails the
+native URL gate. Five separate legacy-profile refusal cases genuinely fail
+because e1e0 completes instead; the CLI-provisioning refusal control still
+passes. This reproduces terminal false-completion independently of the signed
+gate. On a clean exact3a5
+native checkout, both qualified runs pass with **no skips**:
+
+- Genuine Python3.12.16: **392 /26.31s**, using
+  `python -B -m pytest -q -p no:cacheprovider
+  tests/deploy/test_azure_controller.py tests/deploy/test_missed_first_session.py
+  tests/deploy/test_azure_coordination.py tests/deploy/test_azure_daily_resume.py
+  tests/deploy/test_azure_functions.py --tb=short`.
+- Declared Python3.12.3: **378 /26.04s**, using the same prefix and first four
+  modules, without the Functions hosting module. The runtime environment does
+  not install that separate optional SDK; none was added for this correction.
+  These378 overlap the392 and are not additive coverage.
+
+Both runs use process-local022, the existing real native Compose parser and
+separate temporary roots; exact HEAD/tree and clean state are checked
+before/after. The actual `ArmClient` authenticated request/poll implementation
+is exercised through scheduled Controller, supervised OperatorController and
+finite OperatorRollover, with synthetic token/HTTP/cloud/guest boundaries:
+exact original signed URLs, Location-only success, malicious/partial profiles,
+exact8192 limit, token rotation bounds, terminal/uncertain/lost failures, durable
+barriers and no repeated POST. Native coordination/daily and Functions hosting
+contracts remain covered. This is **not** a new installed229-package run,
+live signed-URL authentication, actual target qualification or operational
+acceptance. Development logs retain a stale expected outcome assertion and
+an omitted-environment Windows-Docker selection; neither failed attempt is
+counted as qualification or repaired by relaxing production guards.
+
+No dependencies, frozen83 runtime/image, financial/account/calendar policy,
+startup window, credentials, resource identities or Functions deployment were
+changed. This source is unpublished pending independent review; exact release,
+actual header/result authentication, explicit fresh target authority and all
+broker/data/FX/E0/risk/warm-up/supervision gates remain coordinator-owned.
+Completed retirement and its original deadline/history are not replayed.
+
 ## Supervised-paper observed CAD candidate (2026-12-14 UTC)
 
 **Local integration only:** exact completed CAD source

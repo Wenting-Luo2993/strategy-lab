@@ -318,6 +318,53 @@ December17 midday start; actual startup remains target-date08:30 <= ET <09:15.
 Exhausted reviewed calendar coverage is a real blocker, not permission to
 invent a business day or modify runtime83's calendar.
 
+##### ARM polling is not mutation replay or guest completion
+
+Before creating a fresh finite review, use separately accepted reviewed-main
+source whose native ARM client supports the **actual returned** Compute
+operation header. Never retry an accepted VM start/deallocate/Run Command POST
+because polling failed, strip its signed query, substitute a new operation ID,
+or extend the original review deadline. Preserve the private exact header,
+request identity and failure journal; signed URL values must not enter chat,
+Git or diagnostic stdout. Read-only reconciliation of original-resource power
+does not establish guest qualification, a trading shutdown receipt or admission.
+
+The client follows the original URL unchanged, authenticated only to
+`https://management.azure.com`, the original subscription, and the exact
+`Microsoft.Compute/locations/eastus/operations/<operation-id>` path. Both
+profiles require singleton `api-version=2024-11-01`:
+
+- Legacy: only that field and optional singleton `monitor=true`; operation ID
+  is exactly32 hexadecimal characters or a canonical36-character GUID.
+- Signed: exactly `p`, `api-version`, `t`, `c`, `s`, `h`, each once. Operation ID
+  and `p` are canonical GUIDs; `t` has1--19 decimal digits; each opaque `c/s/h`
+  token has1--4096 unpadded base64url-alphabet characters. The entire URL is at
+  most8192 ASCII characters. These are bounded client compatibility limits,
+  not a claim that Microsoft documents these token fields or guarantees future
+  certificate/signature lengths. No signature/token is decoded or rewritten.
+
+Blank/duplicate/unknown/partial fields, encoded aliases, whitespace/controls,
+fragments, foreign identities/regions/providers/APIs, malformed GUIDs,
+userinfo/ports and oversized values refuse before authentication. Redirects
+remain disabled. An unrecognized future service profile is a review blocker,
+not permission to broaden the endpoint, query, identity or IAM.
+
+An `Azure-AsyncOperation` response must carry its explicit operation `status`;
+bare resource `provisioningState`, an empty tracking body, Failed/Canceled/
+Cancelled or unknown completion is not success. New controller pending records
+retain whether that header requires status; older records without this flag
+default to requiring status, and malformed flags refuse. The separate
+Location-only terminal200/204 route remains, but a guest command additionally
+needs the actual successful REST component rows, no stderr and the exact
+identity-bound stdout marker. A CLI-only ProvisioningState row containing
+literal `[stdout]`/`[stderr]` text is not that evidence. Caller failures retain
+their durable pending/blocked or paused barriers; reconcile without repeating
+the POST or pretending a new finite attempt repairs an uncertain old phase.
+The [source evidence](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#signed-compute-polling-after-accepted-input-retirement)
+distinguishes actual VM headers from still-unobserved Run Command headers and
+synthetic native qualification. Existing target-date startup and maintenance
+approval boundaries are unchanged.
+
 **Supported sequence (each changing batch needs separate operator approval):**
 
 1. Release reviewed source through normal `main`; create an installable bundle
