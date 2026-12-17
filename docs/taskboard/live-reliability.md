@@ -8,6 +8,10 @@ owns operational evidence. This board is not a live monitor or authorization to
 restart, cancel orders, flatten positions or reset risk.
 
 ```taskboard-task
+{"id":"reliability-controller-clock-source","title":"Review advancing-clock dispatcher ownership admission fix","project":"live-reliability","status":"review","milestone":"Supervised first session","note":"Reproduced negative owner-observation age on merged5ae0023 with advancing clocks for scheduled, operator and first-install admission. Controller now samples validation time after the actual owner read and rechecks the unchanged boot cutoff before any lineage claim/start. Frozen83 root/image admission functions already use the correct order; root startup tests also advance every wall-clock sample. No operations or publication claimed.","acceptance":"Advancing-clock admissions initialize through real freshness/first-install contracts; an observation crossing09:15 refuses without a claim or ARM action. Preserve all freshness, identity, date and risk gates; independently review before normal source release.","reviewed":"2026-12-17","depends_on":[],"refs":["azure-scheduled-paper-design"]}
+```
+
+```taskboard-task
 {"id":"reliability-unused-first-session-source","title":"Review the guarded unused-first-session rollover source","project":"live-reliability","status":"review","milestone":"Supervised first session","note":"Finite83 root-only sidecar preserves installed bot/image/daily controls and original evidence; fresh complete dated settings and two read-only cold logins precede independently reviewed CAS adoption. Synthetic/native source validation is not host or trading acceptance.","acceptance":"Installed83 can prepare the reviewed-main sidecar without switching original controls; only never-started generation-one authority may advance to the next eligible date with the same unused genesis lineage. Focused native tests refuse history, claims, pending/uncertain operations, foreign writers, changed identities and partial replay.","reviewed":"2026-12-17","depends_on":[],"refs":["azure-scheduled-paper-design"]}
 ```
 

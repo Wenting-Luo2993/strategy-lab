@@ -469,6 +469,7 @@ def test_actual_start_path_orders_gateway_before_bot_and_keeps_failure_fence(rec
     class HostDateTime(datetime):
         @classmethod
         def now(cls, tz=None):
+            now.value += timedelta(milliseconds=1)
             return now.value
 
     monkeypatch.setattr(resume, "datetime", HostDateTime)

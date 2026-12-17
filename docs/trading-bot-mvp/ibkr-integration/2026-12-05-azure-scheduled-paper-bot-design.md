@@ -59,6 +59,26 @@ original VM to deallocated; the source tool starts no trading session and
 creates no daily stop receipt. Partial/uncertain attempts cannot be replayed
 or erased by this route.
 
+The December17 source follow-up reproduces an advancing-clock admission defect
+present in frozen83 and merged main5ae0023: `_dispatch` sampled its validation
+time before `owner()` completed and stamped the actual later observation.
+The unchanged freshness contract correctly rejected that negative age, blocking
+the dispatcher before VM start. Constant-clock tests had concealed the defect.
+The controller now reacquires time after the ownership observation and rechecks
+the unchanged boot window before validation or a first-install lineage claim.
+Advancing-millisecond regressions cover scheduled, operator and first-install
+admission; a read crossing09:15 refuses without claiming or starting.
+
+This correction belongs to the reviewed operator/controller source. Frozen83
+root resume/preparation/start/check functions and image ownership-admission
+functions already sample validation time after reading ownership; their
+inspected function ASTs match current source. Native root startup success and
+failure tests now advance every wall-clock sample as well as owner reads.
+Installed83 root helpers and bot image need no change for this clock-order
+defect. No ownership freshness tolerance, clock, observed timestamp, financial
+policy or startup window is relaxed. Source qualification is not an actual
+morning dispatcher invocation or private-host/date acceptance.
+
 Validation uses synthetic transport and native root filesystem/ownership
 fixtures, including the actual commissioning engine, real Compose parsing,
 complete-model script protocol, encrypted transport/tamper rejection and

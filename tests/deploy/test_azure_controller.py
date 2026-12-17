@@ -486,6 +486,49 @@ def test_explicit_first_install_claims_lineage_once_then_adopts_only_complete_no
     assert sum(action == "start" for action, _ in d.arm.actions) == 1
 
 
+@pytest.mark.parametrize("admission", ["scheduled", "operator", "first_install"])
+def test_dispatch_validates_fresh_owner_with_advancing_wall_clock(dispatcher, request, admission):
+    d = request.getfixturevalue("first_dispatcher") if admission == "first_install" else dispatcher
+    observations = []
+
+    def clock():
+        d.advance(0.001)
+        observations.append(d.clock.value)
+        return d.clock.value
+
+    controller = (
+        operator_controller(d) if admission == "operator"
+        else module.Controller(d.policy, d.cloud, d.receipts, d.arm, clock=clock, sleep=d.advance)
+    )
+    controller.clock = clock
+    assert controller.dispatch() == "initialized_not_entry_admitted"
+    assert [action for action, _ in d.arm.actions] == ["start", "runCommand"]
+    assert all(before < after for before, after in zip(observations, observations[1:]))
+    assert d.cloud.get("dispatch.json")["blocked"] is False
+    if admission == "first_install":
+        authorization = d.cloud.get("owner.json")["first_install"]
+        assert d.cloud.get(f"first-installs/{authorization['lineage_id']}.json") == authorization
+
+
+def test_owner_observation_crossing_boot_cutoff_does_not_claim_or_start(first_dispatcher):
+    d = first_dispatcher
+    d.clock.value = datetime(2026, 12, 7, 14, 14, 59, tzinfo=timezone.utc)
+    controller = module.Controller(d.policy, d.cloud, d.receipts, d.arm,
+                                   clock=lambda: d.clock.value, sleep=d.advance)
+    read_owner = controller.owner
+
+    def delayed_owner():
+        owner = read_owner()
+        d.advance(2)
+        return owner
+
+    controller.owner = delayed_owner
+    assert controller.dispatch() == "outside_boot_window"
+    assert d.arm.actions == []
+    assert not any(name.startswith("first-installs/") for name in d.cloud.objects)
+    assert d.cloud.get("dispatch.json")["blocked"] is False
+
+
 @pytest.mark.parametrize("fault", ["absent", "policy", "generation", "grant", "scheduled", "replay", "lost_start"])
 def test_first_install_never_becomes_a_missing_recovery_fallback_or_replay(first_dispatcher, fault):
     d = first_dispatcher
