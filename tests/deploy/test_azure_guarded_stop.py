@@ -217,12 +217,27 @@ def test_stop_receipt_survives_reordered_mounts_at_each_fresh_inspection(stopped
 
 
 @pytest.mark.parametrize("stopped_host", ["activated83"], indirect=True)
-def test_full_runtime83_stop_chain_accepts_stable_new_host_binding_after_start(stopped_host):
+@pytest.mark.parametrize("entry", ["direct", "activated", "original", "wrong-source"])
+def test_full_runtime83_stop_chain_accepts_stable_new_host_binding_after_start(
+    stopped_host, monkeypatch, tmp_path, entry,
+):
+    monkeypatch.syspath_prepend(str(DIRECTORY))
     import install_azure_host as installer
+    from azure_runtime import RetrievedSecrets, SECRET_TARGETS
 
     fixture = stopped_host
     fixture.owner["first_install"] = {"lineage_id": "a" * 32}
-    policy = {**fixture.policy, "data_root": str(fixture.data), "data_uuid": "synthetic-data-uuid"}
+    evidence = {
+        "schema": 1, "image_sha": fixture.policy["gateway_image_sha"],
+        "files": fixture.policy["gateway_nonsecret_files"], "cold_login_restored": True,
+        "credentials_excluded": True,
+    }
+    policy = {
+        **fixture.policy, "schema": 1, "data_root": str(fixture.data),
+        "data_uuid": "00000000-0000-0000-0000-000000000001",
+        "binding": str(tmp_path / "binding.json"), "credentials_manifest": str(tmp_path / "credentials.json"),
+        "gateway_restore_evidence_sha": digest(evidence),
+    }
     record = {
         "release": "/synthetic/releases/" + "f" * 40,
         "runtime_sha256": digest(fixture.binding["policy"]),
@@ -246,10 +261,49 @@ def test_full_runtime83_stop_chain_accepts_stable_new_host_binding_after_start(s
         return current
 
     fixture.host.inspect = reordered
-    stop.stop_and_backup(
-        fixture.binding, policy, fixture.data, fixture.host, fixture.storage, fixture.receipts,
-        owner, clock=fixture.clock, secrets=("synthetic-excluded-credential",),
-    )
+    if entry == "direct":
+        stop.stop_and_backup(
+            fixture.binding, policy, fixture.data, fixture.host, fixture.storage, fixture.receipts,
+            owner, clock=fixture.clock, secrets=("synthetic-excluded-credential",),
+        )
+    else:
+        deploy = tmp_path / "deploy"
+        deploy.mkdir()
+        (deploy / "deploys.log").symlink_to(fixture.data / "deployment" / "deploys.log")
+        # Only transport, root file reads and host-only platform observations are synthetic.
+        documents = {
+            "/etc/strategy-lab/azure-stop.json": policy, policy["binding"]: fixture.binding,
+            "/etc/strategy-lab/gateway-restore-evidence.json": evidence, policy["credentials_manifest"]: {},
+        }
+        monkeypatch.setattr(stop, "os", SimpleNamespace(**dict(vars(os), getuid=lambda: 1000)))
+        monkeypatch.setattr(stop, "read_reviewed_manifest", lambda path: documents[str(path)])
+        monkeypatch.setattr(stop, "verify_data_mount", Mock())
+        monkeypatch.setattr(stop, "verify_deploy_links", Mock())
+        monkeypatch.setattr(stop, "validate_manifest", Mock())
+        monkeypatch.setattr(installer, "HOST_ACTIVATION", tmp_path / "absent-activation.json")
+        monkeypatch.setattr(installer, "HOST_ACTIVATION_STATE", tmp_path / "absent-activation-state")
+        checkout = ("f" * 40 if entry == "activated" else fixture.identity.release_sha)
+        git = Mock(return_value=SimpleNamespace(returncode=0, stdout=checkout + "\n"))
+        monkeypatch.setattr(stop, "subprocess", SimpleNamespace(run=git))
+        fixture.storage.close = Mock()
+        fixture.receipts.close = Mock()
+        monkeypatch.setattr(stop, "AzureRecoveryStorage", lambda *args: fixture.storage)
+        monkeypatch.setattr(stop, "AzureStopReceipts", lambda *args: fixture.receipts)
+        monkeypatch.setattr(stop, "AzureOwnerReader", lambda *args: SimpleNamespace(_read=owner))
+        monkeypatch.setattr(stop, "DockerHost", lambda *args: fixture.host)
+        monkeypatch.setattr(stop, "datetime", SimpleNamespace(now=lambda tz: fixture.clock()))
+        monkeypatch.setattr(stop, "fetch_versions", lambda *args: RetrievedSecrets(
+            {name: "synthetic-excluded-credential" for name in SECRET_TARGETS}, NOW, None,
+        ))
+        monkeypatch.setattr(stop.sys, "argv", ["azure_stop.py"])
+        result = stop.main(deploy=deploy, activation=None if entry == "original" else record)
+        git.assert_called_once_with(
+            ["git", "rev-parse", "HEAD"], cwd=deploy, capture_output=True, text=True, timeout=10,
+        )
+        if entry == "wrong-source":
+            assert result == 1 and not fixture.trace and not fixture.receipts.publish.called
+            return
+        assert result == 0
     assert reads and fixture.receipts.publish.call_count == 1
     assert fixture.trace.index("bot-stop") < fixture.trace.index("gateway-stop") < fixture.trace.index("receipt")
 
