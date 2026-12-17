@@ -382,6 +382,113 @@ session observation remain coordinator-owned gates. Earlier operational
 observations and unpublished private evidence are not superseded by this
 source record.
 
+### Historical readable metadata after the accepted preparation release
+
+**Coordinator-reported December17 maintenance, not operations by this source
+session.** PR21 merged as
+`64f07efe59e29ce21e94263c41991f8aaaf4511f` (tree
+`50680bd1ef1ff76c30c1be76f2c49aac00e2883d`); automatic exact-head PR50103594826
+and merged-main50110782750 each passed all three jobs. Source/bundle continuation
+on the original maintenance VM completed21:16:02Z. Both native
+`--observe-probes` and `--observe-retirement` succeeded: they were **not** failed
+observers. Existing VM MI authenticated both preserved original217-byte canonical
+probe bodies with identical SHA256
+`19fbe52b1783feebfb6be140bdefd4610faadd205471fab82a813c777a0cc0ff`.
+The receipt ETag/version were `0x8DF5571B17139CC` /
+`2026-12-08T21:24:50.6552780Z`; backup `0x8DF5571B17CF4C7` /
+`2026-12-08T21:24:50.7321543Z`. No IAM or artifact deletion was needed. This is
+the later actual paired authentication, not a retroactive claim that the
+earlier selected-operator403 had classified backups.
+
+Independent baseline review then refused equality of deployment-readable and
+daily-authoritative metadata, **before** retirement, fresh input or derivation.
+Fresh read-only21:21Z inspection found the readable file still exactly the
+original pre-dated metadata, matching the protected original snapshot; daily's
+credential manifest held genuine December16 acceptance. Their only differing
+configuration value was `BROKER__OBSERVED_CAD_ACCEPTANCE`. Authoritative metadata
+raw SHA256 was
+`9da6d2e5ad3d5a0fb4d7770c30815016ac5c7a3f8bb4017015d84979917e9447`;
+original readable raw SHA256 was
+`0205f68a0264428ab9e0f244ee5cc6285e0c2ab8d8f0758edd0f0b90202b550d`.
+The coordinator independently confirmed original input/owner/runtime, all ten
+complete canonical containers, dated-binding target hashes and authoritative
+dated-hydration metadata provenance. Native unchanged snapshot digest was
+`4b1439da5d24dcd32060623eda232a5ddb613148b071108bb816662457618b07`.
+December18 was the earliest verified calendar candidate, not a new selected grant.
+
+The original historical producer retained verbatim in the capital-phase delivery
+constructs exactly the canonical four string fields: the pinned supervised-paper
+observed-CAD policy, ISO session date, UTC-aware acceptance and aware expiry.
+Its successful continuation recorded the same original-readable raw hash and
+exact-byte independent copy. Thus the confirmed state has differing valid
+**values**, not a missing acceptance key. No private settings or account values
+were needed by this source session.
+
+The consumer `Rollover.documents()` nevertheless required complete readable
+metadata equality with authoritative metadata. The private builder called it
+only after creating derived artifacts, so proceeding would create another
+partial attempt. Existing `--copy-reviewed-manifest` correctly refuses an
+already different readable file; it is not an overwrite/reconciliation route.
+
+The selected source alternative preserves both original files and all six
+independently bound raw hashes. A shared bounded comparison validates both
+complete manifests, exact four-field acceptance, pinned canonical policy,
+canonical ISO session dates and timezone-aware accepted-before-expiry. It
+permits only the three date values to differ; missing, malformed, duplicate or
+extra values, account/policy/currency/risk/configuration, vault and secret-version
+differences refuse. The current finite host bundle pins the original policy
+label without importing live risk modules or expanding its source/dependency
+closure. Observation/retirement and builder preflight use this same validator,
+before any derived directory/container/policy/upload. Sidecar documents retain
+full authoritative/source-model/target-model comparisons and original file
+hash checks; installed activation still requires the exact adopted target
+metadata and retained original archive. No generic CAD-field exclusion, copy,
+repin or new metadata transaction was added.
+
+The coordinator's last full guest quiescence21:23:21Z verified unchanged original
+ten stopped containers/native snapshot, frozen83/input/policy/history and unused
+owner/controller, no retirement/fresh input/settings/policy/sidecar/bootstrap/
+trading, and inactive watchdog/legacy units/broker processes. A **new separately
+journaled leased deallocation** completed21:24:34Z; selected-user readback
+confirmed original VM/MI/both disks/owner, deallocated power and Functions0.
+This is maintenance parking, not a trading shutdown receipt or startup readiness.
+No original readable metadata or authority was changed.
+
+Source/tests are committed as `a00bc28f608687b50c4e29b284e691633b1e76a5`
+(tree `7035b9b5d3f3a67bfff593a53da9cbdbd39dc076`), a normal descendant of64f.
+The focused regression genuinely fails accepted64f at the complete-equality
+guard. On a clean native checkout of **exact a00**, genuine Python3.12.16
+qualification passes, with no skips:
+
+- **598 /32.49s:** `python -B -m pytest -q -p no:cacheprovider
+  tests/deploy/test_azure_commission.py tests/deploy/test_capital_requalification.py
+  tests/deploy/test_missed_first_session.py tests/deploy/test_azure_guarded_stop.py
+  --tb=short`. This includes the173 preparation/retirement cases: historical
+  readable values through derivation and expired-input retirement/fresh build,
+  21 malformed/nondate refusals before any derived artifact, unchanged owner/
+  original bytes, date-only post-review hash tampering, qualification/adoption/
+  release, and retained equal/empty routes.
+- **16 /318.06s:** the same pytest prefix plus
+  `tests/deploy/test_azure_host_activation.py`,
+  `tests/deploy/test_azure_host_package.py::test_standalone83_sidecar_preparer_imports_only_after_exact_host_check`
+  and
+  `tests/deploy/test_azure_host_package.py::test_actual83_sidecar_preparation_retains_installed_wrappers_and_bot_identity`
+  with `--tb=short`. Actual installed UID1000/source/control-resolution proofs,
+  root-private origin, original83 preparation, empty/equal and retained-probe/
+  historical-readable combinations, plus sticky abort-control/completion
+  failures remain covered. This is the targeted installed selection, **not**
+  a new complete229-case package run.
+
+Both use process-local022 and the existing actual native Docker/Compose and
+pinned wheelhouse. Clone HEAD/tree and clean state were verified before/after;
+no dependency/source-closure change or proof/permission waiver was needed.
+Cloud/Docker observations and frozen-image settings are synthetic; native
+filesystem/permissions, real wheel installation, isolated imports and Compose
+parsing are genuine. These results are not actual host retirement, derivation,
+cold login, adoption, activation or a session. Documentation-only successors
+record results without changing a00 production/tests. Publication and every
+operational batch remain held for independent review and separate authorization.
+
 ## Supervised-paper observed CAD candidate (2026-12-14 UTC)
 
 **Local integration only:** exact completed CAD source

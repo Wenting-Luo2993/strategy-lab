@@ -219,6 +219,29 @@ to recognize retained evidence. It is not implemented. Empty receipts/backups
 remain supported. Later guards permit only this exact reviewed pair plus the
 current root-hash-bound encrypted review object, never older review objects.
 
+The original `/etc/strategy-lab/azure-credentials-readable.json` may legitimately
+retain an earlier dated acceptance than daily's authoritative
+`credentials_manifest`. Do **not** overwrite it, repin its hash or invoke
+`--copy-reviewed-manifest` as a replacement operation. Observation/retirement,
+private derivation and sidecar validation share one strict comparison: both
+manifests must validate; both acceptance objects have exactly the four string
+fields `policy`, `session_date`, `accepted_at`, `expires_at`; policy is exactly
+`SUPERVISED_PAPER_OBSERVED_CAD_V1_UNBOUNDED_MARK_ERROR`; session dates are canonical
+ISO dates and timestamps are timezone-aware with accepted-before-expiry.
+Only those three date values may differ. Vault, every secret version, account/
+currency/configuration and all other fields remain identical. Missing/extra/
+malformed acceptance is refused, not treated as an older template.
+
+Independently verify and retain **each** original raw hash, not equality of the
+two complete documents. The complete review/retirement binds all six original
+root files separately; a later date-only edit still violates its exact hash.
+This comparison changes no file or current authority. The builder checks it
+**before** creating any review directory, settings container, policy or encrypted
+delivery. Target settings and authoritative dated acceptance still undergo the
+existing full-model/runtime checks; this historical comparison is not admission
+or permission to reuse expired acceptance. Only the existing separately reviewed
+adoption transaction later stages target metadata after archiving original bytes.
+
 Only an already expired, genuinely failed-**before-derivation** input can be
 retired. The fixed original input must remain byte-identical; CONTROL must
 contain only its original `operation.lock` and fully closed earlier retirement
