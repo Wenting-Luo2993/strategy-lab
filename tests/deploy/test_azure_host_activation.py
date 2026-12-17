@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import test_azure_host_package as package
 from test_azure_host_package import (
     installed_host, installation, native_migration, native_wheels, preparation,
 )
@@ -32,6 +33,16 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
     request.addfinalizer(temporary.cleanup)
     directory = Path(temporary.name)
     directory.chmod(0o755)
+    # Model a runner home that root can read but the installed deployment UID cannot.
+    private = directory / "private-ci-origin"
+    private.mkdir(mode=0o700)
+    source = package.DIRECTORY.parents[1]
+    origin = private / "repo"
+    subprocess.run([
+        "git", "-c", f"safe.directory={source}", "clone", "-q", "--shared",
+        str(source), str(origin),
+    ], check=True, env=installation.BUILD_ENV)
+    monkeypatch.setattr(package, "DIRECTORY", origin / "deploy" / "ibkr-docker")
     monkeypatch.setattr(installation, "sudoers", REAL_SUDOERS)
     monkeypatch.setattr(installation, "check_abort_controls", REAL_ABORT_CHECK)
     host = installed_host(directory, monkeypatch, native_wheels, request, installation.UNUSED_FIRST_SHA)

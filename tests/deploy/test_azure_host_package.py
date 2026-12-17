@@ -964,7 +964,8 @@ def installed_host(tmp_path, monkeypatch, native_wheels, request, previous):
 
     head = origin_git("rev-parse", "HEAD").decode().strip()
     repo = tmp_path / "repo"
-    subprocess.run(["git", "-c", f"safe.directory={source}", "clone", "-q", "--shared", "--no-checkout",
+    # UID1000 must not need to traverse the private CI checkout to read Git objects.
+    subprocess.run(["git", "-c", f"safe.directory={source}", "clone", "-q", "--shared", "--dissociate", "--no-checkout",
                     str(source), str(repo)], check=True)
 
     def git(*args):
