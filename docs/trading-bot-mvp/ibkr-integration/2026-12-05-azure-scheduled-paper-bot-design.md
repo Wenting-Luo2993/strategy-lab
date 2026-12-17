@@ -243,11 +243,14 @@ Its first `first_session_review --build` then genuinely refused before any
 review directory, settings container, rollover policy, sidecar or broker
 attempt: receipts and backups each retained a historical commissioning blob.
 Only the thin input/local selection and root operation lock remained; that
-attempt expired11:08:34Z and was not extended/replayed. The coordinator parked
-the VM11:03Z and reports a fresh14:16Z read-only check still found it
-deallocated, with original generation-one December16 owner, frozen83/image and
-ten stopped containers unchanged. No rollover phase, activation, claim,
-bootstrap or trading occurred.
+attempt expired11:08:34Z and was not extended/replayed. The last genuine full
+guest quiescence check was10:59:49Z: frozen83/image and ten stopped containers
+were unchanged. Maintenance parking completed11:03:04Z. The coordinator's
+fresh14:16Z cloud-only read-only check, while the VM remained deallocated,
+confirmed original resource identities, original generation-one December16
+owner, power state and Functions0; it did **not** freshly inspect guest
+containers or image. No rollover phase, activation, claim, bootstrap or trading
+occurred.
 
 The global-empty guard contradicted the documented retained December8
 nontrading preparation evidence. The coordinator recovered the original
