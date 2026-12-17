@@ -232,6 +232,142 @@ are still required for release. Only an ordinary update of the same PR20
 is covered by the separate reviewed publication approval; these local
 results do not authorize a workflow rerun/dispatch, merge or host operation.
 
+### Next-eligible preparation after the real pre-derivation refusal
+
+**Coordinator-reported follow-up, December17; not a new operational check by
+this source session.** PR20 subsequently merged normally as
+`e3765c80c1ec2b0de9925b161f13b82eda4ddb7b`; exact automatic PR50023244409 and
+main50030147347 each passed all three jobs. The original host's separate
+source continuation/local rebind and real deployment-user check succeeded.
+Its first `first_session_review --build` then genuinely refused before any
+review directory, settings container, rollover policy, sidecar or broker
+attempt: receipts and backups each retained a historical commissioning blob.
+Only the thin input/local selection and root operation lock remained; that
+attempt expired11:08:34Z and was not extended/replayed. The coordinator parked
+the VM11:03Z and reports a fresh14:16Z read-only check still found it
+deallocated, with original generation-one December16 owner, frozen83/image and
+ten stopped containers unchanged. No rollover phase, activation, claim,
+bootstrap or trading occurred.
+
+The global-empty guard contradicted the documented retained December8
+nontrading preparation evidence. The coordinator recovered the original
+delivered script (SHA256
+`bc3d8c71a9eaec603d026e5c369dc049bc25986248cb1ca16ddf55353bc8d29a`),
+which wrote/read identical canonical five-field nonsecret payloads in receipts
+and backups at
+`commissioning/nontrading-20261208-04450e1e2b3e88dd5433491e/probe.json`.
+Its schema/kind, source053ce752, prefix, UTC, exact serialization and original
+21:19:14.7906655Z--21:25:38.4084495Z interval establish a narrow source profile,
+not a blanket namespace allowance. The coordinator authenticated the actual
+receipt object's bounded canonical bytes, conditional ETag read, service
+timestamps and stable before/after inventory. The selected operator actually
+received403 for backup listing/properties; backup contents remain **unclassified
+until legitimate existing-VM-MI authentication**, not assumed empty or accepted
+because the receipt matched.
+
+The selected source alternative preserves only that authenticated original
+pair **in place**. Copy/verify/archive/cleanup could preserve evidence, and
+the old statement that no history *was* deleted was not a perpetual deletion
+ban. Nevertheless that alternative adds mutations/deletion/new object
+identities and uncertain-copy reconciliation without avoiding the need to
+fix builder, rollover and activation guards. It is not implemented. Shared
+finite exact-name validation authenticates both original bodies/properties,
+then compares their complete root-reviewed ETag/version/size/content-hash
+bindings at every affected gate. Unknown, changed, added, missing, unequal,
+noncanonical or unauthorized state refuses. The empty-storage route remains.
+Only the exact current encrypted review artifact can additionally exist.
+No new operator backup-read role, IAM change or Functions dependency is needed.
+
+There was also no supported retirement for this precise INPUT+lock-only
+failure: ordinary commissioning abort/reconcile would target original
+commissioning state, while rollover abort needs a derived policy. The new
+root-only pre-derivation retirement observes the unused original host and
+authenticated probes, requires a fresh independent at-most-ten-minute review,
+and preserves exact original input plus a reviewed original failure/local-
+selection evidence bundle, intent and finite closure in a versioned immutable
+chain. Original input, controller/owner, commissioning records and genesis
+authority are never mutated. Missing/partial/malformed history is sticky;
+lost-response reconciliation is read-only, not replay. A versioned new input
+cannot bypass a missing closed predecessor. All retired IDs/grants and stale
+or altered original bindings refuse.
+
+The new target selector chooses the earliest later eligible full session whose
+08:30 ET preparation fence remains future, using the existing reviewed
+calendar. A passed December17 fence can therefore select December18; passed
+eligible days and weekend/closed rows are skipped, not invented. The operator
+must explicitly supply that target, new ID/grant/deadline and fresh complete
+dated CAD acceptance in a separately named linked input. There is no implicit
+latest-file selector, expired-authority extension, midday dispatcher, policy
+change or unattended feature. Completed retirement does not expire again
+during a later fresh attempt; the new15-minute attempt, activation deadline
+and actual target-date08:30--09:15 startup guards remain genuine.
+
+The [canonical finite procedure](../../../deploy/ibkr-docker/README.md#preserved-probes-and-an-expired-pre-derivation-input)
+defines exact root paths, nonsecret observation outputs, reviewed evidence
+bundle, chain link and explicit `--build --input` invocation. Actual original-
+host backup authentication, independent release/maintenance approvals,
+retirement, new target qualification/adoption/activation and supervised
+session remain coordinator-owned and **unexecuted by this source follow-up**.
+
+Source implementation commit
+`e2f9ddf6e044673e871dd1f0a002039d311f225c` (tree
+`9321627416ee76bb5e53ec283c5b840c926ad0d4`) is a normal descendant of accepted
+e376, with no rewritten history. Exact-source native Python3.12.16 coupled
+commissioning/capital/rollover/guarded-stop qualification passes
+**561 cases / no skips**, 50.64s. This includes actual root CLI entrypoints,
+post-deadline fresh preparation, preserved raw input/failure evidence, original
+owner preservation, namespace/conditional-read failures, interrupted/lost
+closure, successor tampering and unchanged stopped-writer receipt paths.
+Docker/cloud/model interactions are synthetic; the Compose parser and native
+filesystem/ownership contracts are real. Exact installed package/activation
+qualification is recorded separately below; source tests do not establish an
+actual broker session, receipt, complete backup classification or live readiness.
+
+On the same exact source, the five neighboring Docker-identity/daily-resume/
+controller/runtime/shell modules pass **318 cases / no skips**, 29.85s, in the
+existing declared-runtime Python3.12.3 environment. Together with the disjoint
+561-case Python3.12.16 selection, that is879 cases across nine coupled modules,
+not a single879-case interpreter run. Actual installed activation/preparation
+selectors on Python3.12.3 pass **16 / no skips**, 318.97s: the11 activation cases
+include both empty storage and exact retained probes, with success, interrupted
+abort control and interrupted completion; five package cases retain real
+original83 preparation. Installed module/control resolution runs as actual
+isolated UID1000 beneath a root-private origin. These16 overlap the complete
+package/activation suite and are not additive coverage.
+The preparation/retirement module also passes all136 cases on Python3.12.3
+(6.72s, no skips), including its real root CLI entrypoints; these overlap561.
+
+The first full Python3.12.16 package attempt accidentally retained the
+export-shell's077 umask: **7 failed / 222 passed / no skips**, 2144.84s.
+One legacy cache-mode negative case changed an already0600 fixture file to
+0600, so no delta existed; six real UID1000 activation cases could not traverse
+their newly created helper release. A controlled isolated run reproduces the
+mode-negative failure under077 and passes under022, without source changes.
+The existing installer creates the public release root with0755 filtered by
+the caller's umask; therefore the canonical supported preparation command now
+uses a process-local022 subshell, while all private0600/0700 files and actual
+UID1000 proof remain unchanged. The failed run is not accepted qualification.
+The complete exact-source package/activation run under standard CI022
+permissions passes **229 / no skips**, 2135.06s, on genuine Python3.12.16.
+No proof, permission predicate or guard was removed. Native installed fixtures
+use real wheel installation, filesystem permissions, UID1000 execution and
+isolated module/control resolution, with synthetic cloud/Docker observations;
+this is not an actual host activation or broker close.
+
+Exact module commands (each uses `python -B -m pytest -q -p no:cacheprovider`,
+from the clean native `main` clone at e2; package uses `--tb=short`):
+
+- Python3.12.16,561:
+  `tests/deploy/test_azure_commission.py tests/deploy/test_capital_requalification.py tests/deploy/test_missed_first_session.py tests/deploy/test_azure_guarded_stop.py`.
+- Declared-runtime Python3.12.3,318:
+  `tests/deploy/test_docker_identity.py tests/deploy/test_azure_daily_resume.py tests/deploy/test_azure_controller.py tests/deploy/test_azure_runtime.py tests/deploy/test_ibkr_docker_guardrails.py`.
+- Python3.12.16,229:
+  `tests/deploy/test_azure_host_package.py tests/deploy/test_azure_host_activation.py`.
+
+The final documentation-only successor records these results; production and
+test bytes remain exactly e2. No new-head or merged-main automatic CI, source
+publication, host use or operational success is inferred.
+
 Validation uses synthetic transport and native root filesystem/ownership
 fixtures, including the actual commissioning engine, real Compose parsing,
 complete-model script protocol, encrypted transport/tamper rejection and
