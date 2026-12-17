@@ -28,6 +28,51 @@ MAX_METADATA = 1024 * 1024
 MAX_CONTENT = 4 * 1024**3
 
 
+def canonical_mounts(mounts):
+    """Comparison-only bytes preserve every mount field; reject ambiguous targets."""
+    if not isinstance(mounts, list):
+        raise LifecycleBlocked("Complete retained mount array required")
+    destinations, encoded = set(), []
+    for mount in mounts:
+        if (
+            not isinstance(mount, dict)
+            or any(not isinstance(mount.get(key), str)
+                   for key in ("Type", "Source", "Destination", "Mode", "Propagation"))
+            or not mount["Type"] or not mount["Destination"].startswith("/")
+            or type(mount.get("RW")) is not bool or mount["Destination"] in destinations
+        ):
+            raise LifecycleBlocked("Unambiguous complete retained mount dictionaries required")
+        destinations.add(mount["Destination"])
+        try:
+            encoded.append(json.dumps(mount, sort_keys=True, allow_nan=False).encode())
+        except (TypeError, ValueError):
+            raise LifecycleBlocked("JSON-native complete mount dictionaries required") from None
+    return tuple(sorted(encoded))
+
+
+def canonical_container_inspect(document):
+    """Canonical comparison bytes; only the outer Mounts array is unordered."""
+    required = {"id", "image", "state", "restart", "readonly", "command", "mounts"}
+    if (
+        not isinstance(document, dict) or not required <= document.keys()
+        or any(not isinstance(document[key], str) or not document[key] for key in ("id", "image", "restart"))
+        or type(document["readonly"]) is not bool
+        or not isinstance(document["state"], dict)
+        or any(type(document["state"].get(key)) is not bool
+               for key in ("Running", "Restarting", "Dead", "OOMKilled"))
+        or (document["command"] is not None and (
+            not isinstance(document["command"], list)
+            or any(not isinstance(item, str) for item in document["command"])
+        ))
+    ):
+        raise LifecycleBlocked("Complete well-formed retained container inspection required")
+    mounts = [row.decode() for row in canonical_mounts(document["mounts"])]
+    try:
+        return json.dumps({**document, "mounts": mounts}, sort_keys=True, allow_nan=False).encode()
+    except (TypeError, ValueError):
+        raise LifecycleBlocked("JSON-native complete container inspection required") from None
+
+
 def verify_gateway_image(host, expected_config=GATEWAY_CONFIG):
     """Return the verified local Docker ID, never a replacement policy digest.
 

@@ -461,6 +461,20 @@ def main():
         from capital_requalification import POLICY as CAPITAL_POLICY, main as capital_main
         from azure_commission import POLICY as COMMISSION_POLICY, main as commission_main
 
+        activated = False
+        if not sys.argv[1:]:
+            from install_azure_host import host_activation_required, root_activation_gate
+
+            try:
+                if host_activation_required():
+                    root_activation_gate()
+                    if os.path.lexists(CAPITAL_POLICY):
+                        raise LifecycleBlocked("Activated first session conflicts with capital requalification")
+                    activated = True
+            except Exception as error:
+                print("Installed host activation is incomplete or changed (" + type(error).__name__ +
+                      "); no daily action performed.", file=sys.stderr)
+                return 1
         if not sys.argv[1:] and os.path.lexists(CAPITAL_POLICY) and os.path.lexists(COMMISSION_POLICY):
             print("Conflicting first-install/requalification root selections; no operation performed", file=sys.stderr)
             return 1
@@ -471,7 +485,9 @@ def main():
             except Exception as error:
                 print("Capital policy requalification failed (" + type(error).__name__ + ")", file=sys.stderr)
                 return 1
-        if sys.argv[1:] == ["--commission-abort"] or (not sys.argv[1:] and COMMISSION_POLICY.exists()):
+        if sys.argv[1:] == ["--commission-abort"] or (
+            not sys.argv[1:] and not activated and COMMISSION_POLICY.exists()
+        ):
             return commission_main()
     try:
         if sys.argv[1:] == ["--prepare"]:

@@ -88,6 +88,38 @@ all cases, steps and native operation deadlines. The15minute rollover and
 600second controller budgets are unchanged. Normal automatic exact-head PR
 and merged-main CI acceptance remain required before release/operations.
 
+The December17 pre-attempt maintenance on accepted main08cc9747 exposed a
+separate retained-container comparison defect. The coordinator's read-only
+reconciliation found the same ten stopped original containers and complete
+inspect records differing only in outer Docker `Mounts` array order on two
+Gateways. No timed qualification, settings container or broker login had
+started. Raw list equality in the review builder and rollover would falsely
+refuse those unchanged mounts. The same daily-stop comparison could fail
+after stopping the bot but before stopping Gateway; that is a safe-close
+readiness blocker, not a condition to waive.
+
+The local correction uses shared comparison-only canonical bytes: only the
+outer mount list is unordered. Every complete mount dictionary and unknown
+field, identity, state and other inspect field remains significant; malformed
+mounts and duplicate destinations refuse rather than being deduplicated.
+Original raw snapshots, review documents and their hashes remain unchanged.
+Native regressions reproduce the original review/rollover and daily-stop
+failures, accept reordered identical mounts throughout the stopped-writer
+receipt chain, and reject real source/property changes even when reordered.
+Five coupled modules pass559cases without skips. This is source qualification,
+not actual original-host acceptance or a usable daily receipt.
+
+Safe close also needs an explicit host-source/runtime-source compatibility
+path. Existing `deploy.sh azure-stop` and `azure-stop-check` execute checkout
+source as deployment UID1000, not the installed root daily wrapper.
+`azure_stop.main` requires checkout HEAD to equal the running runtime release;
+new helper source plus unchanged runtime83 does not satisfy that check.
+Installing only a new daily/abort wrapper would not solve it. A narrowly bound
+host-only activation is under design review; no such activation, checkout
+exception, immutable83 modification or image rebuild is authorized or claimed
+by the comparison fix. Startup readiness remains blocked until the complete
+reviewed installed close path is qualified.
+
 Validation uses synthetic transport and native root filesystem/ownership
 fixtures, including the actual commissioning engine, real Compose parsing,
 complete-model script protocol, encrypted transport/tamper rejection and

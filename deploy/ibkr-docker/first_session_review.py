@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from docker_identity import canonical_container_inspect
 from missed_first_session import (
     BOOTSTRAP, COMMISSION_BASE, CONTROL, DAILY, EVIDENCE, POLICY, PREDECESSOR,
     PREPARATION, READABLE, STOP, raw, validate_selection,
@@ -339,7 +340,9 @@ def build_review():
         if actual != owner:
             raise LifecycleBlocked("Original owner changed during private derivation; no qualification authorized")
         virgin(root)
-        if host.run(["ps", "-q"]).strip() or any(host.inspect(name) != value for name, value in original_containers.items()):
+        if host.run(["ps", "-q"]).strip() or any(
+                canonical_container_inspect(host.inspect(name)) != canonical_container_inspect(value)
+                for name, value in original_containers.items()):
             raise LifecycleBlocked("Original stopped containers changed during private derivation")
         print("Private review derived and encrypted; no login/session. Full-model SHA " + digest(review))
 

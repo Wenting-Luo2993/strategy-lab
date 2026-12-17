@@ -18,6 +18,7 @@ from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from docker_identity import canonical_container_inspect
 from vibe.trading_bot.core.daily_lifecycle import Identity, LifecycleBlocked, SessionManifest, aware, digest
 from vibe.trading_bot.core.first_install import create_once, validate_first_install
 from vibe.trading_bot.core.shutdown_receipt import strict_document
@@ -268,7 +269,8 @@ class Rollover:
         for name, original in self.review["containers"].items():
             actual = self.host.inspect(name)
             if (
-                actual != original or actual["restart"] != "no"
+                canonical_container_inspect(actual) != canonical_container_inspect(original)
+                or actual["restart"] != "no"
                 or any(actual["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
                 or (re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
                     and not (self.review_artifact and name == "sl-first-settings-" + self.document["attempt_id"]))

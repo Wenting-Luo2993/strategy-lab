@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from prepare_azure_host import PreparationBlocked, SOURCES, wheel_lock
@@ -67,6 +67,10 @@ CONFIG_CHECK_SHA = "27f629c6fb1fc7efbd84e7ad97ba1952ce6f37bf"
 UNUSED_FIRST_SHA = "83aae1f7592e6973680a41ef103aba9bd670d862"
 COMMISSION_POLICY = Path("/etc/strategy-lab/azure-commission.json")
 COMMISSION_CONTROL = Path("/var/lib/strategy-lab-commission")
+HOST_ACTIVATION = Path("/etc/strategy-lab/azure-host-activation.json")
+HOST_ACTIVATION_REVIEW = Path("/etc/strategy-lab/azure-host-activation-review.json")
+HOST_ACTIVATION_STATE = Path("/var/lib/strategy-lab-host-activation")
+DEPLOY_LOCK = Path("/tmp/strategy-lab-deploy.lock")
 BUILD_ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
     "PYTHONDONTWRITEBYTECODE": "1", "PIP_CONFIG_FILE": "/dev/null", "GIT_OPTIONAL_LOCKS": "0",
@@ -173,6 +177,34 @@ def launcher(release):
         "import azure_resume\n"
         "raise SystemExit(azure_resume.main())\n"
     )
+
+
+def stop_launcher(release, *, deploy=None, activation_path=None, controls=None):
+    deploy = deploy or REPO / "deploy" / "ibkr-docker"
+    activation_path = activation_path or HOST_ACTIVATION
+    controls = controls or activation_controls()
+    return (
+        "import sys\nfrom pathlib import Path\n"
+        f"sys.path[:0] = [{str(release / 'source' / 'deploy' / 'ibkr-docker')!r}, "
+        f"{str(release / 'source')!r}]\n"
+        "import install_azure_host as host\n"
+        f"raise SystemExit(host.installed_stop(Path({str(release)!r}), "
+        f"Path({str(deploy)!r}), Path({str(activation_path)!r}), "
+        f"tuple(Path(p) for p in {tuple(str(path) for path in controls)!r})))\n"
+    )
+
+
+def stop_wrapper(release):
+    return (
+        "#!/bin/sh\nset -eu\n"
+        "exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin PYTHONDONTWRITEBYTECODE=1 "
+        f'{release}/venv/bin/python -I -B {release}/stop_launcher.py "$@"\n'
+    ).encode()
+
+
+def activation_controls():
+    return (WRAPPER, SUDOERS, WRAPPER.with_name("strategy-lab-azure-commission-abort"),
+            SUDOERS.with_name("strategy-lab-azure-commission-abort"))
 
 
 def wrapper(release, *, historical=False):
@@ -319,6 +351,7 @@ def build_release(bundle, sha, manifest):
     build_venv(release)
     python = str(release / "venv" / "bin" / "python")
     (release / "launcher.py").write_text(launcher(release))
+    (release / "stop_launcher.py").write_text(stop_launcher(release))
     subprocess.run([python, "-B", "-I", "-c", (
         f"import sys;sys.path[:0]=[{str(release / 'source')!r},"
         f"{str(release / 'source' / 'deploy' / 'ibkr-docker')!r}];"
@@ -1193,6 +1226,556 @@ def prepare_missed_first_sidecar(bundle, sha):
         os.close(descriptor)
 
 
+def activation_authority(owner):
+    """Stable first-session authority, not the pre-start observation/deadline."""
+    return {key: owner[key] for key in (
+        "owner_vm", "generation", "release_sha", "config_sha", "calendar_sha", "image_sha",
+        "admission", "first_install",
+    )}
+
+
+def activation_control_bodies(release, controls=None, *, include_stop=False):
+    daily, rule, abort, abort_rule = controls or activation_controls()
+    result = {
+        daily: (wrapper(release).encode(), 0o755),
+        rule: (f'ubuntu ALL=(root) NOPASSWD: {daily} ""\n'.encode(), 0o440),
+        abort: (abort_wrapper(release).encode(), 0o755),
+        abort_rule: (f'ubuntu ALL=(root) NOPASSWD: {abort} ""\n'.encode(), 0o440),
+    }
+    if include_stop:
+        result[daily.with_name("strategy-lab-azure-stop")] = (stop_wrapper(release), 0o755)
+    return result
+
+
+def verify_active_host(release, deploy, path, controls=None, *, pending=False):
+    """Read-only installed-code/metadata check, also executable by deployment UID."""
+    from azure_runtime import read_reviewed_manifest
+
+    root_path(path, mode=0o644)
+    record = read_reviewed_manifest(path)
+    fields = {
+        "schema", "state", "review_sha256", "release", "deployment", "data_root",
+        "tree_sha256", "manifest_sha256", "runtime_sha256", "authority_sha256",
+        "session_sha256", "data_sha256", "daily_sha256", "files", "controls",
+    }
+    if (
+        set(record) != fields or type(record["schema"]) is not int or record["schema"] != 1
+        or record["state"] not in ({"pending"} if pending else {"completed"})
+        or record["release"] != str(release) or record["deployment"] != str(deploy)
+        or re.fullmatch("[0-9a-f]{40}", release.name) is None or release.name == UNUSED_FIRST_SHA
+        or any(not isinstance(value, str) or re.fullmatch("[0-9a-f]{64}", value) is None
+               for key, value in record.items() if key.endswith("_sha256"))
+    ):
+        raise PreparationBlocked("Exact completed installed host-source activation required")
+    if not pending:
+        committed = path.with_suffix(".committed.json")
+        root_path(committed, mode=0o644)
+        if read_reviewed_manifest(committed) != {"schema": 1, "record_sha256": sha256(path.read_bytes())}:
+            raise PreparationBlocked("Original durable host activation completion barrier required")
+    root_path(release, directory=True)
+    for parent in (release.parent, release.parent.parent, path.parent):
+        root_path(parent, directory=True)
+    if tree_digest(release) != record["tree_sha256"]:
+        raise PreparationBlocked("Activated installed helper tree changed")
+    manifest = verify_bundle(release, release.name)
+    if sha256((release / "manifest.json").read_bytes()) != record["manifest_sha256"]:
+        raise PreparationBlocked("Activated complete helper manifest changed")
+    if ((release / "launcher.py").read_bytes() != launcher(release).encode()
+            or (release / "stop_launcher.py").read_bytes() != stop_launcher(
+                release, deploy=deploy, activation_path=path, controls=controls,
+            ).encode()):
+        raise PreparationBlocked("Activated installed launcher resolution differs")
+    bodies = activation_control_bodies(release, controls, include_stop=True)
+    for filename, (body, mode) in bodies.items():
+        root_path(filename, mode=mode)
+        if (record["controls"].get(str(filename)) != sha256(body) or filename.read_bytes() != body):
+            raise PreparationBlocked("Activated fixed daily/abort controls differ")
+    if set(record["controls"]) != {str(p) for p in bodies}:
+        raise PreparationBlocked("Unknown activated host control")
+    for filename, checksum in record["files"].items():
+        source = Path(filename)
+        root_path(source)
+        if sha256(source.read_bytes()) != checksum:
+            raise PreparationBlocked("Activated public runtime/credential metadata changed")
+    environment = {**BUILD_ENV, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
+    for arguments, expected in ((["branch", "--show-current"], "main"), (["rev-parse", "HEAD"], release.name),
+                                (["status", "--porcelain"], "")):
+        observed = subprocess.check_output(
+            ["git", "-c", f"safe.directory={deploy.parents[1]}", "-C", str(deploy), *arguments],
+            env=environment, text=True, timeout=15,
+        ).strip()
+        if observed != expected:
+            raise PreparationBlocked("Exact clean bound reviewed host source/main required")
+    for name in manifest["source"]:
+        module_name = name[:-3].replace("/", ".")
+        if name.startswith("deploy/ibkr-docker/"):
+            module_name = Path(name).stem
+        elif module_name.endswith(".__init__"):
+            module_name = module_name[:-9]
+        module = sys.modules.get(module_name)
+        if module is not None and Path(module.__file__).resolve() != release / "source" / name:
+            raise PreparationBlocked("Host module resolved outside the exact installed release")
+    if Path(sys.prefix) != release / "venv":
+        raise PreparationBlocked("Activated host requires its exact installed interpreter")
+    return record
+
+
+def verify_activated_binding(record, binding, policy, owner=None):
+    from vibe.trading_bot.core.daily_lifecycle import digest
+
+    runtime = binding["policy"]
+    if (
+        runtime["release_sha"] != UNUSED_FIRST_SHA or digest(runtime) != record["runtime_sha256"]
+        or digest({"session": binding["session"]}) != record["session_sha256"]
+        or policy["data_root"] != record["data_root"]
+        or digest({"data_root": policy["data_root"], "data_uuid": policy["data_uuid"]}) != record["data_sha256"]
+        or (owner is not None and digest(activation_authority(owner)) != record["authority_sha256"])
+    ):
+        raise PreparationBlocked("Activated host/runtime83/session authority differs")
+
+
+def host_activation_required():
+    if any(present(path) for path in (
+        HOST_ACTIVATION, HOST_ACTIVATION_STATE, HOST_ACTIVATION.with_suffix(".committed.json"),
+    )):
+        return True
+    release = Path(__file__).resolve().parents[3]
+    if release.parent == RELEASES and present(DAILY_POLICY):
+        from azure_runtime import read_reviewed_manifest
+
+        return (release.name != UNUSED_FIRST_SHA
+                and read_reviewed_manifest(DAILY_POLICY)["runtime_policy"]["release_sha"] == UNUSED_FIRST_SHA)
+    return False
+
+
+def root_activation_gate():
+    """Completed activation selects daily mode without erasing original commission policy."""
+    from azure_runtime import read_reviewed_manifest
+
+    release = Path(__file__).resolve().parents[3]
+    record = verify_active_host(release, REPO / "deploy" / "ibkr-docker", HOST_ACTIVATION)
+    completed = reviewed_document(HOST_ACTIVATION_STATE / "completed.json")
+    intent = reviewed_document(HOST_ACTIVATION_STATE / "intent.json")
+    from vibe.trading_bot.core.daily_lifecycle import digest
+
+    if (completed["review_sha256"] != record["review_sha256"]
+            or digest(intent["review"]) != record["review_sha256"]
+            or completed["import_proof"]["tree_sha256"] != record["tree_sha256"]
+            or sha256(DAILY_POLICY.read_bytes()) != record["daily_sha256"]):
+        raise PreparationBlocked("Original completed root host activation binding required")
+    for filename, checksum in intent["snapshot"]["files"].items():
+        path = Path(filename)
+        root_path(path)
+        if sha256(path.read_bytes()) != checksum:
+            raise PreparationBlocked("Retained original/adopted root policy changed after activation")
+    daily = read_reviewed_manifest(DAILY_POLICY)
+    if digest(daily["runtime_policy"]) != record["runtime_sha256"]:
+        raise PreparationBlocked("Activated daily runtime83 binding changed")
+
+
+def installed_stop(release, deploy, path, controls):
+    """Fixed unprivileged launcher; inspection cannot stop a container or mint a receipt."""
+    try:
+        if sys.platform != "linux" or os.getuid() != 1000:
+            raise PreparationBlocked("Installed stop launcher requires deployment UID1000")
+        inspection = sys.argv[1:] == ["--inspect-host"]
+        import azure_resume
+        import azure_stop
+        import docker_identity
+
+        record = verify_active_host(release, deploy, path, controls, pending=inspection)
+        if inspection:
+            original = {
+                "id": "synthetic", "image": "synthetic", "restart": "no",
+                "state": {"Running": False, "Restarting": False, "OOMKilled": False, "Dead": False,
+                          "ExitCode": 0, "StartedAt": "synthetic"},
+                "mounts": [{"Type": "bind", "Source": "/a", "Destination": "/a", "Mode": "ro", "RW": False,
+                            "Propagation": "rprivate"},
+                           {"Type": "bind", "Source": "/b", "Destination": "/b", "Mode": "ro", "RW": False,
+                            "Propagation": "rprivate"}],
+            }
+            current = {**original, "mounts": list(reversed(original["mounts"]))}
+            azure_stop.verify_container(current, original, stopped=True)
+            changed = {**current, "mounts": [{**current["mounts"][0], "RW": True}, current["mounts"][1]]}
+            from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+            try:
+                azure_stop.verify_container(changed, original, stopped=True)
+            except LifecycleBlocked:
+                pass
+            else:
+                raise PreparationBlocked("Installed stop lost complete mount-property verification")
+            print(json.dumps({"schema": 1, "release": str(release), "tree_sha256": record["tree_sha256"],
+                              "stop_sha256": sha256(Path(azure_stop.__file__).read_bytes())}, sort_keys=True))
+            return 0
+        if sys.argv[1:] and not (
+            len(sys.argv) == 3 and sys.argv[1] == "--verify-receipt"
+            and re.fullmatch(r"\d{4}-\d\d-\d\d/[0-9a-f]{32}\.json", sys.argv[2])
+        ):
+            raise PreparationBlocked("Only fixed stop or exact receipt confirmation is supported")
+        return azure_stop.main(deploy=deploy, activation=record)
+    except Exception as error:
+        print(f"Installed Azure stop blocked ({type(error).__name__}); preserve activation and history.",
+              file=sys.stderr)
+        return 1
+
+
+def activation_snapshot(sha, *, switched=False):
+    """Observe CLOSED rollover evidence without reviving its expired authority."""
+    import azure_commission as commission
+    import missed_first_session as rollover
+    from azure_runtime import read_reviewed_manifest, verify_data_mount, verify_deploy_links
+    from azure_stop import DockerHost
+    from docker_identity import canonical_container_inspect
+    from vibe.trading_bot.core.daily_lifecycle import Identity, SessionManifest, digest
+    from vibe.trading_bot.core.first_install import validate_first_install
+    from azure.storage.blob import ContainerClient
+    from vibe.trading_bot.core.azure_coordination import StorageManagedIdentity
+    from vibe.trading_bot.core.azure_coordination import read_json_url
+    from contextlib import ExitStack
+    import time
+
+    check_host(sha)
+    root_path(rollover.POLICY, mode=0o600)
+    review = read_reviewed_manifest(rollover.POLICY)
+    selection = review["selection"]
+    attempt = selection["attempt_id"]
+    if (re.fullmatch("[0-9a-f]{32}", attempt) is None or selection["helper_release"] != sha
+            or selection["source_runtime"]["release_sha"] != UNUSED_FIRST_SHA):
+        raise PreparationBlocked("Only the exact prepared83 first-session successor is supported")
+    directory = rollover.CONTROL / attempt
+    originals = read_reviewed_manifest(directory / "intent.json")
+    adopting = read_reviewed_manifest(directory / "adopting.json")
+    qualified = read_reviewed_manifest(directory / "qualified.json")
+    ready = read_reviewed_manifest(directory / "release-ready.json")
+    if (
+        originals["review"] != review
+        or read_reviewed_manifest(rollover.CONTROL / ("prepared-" + sha + ".json"))
+        != {"schema": 1, "review_sha": digest(review)}
+        or read_reviewed_manifest(rollover.APPROVAL) != {
+            "schema": 1, "review_sha": digest(review), "evidence_sha": qualified["evidence_sha"],
+            "independently_reviewed": True,
+        }
+        or read_reviewed_manifest(directory / "staged.json") != {
+            "schema": 1, "target_owner_sha": digest(adopting["target_owner"]), "controller_paused": True,
+        }
+        or ready != {"schema": 1, "controller": {
+            "schema": 1, "paused": True, "cost_paused": False, "policy_sha": digest(adopting["controller_policy"]),
+        }}
+    ):
+        raise PreparationBlocked("Complete independently adopted and released rollover evidence required")
+    runtime = selection["target_runtime"]
+    owner = adopting["target_owner"]
+    root = Path(owner["first_install"]["data_root"])
+    if (runtime["release_sha"] != UNUSED_FIRST_SHA or adopting["controller_policy"]["runtime_policy"] != runtime
+            or owner["generation"] != 2 or owner["first_install"]["lineage_id"]
+            != selection["source_owner"]["first_install"]["lineage_id"]):
+        raise PreparationBlocked("Unchanged83 runtime and original unused genesis lineage required")
+    now = datetime.now(timezone.utc)
+    session = SessionManifest(runtime["calendar"], digest(runtime["calendar"])).sessions[selection["target_session"]]
+    if now >= session.opens - timedelta(hours=1):
+        raise PreparationBlocked("Host activation must close before the unchanged first boot window")
+    verify_data_mount(root, runtime["data_uuid"])
+    compute = read_json_url(
+        "http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01", {"Metadata": "true"},
+    )
+    if compute.get("resourceId") != runtime["vm_id"]:
+        raise PreparationBlocked("Original actual Azure VM identity required")
+    deploy = REPO / "deploy" / "ibkr-docker"
+    verify_deploy_links(deploy, root)
+    commission.virgin(root)
+    if present(BOOTSTRAP) or present(DAILY_POLICY.with_name("azure-capital-requalification.json")):
+        raise PreparationBlocked("Bootstrap or another active root lifecycle selection excludes host activation")
+    release = RELEASES / sha
+    manifest = verify_bundle(release, sha)
+    if tree_digest(RELEASES / UNUSED_FIRST_SHA) != selection["previous_tree_sha256"]:
+        raise PreparationBlocked("Original frozen83 helper changed")
+    for filename, (body, mode) in activation_control_bodies(
+        release if switched else RELEASES / UNUSED_FIRST_SHA,
+        include_stop=switched,
+    ).items():
+        root_path(filename, mode=mode)
+        if filename.read_bytes() != body:
+            raise PreparationBlocked("Unknown or partial daily/abort host controls")
+    files = {}
+    for filename, checksum in review["files"].items():
+        path = Path(filename)
+        root_path(path)
+        document = read_reviewed_manifest(path)
+        if filename in adopting["target_files"]:
+            if document != adopting["target_files"][filename]:
+                raise PreparationBlocked("Adopted root policy changed")
+        elif sha256(path.read_bytes()) != checksum:
+            raise PreparationBlocked("Original retained root metadata changed")
+        files[filename] = sha256(path.read_bytes())
+    credentials = Path(adopting["target_files"][str(rollover.DAILY)]["credentials_manifest"])
+    if read_reviewed_manifest(credentials) != review["target_credentials"]:
+        raise PreparationBlocked("Adopted credential versions/config changed")
+    files[str(credentials)] = sha256(credentials.read_bytes())
+    if present(COMMISSION_POLICY):
+        root_path(COMMISSION_POLICY)
+        retained = read_reviewed_manifest(COMMISSION_POLICY)
+        if (retained["release_sha"] != UNUSED_FIRST_SHA or retained["data_root"] != str(root)
+                or retained["data_uuid"] != runtime["data_uuid"] or retained["vm_id"] != runtime["vm_id"]):
+            raise PreparationBlocked("Only bound original83 commissioning selection may be retained")
+        files[str(COMMISSION_POLICY)] = sha256(COMMISSION_POLICY.read_bytes())
+    evidence = read_reviewed_manifest(rollover.EVIDENCE)
+    if digest(evidence) != qualified["evidence_sha"] or evidence["runtime_policy"] != runtime:
+        raise PreparationBlocked("Actual adopted target cold-login evidence changed")
+    trees = {}
+    for filename, checksum in review["trees"].items():
+        actual = commission.commissioning_history_digest(Path(filename))
+        if actual != checksum:
+            raise PreparationBlocked("Original retained commissioning history changed")
+        trees[filename] = actual
+    for path in (rollover.CONTROL, root / "first-session-rollovers"):
+        trees[str(path)] = commission.commissioning_history_digest(path)
+    host = DockerHost(deploy, time.monotonic() + 120)
+    active = read_reviewed_manifest(directory / "commission" / "active.json")
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    attempts = [active]
+    for filename in review["trees"]:
+        candidate = Path(filename) / "active.json"
+        if Path(filename).name.startswith(COMMISSION_CONTROL.name) and present(candidate):
+            attempts.append(read_reviewed_manifest(candidate))
+    for state in attempts:
+        if (type(state["supervisor_pid"]) is not int or state["supervisor_pid"] <= 1
+                or (state["supervisor_boot_id"] == boot and Path(f'/proc/{state["supervisor_pid"]}').exists())):
+            raise PreparationBlocked("Active or uncertain commissioning supervisor excludes activation")
+        for suffix in (".timer", ".service"):
+            result = subprocess.run(
+                ["systemctl", "show", "strategy-lab-commission-" + state["attempt_id"] + suffix,
+                 "--property=LoadState,ActiveState"], capture_output=True, timeout=10,
+            )
+            properties = dict(line.split("=", 1) for line in result.stdout.decode().splitlines() if "=" in line)
+            if not (properties == {"LoadState": "not-found", "ActiveState": "inactive"} or (
+                result.returncode == 0 and properties == {"LoadState": "loaded", "ActiveState": "inactive"}
+            )):
+                raise PreparationBlocked("Original commissioning watchdog is active or unknown")
+    policy = review["commission"]
+    stopped = commission._verify_stopped_commission_containers(host, policy, active, never_restarted=True)
+    if len(stopped) != 4 or host.run(["ps", "-q"]).strip():
+        raise PreparationBlocked("All four actual target cold-login containers must remain stopped")
+    from docker_identity import verify_gateway_image
+
+    gateway_id = verify_gateway_image(host)
+    if (any(entry["image"] != gateway_id for entry in active["containers"][::2])
+            or host.run(["image", "inspect", "--format", "{{.Id}}", "sha256:" + runtime["image_sha"]]).strip()
+            != "sha256:" + runtime["image_sha"]
+            or host.run(["image", "inspect", "--format",
+                         '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+                         "sha256:" + runtime["image_sha"]]).strip() != UNUSED_FIRST_SHA):
+        raise PreparationBlocked("Unchanged pinned local83 bot/Gateway images required")
+    expected_names = set(review["containers"]) | {entry["name"] for entry in active["containers"]}
+    if (set(host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines()) != expected_names
+            or len(expected_names) != len(review["containers"]) + 4):
+        raise PreparationBlocked("Exact retained configuration/original/target container inventory required")
+    containers = {}
+    for name in expected_names:
+        actual = host.inspect(name)
+        if (actual["restart"] != "no" or any(actual["state"].get(key) is not False
+                                           for key in ("Running", "Restarting", "Dead", "OOMKilled"))):
+            raise PreparationBlocked("Retained stopped container changed")
+        canonical = canonical_container_inspect(actual)
+        if name in review["containers"] and canonical != canonical_container_inspect(review["containers"][name]):
+            raise PreparationBlocked("Original retained complete container identity changed")
+        containers[name] = sha256(canonical)
+    prefix = "first-session-rollovers/" + attempt
+    cloud = {}
+    with ExitStack() as stack:
+        clients = {}
+        for container in ("control", "receipts", "backups"):
+            client = ContainerClient(f"https://{runtime['storage']}.blob.core.windows.net", container,
+                                     credential=StorageManagedIdentity("https://storage.azure.com/"))
+            stack.callback(client.close)
+            clients[container] = client
+        control = clients["control"]
+        names = {row.name for row in control.list_blobs(timeout=10)}
+        expected = {"owner.json", "controller.json", prefix + ".json",
+                    *(prefix + "/" + phase + ".json" for phase in ("qualify", "adopt", "release"))}
+        if names != expected or next(iter(clients["backups"].list_blobs(timeout=10)), None) is not None:
+            raise PreparationBlocked("Dispatch/claim/daily/recovery or foreign cloud state excludes activation")
+        for name in sorted(names):
+            blob = control.get_blob_client(name)
+            cloud[name] = read_cloud_document(blob)
+            if name in ("owner.json", "controller.json") and blob.get_blob_properties(timeout=10).lease.status != "unlocked":
+                raise PreparationBlocked("Active authority writer excludes host activation")
+        if cloud["owner.json"] != owner or cloud["controller.json"] != {**ready["controller"], "paused": False}:
+            raise PreparationBlocked("Exact released unused target owner/controller required")
+        observed = {**owner, "observed_at": datetime.now(timezone.utc).isoformat()}
+        validate_first_install(owner["first_install"], runtime, observed, Identity(
+            selection["target_session"], runtime["vm_id"], "unused-grant", runtime["release_sha"],
+            digest(runtime), digest(runtime["calendar"]), owner["generation"], runtime["image_sha"],
+        ), datetime.now(timezone.utc))
+        if cloud[prefix + ".json"] != {
+            "schema": 1, "review_sha": digest(review), "source_owner": selection["source_owner"],
+        }:
+            raise PreparationBlocked("Original completed cloud rollover intent changed")
+        for phase in ("qualify", "adopt", "release"):
+            result = {"schema": 1, "review_sha": digest(review), "action": phase}
+            result.update({"evidence_sha": qualified["evidence_sha"]} if phase == "qualify" else {
+                "target_owner_sha": digest(owner), "controller_policy_sha": digest(adopting["controller_policy"]),
+            })
+            document = cloud[prefix + "/" + phase + ".json"]
+            if (set(document) != {"schema", "review_sha", "action", "state", "request_id",
+                                  "operation_url", "result_url", "result"}
+                    or type(document["schema"]) is not int or document["schema"] != 1
+                    or document["review_sha"] != digest(review) or document["action"] != phase
+                    or re.fullmatch("[0-9a-f]{32}", document["request_id"]) is None
+                    or document["state"] != "completed" or document["result"] != result):
+                raise PreparationBlocked("Every original operator phase must have completed exact readback")
+        derived = read_reviewed_manifest(rollover.CONTROL / ("review-" + attempt) / "derived.json")
+        artifact = "first-session-reviews/" + attempt + ".encrypted.json"
+        if (derived["review_sha"] != digest(review)
+                or {row.name for row in clients["receipts"].list_blobs(timeout=10)} != {artifact}):
+            raise PreparationBlocked("Exact retained encrypted review transport required")
+        encrypted = clients["receipts"].get_blob_client(artifact).download_blob(
+            offset=0, length=262145, timeout=10,
+        ).readall()
+        if len(encrypted) > 262144 or sha256(encrypted) != derived["encrypted_sha256"]:
+            raise PreparationBlocked("Retained encrypted review transport changed")
+    return {
+        "schema": 1, "helper_release": sha, "helper_tree_sha256": tree_digest(release),
+        "predecessor_tree_sha256": selection["previous_tree_sha256"],
+        "manifest_sha256": sha256((release / "manifest.json").read_bytes()),
+        "runtime_sha256": digest(runtime), "authority_sha256": digest(activation_authority(owner)),
+        "session_sha256": digest({"session": selection["target_session"]}),
+        "data_sha256": digest({"data_root": str(root), "data_uuid": runtime["data_uuid"]}),
+        "data_root": str(root), "deployment": str(deploy), "credentials": str(credentials),
+        "daily_sha256": sha256(rollover.DAILY.read_bytes()), "files": files, "trees": trees,
+        "containers": containers, "cloud_sha256": digest(cloud),
+        "encrypted_sha256": sha256(encrypted), "previous_lock_sha256": selection["previous_lock_sha256"],
+        "review_sha256": digest(review),
+    }
+
+
+def read_cloud_document(blob):
+    from vibe.trading_bot.core.shutdown_receipt import strict_document
+
+    raw = blob.download_blob(offset=0, length=131073, timeout=10).readall()
+    if len(raw) > 131072:
+        raise PreparationBlocked("Bounded original cloud document required")
+    return strict_document(raw)
+
+
+def activate_unused_first_host(sha):
+    """One-predecessor, no-retry maintenance transaction; never starts the application."""
+    import fcntl
+    from contextlib import ExitStack
+    import missed_first_session as rollover
+    from vibe.trading_bot.core.daily_lifecycle import aware, digest
+
+    check_host(sha)
+    review = reviewed_document(HOST_ACTIVATION_REVIEW)
+    if (set(review) != {"schema", "activation_id", "expires_at", "snapshot_sha256", "independently_reviewed"}
+            or type(review["schema"]) is not int or review["schema"] != 1
+            or review["independently_reviewed"] is not True
+            or re.fullmatch("[0-9a-f]{32}", review["activation_id"]) is None
+            or re.fullmatch("[0-9a-f]{64}", review["snapshot_sha256"]) is None):
+        raise PreparationBlocked("Separate exact independently reviewed host activation intent required")
+    deadline = aware(datetime.fromisoformat(review["expires_at"]))
+    if not datetime.now(timezone.utc) < deadline <= datetime.now(timezone.utc) + timedelta(minutes=10):
+        raise PreparationBlocked("Separate short host activation deadline required; never reuse rollover authority")
+    check_parents()
+    with ExitStack() as stack:
+        for path in (RELEASES.parent / "install.lock", rollover.CONTROL / "operation.lock"):
+            descriptor = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+            stack.callback(os.close, descriptor)
+            root_path(path, mode=0o600)
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not present(DEPLOY_LOCK):
+            descriptor = os.open(DEPLOY_LOCK, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o644)
+            os.fchown(descriptor, 1000, 1000)
+            os.close(descriptor)
+        descriptor = os.open(DEPLOY_LOCK, os.O_RDWR | os.O_NOFOLLOW)
+        stack.callback(os.close, descriptor)
+        metadata = os.fstat(descriptor)
+        if (not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
+                or metadata.st_uid != 1000 or metadata.st_mode & 0o022):
+            raise PreparationBlocked("Original deployment-user operation lock required")
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if any(present(path) for path in (
+            HOST_ACTIVATION_STATE, HOST_ACTIVATION, HOST_ACTIVATION.with_suffix(".new"),
+            HOST_ACTIVATION.with_suffix(".committed.json"),
+        )):
+            raise PreparationBlocked("Host activation already attempted; retain partial/unknown progress without replay")
+
+        def check(*, switched=False):
+            if datetime.now(timezone.utc) >= deadline:
+                raise PreparationBlocked("Original host activation deadline expired")
+            snapshot = activation_snapshot(sha, switched=switched)
+            if datetime.now(timezone.utc) >= deadline or digest(snapshot) != review["snapshot_sha256"]:
+                raise PreparationBlocked("Reviewed full host activation observation changed")
+            if reviewed_document(HOST_ACTIVATION_REVIEW) != review:
+                raise PreparationBlocked("Separate host activation approval changed")
+            return snapshot
+
+        snapshot = check()
+        if present(WRAPPER.with_name("strategy-lab-azure-stop")):
+            raise PreparationBlocked("Unknown existing unprivileged stop launcher")
+        HOST_ACTIVATION_STATE.mkdir(mode=0o700)
+        sync_directory(HOST_ACTIVATION_STATE.parent)
+        write_new(HOST_ACTIVATION_STATE / "intent.json", json.dumps({
+            "schema": 1, "review": review, "snapshot": snapshot,
+            "original_controls": {str(path): path.read_text() for path in activation_controls()},
+        }, sort_keys=True).encode(), 0o600)
+        release = RELEASES / sha
+        record = {key: snapshot[key] for key in (
+            "manifest_sha256", "runtime_sha256", "authority_sha256", "session_sha256",
+            "data_sha256", "data_root", "deployment", "daily_sha256",
+        )}
+        record.update(schema=1, state="pending", review_sha256=digest(review), release=str(release),
+                      tree_sha256=snapshot["helper_tree_sha256"],
+                      files={str(path): snapshot["files"][str(path)] for path in (
+                          rollover.STOP, rollover.EVIDENCE, rollover.READABLE, Path(snapshot["credentials"]),
+                      )},
+                      controls={str(path): sha256(body)
+                                for path, (body, mode) in activation_control_bodies(release, include_stop=True).items()})
+        write_new(HOST_ACTIVATION, json.dumps(record, sort_keys=True).encode(), 0o644)
+        check()
+        for path in (WRAPPER, WRAPPER.with_name("strategy-lab-azure-commission-abort"),
+                     WRAPPER.with_name("strategy-lab-azure-stop")):
+            if datetime.now(timezone.utc) >= deadline:
+                raise PreparationBlocked("Host activation deadline expired before control publication")
+            old = activation_control_bodies(RELEASES / UNUSED_FIRST_SHA).get(path)
+            if old is not None:
+                root_path(path, mode=old[1])
+                if path.read_bytes() != old[0]:
+                    raise PreparationBlocked("Original control changed before publication; preserve partial progress")
+            elif present(path):
+                raise PreparationBlocked("Unknown unprivileged stop control appeared before publication")
+            body, mode = activation_control_bodies(release, include_stop=True)[path]
+            temporary = path.with_suffix(".new")
+            write_new(temporary, body, mode)
+            os.replace(temporary, path)
+            sync_directory(path.parent)
+        check(switched=True)
+        result = subprocess.run(
+            [str(release / "venv/bin/python"), "-I", "-B", str(release / "stop_launcher.py"), "--inspect-host"],
+            user=1000, group=1000, extra_groups=(), cwd="/", env=BUILD_ENV,
+            capture_output=True, timeout=90, check=True,
+        )
+        proof = json.loads(result.stdout)
+        if proof != {
+            "schema": 1, "release": str(release), "tree_sha256": snapshot["helper_tree_sha256"],
+            "stop_sha256": sha256((release / "source/deploy/ibkr-docker/azure_stop.py").read_bytes()),
+        }:
+            raise PreparationBlocked("Actual installed unprivileged stop import/control proof differs")
+        check(switched=True)
+        write_new(HOST_ACTIVATION_STATE / "completed.json", json.dumps({
+            "schema": 1, "review_sha256": digest(review), "import_proof": proof,
+        }, sort_keys=True).encode(), 0o600)
+        record["state"] = "completed"
+        temporary = HOST_ACTIVATION.with_suffix(".new")
+        write_new(temporary, json.dumps(record, sort_keys=True).encode(), 0o644)
+        os.replace(temporary, HOST_ACTIVATION)
+        sync_directory(HOST_ACTIVATION.parent)
+        if HOST_ACTIVATION.read_bytes() != json.dumps(record, sort_keys=True).encode():
+            raise PreparationBlocked("Host activation publication readback failed; preserve all progress")
+        write_new(HOST_ACTIVATION.with_suffix(".committed.json"), json.dumps({
+            "schema": 1, "record_sha256": sha256(HOST_ACTIVATION.read_bytes()),
+        }, sort_keys=True).encode(), 0o644)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path)
@@ -1205,6 +1788,8 @@ def main():
     parser.add_argument("--copy-reviewed-manifest", type=Path)
     parser.add_argument("--prepare-missed-first-session-sidecar", action="store_true",
                         help="Root-only finite83 unused-genesis sidecar; never switches the daily wrapper")
+    parser.add_argument("--inspect-unused-first-session-host", action="store_true")
+    parser.add_argument("--activate-unused-first-session-host", action="store_true")
     args = parser.parse_args()
     if bool(args.migrate_from) != bool(args.previous_lock_sha256):
         parser.error("--migrate-from and --previous-lock-sha256 must be supplied together")
@@ -1215,7 +1800,20 @@ def main():
     if args.aborted_attempt_review and not args.migrate_from:
         parser.error("--aborted-attempt-review requires --migrate-from")
     try:
-        if args.prepare_missed_first_session_sidecar:
+        if args.inspect_unused_first_session_host or args.activate_unused_first_session_host:
+            if (not args.release_sha or any((
+                args.bundle, args.copy_reviewed_manifest, args.migrate_from, args.previous_lock_sha256,
+                args.previous_tree_sha256, args.cache_migration_review, args.aborted_attempt_review,
+                args.prepare_missed_first_session_sidecar,
+            )) or (args.inspect_unused_first_session_host and args.activate_unused_first_session_host)):
+                parser.error("Unused83 host inspection/activation requires only the exact --release-sha")
+            check_host(args.release_sha)
+            sys.path.insert(0, str(REPO))
+            if args.inspect_unused_first_session_host:
+                print(json.dumps(activation_snapshot(args.release_sha), sort_keys=True))
+                return 0
+            activate_unused_first_host(args.release_sha)
+        elif args.prepare_missed_first_session_sidecar:
             if (not args.bundle or not args.release_sha or any((
                 args.copy_reviewed_manifest, args.migrate_from, args.previous_lock_sha256,
                 args.previous_tree_sha256, args.cache_migration_review, args.aborted_attempt_review,

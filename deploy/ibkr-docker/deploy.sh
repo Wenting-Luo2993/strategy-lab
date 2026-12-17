@@ -323,16 +323,25 @@ do_azure_stop() {
   preflight change
   confirm "Perform the approved Azure guarded stop, final recovery backup and receipt (no deallocation)?"
   record azure-stop requested
-  if ! PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_stop.py"; then
+  if ! azure_stop_command; then
     record azure-stop failed
     die "guarded Azure stop failed; preserve history, alert, leave allocated and do not automatically resume"
   fi
   echo "Receipt publication includes its durable stop barrier; ARM remains separate."
 }
 
+azure_stop_command() {
+  if [[ -e /etc/strategy-lab/azure-host-activation.json || -L /etc/strategy-lab/azure-host-activation.json \
+        || -e /var/lib/strategy-lab-host-activation || -L /var/lib/strategy-lab-host-activation ]]; then
+    /usr/local/sbin/strategy-lab-azure-stop "$@"
+  else
+    PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_stop.py" "$@"
+  fi
+}
+
 do_azure_stop_check() {
   [[ -n "$STOP_RECEIPT" ]] || die "exact receipt name required"
-  PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_stop.py" --verify-receipt "$STOP_RECEIPT"
+  azure_stop_command --verify-receipt "$STOP_RECEIPT"
 }
 do_azure_resume() {
   acquire_lock

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -511,6 +512,11 @@ def proof(document, manifest, runtime):
 
 @pytest.fixture
 def native_rollover(tmp_path, monkeypatch, request):
+    if getattr(request, "param", None) == "activation":
+        temporary = tempfile.TemporaryDirectory(prefix="sl-rollover-activation-")
+        request.addfinalizer(temporary.cleanup)
+        tmp_path = Path(temporary.name)
+        tmp_path.chmod(0o755)
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -601,10 +607,23 @@ def native_rollover(tmp_path, monkeypatch, request):
     for path, body in files.items():
         path.write_bytes(rollover.raw(body))
         path.chmod(0o600)
+        if getattr(request, "param", None) == "activation" and path in (
+            rollover.DAILY, rollover.STOP, rollover.EVIDENCE, rollover.READABLE,
+        ):
+            path.chmod(0o640)
+            os.chown(path, 0, 1000)
     containers = {
         "sl-commission-" + "7" * 32 + "-initial-probe": {
             "id": "8" * 64, "image": "sha256:" + "b" * 64, "restart": "no",
             "state": {"Running": False, "Restarting": False, "Dead": False, "OOMKilled": False},
+            "readonly": True, "command": ["synthetic-readonly-probe"],
+            "mounts": [
+                {"Type": "bind", "Source": "/synthetic/request", "Destination": "/request",
+                 "Mode": "ro", "RW": False, "Propagation": "rprivate"},
+                {"Type": "volume", "Source": "/synthetic/volume", "Destination": "/output",
+                 "Name": "synthetic-output", "Driver": "local",
+                 "Mode": "rw", "RW": True, "Propagation": ""},
+            ],
         },
     }
     host = SimpleNamespace(
@@ -643,7 +662,7 @@ def native_rollover(tmp_path, monkeypatch, request):
 
     def commission(policy, transition):
         calls.append("readonly-cold-login")
-        assert transition.helper_release == "1" * 40 and policy["release_sha"] == rollover.PREDECESSOR
+        assert transition.helper_release == document["helper_release"] and policy["release_sha"] == rollover.PREDECESSOR
         assert transition.cloud_read("owner.json")[0]["paused"] is True
         candidate = transition.workspace / document["attempt_id"] / "gateway-restore-evidence.json"
         candidate.parent.mkdir(parents=True)
@@ -688,9 +707,27 @@ def native_rollover(tmp_path, monkeypatch, request):
 
 
 @NATIVE
-@pytest.mark.parametrize("login_reviewed,prior_attempt", [(True, False), (False, False), (True, True)])
+def test_native_retained_inspects_allow_only_mount_array_reordering(native_rollover):
+    fixture = native_rollover
+    inspect = fixture.instance.host.inspect
+
+    def reordered(name):
+        document = inspect(name)
+        document["mounts"].reverse()
+        return document
+
+    fixture.instance.host.inspect = reordered
+    fixture.instance.check()
+    assert fixture.cloud.writes == []
+    assert fixture.instance.review["containers"] == fixture.containers
+
+
+@NATIVE
+@pytest.mark.parametrize("login_reviewed,prior_attempt,reordered", [
+    (True, False, False), (False, False, False), (True, True, False), (True, False, True),
+])
 def test_native_private_builder_derives_bound_review_without_exporting_settings(
-        native_rollover, monkeypatch, capsys, login_reviewed, prior_attempt):
+        native_rollover, monkeypatch, capsys, login_reviewed, prior_attempt, reordered):
     import azure.storage.blob
     import azure_stop
     import vibe.trading_bot.core.azure_coordination as coordination
@@ -755,6 +792,15 @@ def test_native_private_builder_derives_bound_review_without_exporting_settings(
         assert set(acceptance) == {"session_date", "accepted_at", "expires_at"}
         name = "sl-first-settings-" + attempt
         fixture.containers[name] = copy.deepcopy(next(iter(fixture.containers.values())))
+        if reordered:
+            inspect = host.inspect
+
+            def reorder(value):
+                result = inspect(value)
+                result["mounts"].reverse()
+                return result
+
+            host.inspect = reorder
         return ({key: document[key] for key in ("source_settings", "target_settings", "target_runtime")},
                 fixture.containers[name])
 

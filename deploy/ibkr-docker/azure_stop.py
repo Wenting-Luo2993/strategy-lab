@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from azure_runtime import fetch_versions, read_reviewed_manifest, validate_manifest, verify_data_mount, verify_deploy_links
-from docker_identity import verify_gateway_image
+from docker_identity import canonical_mounts, verify_gateway_image
 from vibe.trading_bot.core.azure_coordination import AzureOwnerReader
 from vibe.trading_bot.core.daily_lifecycle import (
     Identity, LifecycleBlocked, SessionManifest, digest, verify_owner,
@@ -164,7 +164,8 @@ def verify_container(document: dict, original: dict, *, stopped: bool) -> None:
     state = document["state"]
     if (
         document["id"] != original["id"] or document["image"] != original["image"]
-        or document["mounts"] != original["mounts"] or document["restart"] != "no"
+        or canonical_mounts(document["mounts"]) != canonical_mounts(original["mounts"])
+        or document["restart"] != "no"
         or state["StartedAt"] != original["state"]["StartedAt"]
         or state["Running"] is not (not stopped)
         or state.get("Restarting") is not False or state.get("OOMKilled") is not False
@@ -368,8 +369,8 @@ def verify_stopped_receipt(
     }
 
 
-def main() -> int:
-    deploy = Path(__file__).resolve().parent
+def main(*, deploy=None, activation=None) -> int:
+    deploy = deploy or Path(__file__).resolve().parent
     try:
         if os.name != "posix" or os.getuid() != 1000:
             raise LifecycleBlocked("Reviewed Linux deployment UID required")
@@ -377,6 +378,12 @@ def main() -> int:
         validate_stop_policy(policy)
         binding = read_reviewed_manifest(Path(policy["binding"]))
         data_root = Path(policy["data_root"])
+        from install_azure_host import HOST_ACTIVATION, HOST_ACTIVATION_STATE, verify_activated_binding
+
+        if activation is not None:
+            verify_activated_binding(activation, binding, policy)
+        elif os.path.lexists(HOST_ACTIVATION) or os.path.lexists(HOST_ACTIVATION_STATE):
+            raise LifecycleBlocked("Activated host requires the exact installed unprivileged stop launcher")
 
         def mount_check():
             verify_data_mount(data_root, policy["data_uuid"])
@@ -420,17 +427,25 @@ def main() -> int:
         release = subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=deploy, capture_output=True, text=True, timeout=10,
         )
-        if release.returncode or release.stdout.strip() != binding["policy"]["release_sha"]:
+        expected_release = Path(activation["release"]).name if activation is not None else binding["policy"]["release_sha"]
+        if release.returncode or release.stdout.strip() != expected_release:
             raise LifecycleBlocked("Host checkout differs from the reviewed running release")
         storage = AzureRecoveryStorage(binding["policy"]["storage"])
         receipts = AzureStopReceipts(binding["policy"]["storage"])
         reader = AzureOwnerReader(binding["policy"]["storage"])
+
+        def read_owner():
+            owner = reader._read()
+            if activation is not None:
+                verify_activated_binding(activation, binding, policy, owner)
+            return owner
+
         try:
             host = DockerHost(deploy, time.monotonic() + policy["deadline_seconds"])
             if len(sys.argv) == 3 and sys.argv[1] == "--verify-receipt":
                 document = receipts.read(sys.argv[2])
                 mount_check()
-                evidence = verify_stopped_receipt(document, data_root, host, storage, reader._read)
+                evidence = verify_stopped_receipt(document, data_root, host, storage, read_owner)
                 mount_check()
                 print("SL_STOP_CONFIRMED " + json.dumps(evidence, sort_keys=True, separators=(",", ":")))
                 print("Guarded Azure stop confirmation verified. No ARM operation requested.")
@@ -440,7 +455,7 @@ def main() -> int:
                 values = fetch_versions(credentials, datetime.now(timezone.utc))
                 values.require_active(datetime.now(timezone.utc))
                 name = stop_and_backup(
-                    binding, policy, data_root, host, storage, receipts, reader._read, check_mount=mount_check,
+                    binding, policy, data_root, host, storage, receipts, read_owner, check_mount=mount_check,
                     secrets=tuple(values[key] for key in (
                         "ib-username", "ib-password", "supabase-service-key", "discord-webhook", "metrics-anon-key",
                     )),
