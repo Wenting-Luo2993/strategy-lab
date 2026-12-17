@@ -49,6 +49,235 @@ def acceptance_template(document):
     return result
 
 
+def next_preparable_session(calendar, original_day, now):
+    """First later eligible session whose original 08:30 qualification fence is still open."""
+    return next((row for day, row in sorted(calendar.sessions.items())
+                 if day > original_day and row is not None and row.eligible
+                 and now < row.opens - timedelta(hours=1)), None)
+
+
+PROBE_PREFIX = "commissioning/nontrading-20261208-04450e1e2b3e88dd5433491e/"
+PROBE_SOURCE = "053ce752f1a0ef21d15436724a46e71013ab3ce0"
+PROBE_PROFILE = "nontrading053-20261208-v1"
+# Inward microsecond bounds of the original 100ns-resolution operation interval.
+PROBE_START = datetime.fromisoformat("2026-12-08T21:19:14.790666+00:00")
+PROBE_END = datetime.fromisoformat("2026-12-08T21:25:38.408449+00:00")
+
+
+def validate_preparation(document):
+    if document is None:
+        return
+    if (not isinstance(document, dict)
+            or set(document) != {"schema", "previous_retirement_sha256", "artifacts"}
+            or type(document["schema"]) is not int or document["schema"] != 1
+            or (document["previous_retirement_sha256"] is not None and re.fullmatch(
+                "[0-9a-f]{64}", document["previous_retirement_sha256"]) is None)):
+        raise LifecycleBlocked("Exact explicit preparation lineage required")
+    artifacts = document["artifacts"]
+    if (not isinstance(artifacts, dict)
+            or set(artifacts) != {"schema", "profile", "receipts", "backups"}
+            or type(artifacts["schema"]) is not int or artifacts["schema"] != 1
+            or artifacts["profile"] != PROBE_PROFILE):
+        raise LifecycleBlocked("Exact historical nontrading probe profile required")
+    if (not isinstance(artifacts["receipts"], list) or not isinstance(artifacts["backups"], list)
+            or len(artifacts["receipts"]) != len(artifacts["backups"])):
+        raise LifecycleBlocked("Original paired probe inventory required")
+    for container in ("receipts", "backups"):
+        rows = artifacts[container]
+        if not isinstance(rows, list) or len(rows) > 1:
+            raise LifecycleBlocked("Only the exact original finite commissioning probes are supported")
+        for row in rows:
+            if (not isinstance(row, dict)
+                    or set(row) != {"name", "etag", "version_id", "size", "sha256"}
+                    or not isinstance(row["name"], str)
+                    or row["name"] != PROBE_PREFIX + "probe.json"
+                    or not isinstance(row["etag"], str) or not 1 <= len(row["etag"]) <= 128
+                    or (row["version_id"] is not None
+                        and (not isinstance(row["version_id"], str) or not 1 <= len(row["version_id"]) <= 128))
+                    or type(row["size"]) is not int or not 1 <= row["size"] <= 1024
+                    or re.fullmatch("[0-9a-f]{64}", row["sha256"]) is None):
+                raise LifecycleBlocked("Exact bounded nonsecret commissioning probe binding required")
+
+
+def observe_probe_pair(receipts, backups, *, review_artifact=None):
+    """Authenticate only the two known original nonsecret objects, using the VM's existing MI."""
+    from azure.core import MatchConditions
+    from vibe.trading_bot.core.shutdown_receipt import strict_document
+
+    baseline = {"schema": 1, "profile": PROBE_PROFILE, "receipts": [], "backups": []}
+    bodies = []
+
+    def inventory(client, allowed):
+        names = set()
+        for entry in client.list_blobs(timeout=10):
+            if entry.name not in allowed or entry.name in names:
+                raise LifecycleBlocked("Unknown or daily recovery artifacts exclude unused-first preparation")
+            names.add(entry.name)
+        return names
+
+    for name, client in (("receipts", receipts), ("backups", backups)):
+        allowed = {PROBE_PREFIX + "probe.json"}
+        if name == "receipts" and review_artifact is not None:
+            allowed.add(review_artifact)
+        names = inventory(client, allowed)
+        if name == "receipts" and review_artifact is not None:
+            if review_artifact not in names:
+                raise LifecycleBlocked("Exact current encrypted review artifact missing")
+            names.remove(review_artifact)
+        if not names:
+            bodies.append(None)
+            continue
+        if names != {PROBE_PREFIX + "probe.json"}:
+            raise LifecycleBlocked("Unknown or daily recovery artifacts exclude unused-first preparation")
+        blob = client.get_blob_client(PROBE_PREFIX + "probe.json")
+        before = blob.get_blob_properties(timeout=10)
+        if (type(before.size) is not int or not 1 <= before.size <= 1024
+                or not PROBE_START <= aware(before.creation_time) <= aware(before.last_modified) <= PROBE_END):
+            raise LifecycleBlocked("Original bounded December8 probe metadata required")
+        body = blob.download_blob(offset=0, length=1025, timeout=10,
+                                  etag=before.etag, match_condition=MatchConditions.IfNotModified).readall()
+        after = blob.get_blob_properties(timeout=10)
+        payload = strict_document(body)
+        if (len(body) != before.size or set(payload) != {"schema", "kind", "release_sha", "prefix", "utc"}
+                or type(payload["schema"]) is not int or payload["schema"] != 1
+                or payload["kind"] != "non-trading-identity-probe" or payload["release_sha"] != PROBE_SOURCE
+                or payload["prefix"] != PROBE_PREFIX
+                or not PROBE_START <= aware(datetime.fromisoformat(payload["utc"])) <= PROBE_END
+                or body != json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+                or (after.etag, after.size, after.version_id, after.creation_time, after.last_modified)
+                != (before.etag, before.size, before.version_id, before.creation_time, before.last_modified)):
+            raise LifecycleBlocked("Original canonical nontrading probe changed")
+        expected = names | ({review_artifact} if name == "receipts" and review_artifact else set())
+        if inventory(client, expected) != expected:
+            raise LifecycleBlocked("Probe inventory changed during authentication")
+        baseline[name] = [{"name": PROBE_PREFIX + "probe.json", "etag": before.etag,
+                           "version_id": before.version_id, "size": before.size,
+                           "sha256": hashlib.sha256(body).hexdigest()}]
+        bodies.append(body)
+    if bodies[0] != bodies[1]:
+        raise LifecycleBlocked("The original paired commissioning probes must have identical bytes")
+    for name, client in (("receipts", receipts), ("backups", backups)):
+        expected = {row["name"] for row in baseline[name]}
+        if name == "receipts" and review_artifact is not None:
+            expected.add(review_artifact)
+        if inventory(client, expected) != expected:
+            raise LifecycleBlocked("Complete probe inventory changed during authentication")
+        for row in baseline[name]:
+            properties = client.get_blob_client(row["name"]).get_blob_properties(timeout=10)
+            if (properties.etag, properties.version_id, properties.size) != (
+                row["etag"], row["version_id"], row["size"],
+            ):
+                raise LifecycleBlocked("Probe identity changed during paired authentication")
+    return baseline
+
+
+def verify_preparation_artifacts(selection, receipts, backups, *, review_artifact=None):
+    """A reviewed historical exact object is not a blanket namespace exemption."""
+    preparation = selection.get("preparation")
+    validate_preparation(preparation)
+    baseline = preparation["artifacts"] if preparation else {"schema": 1, "profile": PROBE_PROFILE,
+                                                           "receipts": [], "backups": []}
+    actual = observe_probe_pair(receipts, backups, review_artifact=review_artifact)
+    if actual != baseline:
+        raise LifecycleBlocked("Exact root-reviewed historical probe bindings changed")
+
+
+def retirement_history():
+    """Validate the complete immutable chain; an interrupted retirement never disappears."""
+    from azure_runtime import read_reviewed_manifest
+    from install_azure_host import root_path
+
+    directory = CONTROL / "retirements"
+    if not os.path.lexists(directory):
+        return None, {}
+    root_path(directory, directory=True, mode=0o700)
+    records, predecessors = {}, {}
+    for path in directory.iterdir():
+        root_path(path, directory=True, mode=0o700)
+        if (re.fullmatch("[0-9a-f]{32}", path.name) is None
+                or {p.name for p in path.iterdir()} != {
+                    "input.json", "failure-evidence.bin", "intent.json", "closed.json",
+                }):
+            raise LifecycleBlocked("Partial or unknown preparation retirement; no replay or successor")
+        for name in ("input.json", "failure-evidence.bin", "intent.json", "closed.json"):
+            root_path(path / name, mode=0o600)
+        body = (path / "input.json").read_bytes()
+        original = read_reviewed_manifest(path / "input.json")
+        intent = read_reviewed_manifest(path / "intent.json")
+        closed = read_reviewed_manifest(path / "closed.json")
+        if (set(intent) != {"schema", "review", "input_sha256", "snapshot", "started_at"}
+                or type(intent["schema"]) is not int or intent["schema"] != 1
+                or intent["input_sha256"] != hashlib.sha256(body).hexdigest()
+                or original["attempt_id"] != path.name
+                or intent["snapshot"]["input_sha256"] != intent["input_sha256"]
+                or intent["review"]["attempt_id"] != path.name
+                or intent["review"]["snapshot_sha256"] != digest(intent["snapshot"])
+                or intent["review"]["failure_observed_before_derivation"] is not True
+                or set(closed) != {"schema", "intent_sha256", "closed_at"}
+                or type(closed["schema"]) is not int or closed["schema"] != 1
+                or closed["intent_sha256"] != digest(intent)):
+            raise LifecycleBlocked("Original authenticated preparation retirement changed")
+        review = intent["review"]
+        started = aware(datetime.fromisoformat(intent["started_at"]))
+        expires = aware(datetime.fromisoformat(review["expires_at"]))
+        if (set(review) != {"schema", "attempt_id", "helper_release", "expires_at", "snapshot_sha256",
+                            "failure_evidence_sha256", "failure_observed_before_derivation"}
+                or type(review["schema"]) is not int or review["schema"] != 1
+                or re.fullmatch("[0-9a-f]{64}", review["failure_evidence_sha256"]) is None
+                or hashlib.sha256((path / "failure-evidence.bin").read_bytes()).hexdigest()
+                != review["failure_evidence_sha256"]
+                or re.fullmatch("[0-9a-f]{40}", review["helper_release"]) is None
+                or review["helper_release"] != intent["snapshot"]["release"]
+                or not aware(datetime.fromisoformat(original["expires_at"])) <= started
+                or not started <= aware(datetime.fromisoformat(closed["closed_at"])) < expires
+                or not started < expires <= started + timedelta(minutes=10)):
+            raise LifecycleBlocked("Exact historical finite retirement authority required")
+        validate_preparation(original.get("preparation"))
+        checksum = digest({"input_sha256": intent["input_sha256"], "intent": intent, "closed": closed})
+        records[checksum] = {"input": original, "intent": intent}
+        predecessors[checksum] = (original.get("preparation") or {}).get("previous_retirement_sha256")
+    if not records:
+        raise LifecycleBlocked("Empty uncommitted retirement directory is not an unused installation")
+    heads = set(records) - {p for p in predecessors.values() if p is not None}
+    if len(heads) != 1 or len(set(predecessors.values())) != len(predecessors):
+        raise LifecycleBlocked("Preparation retirement history is branched or ambiguous")
+    head = next(iter(heads))
+    seen, node = set(), head
+    while node is not None:
+        if node not in records or node in seen:
+            raise LifecycleBlocked("Preparation retirement predecessor is missing or cyclic")
+        seen.add(node)
+        node = predecessors[node]
+    if seen != set(records):
+        raise LifecycleBlocked("Disconnected preparation retirement history")
+    return head, records
+
+
+def verify_retirement_link(document):
+    head, records = retirement_history()
+    preparation = document.get("preparation")
+    validate_preparation(preparation)
+    predecessor = preparation["previous_retirement_sha256"] if preparation else None
+    if predecessor != head or any(row["input"]["attempt_id"] == document["attempt_id"] for row in records.values()):
+        raise LifecycleBlocked("Explicit fresh selection must link the exact closed predecessor, never replay it")
+    if head is not None:
+        original = records[head]["input"]
+        snapshot = records[head]["intent"]["snapshot"]
+        if (any(document["target_grant"] == row["input"]["target_grant"] for row in records.values())
+                or any(document[key] != original[key] for key in (
+                    "previous_tree_sha256", "previous_lock_sha256", "controller_policy_path",
+                ) if key in document)
+                or aware(datetime.fromisoformat(document["expires_at"]))
+                <= aware(datetime.fromisoformat(original["expires_at"]))):
+            raise LifecycleBlocked("A retired preparation grant/deadline cannot be reused or extended")
+        if "source_runtime" in document and (
+            digest(document["source_runtime"]) != snapshot["source_runtime_sha256"]
+            or digest(document["source_owner"]) != snapshot["owner_sha256"]
+        ):
+            raise LifecycleBlocked("Retirement cannot authorize changed original runtime or genesis owner")
+    return records[head]["intent"]["snapshot"] if head is not None else None
+
+
 def validate_selection(document, now):
     fields = {
         "schema", "attempt_id", "expires_at", "helper_release", "previous_tree_sha256",
@@ -56,7 +285,8 @@ def validate_selection(document, now):
         "target_settings", "source_owner", "target_session", "target_grant",
     }
     if (
-        set(document) != fields or type(document["schema"]) is not int or document["schema"] != 1
+        set(document) not in (fields, fields | {"preparation"})
+        or type(document["schema"]) is not int or document["schema"] != 1
         or any(re.fullmatch("[0-9a-f]{32}", document[key]) is None
                for key in ("attempt_id", "target_grant"))
         or re.fullmatch("[0-9a-f]{40}", document["helper_release"]) is None
@@ -66,6 +296,7 @@ def validate_selection(document, now):
         or not now < aware(datetime.fromisoformat(document["expires_at"])) <= now + timedelta(minutes=15)
     ):
         raise LifecycleBlocked("Exact bounded unused-first-session selection required")
+    validate_preparation(document.get("preparation"))
     source, target = document["source_runtime"], document["target_runtime"]
     from azure_controller import validate_policy
 
@@ -116,12 +347,10 @@ def validate_selection(document, now):
         raise LifecycleBlocked("Original genesis account/dashboard identities and CAD policy must agree with settings")
     calendar = SessionManifest(source["calendar"], digest(source["calendar"]))
     previous_session = calendar.sessions.get(original_day)
-    eligible = [row for day, row in sorted(calendar.sessions.items())
-                if day > original_day and row is not None and row.eligible]
+    target_session = next_preparable_session(calendar, original_day, now)
     if (
         previous["session_date"] != original_day or previous_session is None
-        or now < previous_session.closes or not eligible or eligible[0].day != document["target_session"]
-        or now >= eligible[0].opens - timedelta(hours=1)
+        or now < previous_session.closes or target_session is None or target_session.day != document["target_session"]
         or document["target_grant"] == owner["admission"]["grant_id"]
     ):
         raise LifecycleBlocked("Only the explicitly selected next eligible session before its boot window may roll")
@@ -149,6 +378,7 @@ def load_review():
                        "controller_policy_path", "controller_policy"}:
         raise LifecycleBlocked("Complete fixed rollover review required")
     validate_selection(review["selection"], datetime.now(timezone.utc))
+    verify_retirement_link(review["selection"])
     return review
 
 
@@ -193,10 +423,7 @@ class Rollover:
         names = {row.name for row in self.control.list_blobs(timeout=10)}
         if not {"owner.json", "controller.json"} <= names or names - allowed:
             raise LifecycleBlocked("Claim, dispatcher, pending operation or other cloud history excludes rollover")
-        expected_receipts = {self.review_artifact} if self.review_artifact else set()
-        if ({row.name for row in self.receipts.list_blobs(timeout=10)} != expected_receipts
-                or next(iter(self.backups.list_blobs(timeout=10)), None) is not None):
-            raise LifecycleBlocked("Existing stop/recovery history requires the normal recovery route")
+        verify_preparation_artifacts(self.document, self.receipts, self.backups, review_artifact=self.review_artifact)
         expected = self.target_owner if target else self.document["source_owner"]
         if self.frozen:
             if not target:
@@ -232,6 +459,7 @@ class Rollover:
         if self.clock() >= aware(datetime.fromisoformat(self.document["expires_at"])):
             raise LifecycleBlocked("Original rollover deadline expired; preserve paused partial progress")
         validate_selection(self.document, self.clock())
+        verify_retirement_link(self.document)
         if read_reviewed_manifest(POLICY) != self.review:
             raise LifecycleBlocked("Fixed root rollover review changed during operation")
         verify_data_mount(self.root, self.document["source_runtime"]["data_uuid"])

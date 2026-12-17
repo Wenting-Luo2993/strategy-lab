@@ -201,6 +201,7 @@ class Cloud:
         self.fail = None
         self.fail_after = None
         self.leased = True
+        self.payloads, self.metadata = {}, {}
 
     def list_blobs(self, **kwargs):
         prefix = kwargs.get("name_starts_with", "")
@@ -214,10 +215,16 @@ class Cloud:
                 return SimpleNamespace(lease=SimpleNamespace(
                     status="locked" if cloud.leased else "unlocked",
                     state="leased" if cloud.leased else "available",
-                ))
+                ), etag=digest(cloud.documents[name]), version_id=None, **cloud.metadata.get(name, {}))
 
             def download_blob(self, **kwargs):
-                return SimpleNamespace(readall=lambda: rollover.raw(cloud.documents[name]),
+                if name in cloud.payloads:
+                    from azure.core import MatchConditions
+
+                    assert kwargs["etag"] == digest(cloud.documents[name])
+                    assert kwargs["match_condition"] == MatchConditions.IfNotModified
+                    assert kwargs["offset"] == 0 and kwargs["length"] == 1025
+                return SimpleNamespace(readall=lambda: cloud.payloads.get(name, rollover.raw(cloud.documents[name])),
                                        properties=SimpleNamespace(etag=digest(cloud.documents[name])))
 
             def upload_blob(self, body, **kwargs):
@@ -235,6 +242,128 @@ class Cloud:
                     raise OSError("synthetic response lost after actual durable CAS")
 
         return Blob()
+
+
+def original_probes(receipts, backups):
+    payload = {
+        "schema": 1, "kind": "non-trading-identity-probe", "release_sha": rollover.PROBE_SOURCE,
+        "prefix": rollover.PROBE_PREFIX, "utc": "2026-12-08T21:22:00Z",
+    }
+    name = rollover.PROBE_PREFIX + "probe.json"
+    body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    for cloud in (receipts, backups):
+        cloud.documents[name] = copy.deepcopy(payload)
+        cloud.payloads[name] = body
+        cloud.metadata[name] = {
+            "size": len(body), "creation_time": datetime(2026, 12, 8, 21, 22, tzinfo=timezone.utc),
+            "last_modified": datetime(2026, 12, 8, 21, 22, 1, tzinfo=timezone.utc),
+        }
+    return rollover.observe_probe_pair(receipts, backups)
+
+
+def test_original_probe_pair_requires_explicit_complete_authenticated_baseline():
+    receipts, backups = Cloud(), Cloud()
+    rollover.verify_preparation_artifacts({}, receipts, backups)
+    baseline = original_probes(receipts, backups)
+    with pytest.raises(LifecycleBlocked, match="root-reviewed"):
+        rollover.verify_preparation_artifacts({}, receipts, backups)
+    selection = {"preparation": {"schema": 1, "previous_retirement_sha256": None, "artifacts": baseline}}
+    rollover.verify_preparation_artifacts(selection, receipts, backups)
+    artifact = "first-session-reviews/" + "f" * 32 + ".encrypted.json"
+    receipts.documents[artifact] = {"ciphertext": "synthetic"}
+    rollover.verify_preparation_artifacts(selection, receipts, backups, review_artifact=artifact)
+    assert receipts.writes == backups.writes == []
+
+
+@pytest.mark.parametrize("fault", [
+    "unknown-prefix", "new", "deleted", "unequal", "schema", "kind", "source", "utc", "prefix",
+    "canonical", "oversize", "created", "modified", "etag", "denied", "during-read", "empty-race",
+])
+def test_probe_authentication_refuses_unknown_mutated_and_uncertain_artifacts(monkeypatch, fault):
+    receipts, backups = Cloud(), Cloud()
+    baseline = original_probes(receipts, backups)
+    name = rollover.PROBE_PREFIX + "probe.json"
+    selected = {"preparation": {"schema": 1, "previous_retirement_sha256": None, "artifacts": baseline}}
+    if fault == "unknown-prefix":
+        receipts.documents["commissioning/other/probe.json"] = receipts.documents.pop(name)
+    elif fault == "new":
+        backups.documents["daily/receipt.json"] = {}
+    elif fault == "deleted":
+        backups.documents.pop(name)
+    elif fault in {"unequal", "schema", "kind", "source", "utc", "prefix", "canonical"}:
+        payload = copy.deepcopy(backups.documents[name])
+        key, value = {
+            "unequal": ("utc", "2026-12-08T21:23:00Z"), "schema": ("schema", True),
+            "kind": ("kind", "trading"), "source": ("release_sha", "0" * 40),
+            "utc": ("utc", "2026-12-09T00:00:00Z"), "prefix": ("prefix", "commissioning/other/"),
+            "canonical": ("utc", payload["utc"]),
+        }[fault]
+        payload[key] = value
+        backups.payloads[name] = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        if fault == "canonical":
+            backups.payloads[name] += b"\n"
+        backups.metadata[name]["size"] = len(backups.payloads[name])
+    elif fault == "oversize":
+        backups.metadata[name]["size"] = 1025
+    elif fault in {"created", "modified"}:
+        backups.metadata[name]["creation_time" if fault == "created" else "last_modified"] = (
+            datetime(2026, 12, 7 if fault == "created" else 9, tzinfo=timezone.utc)
+        )
+    elif fault == "etag":
+        backups.documents[name]["identity"] = "changed"
+    elif fault == "denied":
+        def denied(**kwargs):
+            raise PermissionError("synthetic 403 AuthorizationPermissionMismatch")
+        monkeypatch.setattr(backups, "list_blobs", denied)
+    elif fault == "during-read":
+        original = backups.get_blob_client
+
+        def client(blob_name):
+            blob = original(blob_name)
+            download = blob.download_blob
+            def read(**kwargs):
+                result = download(**kwargs)
+                backups.metadata[name]["last_modified"] += timedelta(seconds=1)
+                return result
+            blob.download_blob = read
+            return blob
+        monkeypatch.setattr(backups, "get_blob_client", client)
+    else:
+        receipts, backups = Cloud(), Cloud()
+        selected = {}
+        original = backups.list_blobs
+        calls = []
+
+        def changed_inventory(**kwargs):
+            calls.append(None)
+            if len(calls) == 1:
+                receipts.documents["unexpected.json"] = {}
+            return original(**kwargs)
+        monkeypatch.setattr(backups, "list_blobs", changed_inventory)
+    with pytest.raises((LifecycleBlocked, ValueError, PermissionError)):
+        rollover.verify_preparation_artifacts(selected, receipts, backups)
+    assert receipts.writes == backups.writes == []
+
+
+@pytest.mark.parametrize("clock,target", [
+    ("2026-12-17T13:29:59+00:00", "2026-12-17"),
+    ("2026-12-17T13:30:00+00:00", "2026-12-18"),
+    ("2026-12-18T13:30:00+00:00", "2026-12-21"),
+    ("2026-12-19T17:00:00+00:00", "2026-12-21"),
+    ("2026-12-21T13:30:00+00:00", None),
+])
+def test_future_target_skips_passed_cutoffs_and_closed_calendar_days(clock, target):
+    document = selection()
+    calendar = document["source_runtime"]["calendar"]
+    calendar["last_day"] = "2026-12-21"
+    calendar["sessions"].update({
+        "2026-12-19": None, "2026-12-20": None,
+        "2026-12-21": {"open": "2026-12-21T14:30:00+00:00", "close": "2026-12-21T21:00:00+00:00",
+                       "early_close": False},
+    })
+    manifest = rollover.SessionManifest(calendar, digest(calendar))
+    result = rollover.next_preparable_session(manifest, "2026-12-16", datetime.fromisoformat(clock))
+    assert (result.day if result else None) == target
 
 
 @pytest.mark.parametrize("fault", [None, "principal", "tenant", "opaque"])
@@ -722,12 +851,8 @@ def test_native_retained_inspects_allow_only_mount_array_reordering(native_rollo
     assert fixture.instance.review["containers"] == fixture.containers
 
 
-@NATIVE
-@pytest.mark.parametrize("login_reviewed,prior_attempt,reordered", [
-    (True, False, False), (False, False, False), (True, True, False), (True, False, True),
-])
-def test_native_private_builder_derives_bound_review_without_exporting_settings(
-        native_rollover, monkeypatch, capsys, login_reviewed, prior_attempt, reordered):
+@pytest.fixture
+def native_builder(native_rollover, monkeypatch):
     import azure.storage.blob
     import azure_stop
     import vibe.trading_bot.core.azure_coordination as coordination
@@ -755,7 +880,7 @@ def test_native_private_builder_derives_bound_review_without_exporting_settings(
     }}
     thin.update(
         operator_public_key=public.decode(), controller_policy_path=previous.review["controller_policy_path"],
-        exclusive_paper_login_reviewed=login_reviewed,
+        exclusive_paper_login_reviewed=True,
         target_acceptance={key: value for key, value in
                            document["target_settings"]["broker"]["observed_cad_acceptance"].items()
                            if key in {"session_date", "accepted_at", "expires_at"}},
@@ -786,13 +911,15 @@ def test_native_private_builder_derives_bound_review_without_exporting_settings(
     host.deploy = Path("/synthetic/deploy")
     host.run = lambda args: rollover.PREDECESSOR if args[0] == "image" else old_run(args)
     monkeypatch.setattr(azure_stop, "DockerHost", lambda *args: host)
+    fixture.builder = SimpleNamespace(input_path=input_path, thin=thin, document=document,
+                                      private=private, checks=checks, reordered=False)
 
     def derive(host, runtime, directory, attempt, request, acceptance):
         assert runtime == document["source_runtime"] and request["release_sha"] == rollover.PREDECESSOR
         assert set(acceptance) == {"session_date", "accepted_at", "expires_at"}
         name = "sl-first-settings-" + attempt
         fixture.containers[name] = copy.deepcopy(next(iter(fixture.containers.values())))
-        if reordered:
+        if fixture.builder.reordered:
             inspect = host.inspect
 
             def reorder(value):
@@ -805,6 +932,23 @@ def test_native_private_builder_derives_bound_review_without_exporting_settings(
                 fixture.containers[name])
 
     monkeypatch.setattr(review_builder, "derive_models", derive)
+    return fixture
+
+
+@NATIVE
+@pytest.mark.parametrize("login_reviewed,prior_attempt,reordered", [
+    (True, False, False), (False, False, False), (True, True, False), (True, False, True),
+])
+def test_native_private_builder_derives_bound_review_without_exporting_settings(
+        native_builder, capsys, login_reviewed, prior_attempt, reordered):
+    from cryptography.hazmat.primitives import serialization
+
+    fixture = native_builder
+    builder = fixture.builder
+    document, checks = builder.document, builder.checks
+    builder.thin["exclusive_paper_login_reviewed"] = login_reviewed
+    builder.input_path.write_bytes(rollover.raw(builder.thin))
+    builder.reordered = reordered
     if prior_attempt:
         (rollover.CONTROL / ("review-" + "0" * 32)).mkdir(mode=0o700)
     if not login_reviewed or prior_attempt:
@@ -821,7 +965,9 @@ def test_native_private_builder_derives_bound_review_without_exporting_settings(
     assert full["selection"]["target_settings"] == document["target_settings"]
     artifact = "first-session-reviews/" + document["attempt_id"] + ".encrypted.json"
     encrypted = fixture.receipts.documents[artifact]
-    pem = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    pem = builder.private.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+    )
     assert json.loads(review_builder.unseal(encrypted, pem)) == full
     assert b"synthetic-unchanged-policy" not in rollover.raw(encrypted)
     assert fixture.cloud.writes == [] and fixture.cloud.documents["owner.json"] == document["source_owner"]
@@ -829,6 +975,233 @@ def test_native_private_builder_derives_bound_review_without_exporting_settings(
     assert "DU-SYNTHETIC" not in capsys.readouterr().out
     for path, body in fixture.originals.items():
         assert Path(path).read_bytes() == body
+
+
+@pytest.fixture
+def failed_prederivation(native_builder, monkeypatch):
+    fixture = native_builder
+    builder = fixture.builder
+    monkeypatch.setattr(review_builder, "RETIRE_REVIEW", rollover.DAILY.with_name("retirement-review.json"))
+    fixture.cloud.leased = False
+    (rollover.CONTROL / "operation.lock").touch(mode=0o600)
+    builder.thin["expires_at"] = (NOW - timedelta(minutes=1)).isoformat()
+    builder.input_path.write_bytes(rollover.raw(builder.thin) + b"\n")
+    builder.original_input = builder.input_path.read_bytes()
+    builder.original_owner = copy.deepcopy(fixture.cloud.documents["owner.json"])
+    builder.baseline = original_probes(fixture.receipts, fixture.backups)
+    return fixture
+
+
+@NATIVE
+def test_native_versioned_input_cannot_replace_unretired_attempt(native_builder):
+    builder = native_builder.builder
+    before = builder.input_path.read_bytes()
+    path = builder.input_path.with_name(
+        "azure-first-session-review-input-" + builder.thin["attempt_id"] + ".json",
+    )
+    path.write_bytes(before)
+    path.chmod(0o600)
+    with pytest.raises(LifecycleBlocked, match="closed prior retirement"):
+        review_builder.build_review(path)
+    assert builder.input_path.read_bytes() == before
+    assert not rollover.POLICY.exists()
+    assert native_builder.cloud.writes == native_builder.receipts.writes == native_builder.backups.writes == []
+
+
+def approve_retirement(fixture):
+    builder = fixture.builder
+    snapshot_sha = review_builder.retire_prederivation(
+        builder.input_path, observe_release=builder.thin["helper_release"],
+    )
+    evidence = builder.input_path.parent / (
+        "azure-first-session-retirement-evidence-" + builder.thin["attempt_id"] + ".bin"
+    )
+    evidence.write_bytes(b"synthetic original selection and before-derivation failure evidence\n")
+    evidence.chmod(0o600)
+    builder.failure_evidence = evidence.read_bytes()
+    approval = {
+        "schema": 1, "attempt_id": builder.thin["attempt_id"],
+        "helper_release": builder.thin["helper_release"],
+        "expires_at": (review_builder.datetime.now() + timedelta(minutes=5)).isoformat(),
+        "snapshot_sha256": snapshot_sha, "failure_evidence_sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
+        "failure_observed_before_derivation": True,
+    }
+    review_builder.RETIRE_REVIEW.write_bytes(rollover.raw(approval))
+    review_builder.RETIRE_REVIEW.chmod(0o600)
+
+
+@NATIVE
+@pytest.mark.parametrize("fresh_fault", [
+    None, "missing-link", "old-id", "old-grant", "changed-file", "changed-container",
+    "deleted-probe", "partial-retirement", "changed-evidence", "changed-tree",
+])
+def test_native_expired_thin_input_retirement_and_explicit_next_day_builder(
+    failed_prederivation, monkeypatch, capsys, fresh_fault,
+):
+    fixture = failed_prederivation
+    builder = fixture.builder
+    later = NOW + timedelta(hours=19)
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return later
+
+    monkeypatch.setattr(rollover, "datetime", Later)
+    monkeypatch.setattr(review_builder, "datetime", Later)
+    monkeypatch.setattr(sys, "argv", ["first_session_review.py", "--observe-probes",
+                                    "--helper-release", builder.thin["helper_release"]])
+    assert review_builder.main() == 0
+    assert json.loads(capsys.readouterr().out.removeprefix("SL_PROBE_BASELINE ")) == builder.baseline
+    approve_retirement(fixture)
+    monkeypatch.setattr(sys, "argv", ["first_session_review.py", "--retire-prederivation"])
+    assert review_builder.main() == 0
+    head, records = rollover.retirement_history()
+    assert json.loads(capsys.readouterr().out.removeprefix("SL_PREPARATION "))["sha256"] == head
+    saved = rollover.CONTROL / "retirements" / builder.thin["attempt_id"] / "input.json"
+    assert saved.read_bytes() == builder.input_path.read_bytes() == builder.original_input
+    assert saved.with_name("failure-evidence.bin").read_bytes() == builder.failure_evidence
+    assert records[head]["intent"]["snapshot"]["artifacts"] == builder.baseline
+    with pytest.raises(LifecycleBlocked):
+        review_builder.retire_prederivation(builder.input_path)
+    with pytest.raises(LifecycleBlocked):
+        review_builder.build_review()
+    later += timedelta(minutes=20)
+    fresh = copy.deepcopy(builder.thin)
+    fresh.update(
+        attempt_id="6" * 32, target_grant="5" * 32, target_session="2026-12-18",
+        expires_at=(later + timedelta(minutes=14)).isoformat(),
+        preparation={"schema": 1, "previous_retirement_sha256": head, "artifacts": builder.baseline},
+        target_acceptance={
+            "session_date": "2026-12-18", "accepted_at": later.isoformat(),
+            "expires_at": "2026-12-19T02:00:00+00:00",
+        },
+    )
+    acceptance = builder.document["target_settings"]["broker"]["observed_cad_acceptance"]
+    acceptance.update(fresh["target_acceptance"])
+    builder.document["target_runtime"]["settings_sha"] = digest(builder.document["target_settings"])
+    if fresh_fault == "missing-link":
+        fresh["preparation"]["previous_retirement_sha256"] = None
+    elif fresh_fault == "old-id":
+        fresh["attempt_id"] = builder.thin["attempt_id"]
+    elif fresh_fault == "old-grant":
+        fresh["target_grant"] = builder.thin["target_grant"]
+    elif fresh_fault == "changed-file":
+        rollover.STOP.write_bytes(rollover.STOP.read_bytes() + b"\n")
+    elif fresh_fault == "changed-container":
+        next(iter(fixture.containers.values()))["mounts"][0]["RW"] = True
+    elif fresh_fault == "deleted-probe":
+        fixture.backups.documents.pop(rollover.PROBE_PREFIX + "probe.json")
+    elif fresh_fault == "partial-retirement":
+        saved.with_name("closed.json").unlink()
+    elif fresh_fault == "changed-evidence":
+        saved.with_name("failure-evidence.bin").write_bytes(b"changed")
+    elif fresh_fault == "changed-tree":
+        (fixture.instance.root / "commissioning" / "unknown").write_bytes(b"new")
+    path = builder.input_path.with_name("azure-first-session-review-input-" + fresh["attempt_id"] + ".json")
+    path.write_bytes(rollover.raw(fresh))
+    path.chmod(0o600)
+    monkeypatch.setattr(sys, "argv", ["first_session_review.py", "--build", "--input", str(path)])
+    assert review_builder.main() == (1 if fresh_fault else 0)
+    if fresh_fault:
+        assert not rollover.POLICY.exists()
+        assert fixture.cloud.documents["owner.json"] == builder.original_owner
+        assert fixture.cloud.writes == fixture.receipts.writes == fixture.backups.writes == []
+        assert not any(name.startswith("sl-first-settings-") for name in fixture.containers)
+        return
+    full = azure_runtime.read_reviewed_manifest(rollover.POLICY)
+    assert full["selection"]["target_session"] == "2026-12-18"
+    assert full["selection"]["preparation"]["previous_retirement_sha256"] == head
+    assert rollover.verify_retirement_link(full["selection"]) == records[head]["intent"]["snapshot"]
+    assert fixture.cloud.documents["owner.json"] == builder.original_owner
+    assert fixture.cloud.writes == [] and fixture.backups.writes == []
+    assert fixture.calls == []
+    assert builder.input_path.read_bytes() == builder.original_input
+    assert not any(row["state"]["Running"] for row in fixture.containers.values())
+    for path, body in fixture.originals.items():
+        assert Path(path).read_bytes() == body
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    "policy", "bootstrap", "workspace", "review-directory", "settings", "writer", "owner",
+    "new-artifact", "approval-expired", "snapshot", "failure-unknown", "not-expired", "failure-evidence",
+])
+def test_native_retirement_refuses_derived_changed_active_or_uncertain_state(failed_prederivation, fault):
+    fixture = failed_prederivation
+    builder = fixture.builder
+    approve_retirement(fixture)
+    if fault in {"policy", "bootstrap"}:
+        getattr(rollover, fault.upper()).write_bytes(b"retained partial operation")
+    elif fault == "workspace":
+        (fixture.instance.root / "first-session-rollovers").mkdir()
+    elif fault == "review-directory":
+        (rollover.CONTROL / ("review-" + builder.thin["attempt_id"])).mkdir(mode=0o700)
+    elif fault == "settings":
+        fixture.containers["sl-first-settings-" + builder.thin["attempt_id"]] = copy.deepcopy(
+            next(iter(fixture.containers.values())),
+        )
+    elif fault == "writer":
+        fixture.cloud.leased = True
+    elif fault == "owner":
+        fixture.cloud.documents["owner.json"]["armed"] = True
+    elif fault == "new-artifact":
+        fixture.backups.documents["commissioning/unknown/probe.json"] = {}
+    elif fault == "not-expired":
+        builder.thin["expires_at"] = (NOW + timedelta(minutes=1)).isoformat()
+        builder.input_path.write_bytes(rollover.raw(builder.thin))
+    elif fault == "failure-evidence":
+        evidence = builder.input_path.parent / (
+            "azure-first-session-retirement-evidence-" + builder.thin["attempt_id"] + ".bin"
+        )
+        evidence.write_bytes(b"changed")
+    else:
+        approval = azure_runtime.read_reviewed_manifest(review_builder.RETIRE_REVIEW)
+        key, value = {
+            "approval-expired": ("expires_at", NOW.isoformat()),
+            "snapshot": ("snapshot_sha256", "0" * 64),
+            "failure-unknown": ("failure_observed_before_derivation", False),
+        }[fault]
+        approval[key] = value
+        review_builder.RETIRE_REVIEW.write_bytes(rollover.raw(approval))
+    with pytest.raises((LifecycleBlocked, ValueError)):
+        review_builder.retire_prederivation(builder.input_path)
+    assert not (rollover.CONTROL / "retirements").exists()
+    assert fixture.cloud.writes == fixture.receipts.writes == fixture.backups.writes == []
+    assert fixture.calls == []
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", ["input.json", "failure-evidence.bin", "intent.json", "closed.json", "lost-close"])
+def test_native_retirement_interruption_is_durable_and_original_attempt_never_replays(
+    failed_prederivation, monkeypatch, fault,
+):
+    fixture = failed_prederivation
+    builder = fixture.builder
+    approve_retirement(fixture)
+    create = review_builder.create_once
+
+    def interrupted(path, body):
+        if fault == "lost-close" and path.name == "closed.json":
+            create(path, body)
+            raise OSError("synthetic response lost after durable closure")
+        if path.name == fault:
+            raise OSError("synthetic unavailable durable file")
+        create(path, body)
+
+    monkeypatch.setattr(review_builder, "create_once", interrupted)
+    with pytest.raises(OSError):
+        review_builder.retire_prederivation(builder.input_path)
+    with pytest.raises(LifecycleBlocked):
+        review_builder.retire_prederivation(builder.input_path)
+    if fault != "lost-close":
+        with pytest.raises(LifecycleBlocked, match="Partial"):
+            rollover.retirement_history()
+    else:
+        assert rollover.retirement_history()[0] is not None
+    assert builder.input_path.read_bytes() == builder.original_input
+    assert fixture.cloud.documents["owner.json"] == builder.original_owner
+    assert fixture.cloud.writes == fixture.receipts.writes == fixture.backups.writes == []
 
 
 @NATIVE
@@ -847,9 +1220,16 @@ def test_native_manifest_dates_match_real_model_normalization_without_hash_exclu
 
 
 @NATIVE
-def test_native_qualify_independent_adoption_and_release_preserve_predecessor(native_rollover):
+@pytest.mark.parametrize("probes", [False, True])
+def test_native_qualify_independent_adoption_and_release_preserve_predecessor(native_rollover, probes):
     fixture = native_rollover
     instance = fixture.instance
+    if probes:
+        instance.document["preparation"] = {
+            "schema": 1, "previous_retirement_sha256": None,
+            "artifacts": original_probes(fixture.receipts, fixture.backups),
+        }
+        rollover.POLICY.write_bytes(rollover.raw(instance.review))
     fixture.operator.run("qualify")
     assert fixture.calls == ["uid1000-hydrate", "readonly-cold-login"]
     assert fixture.cloud.documents["owner.json"]["paused"] is True
