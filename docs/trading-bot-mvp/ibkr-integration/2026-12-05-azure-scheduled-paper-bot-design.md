@@ -188,6 +188,50 @@ release gates before original-host qualification/activation. No actual
 rollover, host handover, stop receipt, broker session or trading acceptance
 is claimed by this local source qualification.
 
+On December17, the actual automatic [PR20 run50010807186, attempt1](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/50010807186)
+failed its native host-package step on Python3.12.16: **2 failed / 224 passed /
+no skips**, 1311.32s. Both activation success/completion-fault cases stopped
+at the actual UID1000 installed `--inspect-host` subprocess, before the
+intended completion fault. Guardrails and runtime jobs passed, but that is
+not release acceptance. This was not a timeout; the later commissioning
+step did not run. PR20 remained open at
+`68cbbcb153f2c13fb62012d32ddebbd10ded3213`; no merge or host operation
+followed the failure.
+
+The fixture borrowed its original checkout's Git object store using
+`clone --shared`. Root could prepare everything, but deployment UID1000
+could not traverse a private origin ancestor during the installed clean/main
+proof. A supported Python3.12.16 reproduction with a root-owned0700
+synthetic origin failed the same two cases at the same subprocess
+(2 failed / 1 passed, 108.61s). Captured synthetic diagnostics were
+`unable to normalize alternate object path <origin>/.git/objects`,
+`fatal: bad object HEAD`, then the installed helper's redacted
+`CalledProcessError` refusal. The historical CI output did not expose its
+captured subprocess stderr; this reproduction does not manufacture that
+missing runner evidence.
+
+Fixture-only commit `a7f5e2c484110b7cf2da329b761b8c4856031e25`
+adds `--dissociate`, copying reachable Git objects instead of borrowing the
+private origin. The actual handover fixture now always constructs that
+private origin, retaining the UID1000/no-supplementary-groups/isolated
+interpreter check and sticky partial-failure cases as the regression.
+The pre-commit corrected three-case Python3.12.16 selection passed (115.17s).
+Final qualification at exact `a7f5e2c484110b7cf2da329b761b8c4856031e25`
+passed the complete `test_azure_host_package.py` plus
+`test_azure_host_activation.py` suite on genuine Python3.12.16:
+**226 passed / no skips**, 1923.93s. The exact13 installed
+activation/preparation selectors also passed on Python3.12.3
+(234.61s, no skips). Those13 include eight activation cases and five
+package cases already represented in226; they are not additional cases.
+The coordinator's independent exact-a7 review reported no blocking finding;
+the documentation successor changes only this evidence and the taskboard.
+No production helper, permission/proof predicate, workflow budget, runtime83,
+image, financial policy or operational authority changed. Independent
+review and successful exact-final-head PR plus merged-main automatic jobs
+are still required for release. Only an ordinary update of the same PR20
+is covered by the separate reviewed publication approval; these local
+results do not authorize a workflow rerun/dispatch, merge or host operation.
+
 Validation uses synthetic transport and native root filesystem/ownership
 fixtures, including the actual commissioning engine, real Compose parsing,
 complete-model script protocol, encrypted transport/tamper rejection and
