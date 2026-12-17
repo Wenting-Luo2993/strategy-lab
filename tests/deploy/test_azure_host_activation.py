@@ -41,6 +41,7 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
     monkeypatch.setattr(installation, "HOST_ACTIVATION_REVIEW", rollover.DAILY.with_name("activation-review.json"))
     monkeypatch.setattr(installation, "HOST_ACTIVATION_STATE", host.root / "host-activation")
     monkeypatch.setattr(installation, "DEPLOY_LOCK", host.root / "deploy.lock")
+    monkeypatch.setattr(rollover, "ABORT", host.root / "bin" / "rollover-abort")
     monkeypatch.setattr(installation, "datetime", rollover.datetime)
     review, selection = fixture.instance.review, fixture.instance.document
     selection.update(helper_release=host.sha, previous_tree_sha256=host.before, previous_lock_sha256=host.pin)
@@ -65,6 +66,13 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
     (derived / "derived.json").chmod(0o600)
     fixture.instance.review_artifact = artifact
     real_run = subprocess.run
+    real_write = installation.write_new
+
+    def scoped_write(path, body, mode):
+        assert any(path.is_relative_to(root) for root in (directory, rollover.CONTROL, rollover.POLICY.parent))
+        return real_write(path, body, mode)
+
+    monkeypatch.setattr(installation, "write_new", scoped_write)
 
     def run(command, **kwargs):
         if command[-1] == "--first-session-rollover-inspect":
@@ -78,6 +86,7 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
     installation.prepare_missed_first_sidecar(host.bundle, host.sha)
     (rollover.CONTROL / "operation.lock").touch(mode=0o600)
     fixture.operator.run("qualify")
+    fixture.instance.workspace.chmod(0o700)
     entries = []
     for number, (phase, service) in enumerate((
         ("initial", "gateway"), ("initial", "probe"), ("restored", "gateway"), ("restored", "probe"),

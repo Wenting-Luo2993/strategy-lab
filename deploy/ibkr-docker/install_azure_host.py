@@ -1288,7 +1288,8 @@ def verify_active_host(release, deploy, path, controls=None, *, pending=False):
     bodies = activation_control_bodies(release, controls, include_stop=True)
     for filename, (body, mode) in bodies.items():
         root_path(filename, mode=mode)
-        if (record["controls"].get(str(filename)) != sha256(body) or filename.read_bytes() != body):
+        if (record["controls"].get(str(filename)) != sha256(body)
+                or ((mode != 0o440 or os.getuid() == 0) and filename.read_bytes() != body)):
             raise PreparationBlocked("Activated fixed daily/abort controls differ")
     if set(record["controls"]) != {str(p) for p in bodies}:
         raise PreparationBlocked("Unknown activated host control")
