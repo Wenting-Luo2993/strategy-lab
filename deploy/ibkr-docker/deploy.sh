@@ -124,7 +124,7 @@ gateway_drift() {  # prints "drift" if `up` would recreate the running gateway
 
 # ------------------------------------------------------------- preflight
 
-preflight() {  # mode: check | change
+preflight() {  # mode: check | change | activated-azure-stop (internal only)
   local mode="$1" failures=0
   step "Preflight"
 
@@ -142,11 +142,17 @@ preflight() {  # mode: check | change
     git status --short --untracked-files=no >&2
     failures=$((failures+1))
   fi
-  git fetch -q origin main || die "git fetch failed"
-  if ! git merge-base --is-ancestor HEAD origin/main; then
-    echo "  FAIL host HEAD has commits not on origin/main" >&2; failures=$((failures+1))
+  if [[ "$mode" == activated-azure-stop ]]; then
+    [[ "$ACTION" == azure-stop ]] && azure_stop_activated || die "exact activated stop selection required"
+    /usr/local/sbin/strategy-lab-azure-stop --verify-host || die "completed installed host-source binding required"
+    (( failures )) || ok "git: exact clean locally bound activated source; no remote fetch"
+  else
+    git fetch -q origin main || die "git fetch failed"
+    if ! git merge-base --is-ancestor HEAD origin/main; then
+      echo "  FAIL host HEAD has commits not on origin/main" >&2; failures=$((failures+1))
+    fi
+    (( failures )) || ok "git: main, clean, $(git rev-list --count HEAD..origin/main) commit(s) behind origin/main"
   fi
-  (( failures )) || ok "git: main, clean, $(git rev-list --count HEAD..origin/main) commit(s) behind origin/main"
 
   if command -v systemctl >/dev/null; then
     local u active=()
@@ -195,7 +201,7 @@ preflight() {  # mode: check | change
   fi
 
   if in_market_hours; then
-    if [[ "$mode" == change ]] && ! $ALLOW_MARKET_HOURS; then
+    if [[ "$mode" == change || "$mode" == activated-azure-stop ]] && ! $ALLOW_MARKET_HOURS; then
       echo "  FAIL inside market hours (09:25-16:05 ET); pass --allow-market-hours only for an incident fix" >&2
       failures=$((failures+1))
     else
@@ -320,19 +326,34 @@ do_stop() {
 
 do_azure_stop() {
   acquire_lock
-  preflight change
+  if azure_stop_activated; then preflight activated-azure-stop; else preflight change; fi
   confirm "Perform the approved Azure guarded stop, final recovery backup and receipt (no deallocation)?"
   record azure-stop requested
-  if ! PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_stop.py"; then
+  if ! azure_stop_command; then
     record azure-stop failed
     die "guarded Azure stop failed; preserve history, alert, leave allocated and do not automatically resume"
   fi
   echo "Receipt publication includes its durable stop barrier; ARM remains separate."
 }
 
+azure_stop_activated() {
+  [[ -e /etc/strategy-lab/azure-host-activation.json || -L /etc/strategy-lab/azure-host-activation.json \
+     || -e /etc/strategy-lab/azure-host-activation.committed.json || -L /etc/strategy-lab/azure-host-activation.committed.json \
+     || -e /var/lib/strategy-lab-host-activation || -L /var/lib/strategy-lab-host-activation \
+     || -e /usr/local/sbin/strategy-lab-azure-stop || -L /usr/local/sbin/strategy-lab-azure-stop ]]
+}
+
+azure_stop_command() {
+  if azure_stop_activated; then
+    /usr/local/sbin/strategy-lab-azure-stop "$@"
+  else
+    PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_stop.py" "$@"
+  fi
+}
+
 do_azure_stop_check() {
   [[ -n "$STOP_RECEIPT" ]] || die "exact receipt name required"
-  PYTHONPATH="$REPO_DIR" python3 "$SCRIPT_DIR/azure_stop.py" --verify-receipt "$STOP_RECEIPT"
+  azure_stop_command --verify-receipt "$STOP_RECEIPT"
 }
 do_azure_resume() {
   acquire_lock

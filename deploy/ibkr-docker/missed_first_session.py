@@ -18,6 +18,7 @@ from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from docker_identity import canonical_container_inspect
 from vibe.trading_bot.core.daily_lifecycle import Identity, LifecycleBlocked, SessionManifest, aware, digest
 from vibe.trading_bot.core.first_install import create_once, validate_first_install
 from vibe.trading_bot.core.shutdown_receipt import strict_document
@@ -268,7 +269,8 @@ class Rollover:
         for name, original in self.review["containers"].items():
             actual = self.host.inspect(name)
             if (
-                actual != original or actual["restart"] != "no"
+                canonical_container_inspect(actual) != canonical_container_inspect(original)
+                or actual["restart"] != "no"
                 or any(actual["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
                 or (re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
                     and not (self.review_artifact and name == "sl-first-settings-" + self.document["attempt_id"]))
@@ -526,7 +528,7 @@ class Rollover:
 def main(action):
     import azure_commission as commission
     from azure_runtime import hydrate, read_reviewed_manifest
-    from install_azure_host import root_path, RELEASES, wrapper
+    from install_azure_host import root_path, RELEASES, tree_digest, wrapper
 
     if action == "--hydrate":
         if os.getuid() != 1000:
@@ -561,7 +563,7 @@ def main(action):
     root_path(CONTROL, directory=True, mode=0o700)
     if not action.endswith("-inspect"):
         prepared = read_reviewed_manifest(CONTROL / ("prepared-" + document["helper_release"] + ".json"))
-        if prepared != {"schema": 1, "review_sha": digest(review)}:
+        if prepared != {"schema": 2, "review_sha": digest(review), "tree_sha256": tree_digest(release)}:
             raise LifecycleBlocked("Exact supported sidecar preparation is required")
         root_path(ABORT, mode=0o755)
         if ABORT.read_bytes() != wrapper(release).replace(

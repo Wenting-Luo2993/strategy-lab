@@ -70,6 +70,8 @@ def stopped_host(tmp_path, monkeypatch, request):
         "vm_id": "/subscriptions/synthetic/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm",
         "release_sha": "a" * 40, "image_sha": "b" * 64, "calendar": calendar, "storage": "syntheticstorage",
     }
+    if getattr(request, "param", None) == "activated83":
+        runtime_policy["release_sha"] = "83aae1f7592e6973680a41ef103aba9bd670d862"
     capital_settings = {"broker": {
         "capital_policy_v2_enabled": False, "capital_profile": "account_total",
         "capital_fraction": "1", "funding_policy": "broker_available_funds",
@@ -84,7 +86,8 @@ def stopped_host(tmp_path, monkeypatch, request):
             schema=1, data_uuid="1" * 36, settings_sha=digest(capital_settings), ruleset_sha="c" * 64,
         )
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-    identity = Identity("2026-12-07", runtime_policy["vm_id"], boot, "a" * 40, digest(runtime_policy), digest(calendar), 1, "b" * 64)
+    identity = Identity("2026-12-07", runtime_policy["vm_id"], boot, runtime_policy["release_sha"],
+                        digest(runtime_policy), digest(calendar), 1, "b" * 64)
     owner = {
         "schema": 1, "owner_vm": identity.vm_id, "generation": 1, "paused": False, "armed": False,
         "release_sha": identity.release_sha, "config_sha": identity.config_sha,
@@ -139,6 +142,8 @@ def stopped_host(tmp_path, monkeypatch, request):
                 }]
             ),
         }
+        for mount in documents[name]["mounts"]:
+            mount.update(Type="bind", Mode="rw", RW=True, Propagation="rprivate")
     chain_path = roots["deployment"] / f"stop-{identity.sha}.json"
     clock = lambda: NOW + timedelta(seconds=4 if not documents[stop.BOT]["state"]["Running"] else 0)
 
@@ -182,6 +187,150 @@ def execute(fixture):
         fixture.receipts, lambda: fixture.owner, clock=fixture.clock,
         secrets=("synthetic-excluded-credential",),
     )
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_container_verification_ignores_only_mount_array_order(stopped_host, stopped):
+    original = stopped_host.documents[stop.BOT]
+    current = copy.deepcopy(original)
+    current["mounts"].reverse()
+    current["state"]["Running"] = not stopped
+    stop.verify_container(current, original, stopped=stopped)
+
+
+def test_stop_receipt_survives_reordered_mounts_at_each_fresh_inspection(stopped_host):
+    fixture = stopped_host
+    inspect = fixture.host.inspect
+    reads = []
+
+    def reordered(name):
+        current = inspect(name)
+        reads.append(name)
+        if len(reads) % 2:
+            current["mounts"].reverse()
+        return current
+
+    fixture.host.inspect = reordered
+    execute(fixture)
+    assert fixture.trace.index("bot-stop") < fixture.trace.index("gateway-stop") < fixture.trace.index("receipt")
+    assert fixture.receipts.publish.call_count == 1
+
+
+@pytest.mark.parametrize("stopped_host", ["activated83"], indirect=True)
+@pytest.mark.parametrize("entry", ["direct", "activated", "original", "wrong-source"])
+def test_full_runtime83_stop_chain_accepts_stable_new_host_binding_after_start(
+    stopped_host, monkeypatch, tmp_path, entry,
+):
+    monkeypatch.syspath_prepend(str(DIRECTORY))
+    import install_azure_host as installer
+    from azure_runtime import RetrievedSecrets, SECRET_TARGETS
+
+    fixture = stopped_host
+    fixture.owner["first_install"] = {"lineage_id": "a" * 32}
+    evidence = {
+        "schema": 1, "image_sha": fixture.policy["gateway_image_sha"],
+        "files": fixture.policy["gateway_nonsecret_files"], "cold_login_restored": True,
+        "credentials_excluded": True,
+    }
+    policy = {
+        **fixture.policy, "schema": 1, "data_root": str(fixture.data),
+        "data_uuid": "00000000-0000-0000-0000-000000000001",
+        "binding": str(tmp_path / "binding.json"), "credentials_manifest": str(tmp_path / "credentials.json"),
+        "gateway_restore_evidence_sha": digest(evidence),
+    }
+    record = {
+        "release": "/synthetic/releases/" + "f" * 40,
+        "runtime_sha256": digest(fixture.binding["policy"]),
+        "authority_sha256": digest(installer.activation_authority(fixture.owner)),
+        "session_sha256": digest({"session": fixture.binding["session"]}),
+        "data_root": str(fixture.data),
+        "data_sha256": digest({"data_root": str(fixture.data), "data_uuid": policy["data_uuid"]}),
+    }
+    fixture.owner.update(observed_at=NOW.isoformat(), operation_deadline=(NOW - timedelta(hours=8)).isoformat())
+    reads = []
+    inspect = fixture.host.inspect
+
+    def owner():
+        installer.verify_activated_binding(record, fixture.binding, policy, fixture.owner)
+        reads.append("stable-authority")
+        return fixture.owner
+
+    def reordered(name):
+        current = inspect(name)
+        current["mounts"].reverse()
+        return current
+
+    fixture.host.inspect = reordered
+    if entry == "direct":
+        stop.stop_and_backup(
+            fixture.binding, policy, fixture.data, fixture.host, fixture.storage, fixture.receipts,
+            owner, clock=fixture.clock, secrets=("synthetic-excluded-credential",),
+        )
+    else:
+        deploy = tmp_path / "deploy"
+        deploy.mkdir()
+        (deploy / "deploys.log").symlink_to(fixture.data / "deployment" / "deploys.log")
+        # Only transport, root file reads and host-only platform observations are synthetic.
+        documents = {
+            "/etc/strategy-lab/azure-stop.json": policy, policy["binding"]: fixture.binding,
+            "/etc/strategy-lab/gateway-restore-evidence.json": evidence, policy["credentials_manifest"]: {},
+        }
+        monkeypatch.setattr(stop, "os", SimpleNamespace(**dict(vars(os), getuid=lambda: 1000)))
+        monkeypatch.setattr(stop, "read_reviewed_manifest", lambda path: documents[str(path)])
+        monkeypatch.setattr(stop, "verify_data_mount", Mock())
+        monkeypatch.setattr(stop, "verify_deploy_links", Mock())
+        monkeypatch.setattr(stop, "validate_manifest", Mock())
+        monkeypatch.setattr(installer, "HOST_ACTIVATION", tmp_path / "absent-activation.json")
+        monkeypatch.setattr(installer, "HOST_ACTIVATION_STATE", tmp_path / "absent-activation-state")
+        checkout = ("f" * 40 if entry == "activated" else fixture.identity.release_sha)
+        git = Mock(return_value=SimpleNamespace(returncode=0, stdout=checkout + "\n"))
+        monkeypatch.setattr(stop, "subprocess", SimpleNamespace(run=git))
+        fixture.storage.close = Mock()
+        fixture.receipts.close = Mock()
+        monkeypatch.setattr(stop, "AzureRecoveryStorage", lambda *args: fixture.storage)
+        monkeypatch.setattr(stop, "AzureStopReceipts", lambda *args: fixture.receipts)
+        monkeypatch.setattr(stop, "AzureOwnerReader", lambda *args: SimpleNamespace(_read=owner))
+        monkeypatch.setattr(stop, "DockerHost", lambda *args: fixture.host)
+        monkeypatch.setattr(stop, "datetime", SimpleNamespace(now=lambda tz: fixture.clock()))
+        monkeypatch.setattr(stop, "fetch_versions", lambda *args: RetrievedSecrets(
+            {name: "synthetic-excluded-credential" for name in SECRET_TARGETS}, NOW, None,
+        ))
+        monkeypatch.setattr(stop.sys, "argv", ["azure_stop.py"])
+        result = stop.main(deploy=deploy, activation=None if entry == "original" else record)
+        git.assert_called_once_with(
+            ["git", "rev-parse", "HEAD"], cwd=deploy, capture_output=True, text=True, timeout=10,
+        )
+        if entry == "wrong-source":
+            assert result == 1 and not fixture.trace and not fixture.receipts.publish.called
+            return
+        assert result == 0
+    assert reads and fixture.receipts.publish.call_count == 1
+    assert fixture.trace.index("bot-stop") < fixture.trace.index("gateway-stop") < fixture.trace.index("receipt")
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("Source", "/foreign/data"),
+    ("RW", False),
+    ("Security", {"changed": True}),
+])
+def test_reordered_mounts_cannot_hide_actual_changes_during_stop(stopped_host, field, value):
+    fixture = stopped_host
+    inspect = fixture.host.inspect
+
+    def changed(name):
+        current = inspect(name)
+        if name == stop.BOT and current["state"]["Running"] is False:
+            current["mounts"][0][field] = value
+            current["mounts"].reverse()
+        return current
+
+    fixture.host.inspect = changed
+    with pytest.raises(LifecycleBlocked):
+        execute(fixture)
+    assert fixture.trace == ["bot-stop"]
+    fixture.receipts.publish.assert_not_called()
+    assert fixture.documents[stop.GATEWAY]["state"]["Running"] is True
+    assert (fixture.roots["deployment"] / stop.FAILURE_FILE).is_file()
 
 
 @pytest.mark.parametrize("match", [True, False])

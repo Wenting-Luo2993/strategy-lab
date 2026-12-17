@@ -88,6 +88,150 @@ all cases, steps and native operation deadlines. The15minute rollover and
 600second controller budgets are unchanged. Normal automatic exact-head PR
 and merged-main CI acceptance remain required before release/operations.
 
+The December17 pre-attempt maintenance on accepted main08cc9747 exposed a
+separate retained-container comparison defect. The coordinator's read-only
+reconciliation found the same ten stopped original containers and complete
+inspect records differing only in outer Docker `Mounts` array order on two
+Gateways. No timed qualification, settings container or broker login had
+started. Raw list equality in the review builder and rollover would falsely
+refuse those unchanged mounts. The same daily-stop comparison could fail
+after stopping the bot but before stopping Gateway; that is a safe-close
+readiness blocker, not a condition to waive.
+
+The local correction uses shared comparison-only canonical bytes: only the
+outer mount list is unordered. Every complete mount dictionary and unknown
+field, identity, state and other inspect field remains significant; malformed
+mounts and duplicate destinations refuse rather than being deduplicated.
+Original raw snapshots, review documents and their hashes remain unchanged.
+Native regressions reproduce the original review/rollover and daily-stop
+failures, accept reordered identical mounts throughout the stopped-writer
+receipt chain, and reject real source/property changes even when reordered.
+Five coupled modules pass559cases without skips. This is source qualification,
+not actual original-host acceptance or a usable daily receipt.
+
+Safe close also needs an explicit host-source/runtime-source compatibility
+path. Existing `deploy.sh azure-stop` and `azure-stop-check` execute checkout
+source as deployment UID1000, not the installed root daily wrapper.
+`azure_stop.main` requires checkout HEAD to equal the running runtime release;
+new helper source plus unchanged runtime83 does not satisfy that check.
+Installing only a new daily/abort wrapper would not solve it.
+
+The coordinator approved the bounded source-only implementation: extend the
+existing root installer for one unused83 predecessor, only after genuinely
+closed target qualification/adoption/release and before any dispatch,
+claim/bootstrap/trading history. The already-prepared new helper has its true
+reviewed-main identity and a versioned complete preparation-tree binding;
+installed source bytes are checked against that exact Git commit. Frozen83,
+runtime/image83, policies, original raw evidence and existing sudoers remain
+unchanged. A fresh independently reviewed, at-most-ten-minute activation
+intent is separate from the expired qualification authority and must close
+before target08:30 ET. Partial controls or missing/tampered completion evidence
+remain sticky; there is no replay, fallback into retained commissioning,
+automatic rollback or new arbitrary root action.
+
+The transaction switches daily/abort executables consistently and installs
+the fixed unprivileged stop launcher. Actual UID1000 isolated execution proves
+new installed interpreter/module/control resolution without Docker/broker
+execution or a fabricated stop/receipt. Subsequent start/stop verifies the
+whole installed tree, fixed paths, actual executable bytes, bound rule
+hashes/metadata and stable session/grant/lineage/runtime/config/calendar/data
+identity. Root additionally verifies the protected rule bytes. Legitimate
+owner/bootstrap transitions do not re-demand virgin state or reuse maintenance
+expiry. The installed stop helper uses clean local bound new-main source while
+continuing to validate actual runtime83 and genuine stop gates.
+The deployment README gives the finite separate maintenance procedure.
+
+Initial exact404afdc native activation qualification passed8cases without
+skips, including later08:30/16:30 selectors, retained commissioning selection,
+deleted/malformed mapping and interrupted controls/completion. Those are source
+fixtures, not actual activation or close acceptance. This initial result is
+historical; the final integrated qualification below supersedes its source
+coverage, not actual host acceptance. Startup readiness is not inferred.
+
+A subsequent coordinator trace of exacte6c3222 found the actual shell entry
+still fetched `origin main` in routine preflight before reaching that locally
+bound helper. Helper-local verification therefore had not qualified the full
+close route's GitHub independence. A real Bash/UID/local-Git regression
+reproduced `git fetch failed` with an unavailable origin before any synthetic
+stop. The appended correction selects an internal activated-stop mode only
+from fixed activation/control evidence and requires the installed UID1000
+helper's completed-mapping `--verify-host` check. Only that route replaces
+remote ancestry/fetch with exact local installed source verification; the
+legacy route still fetches and all UID/tools/Docker/main/clean, legacy unit,
+foreign container, secrets/config, disk, market and genuine stop/receipt
+guards remain. Missing mapping with retained control evidence fails rather
+than falling back. Seventeen actual-shell cases pass for unavailable and
+advanced origin, wrong/partial/deleted binding, unchanged legacy behavior and
+the retained preflight failures; no actual close occurred.
+
+Final source qualification at exact
+`82c3687e055dfdd5553110009fe710edff51cde1` completed on native Linux/Python3.12.3:
+installed activation/preparation selectors13passed (331.47s), complete
+`test_azure_host_package.py`218passed (2026.80s), and the nine coupled
+comparison/commission/capital/rollover/stop/resume/controller/runtime/shell
+modules826passed (142.10s), all without skips. The13selectors include
+eight activation cases and five cases already in the218; do not add them
+twice. Actual installed UID1000 read-only verification accepts the completed
+binding and refuses missing/malformed/interrupted publication. Bash syntax,
+workflow YAML and taskboard schema also pass. Earlier complete404/e6
+package-plus-activation226case results are historical, not exact82 evidence.
+Earlier local runtime selections failed solely for absent declared
+dependencies/working Compose CLI; those attempts were not accepted and the
+final suite used an isolated declared-dependency environment and actual
+Compose2.40.3 parser.
+
+The coordinator's independent source review through82 reported no blocking
+finding. The final evidence-only documentation successor changes no helper
+or production source. One new normal ready PR, all three exact-final-head
+automatic PR jobs, normal merge and all three merged-main jobs remain
+release gates before original-host qualification/activation. No actual
+rollover, host handover, stop receipt, broker session or trading acceptance
+is claimed by this local source qualification.
+
+On December17, the actual automatic [PR20 run50010807186, attempt1](https://github.com/Wenting-Luo2993/strategy-lab/actions/runs/50010807186)
+failed its native host-package step on Python3.12.16: **2 failed / 224 passed /
+no skips**, 1311.32s. Both activation success/completion-fault cases stopped
+at the actual UID1000 installed `--inspect-host` subprocess, before the
+intended completion fault. Guardrails and runtime jobs passed, but that is
+not release acceptance. This was not a timeout; the later commissioning
+step did not run. PR20 remained open at
+`68cbbcb153f2c13fb62012d32ddebbd10ded3213`; no merge or host operation
+followed the failure.
+
+The fixture borrowed its original checkout's Git object store using
+`clone --shared`. Root could prepare everything, but deployment UID1000
+could not traverse a private origin ancestor during the installed clean/main
+proof. A supported Python3.12.16 reproduction with a root-owned0700
+synthetic origin failed the same two cases at the same subprocess
+(2 failed / 1 passed, 108.61s). Captured synthetic diagnostics were
+`unable to normalize alternate object path <origin>/.git/objects`,
+`fatal: bad object HEAD`, then the installed helper's redacted
+`CalledProcessError` refusal. The historical CI output did not expose its
+captured subprocess stderr; this reproduction does not manufacture that
+missing runner evidence.
+
+Fixture-only commit `a7f5e2c484110b7cf2da329b761b8c4856031e25`
+adds `--dissociate`, copying reachable Git objects instead of borrowing the
+private origin. The actual handover fixture now always constructs that
+private origin, retaining the UID1000/no-supplementary-groups/isolated
+interpreter check and sticky partial-failure cases as the regression.
+The pre-commit corrected three-case Python3.12.16 selection passed (115.17s).
+Final qualification at exact `a7f5e2c484110b7cf2da329b761b8c4856031e25`
+passed the complete `test_azure_host_package.py` plus
+`test_azure_host_activation.py` suite on genuine Python3.12.16:
+**226 passed / no skips**, 1923.93s. The exact13 installed
+activation/preparation selectors also passed on Python3.12.3
+(234.61s, no skips). Those13 include eight activation cases and five
+package cases already represented in226; they are not additional cases.
+The coordinator's independent exact-a7 review reported no blocking finding;
+the documentation successor changes only this evidence and the taskboard.
+No production helper, permission/proof predicate, workflow budget, runtime83,
+image, financial policy or operational authority changed. Independent
+review and successful exact-final-head PR plus merged-main automatic jobs
+are still required for release. Only an ordinary update of the same PR20
+is covered by the separate reviewed publication approval; these local
+results do not authorize a workflow rerun/dispatch, merge or host operation.
+
 Validation uses synthetic transport and native root filesystem/ownership
 fixtures, including the actual commissioning engine, real Compose parsing,
 complete-model script protocol, encrypted transport/tamper rejection and

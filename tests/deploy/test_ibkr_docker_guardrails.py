@@ -8,9 +8,13 @@ secrets, pinned gateway image, and the deploy harness/skill staying in sync.
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 from datetime import date, datetime, time, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -277,6 +281,141 @@ def test_deploy_script_guards():
     assert "git pull -q --ff-only origin main" in text
     assert "--no-deps" in text, "bot redeploys must not recreate the gateway"
     assert "in_market_hours" in text
+
+
+@pytest.mark.parametrize(("activated", "remote", "fault"), [
+    (True, "offline", None), (True, "advanced", None),
+    (True, "offline", "partial"), (True, "offline", "missing"),
+    (True, "offline", "checkout"), (True, "offline", "dirty"),
+    (True, "offline", "branch"), (True, "offline", "docker"),
+    (True, "offline", "legacy"), (True, "offline", "foreign"),
+    (True, "offline", "secrets"), (True, "offline", "config"),
+    (True, "offline", "disk"), (True, "offline", "market"),
+    (False, "current", None), (False, "advanced", None), (False, "offline", None),
+])
+def test_actual_azure_stop_shell_keeps_all_guards_without_activated_remote_fetch(activated, remote, fault):
+    """Full shell entry; real local Git and disposable command/transport doubles only."""
+    if sys.platform != "linux":
+        pytest.skip("Native Bash UID, permissions and Git process behavior")
+    uid, gid = (1000, 1000) if os.getuid() == 0 else (os.getuid(), os.getgid())
+    identity = {"user": uid, "group": gid, "extra_groups": ()} if os.getuid() == 0 else {}
+    with tempfile.TemporaryDirectory(prefix="sl-stop-shell-") as directory:
+        root = Path(directory)
+        root.chmod(0o755)
+        repo, tools, records = (root / name for name in ("repo", "tools", "records"))
+        for path in (repo, tools, records):
+            path.mkdir()
+        if os.getuid() == 0:
+            os.chown(repo, uid, gid)
+            os.chown(records, uid, gid)
+        deploy = repo / "deploy" / "ibkr-docker"
+        deploy.mkdir(parents=True)
+        environment = {
+            "PATH": f"{tools}:/usr/bin:/bin", "HOME": str(root), "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0",
+        }
+
+        def git(*args):
+            return subprocess.check_output(
+                ["/usr/bin/git", "-C", str(repo), *args], env=environment, text=True, **identity,
+            ).strip()
+
+        def executable(path, body):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body, encoding="utf-8")
+            path.chmod(0o755)
+
+        trace = records / "events"
+        mapping, helper = root / "etc" / "azure-host-activation.json", root / "bin" / "stop"
+        script = DEPLOY_SH.read_text(encoding="utf-8")
+        for old, new in (
+            ("/etc/strategy-lab", str(mapping.parent)),
+            ("/var/lib/strategy-lab-host-activation", str(root / "activation-state")),
+            ("/usr/local/sbin/strategy-lab-azure-stop", str(helper)),
+            ("/tmp/strategy-lab-deploy.lock", str(records / "deploy.lock")),
+        ):
+            script = script.replace(old, new)
+        (deploy / "deploy.sh").write_text(script, encoding="utf-8")
+        (repo / ".gitignore").write_text("deploy/ibkr-docker/secrets/\ndeploy/ibkr-docker/deploys.log\n")
+        executable(deploy / "azure_stop.py",
+                   f"#!/usr/bin/python3\nfrom pathlib import Path\n"
+                   f"Path({str(trace)!r}).open('a').write('synthetic-stop\\n')\n")
+        (deploy / "deploys.log").touch()
+        (deploy / "deploys.log").chmod(0o666)
+        secrets = deploy / "secrets"
+        secrets.mkdir()
+        for name in ("ib-gateway.env", "tws_password", "trading-bot.env"):
+            (secrets / name).write_text("synthetic-only\n")
+        git("init", "--quiet", "--initial-branch=main")
+        git("config", "user.name", "Synthetic native test")
+        git("config", "user.email", "synthetic@example.invalid")
+        git("add", ".")
+        git("commit", "--quiet", "--no-gpg-sign", "-m", "bound source")
+        pinned = git("rev-parse", "HEAD")
+        origin = root / "origin.git"
+        subprocess.run(["/usr/bin/git", "init", "--quiet", "--bare", str(origin)], check=True)
+        if os.getuid() == 0:
+            for path in (origin, *origin.rglob("*")):
+                os.chown(path, uid, gid)
+        git("remote", "add", "origin", str(origin))
+        git("push", "--quiet", "origin", "main")
+        if remote == "advanced":
+            future = git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "future main")
+            git("push", "--quiet", "origin", f"{future}:refs/heads/main")
+        elif remote == "offline":
+            git("remote", "set-url", "origin", str(root / "unavailable-origin.git"))
+        if activated:
+            mapping.parent.mkdir()
+            mapping.write_text(json.dumps({"state": "pending" if fault == "partial" else "completed",
+                                           "release": pinned}))
+            executable(helper, f"""#!/usr/bin/python3
+import json, subprocess, sys
+from pathlib import Path
+mapping = Path({str(mapping)!r})
+if not mapping.exists() or json.loads(mapping.read_text()).get("state") != "completed":
+    raise SystemExit(1)
+for arguments, expected in [(["rev-parse", "HEAD"], json.loads(mapping.read_text())["release"]),
+                            (["branch", "--show-current"], "main"), (["status", "--porcelain"], "")]:
+    if subprocess.check_output(["/usr/bin/git", "-C", {str(repo)!r}, *arguments], text=True).strip() != expected:
+        raise SystemExit(1)
+with Path({str(trace)!r}).open("a") as log:
+    log.write("verified\\n" if sys.argv[1:] == ["--verify-host"] else "synthetic-stop\\n")
+""")
+            if fault == "missing":
+                mapping.unlink()
+        if fault == "checkout":
+            git("commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "unbound checkout")
+        elif fault == "dirty":
+            (repo / ".gitignore").write_text("changed tracked source\n")
+        elif fault == "branch":
+            git("checkout", "--quiet", "-b", "foreign")
+        elif fault == "secrets":
+            (secrets / "tws_password").unlink()
+        executable(tools / "docker", f"""#!/usr/bin/python3
+import sys
+a = sys.argv[1:]
+if a == ["info"] and {fault!r} == "docker": raise SystemExit(1)
+if a[:2] == ["ps", "--format"] and {fault!r} == "foreign": print("foreign other-project")
+if "config" in a and {fault!r} == "config": raise SystemExit(1)
+""")
+        executable(tools / "curl", "#!/bin/sh\nexit 0\n")
+        executable(tools / "systemctl", f"#!/bin/sh\nexit {0 if fault == 'legacy' else 3}\n")
+        executable(tools / "df", f"#!/bin/sh\nprintf 'Avail\\n{1 if fault == 'disk' else 10}G\\n'\n")
+        executable(tools / "date", f"#!/bin/sh\nprintf '3 {1000 if fault == 'market' else 1630}\\n'\n")
+        environment["GIT_TRACE"] = str(records / "git.trace")
+        result = subprocess.run(
+            ["/bin/bash", str(deploy / "deploy.sh"), "azure-stop", "--yes"],
+            cwd=repo, env=environment, capture_output=True, text=True, timeout=30, **identity,
+        )
+        events = trace.read_text().splitlines() if trace.exists() else []
+        expected = fault is None and (activated or remote != "offline")
+        assert (result.returncode == 0) is expected, result.stdout + result.stderr
+        assert ("synthetic-stop" in events) is expected
+        if expected and activated:
+            assert events == ["verified", "synthetic-stop"]
+        git_trace = records / "git.trace"
+        commands = git_trace.read_text() if git_trace.exists() else ""
+        assert ("git fetch -q origin main" in commands) is (not activated)
 
 
 @pytest.mark.parametrize(

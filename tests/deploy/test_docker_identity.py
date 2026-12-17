@@ -22,6 +22,91 @@ from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
 
 
 @pytest.fixture
+def inspected_container():
+    return {
+        "id": "a" * 64, "image": "sha256:" + "b" * 64,
+        "state": {"Running": False, "Restarting": False, "Dead": False, "OOMKilled": False, "ExitCode": 0},
+        "restart": "no", "readonly": True, "command": ["synthetic-command"],
+        "mounts": [
+            {"Type": "bind", "Source": "/private/request", "Destination": "/request",
+             "Mode": "ro", "RW": False, "Propagation": "rprivate"},
+            {"Type": "volume", "Source": "/private/volume", "Destination": "/output",
+             "Name": "synthetic-volume", "Driver": "local", "Mode": "rw", "RW": True,
+             "Propagation": "", "Opaque": {"flag": True, "ordered": [1, 2]}},
+        ],
+        "Extra": {"flag": True},
+    }
+
+
+def test_complete_inspect_canonicalization_changes_only_mount_array_order(inspected_container):
+    original = copy.deepcopy(inspected_container)
+    reordered = copy.deepcopy(original)
+    reordered["mounts"].reverse()
+    assert identity.canonical_container_inspect(reordered) == identity.canonical_container_inspect(original)
+    assert identity.canonical_mounts(reordered["mounts"]) == identity.canonical_mounts(original["mounts"])
+    assert inspected_container == original
+    reduced = copy.deepcopy(original)
+    reduced["mounts"].pop()
+    assert identity.canonical_container_inspect(reduced) != identity.canonical_container_inspect(original)
+    added = copy.deepcopy(original)
+    added["mounts"].append({**original["mounts"][0], "Destination": "/another"})
+    assert identity.canonical_container_inspect(added) != identity.canonical_container_inspect(original)
+
+
+@pytest.mark.parametrize("path,value", [
+    (("id",), "c" * 64), (("image",), "sha256:" + "d" * 64),
+    (("restart",), "always"), (("readonly",), False), (("command",), ["changed"]),
+    (("state", "Running"), True), (("state", "ExitCode"), 137), (("Extra", "flag"), 1),
+    (("mounts", 0, "Type"), "volume"), (("mounts", 0, "Source"), "/changed"),
+    (("mounts", 0, "Destination"), "/changed"), (("mounts", 0, "Mode"), "rw"),
+    (("mounts", 0, "RW"), True), (("mounts", 0, "Propagation"), "rshared"),
+    (("mounts", 1, "Name"), "changed-volume"), (("mounts", 1, "Driver"), "changed-driver"),
+    (("mounts", 1, "Opaque", "flag"), 1), (("mounts", 1, "Opaque", "ordered"), [2, 1]),
+])
+def test_complete_inspect_comparison_preserves_all_other_values(inspected_container, path, value):
+    changed = copy.deepcopy(inspected_container)
+    target = changed
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = value
+    assert identity.canonical_container_inspect(changed) != identity.canonical_container_inspect(inspected_container)
+
+
+@pytest.mark.parametrize("fault", [
+    "missing", "null", "mapping", "nonobject", "missing-target", "duplicate-target",
+    "numeric-rw", "missing-mode", "nan", "readonly", "state", "command",
+])
+def test_complete_inspect_rejects_malformed_or_ambiguous_mounts(inspected_container, fault):
+    document = inspected_container
+    if fault == "missing":
+        del document["mounts"]
+    elif fault == "null":
+        document["mounts"] = None
+    elif fault == "mapping":
+        document["mounts"] = {}
+    elif fault == "nonobject":
+        document["mounts"][0] = None
+    elif fault == "missing-target":
+        del document["mounts"][0]["Destination"]
+    elif fault == "duplicate-target":
+        document["mounts"].append(copy.deepcopy(document["mounts"][0]))
+    elif fault == "numeric-rw":
+        document["mounts"][0]["RW"] = 0
+    elif fault == "missing-mode":
+        del document["mounts"][0]["Mode"]
+    elif fault == "nan":
+        document["mounts"][0]["Opaque"] = float("nan")
+    elif fault == "readonly":
+        document["readonly"] = 1
+    elif fault == "state":
+        document["state"]["Running"] = 0
+    else:
+        document["command"] = "not-a-command-array"
+    with pytest.raises(LifecycleBlocked):
+        identity.canonical_container_inspect(document)
+
+
+@pytest.fixture
 def exported(tmp_path, monkeypatch):
     def body(value):
         return json.dumps(value, sort_keys=True).encode()
