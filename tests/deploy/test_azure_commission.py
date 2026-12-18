@@ -1887,6 +1887,35 @@ do_azure_commission_cache
 
 
 @NATIVE
+def test_native_commission_phase_projects_preserve_all_four_container_identities(tmp_path):
+    standalone = os.environ.get("STRATEGY_LAB_TEST_COMPOSE_BINARY")
+    docker = shutil.which("docker")
+    if not standalone and docker is None:
+        pytest.skip("Actual Compose parser required")
+    parser = [standalone] if standalone else [docker, "compose"]
+    base = {"services": {"ib-gateway": {"environment": {"TWS_USERID": "synthetic"}},
+                         "trading-bot": {"environment": {"BROKER__IB_ACCOUNT_ID": "SYNTHETIC"}}}}
+    p = policy(tmp_path)
+    identities, networks = {}, set()
+    for phase in ("initial", "restored"):
+        path = tmp_path / (phase + ".json")
+        path.write_text(json.dumps(commission.compose_document(base, p, tmp_path, phase)))
+        parsed = json.loads(subprocess.run(
+            [*parser, "-f", str(path), "config", "--format", "json", "--no-interpolate"],
+            check=True, capture_output=True, text=True, timeout=15,
+        ).stdout)
+        networks.add(parsed["networks"]["default"]["name"])
+        # Compose reconciles existing containers by project/service, not container_name.
+        for service, spec in parsed["services"].items():
+            identities[(parsed["name"], service)] = spec["container_name"]
+    assert set(identities.values()) == {
+        f"sl-commission-{p['attempt_id']}-{phase}-{service}"
+        for phase in ("initial", "restored") for service in ("gateway", "probe")
+    }
+    assert len(networks) == 2
+
+
+@NATIVE
 def test_native_cache_action_uses_actual_raw_compose_parser_without_credential_interpolation():
     standalone = os.environ.get("STRATEGY_LAB_TEST_COMPOSE_BINARY")
     docker = shutil.which("docker")

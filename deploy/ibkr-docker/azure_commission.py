@@ -18,7 +18,7 @@ from itertools import chain
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from azure_controller import VM_PATTERN
+from azure_controller import VM_PATTERN, COMMISSION_SUCCESS_BANNER
 from azure_runtime import (
     env_line, fetch_versions, fsync_directory, read_reviewed_manifest,
     validate_manifest, verify_data_mount, verify_deploy_links,
@@ -776,6 +776,8 @@ def _verify_stopped_commission_containers(host, policy, active, *, never_restart
 
 
 def compose_document(base, policy, work, phase):
+    if phase not in {"initial", "restored"}:
+        raise LifecycleBlocked("Exact independent commissioning phase required")
     gateway = base["services"]["ib-gateway"]
     environment = dict(gateway["environment"])
     environment.update({
@@ -789,7 +791,7 @@ def compose_document(base, policy, work, phase):
         "logging": {"driver": "json-file", "options": {"max-size": "20m", "max-file": "2"}},
     }
     return {
-        "name": name, "services": {
+        "name": name + "-" + phase, "services": {
             "gateway": {
                 **common, "image": GATEWAY_IMAGE, "platform": "linux/amd64",
                 "container_name": name + "-" + phase + "-gateway",
@@ -1216,8 +1218,7 @@ def _commission(policy, transition=None):
         checked_run(["systemctl", "stop", timer + ".timer"])
     check()
     create_once(work / "gateway-restore-evidence.json", json.dumps(evidence, sort_keys=True).encode())
-    print("Commissioning candidate captured; independently review private evidence before daily policy binding. "
-          "No trading session, grant, backup receipt or unattended authority created.")
+    print(COMMISSION_SUCCESS_BANNER)
 
 
 def gateway_config_sha(base):

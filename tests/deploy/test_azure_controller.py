@@ -652,6 +652,84 @@ def test_stop_failure_never_credits_a_blob_or_issues_deallocate(dispatcher, faul
     assert d.cloud.get("dispatch.json")["blocked"]
 
 
+def native_qualification_envelope():
+    result = {"schema": 1, "action": "qualify", "review_sha": "1" * 64, "evidence_sha": "2" * 64}
+    banner = ("Commissioning candidate captured; independently review private evidence before daily policy binding. "
+              "No trading session, grant, backup receipt or unattended authority created.")
+    return {"value": [{
+        "code": "ProvisioningState/succeeded", "displayStatus": "Provisioning succeeded", "level": "Info",
+        "message": "Enable succeeded: \n[stdout]\n" + banner + "\nSL_ROLLOVER "
+                   + json.dumps(result, sort_keys=True) + "\n\n[stderr]\n",
+    }]}, result
+
+
+def test_actual_native_qualification_envelope_requires_exact_framing():
+    document, expected = native_qualification_envelope()
+    assert module.guest_result(document, "SL_ROLLOVER") == expected
+
+
+@pytest.mark.parametrize("fault", [
+    "failed-top", "failed-row", "error-level", "foreign-title", "extra-row", "mixed-component", "extra-field",
+    "missing-header", "missing-stderr", "stderr", "duplicate-frame", "duplicate-marker", "foreign-marker",
+    "foreign-banner", "extra-stdout", "carriage-return", "nul", "oversize", "duplicate-json", "wrong-action",
+    "truncated-json", "missing-blank", "missing-final-newline", "foreign-code",
+])
+def test_native_guest_envelope_refuses_failed_partial_foreign_or_ambiguous_frames(fault):
+    document, expected = native_qualification_envelope()
+    row = document["value"][0]
+    if fault == "failed-top":
+        document["status"] = "Failed"
+    elif fault == "failed-row":
+        row["code"] = "ProvisioningState/failed"
+    elif fault == "error-level":
+        row["level"] = "Error"
+    elif fault == "foreign-title":
+        row["displayStatus"] = "Enable failed"
+    elif fault == "extra-row":
+        document["value"].append(dict(row))
+    elif fault == "mixed-component":
+        document["value"].append({"code": "ComponentStatus/StdOut/succeeded",
+                                  "message": "SL_ROLLOVER " + json.dumps(expected)})
+    elif fault == "extra-field":
+        row["unexpected"] = True
+    elif fault == "missing-header":
+        row["message"] = row["message"].replace("Enable succeeded: \n", "")
+    elif fault == "missing-stderr":
+        row["message"] = row["message"].replace("\n\n[stderr]\n", "")
+    elif fault == "stderr":
+        row["message"] += "failure\n"
+    elif fault == "duplicate-frame":
+        row["message"] += row["message"]
+    elif fault == "duplicate-marker":
+        row["message"] = row["message"].replace("\n\n[stderr]", "\nSL_ROLLOVER {}\n\n[stderr]")
+    elif fault == "foreign-marker":
+        row["message"] = row["message"].replace("SL_ROLLOVER ", "SL_RESUMED ")
+    elif fault == "foreign-banner":
+        row["message"] = row["message"].replace("No trading session", "Trading session")
+    elif fault == "extra-stdout":
+        row["message"] = row["message"].replace("\nSL_ROLLOVER ", "\nunexpected output\nSL_ROLLOVER ")
+    elif fault == "carriage-return":
+        row["message"] = row["message"].replace("\n", "\r\n")
+    elif fault == "nul":
+        row["message"] += "\0"
+    elif fault == "oversize":
+        row["message"] = "x" * 65537
+    elif fault == "duplicate-json":
+        row["message"] = row["message"].replace('"schema": 1', '"schema": 1, "schema": 1')
+    elif fault == "truncated-json":
+        row["message"] = row["message"].replace("}\n\n[stderr]", "\n\n[stderr]")
+    elif fault == "missing-blank":
+        row["message"] = row["message"].replace("\n\n[stderr]", "\n[stderr]")
+    elif fault == "missing-final-newline":
+        row["message"] = row["message"].removesuffix("\n")
+    elif fault == "foreign-code":
+        row["code"] = "Unrelated/succeeded"
+    else:
+        row["message"] = row["message"].replace('"action": "qualify"', '"action": "adopt"')
+    with pytest.raises((LifecycleBlocked, ValueError)):
+        module.guest_result(document, "SL_ROLLOVER")
+
+
 def test_operation_urls_and_guest_results_never_accept_other_scopes_or_202():
     arm = module.ArmClient(VM, None)
     good = module.ARM_ROOT + "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Compute/locations/eastus/operations/" + "a" * 32 + "?api-version=2024-11-01"

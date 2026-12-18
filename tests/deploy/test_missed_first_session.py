@@ -404,7 +404,7 @@ def test_operator_requires_the_previously_selected_user_token(monkeypatch, fault
 @pytest.mark.parametrize("signed", [False, True])
 @pytest.mark.parametrize("fault", [
     None, "location-only", "lost-post", "lost-result", "wrong-proof", "claim", "already-pending", "invalid-header",
-    "invalid-location",
+    "invalid-location", "native-envelope", "native-wrong-proof",
     "failed", "cancelled", "unknown", "provisioning", "empty-status", "failed-result", "cli-provisioning", "lost-status",
 ])
 def test_operator_persists_bounded_arm_identity_and_never_replays(fault, signed):
@@ -487,13 +487,19 @@ def test_operator_persists_bounded_arm_identity_and_never_replays(fault, signed)
             if fault == "lost-result":
                 return response(202, {}, {"status": "InProgress"})
             result = {"schema": 1, "review_sha": digest(review), "action": "qualify", "evidence_sha": "5" * 64}
-            if fault == "wrong-proof":
+            if fault in {"wrong-proof", "native-wrong-proof"}:
                 result["review_sha"] = "0" * 64
             output = {"value": [{
                 "code": "ComponentStatus/StdOut/succeeded", "message": "SL_ROLLOVER " + json.dumps(result),
             }]}
             if fault == "failed-result":
                 output["status"] = "Failed"
+            elif fault in {"native-envelope", "native-wrong-proof"}:
+                output["value"] = [{
+                    "code": "ProvisioningState/succeeded", "displayStatus": "Provisioning succeeded", "level": "Info",
+                    "message": "Enable succeeded: \n[stdout]\n" + azure_commission.COMMISSION_SUCCESS_BANNER
+                               + "\nSL_ROLLOVER " + json.dumps(result, sort_keys=True) + "\n\n[stderr]\n",
+                }]
             elif fault == "cli-provisioning":
                 output["value"] = [{
                     "code": "ProvisioningState/succeeded",
@@ -504,7 +510,7 @@ def test_operator_persists_bounded_arm_identity_and_never_replays(fault, signed)
     arm.opener = Opener()
     runner = operator.OperatorRollover(review, cloud, arm, clock=lambda: NOW, sleep=lambda seconds: None)
     runner.leases = {name: object() for name in ("owner.json", "controller.json")}
-    if fault not in {None, "location-only"}:
+    if fault not in {None, "location-only", "native-envelope"}:
         with pytest.raises(LifecycleBlocked):
             runner.run("qualify")
     else:
@@ -517,7 +523,7 @@ def test_operator_persists_bounded_arm_identity_and_never_replays(fault, signed)
     if fault not in {"claim", "already-pending"}:
         assert cloud.documents["controller.json"]["paused"] is True
         assert len(calls) == 1
-        if fault not in {None, "location-only"}:
+        if fault not in {None, "location-only", "native-envelope"}:
             assert cloud.documents[prefix + "/qualify.json"]["state"] == "pending"
         if fault in {"invalid-header", "invalid-location"}:
             retained = cloud.documents[prefix + "/qualify.json"]

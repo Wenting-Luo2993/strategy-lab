@@ -27,6 +27,10 @@ from vibe.trading_bot.core.first_install import validate_first_install
 API_VERSION = "2024-11-01"
 ARM_ROOT = "https://management.azure.com"
 MAX_RESPONSE = 1048576
+COMMISSION_SUCCESS_BANNER = (
+    "Commissioning candidate captured; independently review private evidence before daily policy binding. "
+    "No trading session, grant, backup receipt or unattended authority created."
+)
 REPO = "/opt/strategy-lab"
 VM_PATTERN = re.compile(
     r"/subscriptions/([0-9a-f-]{36})/resourceGroups/rg-strategylab-paper-eus"
@@ -230,11 +234,35 @@ def guest_result(document, marker):
     rows = document.get("value")
     if (
         document.get("status") not in (None, "Succeeded")
-        or not isinstance(rows, list) or not rows
-        or any(not isinstance(row, dict) or not row.get("code", "").endswith("/succeeded") for row in rows)
-        or any(row.get("message", "") for row in rows if "/StdErr/" in row["code"])
+        or not isinstance(rows, list) or not 1 <= len(rows) <= 2
+        or any(not isinstance(row, dict) or not isinstance(row.get("code"), str)
+               or not isinstance(row.get("message", ""), str) for row in rows)
+        or sum(len(row.get("message", "").encode()) for row in rows) > 65536
     ):
         raise LifecycleBlocked("Successful completed guest command required")
+    if len(rows) == 1 and rows[0]["code"] == "ProvisioningState/succeeded":
+        row = rows[0]
+        frame = (re.escape("Enable succeeded: \n[stdout]\n" + COMMISSION_SUCCESS_BANNER + "\n"
+                           + "SL_ROLLOVER ") + r"([^\r\n]+)\n\n\[stderr\]\n")
+        match = re.fullmatch(frame, row.get("message", ""))
+        if (marker != "SL_ROLLOVER" or set(document) not in ({"value"}, {"value", "status"})
+                or ("status" in document and document["status"] != "Succeeded")
+                or set(row) != {"code", "displayStatus", "level", "message"}
+                or row["displayStatus"] != "Provisioning succeeded" or row["level"] != "Info"
+                or match is None):
+            raise LifecycleBlocked("Exact completed native qualification envelope required")
+        result = strict_document(match.group(1).encode())
+        if result.get("action") != "qualify":
+            raise LifecycleBlocked("Native qualification envelope cannot authorize another action")
+        return result
+    codes = [row["code"] for row in rows]
+    if (len(set(codes)) != len(codes)
+            or any(code not in {"ComponentStatus/StdOut/succeeded", "ComponentStatus/StdErr/succeeded"}
+                   for code in codes)
+            or any(row.get("level") not in (None, "Info") for row in rows)
+            or any(row.get("message", "") for row in rows if "/StdErr/" in row["code"])
+            or any(token in row.get("message", "") for row in rows for token in ("[stdout]", "[stderr]"))):
+        raise LifecycleBlocked("Unmixed successful guest component output required")
     lines = [line[len(marker) + 1:] for row in rows if "/StdOut/" in row["code"]
              for line in row.get("message", "").splitlines() if line.startswith(marker + " ")]
     if len(lines) != 1:
