@@ -1216,7 +1216,8 @@ def expired_derived(failed_prederivation, monkeypatch):
     monkeypatch.setattr(closure, "require_quiescent_processes", lambda: None)
     thin = copy.deepcopy(builder.thin)
     thin.update(
-        attempt_id="6" * 32, target_grant="5" * 32, helper_release="2" * 40,
+        attempt_id="6" * 32, target_grant="5" * 32,
+        helper_release="975e60348a7d308b4f76e95578100f8bfd7b77f8",
         target_session="2026-12-18", expires_at=(clock.value + timedelta(minutes=14)).isoformat(),
         preparation={"schema": 1, "previous_retirement_sha256": original_head, "artifacts": builder.baseline},
         target_acceptance={"session_date": "2026-12-18", "accepted_at": clock.value.isoformat(),
@@ -1264,10 +1265,21 @@ def expired_derived(failed_prederivation, monkeypatch):
     proof_path = rollover.CONTROL / ("failed-pre-root-quiescence-" + thin["attempt_id"] + ".json")
     proof_path.write_bytes(rollover.raw(witness))
     proof_path.chmod(0o600)
+    install_logs = {
+        "sidecar-install-975e60348a7d308b4f76e95578100f8bfd7b77f8.log":
+            b"synthetic retained pre-intent installer refusal; not actual host evidence\n",
+        "sidecar-install-original-python312-975e60348a7d308b4f76e95578100f8bfd7b77f8.log":
+            b"synthetic retained original-interpreter installer output; not actual host evidence\n",
+    }
+    for name, body in install_logs.items():
+        log = rollover.CONTROL / name
+        log.write_bytes(body)
+        log.chmod(0o600)
     fixture.derived = SimpleNamespace(
         path=path, thin=thin, full=full, clock=clock, release="3" * 40, original_head=original_head,
         root_policy=rollover.POLICY.read_bytes(), abort=rollover.ABORT.read_bytes(), witness=proof_path.read_bytes(),
         pending=copy.deepcopy(pending), original_input=path.read_bytes(), prefix=prefix,
+        install_logs=install_logs,
     )
     return fixture
 
@@ -1303,8 +1315,15 @@ def approve_derived(fixture):
 
 @NATIVE
 @pytest.mark.parametrize("native_rollover", [None, "historical"], indirect=True)
-def test_native_expired_derived_closure_preserves_full_history_and_enables_only_fresh_review(expired_derived, monkeypatch):
+@pytest.mark.parametrize("log_state", ["present", "absent"])
+def test_native_expired_derived_closure_preserves_full_history_and_enables_only_fresh_review(
+    expired_derived, monkeypatch, log_state,
+):
     fixture, selected = expired_derived, expired_derived.derived
+    if log_state == "absent":
+        for name in selected.install_logs:
+            (rollover.CONTROL / name).unlink()
+        selected.install_logs = {}
     before_cloud = copy.deepcopy(fixture.cloud.documents)
     before_receipts = copy.deepcopy(fixture.receipts.documents)
     before_containers = copy.deepcopy(fixture.containers)
@@ -1329,6 +1348,9 @@ def test_native_expired_derived_closure_preserves_full_history_and_enables_only_
     assert fixture.cloud.documents[selected.prefix + "/qualify.json"] == selected.pending
     assert (rollover.CONTROL / ("failed-pre-root-quiescence-" + selected.thin["attempt_id"] + ".json")).read_bytes() \
         == selected.witness
+    for name, body in selected.install_logs.items():
+        assert (rollover.CONTROL / name).read_bytes() == body
+        assert result["history"]["local"][name] == hashlib.sha256(body).hexdigest()
     with pytest.raises(LifecycleBlocked):
         closure.operator_close(selected.full, ready, fixture.cloud, clock=lambda: selected.clock.value)
     with pytest.raises(LifecycleBlocked):
@@ -1383,6 +1405,81 @@ def test_native_expired_derived_closure_preserves_full_history_and_enables_only_
     assert fixture.cloud.documents["first-session-rollovers/" + fresh["attempt_id"] + "/qualify.json"]["state"] \
         == "completed"
     assert fixture.calls == ["uid1000-hydrate", "fresh-synthetic-readonly-qualification"]
+
+
+@NATIVE
+@pytest.mark.parametrize("log_index", [0, 1])
+@pytest.mark.parametrize("fault", ["bytes", "mode", "owner", "symlink", "directory", "missing"])
+def test_native_derived_installer_logs_refuse_changes_after_root_review(expired_derived, log_index, fault):
+    fixture, selected = expired_derived, expired_derived.derived
+    approve_derived(fixture)
+    log = rollover.CONTROL / list(selected.install_logs)[log_index]
+    if fault == "bytes":
+        log.write_bytes(log.read_bytes() + b"changed after independent review\n")
+    elif fault == "mode":
+        log.chmod(0o644)
+    elif fault == "owner":
+        os.chown(log, 1000, 1000)
+    else:
+        body = log.read_bytes()
+        log.unlink()
+        if fault == "symlink":
+            target = selected.path.parent / "foreign-installer.log"
+            target.write_bytes(body)
+            target.chmod(0o600)
+            log.symlink_to(target)
+        elif fault == "directory":
+            log.mkdir(mode=0o700)
+    before = copy.deepcopy(fixture.cloud.documents)
+    with pytest.raises((LifecycleBlocked, install_azure_host.PreparationBlocked)):
+        closure.root_close(selected.path, selected.release)
+    assert fixture.cloud.documents == before
+    assert rollover.POLICY.read_bytes() == selected.root_policy and rollover.ABORT.read_bytes() == selected.abort
+    assert not (rollover.CONTROL / "retirements" / selected.thin["attempt_id"]).exists()
+
+
+@NATIVE
+@pytest.mark.parametrize("name", [
+    "sidecar-install-3333333333333333333333333333333333333333.log",
+    "sidecar-install-original-python312-3333333333333333333333333333333333333333.log",
+    "sidecar-install-975e60348a7d308b4f76e95578100f8bfd7b77f8.log.extra",
+])
+def test_native_derived_closure_refuses_unbound_installer_logs(expired_derived, name):
+    selected = expired_derived.derived
+    target = rollover.CONTROL / name
+    target.write_bytes(b"synthetic unknown/future installer output")
+    target.chmod(0o600)
+    before = copy.deepcopy(expired_derived.cloud.documents)
+    with pytest.raises(LifecycleBlocked):
+        closure.root_close(selected.path, selected.release, observe=True)
+    assert expired_derived.cloud.documents == before and rollover.POLICY.read_bytes() == selected.root_policy
+
+
+@NATIVE
+@pytest.mark.parametrize("log_index", [0, 1])
+@pytest.mark.parametrize("phase", ["archived", "closed", "successor"])
+def test_native_derived_installer_logs_remain_bound_after_archive_and_closure(expired_derived, log_index, phase):
+    fixture, selected = expired_derived, expired_derived.derived
+    approve_derived(fixture)
+    ready = closure.root_close(selected.path, selected.release)
+    closure.operator_close(selected.full, ready, fixture.cloud, clock=lambda: selected.clock.value)
+    if phase != "archived":
+        closed = closure.root_close(selected.path, selected.release, finalize=True)
+    log = rollover.CONTROL / list(selected.install_logs)[log_index]
+    log.write_bytes(log.read_bytes() + b"changed immutable retained history\n")
+    before = copy.deepcopy(fixture.cloud.documents)
+    with pytest.raises(LifecycleBlocked):
+        if phase == "archived":
+            closure.root_close(selected.path, selected.release, finalize=True)
+        elif phase == "closed":
+            rollover.retirement_history()
+        else:
+            fresh = copy.deepcopy(selected.thin)
+            fresh.update(attempt_id="7" * 32, target_grant="8" * 32, helper_release=selected.release,
+                         preparation={"schema": 2, "previous_retirement_sha256": closed["retired_head"],
+                                      "artifacts": fixture.builder.baseline, "history": closed["history"]})
+            rollover.verify_retirement_link(fresh)
+    assert fixture.cloud.documents == before
 
 
 @NATIVE

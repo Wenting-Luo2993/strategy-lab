@@ -13,6 +13,13 @@ from vibe.trading_bot.core.first_install import create_once
 from vibe.trading_bot.core.shutdown_receipt import strict_document
 
 
+HISTORICAL_INSTALL_RELEASE = "975e60348a7d308b4f76e95578100f8bfd7b77f8"
+HISTORICAL_INSTALL_LOGS = (
+    "sidecar-install-" + HISTORICAL_INSTALL_RELEASE + ".log",
+    "sidecar-install-original-python312-" + HISTORICAL_INSTALL_RELEASE + ".log",
+)
+
+
 def guest_script(selection, action):
     launcher = f"/opt/strategy-lab-host/releases/{selection['helper_release']}"
     return (
@@ -33,7 +40,8 @@ def validate_history(value):
                    r"|first-session-closures/[0-9a-f]{32}/(?:intent|owner|controller|completed)\.json)",
         "receipts": r"first-session-reviews/[0-9a-f]{32}\.encrypted\.json",
         "local": r"(?:review-[0-9a-f]{32}|prepar(?:ed|ing)-[0-9a-f]{40}\.json"
-                 r"|failed-pre-root-quiescence-[0-9a-f]{32}\.json)",
+                 r"|failed-pre-root-quiescence-[0-9a-f]{32}\.json|"
+                 + "|".join(re.escape(name) for name in HISTORICAL_INSTALL_LOGS) + ")",
     }
     if not isinstance(value, dict) or set(value) != {*patterns, "settings"}:
         raise LifecycleBlocked("Exact closed-history inventory required")
@@ -56,6 +64,9 @@ def validate_history(value):
                   or not isinstance(binding["sha256"], str)
                   or re.fullmatch("[0-9a-f]{64}", binding["sha256"]) is None):
                 raise LifecycleBlocked("Exact retained cloud version/bytes required")
+    logs = set(value["local"]) & set(HISTORICAL_INSTALL_LOGS)
+    if logs and logs != set(HISTORICAL_INSTALL_LOGS):
+        raise LifecycleBlocked("Exact paired historical installer evidence required")
     settings = value["settings"]
     if (not isinstance(settings, list) or len(settings) > 64
             or any(not isinstance(name, str)
@@ -94,7 +105,7 @@ def local_binding(path):
     from azure_commission import commissioning_history_digest
     from install_azure_host import root_path
 
-    if path.is_dir():
+    if path.name not in HISTORICAL_INSTALL_LOGS and path.is_dir():
         return commissioning_history_digest(path)
     root_path(path, mode=0o600)
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -303,6 +314,13 @@ def root_context(path, *, archive=None, unpaused=False):
     optional = "failed-pre-root-quiescence-" + selection["attempt_id"] + ".json"
     if os.path.lexists(rollover.CONTROL / optional):
         names.add(optional)
+    logs = {name for name in HISTORICAL_INSTALL_LOGS
+            if name not in local and os.path.lexists(rollover.CONTROL / name)}
+    if logs:
+        if (selection["helper_release"] != HISTORICAL_INSTALL_RELEASE
+                or logs != set(HISTORICAL_INSTALL_LOGS)):
+            raise LifecycleBlocked("Only the exact paired historical975e installer logs may be enrolled")
+        names.update(logs)
     for name in names:
         local[name] = local_binding(rollover.CONTROL / name)
     prepared = read_reviewed_manifest(rollover.CONTROL / ("prepared-" + selection["helper_release"] + ".json"))
@@ -371,6 +389,7 @@ def root_snapshot(path, release, context):
             or snapshot["trees"] != context["review"]["trees"]):
         raise LifecycleBlocked("Original full root review bytes/trees changed")
     verify_local({**history(context["review"]["selection"]), "local": context["local"]})
+    snapshot["derived_local"] = dict(context["local"])
     return snapshot
 
 
@@ -557,6 +576,8 @@ def read_closed(path):
             or intent["review"]["attempt_id"] != path.name
             or intent["snapshot"]["input_sha256"] != intent["input_sha256"]
             or intent["snapshot"]["release"] != intent["review"]["helper_release"]
+            or intent["snapshot"].get("derived_local") != closed["snapshot"]["history"]["local"]
+            or closed["snapshot"].get("derived_local") != closed["snapshot"]["history"]["local"]
             or closed["snapshot"]["history"]["local"] != {
                 name: local_binding(CONTROL / name)
                 for name in closed["snapshot"]["history"]["local"]
