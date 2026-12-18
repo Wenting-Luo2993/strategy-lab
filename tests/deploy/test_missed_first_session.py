@@ -1488,7 +1488,6 @@ def expired_qualified(expired_derived, monkeypatch, request):
         directory / "intent.json": {"schema": 1, "review": selected.full, "originals": originals},
         directory / "paused.json": {"schema": 1, "no_automatic_resume": True},
         directory / "qualified.json": {"schema": 1, "evidence_sha": digest(original_proof)},
-        control / "aborted.json": {"schema": 1, "automatic_resume": False},
         work / "gateway-restore-evidence.json": original_proof,
     }
     entries = []
@@ -1515,8 +1514,22 @@ def expired_qualified(expired_derived, monkeypatch, request):
     for path, document in documents.items():
         path.write_bytes(rollover.raw(document))
         path.chmod(0o600)
-    (control / "operation.lock").write_bytes(b"")
-    (control / "operation.lock").chmod(0o600)
+    def abort_run(arguments):
+        if arguments[0] == "container":
+            return "\n".join(fixture.containers)
+        assert arguments[:2] == ["inspect", "--format"]
+        row = copy.deepcopy(fixture.containers[arguments[-1]])
+        row["labels"] = {"strategy-lab.commission": selected.thin["attempt_id"]}
+        return json.dumps(row)
+
+    with monkeypatch.context() as native_abort:
+        native_abort.setattr(azure_commission, "CONTROL", control)
+        native_abort.setattr(azure_commission, "verify_data_mount", lambda path, uuid: None)
+        native_abort.setattr(azure_commission, "DockerHost", lambda *args: SimpleNamespace(
+            run=abort_run, inspect=lambda identity: copy.deepcopy(next(
+                row for row in fixture.containers.values() if row["id"] == identity))))
+        azure_commission.abort()
+    assert {path.name for path in control.iterdir()} == {"active.json", "aborted.json", "lifecycle.lock"}
     fixture.postroot = SimpleNamespace(directory=directory, workspace=work, deploy=deploy,
                                        entries=entries, generation=active_generation)
     return fixture
@@ -1529,6 +1542,10 @@ def test_native_postroot_snapshot_preserves_current_selection_and_exact_missing_
     if any(len(body) > 80000 for body in fixture.originals.values()):
         assert (fixture.postroot.directory / "intent.json").stat().st_size > 305495
     before_cloud = copy.deepcopy(fixture.cloud.documents)
+    lock = fixture.postroot.directory / "commission" / "lifecycle.lock"
+    assert postroot.binding(lock) == {
+        "size": 0, "sha256": hashlib.sha256(b"").hexdigest(), "uid": 0, "gid": 0, "mode": 0o600,
+    }
     context = closure.root_context(selected.path, postroot=True)
     observed = closure.root_close(selected.path, selected.release, observe=True, postroot=True)
     current = postroot.private_state(context)
@@ -1540,6 +1557,54 @@ def test_native_postroot_snapshot_preserves_current_selection_and_exact_missing_
     assert not (rollover.CONTROL / "retirements" / selected.thin["attempt_id"]).exists()
     with pytest.raises(LifecycleBlocked, match="root qualification"):
         closure.root_context(selected.path)
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    "operation-only", "both-spellings", "extra", "missing", "nonempty", "owner", "group",
+    "mode", "symlink", "parent-alias", "hardlink", "fifo", "directory", "control-mode",
+])
+def test_native_postroot_snapshot_refuses_noncanonical_commission_lifecycle_lock_without_writes(
+    expired_qualified, fault,
+):
+    fixture, selected = expired_qualified, expired_qualified.derived
+    control = fixture.postroot.directory / "commission"
+    lock = control / "lifecycle.lock"
+    before_cloud = copy.deepcopy(fixture.cloud.documents)
+    if fault == "operation-only":
+        lock.rename(control / "operation.lock")
+    elif fault in {"both-spellings", "extra"}:
+        (control / ("operation.lock" if fault == "both-spellings" else "foreign.lock")).touch(mode=0o600)
+    elif fault == "missing":
+        lock.unlink()
+    elif fault == "nonempty":
+        lock.write_bytes(b"changed")
+    elif fault in {"owner", "group"}:
+        os.chown(lock, 1000 if fault == "owner" else 0, 1000 if fault == "group" else 0)
+    elif fault == "mode":
+        lock.chmod(0o640)
+    elif fault == "symlink":
+        target = selected.path.parent / "retained-lock"
+        lock.rename(target)
+        lock.symlink_to(target)
+    elif fault == "parent-alias":
+        target = selected.path.parent / "retained-commission"
+        control.rename(target)
+        control.symlink_to(target, target_is_directory=True)
+    elif fault == "hardlink":
+        os.link(lock, selected.path.parent / "lock-alias")
+    elif fault == "fifo":
+        lock.unlink()
+        os.mkfifo(lock, 0o600)
+    elif fault == "directory":
+        lock.unlink()
+        lock.mkdir(mode=0o600)
+    else:
+        control.chmod(0o750)
+    with pytest.raises((LifecycleBlocked, install_azure_host.PreparationBlocked)):
+        closure.root_close(selected.path, selected.release, observe=True, postroot=True)
+    assert fixture.cloud.documents == before_cloud and fixture.calls == []
+    assert not (rollover.CONTROL / "retirements" / selected.thin["attempt_id"]).exists()
 
 
 @NATIVE
@@ -1855,8 +1920,8 @@ def retirement_observation(expired_qualified, monkeypatch):
         }
         (control / "active.json").write_bytes(rollover.raw(active))
         (control / "active.json").chmod(0o600)
-        (control / "operation.lock").write_bytes(b"")
-        (control / "operation.lock").chmod(0o600)
+        with azure_commission.lifecycle_lock():
+            pass
         if fixture.observation.failure == "old-proof":
             fresh_proof = proof(selected.full["selection"], selected.full["target_credentials"],
                                 selected.full["selection"]["target_runtime"])

@@ -1305,6 +1305,125 @@ fresh full root snapshot is still unestablished; no current account safety
 proof or readiness follows from these synthetic source tests. Publication
 and every actual operation remain held pending separate review.
 
+### Native commissioning lifecycle-lock correction (source only)
+
+The root-intent reader handoff above subsequently received independent final
+source/docs acceptance, then normal [PR26](https://github.com/Wenting-Luo2993/strategy-lab/pull/26)
+release to`3c60c99bcb3ff4cdd7ae9362d70e4f772543710a`,
+tree`17df87f4ce4eefa765a9e6be1ad08167e023109a`. The coordinator reports
+all three jobs successful on exact automatic PR50261898430 and
+main50269658708, with its one-use guarded driver exiting0. This source
+acceptance preserves the952d/a1/5d/c0/1f history and failed evidence; it does
+not establish host installation or an actual complete original-state snapshot.
+
+On December18 the coordinator's separately qualified source-v2 maintenance
+ran once using protected schema8 context, the actual28-source inventory,
+the original versioned e96 input and complete failed-v1 census binding.
+It fetched/staged accepted3c60 objects outside CONTROL, then failed in
+`first_session_postroot.original_state` through `closure.root_context`,
+before `before.json`, fetch-main or fast-forward. That consumer required
+`active.json`, `aborted.json`, `operation.lock`. The actual native producer,
+`azure_commission.lifecycle_lock()`, writes `lifecycle.lock`; its current
+and archived-control validators use that same spelling. Accepted-main
+producer history from its introduction in5f71f8e contains no commissioning
+`operation.lock` writer. The latter is a separate outer rollover lock,
+not evidence of a historical commissioning format needing compatibility.
+
+The coordinator's independent metadata-only observation reports exactly
+`active.json`1236 bytes, `aborted.json`37 bytes, `lifecycle.lock`0 bytes,
+all regular root UID0/GID0/mode0600/nlink1. No private packet bytes were
+retrieved for this correction. The actual source-v2 namespace
+`/var/lib/strategy-lab-postroot-source-v2-3c60c99bcb3ff4cdd7ae9362d70e4f772543710a`
+contains only intent26928 bytes, prior-root-initial8542 bytes, empty
+objects-only-fetch stdout/stderr and source; no before/after/completed.
+Its retained native response SHA256 is
+`441c6e8918dc5ca541b59037989ab36caf0502289e29a7a0ef149f84e54c5c7a`.
+The original v1 namespace still contains intent, objects-only-fetch
+stdout/stderr and source. Both failed namespaces, adapters and contexts
+are immutable: never replay, extend, repoint or relabel them.
+A separate first metadata adapter refused before Git because PATH omitted
+`/usr/sbin` for runuser; corrected-PATH read-only observation succeeded.
+That is not a source-v2 replay or host mutation.
+
+Separate source`f5dfcee7addbe3278f2356f369147d3732728ae8`,
+tree`1d4ae607c65901da78a0e532fdc520048f1ca7c4`, follows a clean guarded
+normal fast-forward to accepted3c60. Its production delta changes only the
+postroot commissioning-control consumer: exact native three-entry namespace,
+private unaliased root-owned0700 directory, and the existing descriptor-bound
+file inventory helper requiring an unaliased root UID0/GID0 regular0600
+single-link empty `lifecycle.lock`. No dual-spelling allowance, actual file
+rename, generic namespace exception or producer change is introduced.
+Original review/intent hashes, credentials/global bounds, pending records,
+history, absent initial/restored identities and all financial/runtime/calendar/
+start-window/no-replay gates remain unchanged.
+
+The native positive fixture now invokes the real `azure_commission.abort()`,
+including its real lifecycle lock and abort-marker writer, against synthetic
+Docker/mount boundaries and already-stopped retained container models.
+It drives complete original-state/root-context/root-snapshot consumers,
+including the writer-sized large intent and retaining all literal/provenance
+and prior-history checks. The coupled finite-observation fixture also uses
+the real lifecycle-lock writer rather than inventing a lock filename.
+Fourteen hostile cases refuse operation-only spelling, both spellings,
+extra/missing entries, nonempty lock, wrong owner/group/mode, symlink,
+parent alias, hard link, FIFO, directory and unsafe control-directory mode,
+without cloud changes, process actions or retirement creation.
+
+An initial development fixture attempt failed setup with a synthetic Docker
+ID/name lookup mismatch; that retained error is not the RED reproduction.
+After correcting only that synthetic boundary, accepted3c60 production
+failed both complete snapshot positives exactly at its native-abort
+namespace check:2 failed/one warning in0.84s. Development source then passed
+65/296 deselected/one warning in14.11s. The independent coordinator reviewed
+the exact frozen f5df production/test delta and reported no blocking source
+issue: native3.12.16 passed16/345 deselected/one existing asyncio warning
+in3.68s, exact HEAD/tree/clean before/after and shell exit0.
+These16 overlap the focused65 and full361-case module; they are not additive
+or actual installed/guest/broker proof.
+
+Exact clean frozen f5df/tree1d4 then passed922/no skips on Python3.12.16
+in2367.65s (one existing warning) and922/no skips on3.12.3 in2485.36s
+(existing pytest-asyncio startup configuration warning). Both shell commands
+exited0 with exact HEAD/tree/clean asserted before and after. Each selection
+contains the complete missed-first-session module361, commissioning341 and
+host-package218, plus two installed-host fixture activation selectors:
+`test_activation_accepts_actual_operator_completed_native_202_phases[large-intent-activation-two-headers]`
+and
+`test_actual_unused83_host_handover_is_pinned_and_partial_failure_is_sticky[historical-activation-True-None]`.
+The package complement exercises actual verified-source imports, isolated
+installed wrappers and migration fixtures, not a real guest installation.
+The selection includes the finite retirement/abort/closure/successor cases
+and prior-history compatibility on real native root/files/import boundaries
+with synthetic cloud/Docker/broker boundaries. These are922 per runtime,
+not1844 distinct cases, a repeat of the prior first-day1123, or a new full
+activation suite. Earlier411/65/16 selections overlap and retain their own
+revision/count limits.
+
+Retained child logs are
+`/var/tmp/strategy-commission-lock-red-e7da3ba6.log` (initial fixture setup
+error),
+`/var/tmp/strategy-commission-lock-red-native-abort-e7da3ba6.log` (RED2),
+`/var/tmp/strategy-commission-lock-focused-e7da3ba6.log` (development65),
+`/var/tmp/strategy-commission-lock-exact-f5dfcee-31216.log` and
+`/var/tmp/strategy-commission-lock-exact-f5dfcee-3123.log` (exact922 each).
+The coordinator retains
+`/var/tmp/strategy-parent-commission-lock-f5dfcee-focused.log` (independent16).
+Exact clean native source clones remain at
+`/var/tmp/strategy-commission-lock-exact-f5dfcee-31216-e7da3ba6` and
+`/var/tmp/strategy-commission-lock-exact-f5dfcee-3123-e7da3ba6`.
+The canonical documentation/taskboard successor is separate from this frozen
+source; final independent handoff acceptance and any normal publication
+remain separate decisions.
+
+As last reported by the coordinator, the actual guest remains clean
+HEAD=origin/main1b936, with14 stopped containers (identity/state SHA256
+`cdd54c7f0da2475325c39dd25b5970a5f525414cff9c68e11c98b21e0d8fc6e2`).
+No host fast-forward, helper install, login, retirement, closure/CAS, new
+authority, admission, adoption, activation, parking, start or close occurred.
+Full actual original-state snapshot and fresh account safety proof remain
+unestablished. Source qualification is not operational acceptance; publication
+and every actual operation remain held for separate review.
+
 ## Supervised-paper observed CAD candidate (2026-12-14 UTC)
 
 **Local integration only:** exact completed CAD source
