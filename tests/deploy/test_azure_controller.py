@@ -2,7 +2,11 @@
 
 import importlib.util
 import json
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
@@ -45,6 +49,13 @@ def signed_operation_url(vm=VM, operation="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
         "?p=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb&api-version=2024-11-01&t=639015231234567890"
         "&c=" + "A" * 2588 + "&s=" + "B" * 342 + "&h=" + "C" * 43
     )
+
+
+def native_guest_envelope(stdout, stderr=""):
+    return {"value": [{
+        "code": "ProvisioningState/succeeded", "displayStatus": "Provisioning succeeded", "level": "Info",
+        "message": "Enable succeeded: \n[stdout]\n" + stdout + "\n[stderr]\n" + stderr,
+    }]}
 
 
 def operator_controller(d, **kwargs):
@@ -112,6 +123,145 @@ class Cloud:
                 return Lease()
 
         return Blob()
+
+
+@pytest.fixture(scope="module")
+def daily_shell():
+    """Real Bash/preflight/Git/wrapper bytes; private OS/process output boundary."""
+    if sys.platform != "linux" or shutil.which("git") is None:
+        pytest.skip("Native Bash, deployment UID and Git required")
+    sys.path.insert(0, str(DIRECTORY))
+    try:
+        import install_azure_host as installation
+    finally:
+        sys.path.remove(str(DIRECTORY))
+    uid, gid = (1000, 1000) if os.getuid() == 0 else (os.getuid(), os.getgid())
+    identity = {"user": uid, "group": gid, "extra_groups": ()} if os.getuid() == 0 else {}
+    with tempfile.TemporaryDirectory(prefix="sl-daily-shell-") as directory:
+        root = Path(directory)
+        root.chmod(0o755)
+        repo, tools, records, release = (root / name for name in ("repo", "tools", "records", "release"))
+        for path in (repo, tools, records, release):
+            path.mkdir()
+        if os.getuid() == 0:
+            for path in (repo, records):
+                os.chown(path, uid, gid)
+        deploy = repo / "deploy" / "ibkr-docker"
+        deploy.mkdir(parents=True)
+        payload = records / "process.json"
+        mapping, stop_wrapper = root / "etc" / "azure-host-activation.json", root / "stop"
+        resume_wrapper = root / "resume"
+
+        def executable(path, body):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body, encoding="utf-8")
+            path.chmod(0o755)
+
+        script = (DIRECTORY / "deploy.sh").read_text()
+        for old, new in (
+            ("/etc/strategy-lab", str(mapping.parent)),
+            ("/var/lib/strategy-lab-host-activation", str(root / "activation-state")),
+            ("/usr/local/sbin/strategy-lab-azure-stop", str(stop_wrapper)),
+            ("/usr/local/sbin/strategy-lab-azure-resume", str(resume_wrapper)),
+            ("/tmp/strategy-lab-deploy.lock", str(records / "deploy.lock")),
+        ):
+            script = script.replace(old, new)
+        (deploy / "deploy.sh").write_text(script)
+        for name in ("azure_resume.py", "azure_stop.py"):
+            shutil.copyfile(DIRECTORY / name, deploy / name)
+        (repo / ".gitignore").write_text("deploy/ibkr-docker/secrets/\ndeploy/ibkr-docker/deploys.log\n")
+        (deploy / "deploys.log").touch()
+        (deploy / "deploys.log").chmod(0o666)
+        secrets = deploy / "secrets"
+        secrets.mkdir()
+        for name in ("ib-gateway.env", "tws_password", "trading-bot.env"):
+            (secrets / name).write_text("synthetic-not-a-credential\n")
+        environment = {
+            "PATH": f"{tools}:/usr/bin:/bin", "HOME": str(root), "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0",
+        }
+        def git(*args):
+            return subprocess.check_output(
+                ["/usr/bin/git", "-C", str(repo), *args], env=environment, text=True, **identity,
+            ).strip()
+        git("init", "--quiet", "--initial-branch=main")
+        git("config", "user.name", "Synthetic native test")
+        git("config", "user.email", "synthetic@example.invalid")
+        git("add", ".")
+        git("commit", "--quiet", "--no-gpg-sign", "-m", "bound shell source")
+        origin = root / "origin.git"
+        subprocess.run(["/usr/bin/git", "init", "--quiet", "--bare", str(origin)], check=True)
+        if os.getuid() == 0:
+            for path in (origin, *origin.rglob("*")):
+                os.chown(path, uid, gid)
+        git("remote", "add", "origin", str(origin))
+        git("push", "--quiet", "origin", "main")
+        executable(resume_wrapper, installation.wrapper(release))
+        executable(stop_wrapper, installation.stop_wrapper(release).decode())
+        launchers = {"launcher.py": installation.launcher(release),
+                     "stop_launcher.py": installation.stop_launcher(release)}
+        for name, body in launchers.items():
+            (release / name).write_text(body)
+        interpreter = f"""#!/usr/bin/python3
+import json, sys
+from pathlib import Path
+arguments = sys.argv[1:]
+if arguments[:2] == ["-I", "-B"]:
+    launcher = Path(arguments[2]).name
+    assert launcher in ("launcher.py", "stop_launcher.py")
+    arguments = arguments[3:]
+    if arguments == ["--verify-host"]:
+        assert launcher == "stop_launcher.py"
+        raise SystemExit(0)
+else:
+    assert Path(arguments[0]).name in ("azure_resume.py", "azure_stop.py")
+    arguments = arguments[1:]
+assert arguments == [] or arguments == ["--check"] or (
+    len(arguments) == 2 and arguments[0] == "--verify-receipt")
+payload = json.loads(Path({str(payload)!r}).read_text())
+sys.stdout.write(payload["stdout"])
+sys.stderr.write(payload["stderr"])
+raise SystemExit(payload["code"])
+"""
+        executable(release / "venv" / "bin" / "python", interpreter)
+        executable(tools / "python3", interpreter)
+        executable(tools / "sudo", '#!/bin/sh\n[ "$1" = -n ] && [ "$2" = -- ] || exit 99\nshift 2\nexec "$@"\n')
+        executable(tools / "runuser",
+                   '#!/bin/sh\n[ "$1" = -u ] && [ "$2" = ubuntu ] && [ "$3" = -- ] || exit 99\n'
+                   'shift 3\n[ "$1" = bash ] && [ "$2" = deploy/ibkr-docker/deploy.sh ] || exit 99\nexec "$@"\n')
+        executable(tools / "docker", f"""#!/usr/bin/python3
+import json, sys
+from pathlib import Path
+drift = json.loads(Path({str(payload)!r}).read_text())["drift"]
+if sys.argv[1] == "inspect": raise SystemExit(0 if drift else 1)
+if "--dry-run" in sys.argv: print("Recreate ib-gateway")
+""")
+        executable(tools / "curl", "#!/bin/sh\nexit 0\n")
+        executable(tools / "systemctl", "#!/bin/sh\nexit 3\n")
+        executable(tools / "df", f"""#!/usr/bin/python3
+import json
+from pathlib import Path
+print("Avail")
+print(str(json.loads(Path({str(payload)!r}).read_text())["free_gb"]) + "G")
+""")
+        executable(tools / "date", "#!/bin/sh\nprintf '1 0835\\n'\n")
+
+        def run(action, stdout, stderr="", *, code=0, receipt=None, drift=False, behind=False, free_gb=12):
+            if behind:
+                future = git("commit-tree", "HEAD^{tree}", "-p", "origin/main", "-m", "future source")
+                git("push", "--quiet", "origin", f"{future}:refs/heads/main")
+            payload.write_text(json.dumps({
+                "stdout": stdout, "stderr": stderr, "code": code, "drift": drift, "free_gb": free_gb,
+            }))
+            payload.chmod(0o644)
+            guest = module.guest_script(action, receipt).replace(f"cd {module.REPO}\n", f"cd {repo}\n")
+            result = subprocess.run(
+                ["/bin/bash", "-c", guest], cwd=repo, env=environment, capture_output=True,
+                text=True, timeout=30, **identity,
+            )
+            assert all((release / name).read_text() == body for name, body in launchers.items())
+            return result
+        yield run
 
 
 @pytest.fixture
@@ -194,7 +344,7 @@ def dispatcher(monkeypatch):
             if "deploy.sh azure-resume " in script:
                 marker, result = "SL_RESUMED", {"identity": asdict(identity), "grant_id": current["admission"]["grant_id"]}
             elif "deploy.sh azure-session-check " in script:
-                marker, result = "SL_SESSION_INITIALIZED", {"identity_sha": identity.sha, "entry_admitted": False}
+                marker, result = "SL_SESSION_INITIALIZED", {"identity_sha": identity.sha, "entry_admission_verified": False}
             elif "deploy.sh azure-stop-check " in script:
                 marker, result = "SL_STOP_CONFIRMED", {"identity_sha": identity.sha,
                                                      "backup": self.receipt["backup"], "gateway_sha": "2" * 64}
@@ -756,6 +906,107 @@ def test_native_rollover_framing_does_not_extend_other_guest_protocols(marker):
         module.guest_result(document, marker)
 
 
+@pytest.fixture(scope="module")
+def native_daily_profiles(daily_shell):
+    identity = Identity("2026-12-07", VM, "synthetic-boot", "a" * 40, "b" * 64, "c" * 64, 1, "d" * 64)
+    backup = {"manifest": "sets/2026-12-07/" + "5" * 32 + "/manifest.json", "sha256": "6" * 64}
+    profiles = {}
+    for action, marker, proof, trailer in (
+        ("azure-resume", "SL_RESUMED", {"identity": asdict(identity), "grant_id": GRANT}, ""),
+        ("azure-session-check", "SL_SESSION_INITIALIZED",
+         {"identity_sha": identity.sha, "entry_admission_verified": False}, ""),
+        ("azure-stop", "SL_STOP_RECEIPT", {"name": "2026-12-07/" + "3" * 32 + ".json"},
+         "Guarded stop and final backup verified; ARM deallocation is separate.\n"),
+        ("azure-stop-check", "SL_STOP_CONFIRMED",
+         {"identity_sha": identity.sha, "backup": backup, "gateway_sha": "7" * 64},
+         "Guarded Azure stop confirmation verified. No ARM operation requested.\n"),
+    ):
+        output = daily_shell(
+            action, marker + " " + json.dumps(proof) + "\n" + trailer,
+            receipt="2026-12-07/" + "3" * 32 + ".json" if action == "azure-stop-check" else None,
+        )
+        assert output.returncode == 0, output.stdout + output.stderr
+        profiles[marker] = output, proof
+        if action in {"azure-resume", "azure-stop"}:
+            drift = daily_shell(action, marker + " " + json.dumps(proof) + "\n" + trailer,
+                                drift=True, behind=True, free_gb=9)
+            assert drift.returncode == 0 and "9G free on /" in drift.stdout
+            profiles[marker + "-drift"] = drift, proof
+    return profiles
+
+
+@pytest.mark.parametrize("marker", [
+    "SL_RESUMED", "SL_SESSION_INITIALIZED", "SL_STOP_RECEIPT", "SL_STOP_CONFIRMED",
+])
+def test_native_daily_complete_shell_profiles_preserve_exact_results(native_daily_profiles, marker):
+    output, proof = native_daily_profiles[marker]
+    assert module.guest_result(native_guest_envelope(output.stdout, output.stderr), marker) == proof
+    warning = "WARN: running ib-gateway differs from compose; apply with: deploy.sh gateway\n"
+    if marker in {"SL_RESUMED", "SL_STOP_RECEIPT"}:
+        drift, expected = native_daily_profiles[marker + "-drift"]
+        assert drift.stderr == warning
+        assert module.guest_result(native_guest_envelope(drift.stdout, drift.stderr), marker) == expected
+    else:
+        with pytest.raises(LifecycleBlocked):
+            module.guest_result(native_guest_envelope(output.stdout, warning), marker)
+
+
+@pytest.mark.parametrize("marker", ["SL_RESUMED", "SL_STOP_RECEIPT"])
+def test_native_changing_actions_never_accept_marker_only_or_partial_preflight(native_daily_profiles, marker):
+    output, _ = native_daily_profiles[marker]
+    with pytest.raises(LifecycleBlocked):
+        module.guest_result(native_guest_envelope(output.stdout[output.stdout.index(marker + " "):]), marker)
+    with pytest.raises(LifecycleBlocked):
+        module.guest_result(native_guest_envelope(output.stdout.replace("  ok   compose config valid\n", "")), marker)
+
+
+@pytest.mark.parametrize("marker", [
+    "SL_RESUMED", "SL_SESSION_INITIALIZED", "SL_STOP_RECEIPT", "SL_STOP_CONFIRMED",
+])
+@pytest.mark.parametrize("fault", [
+    "failed-top", "failed-row", "mixed", "duplicate-frame", "truncated-frame", "foreign-frame",
+    "unknown-prefix", "duplicate-marker", "extra-trailer", "missing-line", "missing-output-newline",
+    "stderr", "extra-field",
+])
+def test_native_daily_profiles_refuse_partial_foreign_or_ambiguous_evidence(native_daily_profiles, marker, fault):
+    import copy
+
+    output, proof = native_daily_profiles[marker]
+    document = native_guest_envelope(output.stdout, output.stderr)
+    row = document["value"][0]
+    if fault == "failed-top":
+        document["status"] = "Failed"
+    elif fault == "failed-row":
+        row["code"] = "ProvisioningState/failed"
+    elif fault == "mixed":
+        document["value"].append({"code": "ComponentStatus/StdOut/succeeded", "message": output.stdout})
+    elif fault == "duplicate-frame":
+        row["message"] += row["message"]
+    elif fault == "truncated-frame":
+        row["message"] = row["message"][:-1]
+    elif fault == "foreign-frame":
+        row["message"] = row["message"].replace("[stdout]", "[foreign]")
+    elif fault == "unknown-prefix":
+        document = native_guest_envelope("unbound shell output\n" + output.stdout)
+    elif fault == "duplicate-marker":
+        document = native_guest_envelope(output.stdout + marker + " " + json.dumps(proof) + "\n")
+    elif fault == "extra-trailer":
+        document = native_guest_envelope(output.stdout + "unbound success\n")
+    elif fault == "missing-line":
+        lines = output.stdout.splitlines(keepends=True)
+        document = native_guest_envelope("".join(lines[1:]))
+    elif fault == "missing-output-newline":
+        document = native_guest_envelope(output.stdout[:-1])
+    elif fault == "stderr":
+        document = native_guest_envelope(output.stdout, "WARN: arbitrary diagnostic\n")
+    else:
+        altered = copy.deepcopy(proof)
+        altered["foreign"] = True
+        document = native_guest_envelope(output.stdout.replace(json.dumps(proof), json.dumps(altered)))
+    with pytest.raises(LifecycleBlocked):
+        module.guest_result(document, marker)
+
+
 def test_operation_urls_and_guest_results_never_accept_other_scopes_or_202():
     arm = module.ArmClient(VM, None)
     good = module.ARM_ROOT + "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Compute/locations/eastus/operations/" + "a" * 32 + "?api-version=2024-11-01"
@@ -877,17 +1128,20 @@ def test_legacy_compute_status_url_profile_remains_supported(operation, monitor)
 @pytest.mark.parametrize("kind", ["controller", "supervised-operator"])
 @pytest.mark.parametrize("fault", [
     None, "location-only", "invalid-header", "invalid-location", "failed", "cancelled", "provisioning", "empty-status",
-    "lost-post", "lost-status", "lost-result", "failed-result",
+    "lost-post", "lost-status", "lost-result", "failed-result", "malformed-guest", "wrong-guest-proof",
+    "native-shell", "native-shell-bad-resume", "native-shell-bad-check",
+    "native-shell-bad-stop", "native-shell-bad-confirm", "native-shell-bad-receipt",
 ])
-def test_native_signed_arm_transport_through_controller_preserves_one_post_and_sticky_failure(dispatcher, kind, fault):
+def test_native_signed_arm_transport_through_controller_preserves_one_post_and_sticky_failure(dispatcher, kind, fault, request):
     import urllib.error
 
-    d = dispatcher
+    d = request.getfixturevalue("first_dispatcher") if fault and fault.startswith("native-shell") else dispatcher
     if kind == "supervised-operator":
         owner = d.cloud.get("owner.json")
         owner.update(armed=False, admission={"session": "2026-12-07", "mode": "operator_session", "grant_id": GRANT})
         d.cloud.put("owner.json", owner)
     scopes, requests, responses = [], [], {}
+    shell = request.getfixturevalue("daily_shell") if fault and fault.startswith("native-shell") else None
     arm = module.ArmClient(VM, SimpleNamespace(get_token=lambda scope: (
         scopes.append(scope) or SimpleNamespace(token="synthetic-arm-only")
     )), sleep=d.advance)
@@ -909,6 +1163,39 @@ def test_native_signed_arm_transport_through_controller_preserves_one_post_and_s
                 body = json.loads(request.data) if request.data else {}
                 _, _, result = d.arm.begin(action, request.get_header("X-ms-client-request-id"),
                                             body.get("script", [None])[0])
+                if action == "runCommand" and fault in {"malformed-guest", "wrong-guest-proof"}:
+                    if fault == "malformed-guest":
+                        result["value"][0]["message"] = "SL_RESUMED {"
+                    else:
+                        proof = json.loads(result["value"][0]["message"].removeprefix("SL_RESUMED "))
+                        proof["grant_id"] = "9" * 32
+                        result["value"][0]["message"] = "SL_RESUMED " + json.dumps(proof)
+                if action == "runCommand" and shell:
+                    command = body["script"][0].split("deploy.sh ", 1)[1].split()[0]
+                    message = result["value"][0]["message"]
+                    marker, raw = message.split(" ", 1)
+                    proof = json.loads(raw)
+                    if fault == "native-shell-bad-resume" and command == "azure-resume":
+                        proof["grant_id"] = "9" * 32
+                    elif fault == "native-shell-bad-check" and command == "azure-session-check":
+                        proof["identity_sha"] = "9" * 64
+                    elif fault == "native-shell-bad-stop" and command == "azure-stop":
+                        proof["name"] = "2026-12-08/" + "3" * 32 + ".json"
+                    elif fault == "native-shell-bad-confirm" and command == "azure-stop-check":
+                        proof["backup"] = {**proof["backup"], "sha256": "9" * 64}
+                    elif fault == "native-shell-bad-receipt" and command == "azure-stop":
+                        receipt = d.receipts.get(proof["name"])
+                        receipt["backup"]["sha256"] = "invalid"
+                        d.receipts.put(proof["name"], receipt)
+                    stdout = marker + " " + json.dumps(proof) + "\n"
+                    if command == "azure-stop":
+                        stdout += "Guarded stop and final backup verified; ARM deallocation is separate.\n"
+                    elif command == "azure-stop-check":
+                        stdout += "Guarded Azure stop confirmation verified. No ARM operation requested.\n"
+                    name = f"2026-12-07/{'3' * 32}.json" if command == "azure-stop-check" else None
+                    completed = shell(command, stdout, receipt=name)
+                    assert completed.returncode == 0, completed.stdout + completed.stderr
+                    result = native_guest_envelope(completed.stdout, completed.stderr)
                 if fault == "lost-post":
                     raise urllib.error.URLError("synthetic accepted mutation, response unavailable")
                 index = sum(method == "POST" for method, _ in requests)
@@ -951,7 +1238,13 @@ def test_native_signed_arm_transport_through_controller_preserves_one_post_and_s
                                                grant_id=GRANT, **arguments).dispatch()
         return module.Controller(d.policy, d.cloud, d.receipts, arm, **arguments).dispatch()
 
-    if fault not in {None, "location-only"}:
+    if shell and fault != "native-shell-bad-resume":
+        assert invoke() == "initialized_not_entry_admitted"
+        d.clock.value = datetime(2026, 12, 7, 14, 15, tzinfo=timezone.utc)
+        if fault != "native-shell-bad-check":
+            assert invoke() == "session_running"
+            d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+    if fault not in {None, "location-only", "native-shell"}:
         with pytest.raises(LifecycleBlocked):
             invoke()
         assert d.cloud.get("dispatch.json")["blocked"] and d.cloud.get("owner.json")["paused"]
@@ -960,6 +1253,12 @@ def test_native_signed_arm_transport_through_controller_preserves_one_post_and_s
             assert pending["accepted_status"] == 202 and pending["status_required"] is True
             assert pending["result_url"].endswith("&monitor=true&monitor=false")
             assert not any(method == "GET" and url == pending["result_url"] for method, url in requests)
+        if fault in {"malformed-guest", "wrong-guest-proof"} or shell:
+            pending = d.cloud.get("dispatch.json")["sessions"]["2026-12-07"]["pending"]
+            assert pending["action"] == "runCommand"
+            assert pending["accepted_status"] == 202 and pending["status_required"] is True
+            assert pending["url"] in responses and pending["result_url"] in responses
+            assert len(pending["completion_sha256"]) == 64
         before = list(requests)
         with pytest.raises(LifecycleBlocked):
             invoke()
@@ -967,15 +1266,83 @@ def test_native_signed_arm_transport_through_controller_preserves_one_post_and_s
         assert sum(action == "start" for action, _ in d.arm.actions) == 1
         assert not any(action == "deallocate" for action, _ in d.arm.actions)
     else:
-        assert invoke() == "initialized_not_entry_admitted"
-        d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+        if not shell:
+            assert invoke() == "initialized_not_entry_admitted"
+            d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
         assert invoke() == "deallocated"
         assert sum(action == "start" for action, _ in d.arm.actions) == 1
         assert sum(action == "deallocate" for action, _ in d.arm.actions) == 1
         assert len({url for method, url in requests if method == "POST"}) == 3
         assert not d.cloud.get("dispatch.json")["blocked"]
+        if shell:
+            owner = d.cloud.get("owner.json")
+            assert owner["first_install"] is None and owner["recovery"] == d.arm.receipt["backup"]
+            assert len([name for name in d.cloud.objects if name.startswith("first-installs/")]) == 1
+            before = list(requests)
+            assert invoke() == "already_completed"
+            assert [row for row in requests if row[0] == "POST"] == [row for row in before if row[0] == "POST"]
     assert scopes and set(scopes) == {"https://management.azure.com/.default"}
     assert any(method == "POST" for method, _ in requests)
+
+
+def test_completed_guest_tracking_requires_exact_caller_acknowledgement_without_repoll_or_replacement(dispatcher):
+    d = dispatcher
+    assert d.invoke() == "initialized_not_entry_admitted"
+    native = d.arm.begin
+    result_url = signed_operation_url()
+    def accepted(action, request_id, script=None):
+        _, _, document = native(action, request_id, script)
+        d.arm.polls.append((200, {}, document))
+        return 202, {"Location": result_url}, {}
+    d.arm.begin = accepted
+    controller = module.Controller(d.policy, d.cloud, d.receipts, d.arm,
+                                   clock=lambda: d.clock.value, sleep=d.advance)
+    controller.state = d.cloud.get("dispatch.json")
+    controller.state_blob = d.cloud.get_blob_client("dispatch.json")
+    row = controller.state["sessions"]["2026-12-07"]
+    assert controller.operation(row, "runCommand", module.guest_script("azure-session-check"),
+                                poll_seconds=0) is None
+    document = controller.wait(row)
+    retained = json.loads(json.dumps(row["pending"]))
+    assert retained["url"] == result_url and retained["completion_sha256"] == digest(document)
+    before = dict(d.cloud.objects), list(d.arm.actions), list(d.arm.polls)
+    with pytest.raises(LifecycleBlocked, match="acknowledgement"):
+        controller.wait(row)
+    with pytest.raises(LifecycleBlocked, match="never replacement"):
+        controller.operation(row, "runCommand", module.guest_script("azure-session-check"))
+    with pytest.raises(LifecycleBlocked, match="Exact completed"):
+        controller.acknowledge(row, {"foreign": True})
+    assert (d.cloud.objects, d.arm.actions, d.arm.polls) == before
+    assert row["pending"] == retained
+    proof = module.guest_result(document, "SL_SESSION_INITIALIZED")
+    assert proof["identity_sha"] == Identity(**row["identity"]).sha
+    controller.acknowledge(row, document)
+    assert row["pending"] is None
+    assert d.cloud.get("dispatch.json")["sessions"]["2026-12-07"]["pending"] is None
+
+
+def test_process_exit_after_validated_stop_ack_never_reissues_the_guest_stop(dispatcher):
+    d = dispatcher
+    assert d.invoke() == "initialized_not_entry_admitted"
+    d.clock.value = datetime(2026, 12, 7, 21, 30, tzinfo=timezone.utc)
+    class ProcessExit(BaseException):
+        pass
+    class Interrupted(module.Controller):
+        def acknowledge(self, row, result):
+            super().acknowledge(row, result)
+            if row.get("stop_receipt"):
+                raise ProcessExit()
+    with pytest.raises(ProcessExit):
+        Interrupted(d.policy, d.cloud, d.receipts, d.arm,
+                    clock=lambda: d.clock.value, sleep=d.advance).dispatch()
+    state = d.cloud.get("dispatch.json")
+    row = state["sessions"]["2026-12-07"]
+    assert not state["blocked"] and row["pending"] is None
+    assert row["stop_receipt"] == f"2026-12-07/{'3' * 32}.json"
+    before = list(d.arm.actions)
+    with pytest.raises(LifecycleBlocked, match="never repeat"):
+        d.invoke()
+    assert d.arm.actions == before and not any(action == "deallocate" for action, _ in before)
 
 
 def test_same_calendar_manifest_uses_dst_and_refuses_missing_coverage():
