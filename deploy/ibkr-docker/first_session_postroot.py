@@ -118,7 +118,7 @@ def original_state(context, *, archive=None):
     directory = rollover.CONTROL / attempt
     if {p.name for p in directory.iterdir()} != {"intent.json", "paused.json", "qualified.json", "commission"}:
         raise LifecycleBlocked("Only qualified paused never-adopted root state may retire")
-    intent, qualified = read(directory / "intent.json"), read(directory / "qualified.json")
+    intent, qualified = rollover.read_root_intent(directory / "intent.json"), read(directory / "qualified.json")
     if (intent != {"schema": 1, "review": review, "originals": {
             name: Path(name).read_bytes().decode("utf-8") for name in review["files"]}}
             or read(directory / "paused.json") != {"schema": 1, "no_automatic_resume": True}
@@ -402,7 +402,7 @@ def verify_retained(attempt, checksum):
     if os.path.lexists(rollover.POLICY):
         selected = read(rollover.POLICY)["selection"]
         candidate = rollover.CONTROL / selected["attempt_id"] / "intent.json"
-        if candidate.exists() and read(candidate)["review"]["selection"] == selected:
+        if candidate.exists() and rollover.read_root_intent(candidate)["review"]["selection"] == selected:
             allowed.add(selected["attempt_id"])
     if {p.name for p in workspaces.iterdir()} - allowed:
         raise LifecycleBlocked("Unknown retained/current rollover workspace")
@@ -435,7 +435,7 @@ def verify_active_selection(previous, current, original, root, deploy):
             or selected["source_runtime"] != old["source_runtime"]
             or set(current["generations"]) != set(previous["generations"]) | {Path(current["selected"]).name}
             or current["selected"] == previous["selected"]
-            or read(rollover.CONTROL / attempt / "intent.json")["review"] != review):
+            or rollover.read_root_intent(rollover.CONTROL / attempt / "intent.json")["review"] != review):
         raise LifecycleBlocked("Only an exact new reviewed target may supersede retained literal selection")
     manifest_path = rollover.DAILY.with_name("credentials-rollover-" + attempt + ".json")
     target = read(manifest_path, 0o640)
@@ -616,7 +616,7 @@ def abort():
     if read(directory / "authorization.json") != value:
         raise LifecycleBlocked("Original finite observation authorization changed")
     commission.CONTROL = directory / "commission"
-    original = read(rollover.CONTROL / value["attempt_id"] / "intent.json")["review"]
+    original = rollover.read_root_intent(rollover.CONTROL / value["attempt_id"] / "intent.json")["review"]
     if value["terminal"]["review_sha"] != digest(original):
         raise LifecycleBlocked("Abort requires the unchanged original reviewed identity")
     observation_entries(read(commission.CONTROL / "active.json"), value, original)

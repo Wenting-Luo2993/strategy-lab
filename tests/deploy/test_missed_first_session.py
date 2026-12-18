@@ -910,9 +910,16 @@ def native_rollover(tmp_path, monkeypatch, request):
     files = {rollover.DAILY: daily, rollover.STOP: stop, rollover.EVIDENCE: old_evidence,
              rollover.READABLE: readable, credentials: manifest, controller_path: controller}
     for path, body in files.items():
-        path.write_bytes(rollover.raw(body))
+        padding = b" " * 80000 if getattr(request, "param", None) in {
+            "large-intent", "large-intent-activation",
+        } and path in (rollover.DAILY, rollover.STOP, rollover.EVIDENCE, rollover.READABLE) else b""
+        if getattr(request, "param", None) == "oversized-intent":
+            padding = b"\n" * 100000
+        path.write_bytes(rollover.raw(body) + padding)
         path.chmod(0o600)
-        if getattr(request, "param", None) in {"activation", "historical-activation"} and path in (
+        if getattr(request, "param", None) in {
+            "activation", "historical-activation", "large-intent-activation",
+        } and path in (
             rollover.DAILY, rollover.STOP, rollover.EVIDENCE, rollover.READABLE,
         ):
             path.chmod(0o640)
@@ -1516,8 +1523,11 @@ def expired_qualified(expired_derived, monkeypatch, request):
 
 
 @NATIVE
+@pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
 def test_native_postroot_snapshot_preserves_current_selection_and_exact_missing_initial_pair(expired_qualified):
     fixture, selected = expired_qualified, expired_qualified.derived
+    if any(len(body) > 80000 for body in fixture.originals.values()):
+        assert (fixture.postroot.directory / "intent.json").stat().st_size > 305495
     before_cloud = copy.deepcopy(fixture.cloud.documents)
     context = closure.root_context(selected.path, postroot=True)
     observed = closure.root_close(selected.path, selected.release, observe=True, postroot=True)
@@ -1530,6 +1540,118 @@ def test_native_postroot_snapshot_preserves_current_selection_and_exact_missing_
     assert not (rollover.CONTROL / "retirements" / selected.thin["attempt_id"]).exists()
     with pytest.raises(LifecycleBlocked, match="root qualification"):
         closure.root_context(selected.path)
+
+
+@NATIVE
+def test_native_root_intent_bound_does_not_change_credential_reader_limit(expired_qualified):
+    fixture, selected = expired_qualified, expired_qualified.derived
+    path = fixture.postroot.directory / "intent.json"
+    original = path.read_bytes()
+    path.write_bytes(original + b" " * (rollover.ROOT_INTENT_MAX_BYTES - len(original)))
+    assert closure.root_context(selected.path, postroot=True)["review"] == selected.full
+    with pytest.raises(azure_runtime.RuntimeBlocked, match="Bounded regular"):
+        azure_runtime.read_reviewed_manifest(path)
+    path.write_bytes(path.read_bytes() + b" ")
+    with pytest.raises(LifecycleBlocked, match="intent exceeds its bound"):
+        closure.root_context(selected.path, postroot=True)
+    assert fixture.calls == [] and rollover.HYDRATION.exists()
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    "symlink", "parent-alias", "hardlink", "owner", "mode", "fifo",
+    "duplicate", "nonfinite", "truncated", "nonobject", "schema", "originals", "review",
+])
+def test_native_root_intent_refuses_unsafe_or_changed_records_without_writes(
+    expired_qualified, fault,
+):
+    fixture, selected = expired_qualified, expired_qualified.derived
+    path = fixture.postroot.directory / "intent.json"
+    original = path.read_bytes()
+    before_cloud = copy.deepcopy(fixture.cloud.documents)
+    if fault == "parent-alias":
+        alias = path.parent.parent.with_name("control-alias")
+        alias.symlink_to(path.parent.parent, target_is_directory=True)
+        with pytest.raises(install_azure_host.PreparationBlocked):
+            rollover.read_root_intent(alias / path.parent.name / path.name)
+        return
+    if fault in {"symlink", "hardlink", "fifo"}:
+        retained = selected.path.parent / "retained-root-intent.json"
+        path.replace(retained)
+        if fault == "symlink":
+            path.symlink_to(retained)
+        elif fault == "hardlink":
+            os.link(retained, path)
+        else:
+            os.mkfifo(path, 0o600)
+    elif fault == "owner":
+        os.chown(path, 1000, 1000)
+    elif fault == "mode":
+        path.chmod(0o640)
+    elif fault in {"duplicate", "nonfinite", "truncated", "nonobject"}:
+        path.write_bytes({
+            "duplicate": b'{"schema":1,"schema":1,"review":{},"originals":{}}',
+            "nonfinite": b'{"schema":1,"review":{"value":NaN},"originals":{}}',
+            "truncated": original[:-1], "nonobject": b"[]",
+        }[fault])
+    else:
+        document = json.loads(original)
+        if fault == "schema":
+            document["schema"] = True
+        elif fault == "originals":
+            document["originals"][next(iter(document["originals"]))] += "changed"
+        else:
+            document["review"]["controller_policy"]["job_seconds"] += 1
+        path.write_bytes(rollover.raw(document))
+    with pytest.raises((LifecycleBlocked, azure_runtime.RuntimeBlocked, install_azure_host.PreparationBlocked)):
+        closure.root_close(selected.path, selected.release, observe=True, postroot=True)
+    assert fixture.cloud.documents == before_cloud and fixture.calls == []
+    assert rollover.POLICY.exists() and rollover.ABORT.exists() and rollover.HYDRATION.exists()
+    assert not (rollover.CONTROL / "retirements" / selected.thin["attempt_id"]).exists()
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", ["bytes", "replacement", "hardlink", "mode"])
+def test_native_root_intent_refuses_changes_during_descriptor_read(expired_qualified, monkeypatch, fault):
+    path = expired_qualified.postroot.directory / "intent.json"
+    original = path.read_bytes()
+    opened = os.open
+
+    def changing_open(selected, flags, *args, **kwargs):
+        descriptor = opened(selected, flags, *args, **kwargs)
+        assert selected == path
+        if fault == "bytes":
+            changed = original.replace(b'"schema": 1', b'"schema": 2', 1)
+            assert changed != original and len(changed) == len(original)
+            path.write_bytes(changed)
+        elif fault == "replacement":
+            path.replace(path.with_name("displaced.json"))
+            path.write_bytes(original)
+            path.chmod(0o600)
+        elif fault == "hardlink":
+            os.link(path, path.with_name("alias.json"))
+        else:
+            path.chmod(0o640)
+        return descriptor
+
+    monkeypatch.setattr(rollover.os, "open", changing_open)
+    with pytest.raises(LifecycleBlocked, match="qualification intent"):
+        rollover.read_root_intent(path)
+    assert expired_qualified.calls == []
+
+
+@NATIVE
+@pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
+@pytest.mark.parametrize("native_rollover", ["oversized-intent"], indirect=True)
+def test_native_root_intent_writer_refuses_oversize_before_local_intent_or_hydration(native_rollover):
+    fixture, instance = native_rollover, native_rollover.instance
+    fixture.freeze()
+    before = copy.deepcopy(fixture.cloud.documents)
+    with pytest.raises(LifecycleBlocked, match="intent exceeds its bound"):
+        instance.qualify()
+    assert not instance.directory.exists() and not rollover.HYDRATION.exists()
+    assert fixture.calls == [] and fixture.cloud.documents == before
+    assert all(Path(path).read_bytes() == body for path, body in fixture.originals.items())
 
 
 @NATIVE
@@ -1999,6 +2121,7 @@ def test_native_postroot_readonly_authority_is_new_finite_original_bound_and_ref
 
 
 @NATIVE
+@pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
 def test_native_postroot_abort_is_independent_of_expired_authority_and_stops_only_its_exact_new_identity(
     retirement_observation, monkeypatch,
 ):
@@ -2071,6 +2194,7 @@ def approve_postroot_closure(fixture):
 
 
 @NATIVE
+@pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
 @pytest.mark.parametrize("expired_qualified", [None, "prior-closed"], indirect=True)
 def test_native_postroot_closure_preserves_originals_safety_and_selected_literals_without_admission(
     retirement_observation,
@@ -2136,6 +2260,7 @@ def test_native_postroot_closure_requires_fresh_independently_reviewed_exact_acc
 
 
 @NATIVE
+@pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
 @pytest.mark.parametrize("expired_qualified", ["prior-closed"], indirect=True)
 def test_native_postroot_successor_derives_historical_source_honestly_and_preserves_literal_provenance(
     retirement_observation, monkeypatch,
@@ -2735,7 +2860,7 @@ def test_native_manifest_dates_match_real_model_normalization_without_hash_exclu
 
 @NATIVE
 @pytest.mark.parametrize("native_transport", [False, True])
-@pytest.mark.parametrize("native_rollover,probes", [(None, False), ("historical", True)],
+@pytest.mark.parametrize("native_rollover,probes", [(None, False), ("historical", True), ("large-intent", False)],
                          indirect=["native_rollover"])
 def test_native_qualify_independent_adoption_and_release_preserve_predecessor(native_rollover, probes, native_transport):
     fixture = native_rollover
@@ -2763,7 +2888,7 @@ def test_native_qualify_independent_adoption_and_release_preserve_predecessor(na
     assert fixture.cloud.documents["owner.json"] == instance.target_owner
     assert fixture.cloud.documents["controller.json"]["paused"] is True
     assert (instance.directory / "staged.json").is_file()
-    intent = azure_runtime.read_reviewed_manifest(instance.directory / "intent.json")
+    intent = json.loads((instance.directory / "intent.json").read_bytes())
     assert {path: text.encode() for path, text in intent["originals"].items()} == fixture.originals
     assert azure_runtime.read_reviewed_manifest(rollover.DAILY)["runtime_policy"] == instance.document["target_runtime"]
     assert azure_runtime.read_reviewed_manifest(rollover.STOP)["schema"] == 2

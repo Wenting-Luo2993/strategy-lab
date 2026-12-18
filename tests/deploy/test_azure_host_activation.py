@@ -221,8 +221,10 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
 
 
 @native_migration
-@pytest.mark.parametrize("native_rollover", ["activation"], indirect=True)
-@pytest.mark.parametrize("phase_transport", ["location", "two-headers", "async-only"])
+@pytest.mark.parametrize("native_rollover,phase_transport", [
+    ("activation", "location"), ("activation", "two-headers"), ("activation", "async-only"),
+    ("large-intent-activation", "two-headers"),
+], indirect=["native_rollover"])
 def test_activation_accepts_actual_operator_completed_native_202_phases(closed_activation, phase_transport):
     fixture = closed_activation
     before_calls = list(fixture.http_calls)
