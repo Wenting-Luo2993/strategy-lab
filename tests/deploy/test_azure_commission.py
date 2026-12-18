@@ -1095,6 +1095,10 @@ for name, flags in (("original.json", os.O_RDONLY), ("azure-credentials-readable
 
 @pytest.fixture
 def disposable(tmp_path, monkeypatch, request):
+    return disposable_host(tmp_path, monkeypatch, request)
+
+
+def disposable_host(tmp_path, monkeypatch, request):
     monkeypatch.syspath_prepend(str(DIRECTORY))
     data = tmp_path / "disk"
     data.mkdir()
@@ -1278,7 +1282,7 @@ def disposable(tmp_path, monkeypatch, request):
         data=data, policy=p, calls=calls, containers=containers, control=control,
         work=data / "commissioning" / p["attempt_id"], base=base, run=run, retrieved=retrieved,
         credentials=generation, proof=proof, clock=clock,
-        native_run=native_run,
+        native_run=native_run, values=values, host_type=Host,
     )
 
 

@@ -1206,10 +1206,16 @@ def prepare_missed_first_sidecar(bundle, sha):
         CONTROL.mkdir(mode=0o700, exist_ok=True)
         root_path(CONTROL, directory=True, mode=0o700)
         sync_directory(CONTROL.parent)
+        reused = release.exists()
+        if reused:
+            from first_session_postroot import verify_reusable_sidecar
+
+            verify_reusable_sidecar(selection, sha, manifest)
         # A partial preparation is retained, never silently rebuilt or adopted.
         intent = CONTROL / ("preparing-" + sha + ".json")
         write_new(intent, json.dumps({"schema": 1, "review_sha": digest(review)}, sort_keys=True).encode(), 0o600)
-        build_release(bundle, sha, manifest)
+        if not reused:
+            build_release(bundle, sha, manifest)
         subprocess.run(
             [str(release / "venv/bin/python"), "-I", "-B", str(release / "launcher.py"),
              "--first-session-rollover-inspect"],
@@ -1815,6 +1821,8 @@ def main():
                         help="Root-only finite83 unused-genesis sidecar; never switches the daily wrapper")
     parser.add_argument("--inspect-unused-first-session-host", action="store_true")
     parser.add_argument("--activate-unused-first-session-host", action="store_true")
+    parser.add_argument("--prepare-qualified-retirement-sidecar", type=Path,
+                        help="Exact original versioned input; finite read-only retirement helper only")
     args = parser.parse_args()
     if bool(args.migrate_from) != bool(args.previous_lock_sha256):
         parser.error("--migrate-from and --previous-lock-sha256 must be supplied together")
@@ -1825,7 +1833,24 @@ def main():
     if args.aborted_attempt_review and not args.migrate_from:
         parser.error("--aborted-attempt-review requires --migrate-from")
     try:
-        if args.inspect_unused_first_session_host or args.activate_unused_first_session_host:
+        if args.prepare_qualified_retirement_sidecar:
+            if (not args.bundle or not args.release_sha or any((
+                args.migrate_from, args.previous_lock_sha256, args.previous_tree_sha256,
+                args.copy_reviewed_manifest, args.cache_migration_review, args.aborted_attempt_review,
+                args.prepare_missed_first_session_sidecar, args.inspect_unused_first_session_host,
+                args.activate_unused_first_session_host,
+            ))):
+                parser.error("Finite retirement preparation requires only original input, bundle and release")
+            check_host(args.release_sha)
+            sys.path.insert(0, str(REPO))
+            from first_session_postroot import prepare
+            from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+            try:
+                prepare(args.bundle, args.release_sha, args.prepare_qualified_retirement_sidecar)
+            except LifecycleBlocked as error:
+                raise PreparationBlocked(str(error)) from None
+        elif args.inspect_unused_first_session_host or args.activate_unused_first_session_host:
             if (not args.release_sha or any((
                 args.bundle, args.copy_reviewed_manifest, args.migrate_from, args.previous_lock_sha256,
                 args.previous_tree_sha256, args.cache_migration_review, args.aborted_attempt_review,

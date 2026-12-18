@@ -43,14 +43,23 @@ def validate_history(value):
                  r"|failed-pre-root-quiescence-[0-9a-f]{32}\.json|"
                  + "|".join(re.escape(name) for name in HISTORICAL_INSTALL_LOGS) + ")",
     }
-    if not isinstance(value, dict) or set(value) != {*patterns, "settings"}:
+    if not isinstance(value, dict) or set(value) not in (
+        {*patterns, "settings"}, {*patterns, "settings", "postroot"},
+    ):
         raise LifecycleBlocked("Exact closed-history inventory required")
+    postroot = value.get("postroot", {})
+    if (not isinstance(postroot, dict) or len(postroot) > 1
+            or any(not isinstance(key, str) or re.fullmatch("[0-9a-f]{32}", key) is None
+                   or not isinstance(checksum, str) or re.fullmatch("[0-9a-f]{64}", checksum) is None
+                   for key, checksum in postroot.items())):
+        raise LifecycleBlocked("Only one exact typed postqualification retirement is supported")
     for kind, pattern in patterns.items():
         rows = value[kind]
         if not isinstance(rows, dict) or len(rows) > 256:
             raise LifecycleBlocked("Bounded exact closed-history inventory required")
         for name, binding in rows.items():
-            if not isinstance(name, str) or re.fullmatch(pattern, name) is None:
+            typed_local = kind == "local" and any(name in (key, "safety-" + key) for key in postroot)
+            if not isinstance(name, str) or (re.fullmatch(pattern, name) is None and not typed_local):
                 raise LifecycleBlocked("Unknown retained-history object")
             if kind == "local":
                 if not isinstance(binding, str) or re.fullmatch("[0-9a-f]{64}", binding) is None:
@@ -115,6 +124,11 @@ def verify_local(value):
     from missed_first_session import CONTROL
 
     validate_history(value)
+    if value.get("postroot"):
+        from first_session_postroot import verify_retained
+
+        for attempt, checksum in value["postroot"].items():
+            verify_retained(attempt, checksum)
     for name, checksum in value["local"].items():
         if local_binding(CONTROL / name) != checksum:
             raise LifecycleBlocked("Retained private derived history changed")
@@ -209,7 +223,7 @@ def operator_close(review, ready, control, *, clock=lambda: datetime.now(timezon
     fields = {"schema", "kind", "attempt_id", "review_sha", "helper_release", "expires_at",
               "intent_sha256", "snapshot_sha256", "control"}
     if (set(ready) != fields or type(ready["schema"]) is not int or ready["schema"] != 1
-            or ready["kind"] != "expired-derived-before-root"
+            or ready["kind"] not in ("expired-derived-before-root", "expired-qualified-aborted-before-adoption")
             or ready["attempt_id"] != selection["attempt_id"] or ready["review_sha"] != digest(review)
             or any(not isinstance(ready[key], str) or re.fullmatch("[0-9a-f]{64}", ready[key]) is None
                    for key in ("intent_sha256", "snapshot_sha256"))
@@ -280,7 +294,7 @@ def operator_close(review, ready, control, *, clock=lambda: datetime.now(timezon
     return completed
 
 
-def root_context(path, *, archive=None, unpaused=False):
+def root_context(path, *, archive=None, unpaused=False, postroot=False):
     import install_azure_host as installation
     import missed_first_session as rollover
     from azure_runtime import read_reviewed_manifest
@@ -339,7 +353,7 @@ def root_context(path, *, archive=None, unpaused=False):
         raise LifecycleBlocked("Archived fixed selections must not be recreated")
     directory = rollover.CONTROL / selection["attempt_id"]
     root = Path(selection["source_owner"]["first_install"]["data_root"])
-    if (os.path.lexists(directory) or os.path.lexists(root / "first-session-rollovers")
+    if not postroot and (os.path.lexists(directory) or os.path.lexists(root / "first-session-rollovers")
             or any(os.path.lexists(value) for value in (rollover.HYDRATION, rollover.APPROVAL))
             or installation.host_activation_required()
             or any(os.path.lexists(rollover.DAILY.parent / (prefix + selection["attempt_id"] + suffix))
@@ -376,8 +390,13 @@ def root_context(path, *, archive=None, unpaused=False):
             raise LifecycleBlocked("Exact preserved pending original qualification required")
         verify_bound(clients["control"], history(selection)["control"])
         verify_bound(clients["receipts"], history(selection)["receipts"])
-    return {"review": review, "local": local, "control": control, "receipts": receipts,
-            "pending": pending, "archived": archive is not None, "unpaused": unpaused}
+    context = {"review": review, "local": local, "control": control, "receipts": receipts,
+               "pending": pending, "archived": archive is not None, "unpaused": unpaused}
+    if postroot:
+        from first_session_postroot import original_state
+
+        context.update(original_state(context, archive=archive))
+    return context
 
 
 def root_snapshot(path, release, context):
@@ -388,12 +407,18 @@ def root_snapshot(path, release, context):
     if (snapshot["files"] != context["review"]["files"]
             or snapshot["trees"] != context["review"]["trees"]):
         raise LifecycleBlocked("Original full root review bytes/trees changed")
-    verify_local({**history(context["review"]["selection"]), "local": context["local"]})
+    if context.get("postroot"):
+        from first_session_postroot import private_state
+
+        snapshot["postroot"] = private_state(context)
+        verify_local(history(context["review"]["selection"]))
+    else:
+        verify_local({**history(context["review"]["selection"]), "local": context["local"]})
     snapshot["derived_local"] = dict(context["local"])
     return snapshot
 
 
-def root_close(path, release, *, observe=False, finalize=False):
+def root_close(path, release, *, observe=False, finalize=False, postroot=False):
     import fcntl
     import install_azure_host as installation
     import missed_first_session as rollover
@@ -410,7 +435,9 @@ def root_close(path, release, *, observe=False, finalize=False):
             now = datetime.now(timezone.utc)
             selected = read_input(path, now, fresh=False)
             directory = rollover.CONTROL / "retirements" / selected["attempt_id"]
-            context = root_context(path, archive=directory if finalize else None, unpaused=finalize)
+            if postroot and not finalize and os.path.lexists(directory):
+                raise LifecycleBlocked("Original qualified closure intent exists; no replay")
+            context = root_context(path, archive=directory if finalize else None, unpaused=finalize, postroot=postroot)
             snapshot = root_snapshot(path, release, context)
             if observe:
                 rollover.verify_retirement_link(selected)
@@ -419,17 +446,22 @@ def root_close(path, release, *, observe=False, finalize=False):
             if finalize:
                 return finalize_root(path, release, directory, context, snapshot)
             rollover.verify_retirement_link(selected)
-            approval_path = path.parent / "azure-first-session-derived-closure-review.json"
+            approval_path = path.parent / (
+                "azure-first-session-qualified-closure-review.json" if postroot
+                else "azure-first-session-derived-closure-review.json")
             installation.root_path(approval_path, mode=0o600)
             approval = read_reviewed_manifest(approval_path)
-            if (set(approval) != {"schema", "attempt_id", "helper_release", "expires_at",
-                                "snapshot_sha256", "terminal"}
+            approval_fields = {"schema", "attempt_id", "helper_release", "expires_at", "snapshot_sha256", "terminal"}
+            if postroot:
+                approval_fields.add("safety_review")
+            if (set(approval) != approval_fields
                     or type(approval["schema"]) is not int or approval["schema"] != 1
                     or approval["attempt_id"] != selected["attempt_id"]
                     or approval["helper_release"] != release or approval["snapshot_sha256"] != digest(snapshot)
                     or not now < aware(datetime.fromisoformat(approval["expires_at"])) <= now + timedelta(minutes=10)):
                 raise LifecycleBlocked("Fresh independently root-reviewed exact derived closure required")
-            evidence_path = path.parent / ("azure-first-session-derived-closure-evidence-"
+            evidence_path = path.parent / (("azure-first-session-qualified-closure-evidence-" if postroot
+                                           else "azure-first-session-derived-closure-evidence-")
                                            + selected["attempt_id"] + ".bin")
             installation.root_path(evidence_path, mode=0o600)
             if not 1 <= evidence_path.stat().st_size <= 262144:
@@ -437,6 +469,10 @@ def root_close(path, release, *, observe=False, finalize=False):
             evidence = evidence_path.read_bytes()
             validate_terminal(approval["terminal"], context["review"]["selection"],
                               context["pending"], evidence, now)
+            if postroot:
+                from first_session_postroot import approve_retirement
+
+                approve_retirement(context, approval["terminal"], evidence, now, approval["safety_review"])
             before = root_snapshot(path, release, context)
             if before != snapshot:
                 raise LifecycleBlocked("Derived host changed before closure intent")
@@ -447,22 +483,27 @@ def root_close(path, release, *, observe=False, finalize=False):
             installation.sync_directory(directory.parent)
             create_once(directory / "input.json", path.read_bytes())
             create_once(directory / "failure-evidence.bin", evidence)
-            intent = {"schema": 2, "review": approval, "input_sha256": snapshot["input_sha256"],
+            intent = {"schema": 3 if postroot else 2, "review": approval, "input_sha256": snapshot["input_sha256"],
                       "snapshot": snapshot, "started_at": now.isoformat()}
             create_once(directory / "intent.json", rollover.raw(intent))
             retained = directory / "retained"
             retained.mkdir(mode=0o700)
             installation.sync_directory(directory)
-            for source, target in ((rollover.POLICY, retained / "policy.json"), (rollover.ABORT, retained / "abort")):
+            selectors = [(rollover.POLICY, retained / "policy.json"), (rollover.ABORT, retained / "abort")]
+            if postroot:
+                selectors.append((rollover.HYDRATION, retained / "hydration.json"))
+            for source, target in selectors:
                 if os.path.lexists(target):
                     raise LifecycleBlocked("Closure archive already exists; no replay")
                 source.rename(target)
                 installation.sync_directory(source.parent)
                 installation.sync_directory(target.parent)
-            archived = root_context(path, archive=directory)
+            archived = root_context(path, archive=directory, postroot=postroot)
             if root_snapshot(path, release, archived) != snapshot:
                 raise LifecycleBlocked("Derived archive changed; preserve sticky partial closure")
-            ready = {"schema": 1, "kind": "expired-derived-before-root", "attempt_id": selected["attempt_id"],
+            ready = {"schema": 1, "kind": (
+                         "expired-qualified-aborted-before-adoption" if postroot else "expired-derived-before-root"),
+                     "attempt_id": selected["attempt_id"],
                      "review_sha": digest(context["review"]), "helper_release": release,
                      "expires_at": approval["expires_at"], "intent_sha256": digest(intent),
                      "snapshot_sha256": digest(snapshot),
@@ -521,21 +562,32 @@ def finalize_root(path, release, directory, context, snapshot):
     for name, binding in baseline["cloud_bindings"].items():
         if name not in {"owner.json", "controller.json"} and snapshot["cloud_bindings"][name] != binding:
             raise LifecycleBlocked("Original pending cloud evidence changed")
+    postroot = bool(context.get("postroot"))
+    if postroot:
+        from first_session_postroot import approve_retirement
+
+        approve_retirement(context, intent["review"]["terminal"], (directory / "failure-evidence.bin").read_bytes(),
+                           now, intent["review"]["safety_review"])
     retained = {
         "control": {name: binding for name, binding in snapshot["cloud_bindings"].items()
                     if name not in {"owner.json", "controller.json"}},
         "receipts": context["receipts"], "local": context["local"],
         "settings": sorted(set(history(selection)["settings"]) | {"sl-first-settings-" + selection["attempt_id"]}),
     }
+    if postroot:
+        retained["postroot"] = {selection["attempt_id"]: digest(snapshot["postroot"])}
     validate_history(retained)
-    if root_snapshot(path, release, root_context(path, archive=directory, unpaused=True)) != snapshot:
+    if root_snapshot(path, release, root_context(
+        path, archive=directory, unpaused=True, postroot=postroot,
+    )) != snapshot:
         raise LifecycleBlocked("Original host or cloud history changed before closure commit")
     now = datetime.now(timezone.utc)
     if now >= aware(datetime.fromisoformat(ready["expires_at"])):
         raise LifecycleBlocked("Closure approval expired before commit; retain partial history")
     snapshot["history"] = retained
     create_once(directory / "closed.json", raw({
-        "schema": 2, "intent_sha256": digest(intent), "closed_at": now.isoformat(), "snapshot": snapshot,
+        "schema": 3 if postroot else 2, "intent_sha256": digest(intent),
+        "closed_at": now.isoformat(), "snapshot": snapshot,
     }))
     head, _ = retirement_history()
     return {"schema": 1, "retired_head": head, "history": retained}
@@ -548,6 +600,10 @@ def read_closed(path):
     from missed_first_session import CONTROL, validate_preparation
     from install_azure_host import RELEASES, wrapper
 
+    if read_reviewed_manifest(path / "intent.json").get("schema") == 3:
+        from first_session_postroot import read_closed as read_postroot_closed
+
+        return read_postroot_closed(path)
     expected = {"input.json", "failure-evidence.bin", "intent.json", "ready.json", "retained", "closed.json"}
     if {entry.name for entry in path.iterdir()} != expected:
         raise LifecycleBlocked("Partial derived closure; no successor or replay")
