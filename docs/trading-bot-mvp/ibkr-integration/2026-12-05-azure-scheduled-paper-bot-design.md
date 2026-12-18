@@ -1110,6 +1110,87 @@ Until that correction, independent review/release and genuine future
 qualification/adoption/stopped activation/pre-open supervision, this source
 is **not end-to-end trading readiness**. Functions deployment is not a gate.
 
+### First-day complete-shell and semantic-ack correction (source only)
+
+The preceding first-day gap describes the frozen164f handoff. Its retirement/
+activation source layer, including the four documentation paths, was
+independently accepted through`164f85eac90db81d6ddc9e63caeca303f8f3dd2e`,
+tree`2f623e320907d11adca95a2c94d726fb69ae9b13`; that is not publication or
+actual-operation acceptance. Separately frozen first-day source is
+`29acc72c45513ada522cb4a7314e23c5130b1994`,
+tree`819a4f3490e27c1298f415fd72527a64dd1821a8`.
+
+Four real-ArmClient synthetic-HTTP red cases (both Controller variants,
+malformed guest JSON or wrong grant) reproduced the accepted tracking loss:
+`pending` was already null at semantic refusal. The correction retains exact
+request/accepted-status/original-URL fields and a canonical completion digest
+until caller acknowledgement. Resume identity/grant/owner and initialization
+proofs are checked before their state update and acknowledgement persist
+together. Stop name/identity and full receipt validation under its owner lease
+precede stop acknowledgement; independent guest confirmation must still bind
+the exact identity/backup/Gateway digest before deallocation. A durable
+`stop_receipt` marker prevents reissuing a stop after a process exit between
+validated receipt acknowledgement and the next guest request. Lost, late,
+malformed, mismatched and unacknowledged guest completions stay fail-closed;
+no pending replacement, repoll of completed evidence, automatic guest/start
+continuation or mutation replay is introduced.
+
+The native grammar now recognizes only the four existing daily protocols in
+the observed common native wrapper. Resume and stop require the complete
+`deploy.sh` preflight, source-conditional legacy-unit line, bounded numeric
+Git/disk lines and exact source success trailers. Stop accepts only its normal
+or activated locally bound Git line; resume cannot use the activated-stop
+line. Check actions have no preflight. The only permitted changing-action
+native stderr is the exact existing Gateway-drift warning; arbitrary
+diagnostics, including deployment-log append failures, require reconciliation,
+not replay. Marker-only changing outputs, partial/duplicate/mixed/foreign
+frames, failed statuses, unknown actions/proofs and malformed fields refuse.
+The existing component and rollover profiles and all URL/token/IAM, policy,
+account, risk, startup-window and activation gates remain unchanged.
+
+Qualification boundaries are deliberate: tests execute the actual
+`guest_script`/Bash/preflight, local Git and installer-generated wrapper bytes
+with real kernel deployment-UID behavior. Only fixed private filesystem
+selectors are relocated. `runuser`/`sudo`, interpreter/process output, Docker,
+cloud and broker boundaries are synthetic. Bytes captured from actual
+`azure_resume.main` through real startup ordering/SQLite initialization and
+actual `azure_stop.main` through the real stopped-writer/backup/confirmation
+engine feed those shell profiles. Full Controller/OperatorController real
+ArmClient HTTP roundtrips use genuine producer-created unused first-install
+claims, then verify all four protocols, ordered close, backup adoption,
+malformed/mismatched retained evidence and no replay. This is composed
+source-contract evidence, not an actual installed helper invocation or a
+broker session. The common native wrapper was actually observed only for
+qualification; no actual native daily startup/close envelope is claimed.
+
+Exact clean29acc/tree819a qualification passed1123/no skips on Python3.12.16
+in76.03s (one warning) and1123/no skips on Python3.12.3 in100.11s.
+The seven modules are controller, commission, missed-first-session,
+coordination, daily-resume, guarded-stop and Docker guardrails. Earlier400
+focused cases overlap these results. Supplemental exact bundle-import and
+immutable isolated-wrapper selectors passed5/213 deselected on each runtime:
+0.75s/one warning on3.12.16 and0.92s on3.12.3 (existing pytest-asyncio
+configuration warning). These five are not a new complete package/activation
+suite; the earlier61c243/35 retain their distinct scope. An offline complete
+synthetic-shell comparison confirms frozen61c refuses all four profiles and
+exact29acc accepts their exact bound results. All exact-source commands
+exited0 with clean HEAD/tree guards; runtimes/counts overlap.
+
+The coordinator independently reviewed the complete frozen29acc production/
+test delta and leased receipt callback order, finding no blocking defect.
+Its isolated clean native clone passed107 focused cases/293 deselected/one
+warning in8.17s with exact HEAD/tree/clean guards. These107 overlap the child
+400, not additional complete-suite evidence. Its runtime83 `deploy.sh` diff
+inspection supports the ordinary preflight/stop profile by source comparison;
+it does not claim actual frozen83 shell execution. Final source acceptance
+still awaits this supplemental-proof/canonical-document handoff.
+
+No publication, CI
+dispatch, actual source install, VM/guest/broker command, old pending
+completion, retirement, new authority, activation, human presence or trading
+readiness was performed or inferred. The actual e96 state and missing initial
+identities remain historical facts, not repaired by these tests.
+
 ## Supervised-paper observed CAD candidate (2026-12-14 UTC)
 
 **Local integration only:** exact completed CAD source

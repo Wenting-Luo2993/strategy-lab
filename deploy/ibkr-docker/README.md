@@ -954,6 +954,20 @@ state is an explicit failure, not synthesized readiness. The bounded
 raw owner/account/token data; retain it in the approved operator evidence
 location. It does not prove broker reconciliation or actual backup usability.
 
+The separately frozen source candidate for first-day transport is documented
+in the canonical design's
+[complete-shell contract](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#first-day-complete-shell-and-semantic-ack-correction-source-only).
+It requires the full native shell preflight/trailers, not marker-only resume
+or stop output. Accepted request/URL tracking and the completion digest remain
+until caller proof validation; malformed/mismatched output is not permission
+to replay. A validated stop receipt also retains a durable no-repeat marker.
+Only the exact existing Gateway-drift warning is supported on changing native
+profiles; unknown stderr or deployment-log append failures require review.
+This is source-contract qualification with synthetic external boundaries, not
+an observed actual daily envelope, installed-host acceptance or permission to
+start/close a session. Existing broker/data/FX/E0/risk and supervision gates
+are unchanged.
+
 On `pending`, observe and retain the original operation/history; a later
 explicit dispatch may finish a known pinned deallocation without another POST.
 Lost/uncertain start, guest or deallocation results remain sticky and require
