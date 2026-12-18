@@ -524,11 +524,18 @@ its hydration, intent and workspace must never be hidden or removed to make
 the pre-root absence checks pass. See the canonical design's
 [post-qualification recovery contract](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#post-qualification-recovery-design-and-finite-source-contract).
 
-**Finite qualified/aborted retirement: source-review contract, not released or
-authorized.** The new source is separately identified in that design. Do not
-run it against the current attempt before independent review, normal source
-release and specifically approved maintenance batches. It is not the pre-root
-procedure above and never makes the old candidate usable for trading.
+**Finite qualified/aborted retirement: no actual-operation authorization.**
+The prior source chain was released through PR25/main952d, but the first actual
+read-only original-input reconciliation exposed the separately bounded
+[root-intent reader defect](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#native-root-intent-reader-correction-source-only).
+That correction needs its own independent review and normal release before
+specifically approved maintenance batches. The credential reader remains
+limited to128KiB; only the full qualification intent (review plus original-file
+snapshots) has a1MiB reader/writer contract, bound to the authenticated review
+SHA and every original-file hash. Never trim, rewrite or replace an
+old intent to fit a reader. No fresh full root snapshot or current account
+proof follows from source tests. This is not the pre-root procedure above and
+never makes the old candidate usable for trading.
 
 1. Retain the original successful qualifier's native terminal packet and
    independent exact request/script/helper/VM/time/exit attestation. Require the
