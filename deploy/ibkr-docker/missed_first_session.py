@@ -43,7 +43,7 @@ def raw(document):
     return json.dumps(document, sort_keys=True, allow_nan=False).encode()
 
 
-def read_root_intent(path):
+def read_root_intent(path, *, review_sha):
     """Read the full review plus original-file snapshots, not a credential manifest."""
     from azure_runtime import strict_json
     from install_azure_host import root_path
@@ -75,6 +75,12 @@ def read_root_intent(path):
             or not isinstance(document["review"], dict) or not isinstance(document["originals"], dict)
             or any(not isinstance(value, str) for value in document["originals"].values())):
         raise LifecycleBlocked("Exact root qualification intent writer contract required")
+    files = document["review"].get("files")
+    if (digest(document["review"]) != review_sha or not isinstance(files, dict)
+            or set(document["originals"]) != set(files)
+            or any(hashlib.sha256(document["originals"][name].encode("utf-8")).hexdigest() != checksum
+                   for name, checksum in files.items())):
+        raise LifecycleBlocked("Root qualification intent review or original bytes changed")
     return document
 
 
@@ -781,7 +787,7 @@ class Rollover:
         self.frozen, self.action = True, "adopt"
         daily, stop, controller, controller_state, credentials_path = self.documents()
         self.check()
-        intent = read_root_intent(self.directory / "intent.json")
+        intent = read_root_intent(self.directory / "intent.json", review_sha=digest(self.review))
         qualified = read_reviewed_manifest(self.directory / "qualified.json")
         root_path(APPROVAL, mode=0o600)
         approval = read_reviewed_manifest(APPROVAL)

@@ -1573,7 +1573,7 @@ def test_native_root_intent_refuses_unsafe_or_changed_records_without_writes(
         alias = path.parent.parent.with_name("control-alias")
         alias.symlink_to(path.parent.parent, target_is_directory=True)
         with pytest.raises(install_azure_host.PreparationBlocked):
-            rollover.read_root_intent(alias / path.parent.name / path.name)
+            rollover.read_root_intent(alias / path.parent.name / path.name, review_sha=digest(selected.full))
         return
     if fault in {"symlink", "hardlink", "fifo"}:
         retained = selected.path.parent / "retained-root-intent.json"
@@ -1611,7 +1611,7 @@ def test_native_root_intent_refuses_unsafe_or_changed_records_without_writes(
 
 
 @NATIVE
-@pytest.mark.parametrize("fault", ["bytes", "replacement", "hardlink", "mode"])
+@pytest.mark.parametrize("fault", ["bytes", "snapshot-bytes", "replacement", "hardlink", "mode"])
 def test_native_root_intent_refuses_changes_during_descriptor_read(expired_qualified, monkeypatch, fault):
     path = expired_qualified.postroot.directory / "intent.json"
     original = path.read_bytes()
@@ -1622,6 +1622,13 @@ def test_native_root_intent_refuses_changes_during_descriptor_read(expired_quali
         assert selected == path
         if fault == "bytes":
             changed = original.replace(b'"schema": 1', b'"schema": 2', 1)
+            assert changed != original and len(changed) == len(original)
+            path.write_bytes(changed)
+        elif fault == "snapshot-bytes":
+            document = json.loads(original)
+            name = next(iter(document["originals"]))
+            document["originals"][name] = " " + document["originals"][name][1:]
+            changed = rollover.raw(document)
             assert changed != original and len(changed) == len(original)
             path.write_bytes(changed)
         elif fault == "replacement":
@@ -1636,7 +1643,7 @@ def test_native_root_intent_refuses_changes_during_descriptor_read(expired_quali
 
     monkeypatch.setattr(rollover.os, "open", changing_open)
     with pytest.raises(LifecycleBlocked, match="qualification intent"):
-        rollover.read_root_intent(path)
+        rollover.read_root_intent(path, review_sha=digest(expired_qualified.derived.full))
     assert expired_qualified.calls == []
 
 

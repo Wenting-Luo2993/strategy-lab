@@ -1454,7 +1454,7 @@ def activation_snapshot(sha, *, switched=False):
             or selection["source_runtime"]["release_sha"] != UNUSED_FIRST_SHA):
         raise PreparationBlocked("Only the exact prepared83 first-session successor is supported")
     directory = rollover.CONTROL / attempt
-    originals = rollover.read_root_intent(directory / "intent.json")
+    originals = rollover.read_root_intent(directory / "intent.json", review_sha=digest(review))
     adopting = read_reviewed_manifest(directory / "adopting.json")
     qualified = read_reviewed_manifest(directory / "qualified.json")
     ready = read_reviewed_manifest(directory / "release-ready.json")
