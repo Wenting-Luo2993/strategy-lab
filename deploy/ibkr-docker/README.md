@@ -522,7 +522,77 @@ accepted closure is recorded in the canonical design.
 The later post-root qualified/aborted attempt is **outside** this procedure:
 its hydration, intent and workspace must never be hidden or removed to make
 the pre-root absence checks pass. See the canonical design's
-[post-qualification recovery design](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#post-qualification-recovery-design-not-implemented).
+[post-qualification recovery contract](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#post-qualification-recovery-design-and-finite-source-contract).
+
+**Finite qualified/aborted retirement: source-review contract, not released or
+authorized.** The new source is separately identified in that design. Do not
+run it against the current attempt before independent review, normal source
+release and specifically approved maintenance batches. It is not the pre-root
+procedure above and never makes the old candidate usable for trading.
+
+1. Retain the original successful qualifier's native terminal packet and
+   independent exact request/script/helper/VM/time/exit attestation. Require the
+   original native abort, expired unused G1 authority, both exact controls
+   paused, all original/restored models stopped and initial pair genuinely
+   absent; no adoption/staging/activation/bootstrap/session/trading/recovery.
+   Root uses the original versioned input with
+   `first_session_review.py --observe-qualified-closure --input <original-input> --helper-release <reviewed-main-sha>`
+   to obtain the exact current snapshot, not an old flatness assertion.
+2. Independently stage root0600
+   `/etc/strategy-lab/azure-first-session-retirement-safety.json` with exactly
+   schema1, purpose`retirement_safety_readonly_no_admission`, original
+   `attempt_id`, genuinely new `observation_id`, reviewed `helper_release`,
+   `issued_at`, `expires_at` (at most fifteen minutes), `snapshot_sha256`,
+   original `terminal`, `terminal_evidence_sha256`, and
+   `exclusive_paper_login_reviewed:true`. Stage the exact original raw packet
+   as root0600 `azure-first-session-retirement-terminal-<old-id>.bin` beside it.
+   This is independently granted retirement-only login authority, not a
+   renewal of the old target/CAD template, trading permission or human presence.
+3. Use the independently verified original native `/usr/bin/python3.12` and
+   qualified installer dependency environment, not generic `python3`, for
+   `install_azure_host.py --prepare-qualified-retirement-sidecar <original-input> --bundle <exact-bundle> --release-sha <reviewed-main-sha>`.
+   The supported installer verifies the frozen83 tree with that interpreter,
+   builds the normal exact-source helper and installs only the independent
+   root retirement-abort selector. It does not replace daily controls, source
+   runtime/image, sudoers or hydration. Earlier partial preparation is retained
+   and cannot be replayed.
+4. Root invokes that installed release's `venv/bin/python -I -B launcher.py --first-session-retirement-observe`
+   once, inside the new deadline and existing market gate. The unchanged
+   canonical pinned PAPER Gateway/read-only probe runs two controlled stops
+   against current literal credentials; no hydration or order operation occurs.
+   The fixed `/usr/local/sbin/strategy-lab-retirement-safety-abort` remains
+   available independently of expiry. Require exact retained fresh identities,
+   current same-account flat/no-orders proof and full post-probe quiescence.
+5. Independently review the private authorization, completion and evidence.
+   Obtain a **new closure snapshot** with the observe-qualified command above.
+   Stage root0600 `azure-first-session-qualified-closure-review.json` beside
+   the original input, with schema1, original `attempt_id`, `helper_release`,
+   at-most-ten-minute `expires_at`, new `snapshot_sha256`, original `terminal`,
+   plus `safety_review` containing exactly schema1,
+   `authorization_sha256`, `completed_sha256`, `evidence_sha256`, and
+   `independently_reviewed:true`. Those three digests are canonical JSON
+   digests of the independently reviewed records, not arbitrary formatted-file
+   hashes. Stage original raw terminal bytes as
+   `azure-first-session-qualified-closure-evidence-<old-id>.bin`.
+6. Root runs `first_session_review.py --close-qualified --input <original-input> --helper-release <same-sha>`.
+   The selected user then runs the operator command from step4 of the pre-root
+   procedure with action`close-expired-qualified` and the new exact ready file
+   and raw-file SHA. This performs Storage-only create-only/CAS closure, never
+   an ARM request or completion/replay of the pending qualifier. Root finishes
+   with `first_session_review.py --finalize-qualified-closure --input <original-input> --helper-release <same-sha>`.
+   The safety completion must remain at most five minutes old through this
+   finalization; stale/partial/changed state refuses, without automatic retry.
+7. Preserve the returned typed schema3 closed head/history and every old byte.
+   Only the fixed old rollover policy, its abort selector and target HYDRATION
+   selector are archived; literal selection/generations, target manifest,
+   workspaces/logs/settings, old sidecars and pending cloud records remain.
+   A separately selected new ID/grant/deadline/date may then follow the normal
+   fresh qualification route. Its builder checks actual active target settings
+   before reconstructing historical source settings; only the authenticated
+   completed safety helper may be reused, never an arbitrary existing release.
+   First-day full-shell transport qualification and genuine account/data/FX/E0/
+   risk/warm-up/supervision remain separate gates. There is no trading
+   readiness, daily stop receipt, unattended authority or Functions dependency.
 
 **Supported sequence (each changing batch needs separate operator approval):**
 
