@@ -2,12 +2,13 @@
 
 import argparse
 import base64
+import hashlib
 import json
 import re
 import time
 import uuid
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from azure_operator import OperatorIdentity
@@ -15,6 +16,7 @@ from azure_controller import ARM_ROOT, ArmClient, guest_result
 from missed_first_session import raw, validate_selection
 from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked, digest
 from vibe.trading_bot.core.shutdown_receipt import strict_document
+from first_session_closure import guest_script, history, verify_bound
 
 
 class SelectedRolloverIdentity(OperatorIdentity):
@@ -71,22 +73,19 @@ class OperatorRollover:
             raise LifecycleBlocked("Exact operator CAS readback failed; do not replay")
 
     def guest(self, action, pending):
-        release = self.document["helper_release"]
-        launcher = f"/opt/strategy-lab-host/releases/{release}"
-        script = (
-            "set -eu\nexec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin PYTHONDONTWRITEBYTECODE=1 "
-            f"{launcher}/venv/bin/python -I -B {launcher}/launcher.py --first-session-rollover-{action}"
-        )
+        script = guest_script(self.document, action)
         status, headers, result = self.arm.begin("runCommand", pending["request_id"], script)
         if status == 202:
             headers = {key.lower(): value for key, value in headers.items()}
-            url = self.arm.status_url(headers.get("azure-asyncoperation") or headers.get("location"))
+            url = headers.get("azure-asyncoperation") or headers.get("location")
             status_required = bool(headers.get("azure-asyncoperation"))
             previous = dict(pending)
-            pending.update(operation_url=url, result_url=(
-                self.arm.status_url(headers["location"]) if headers.get("location") else None
-            ))
+            pending.update(operation_url=url, result_url=headers.get("location"),
+                           accepted_status=status, status_required=status_required)
             self.save_phase(previous, pending)
+            self.arm.status_url(url)
+            if pending["result_url"]:
+                self.arm.status_url(pending["result_url"])
             while True:
                 self.check()
                 status, _, result = self.arm.poll(url)
@@ -139,11 +138,13 @@ class OperatorRollover:
         owner = self.document["source_owner"]
         allowed = {"owner.json", "controller.json", self.prefix + ".json"}
         allowed.update(self.prefix + "/" + phase + ".json" for phase in ("qualify", "adopt", "release"))
+        retained = history(self.document)["control"]
+        allowed.update(verify_bound(self.control, retained))
         names = {row.name for row in self.control.list_blobs(timeout=10)}
-        if names - allowed or not {"owner.json", "controller.json"} <= names:
+        if names - allowed or not {"owner.json", "controller.json", *retained} <= names:
             raise LifecycleBlocked("Any claim/dispatcher/foreign operation excludes unused-first-session rollover")
         if action == "qualify":
-            if names != {"owner.json", "controller.json"}:
+            if names != {"owner.json", "controller.json", *retained}:
                 raise LifecycleBlocked("Rollover already attempted; retain uncertain/partial history")
             if self.read("owner.json")[0] != owner or self.read("controller.json")[0] != source_controller:
                 raise LifecycleBlocked("Exact original unused authority required")
@@ -204,15 +205,27 @@ def main():
     parser.add_argument("--subscription", required=True)
     parser.add_argument("--tenant", required=True)
     parser.add_argument("--principal-id", required=True)
-    parser.add_argument("--action", choices=("qualify", "adopt", "release"), required=True)
+    parser.add_argument("--action", choices=("qualify", "adopt", "release", "close-expired-derived"), required=True)
+    parser.add_argument("--closure", type=Path)
+    parser.add_argument("--closure-sha256")
     args = parser.parse_args()
     try:
         review = strict_document(args.review.read_bytes())
-        target = validate_selection(review["selection"], datetime.now(timezone.utc))
+        closure = args.action == "close-expired-derived"
+        selected_at = datetime.now(timezone.utc)
+        if closure:
+            selected_at = datetime.fromisoformat(review["selection"]["expires_at"]) - timedelta(microseconds=1)
+        target = validate_selection(review["selection"], selected_at)
+        if closure and (not args.closure or not args.closure_sha256
+                        or hashlib.sha256(args.closure.read_bytes()).hexdigest() != args.closure_sha256):
+            raise LifecycleBlocked("Explicit independently reviewed root closure file and exact byte SHA required")
+        if not closure and (args.closure or args.closure_sha256):
+            raise LifecycleBlocked("Closure evidence cannot extend a live phase")
         credential = SelectedRolloverIdentity(args.subscription, args.tenant, args.principal_id)
         if args.subscription != target["owner_vm"].split("/")[2]:
             raise LifecycleBlocked("Selected operator subscription differs from original VM")
-        for scope in ("https://storage.azure.com/.default", ARM_ROOT + "/.default"):
+        for scope in (("https://storage.azure.com/.default",) if closure else
+                      ("https://storage.azure.com/.default", ARM_ROOT + "/.default")):
             credential.get_token(scope)
         from azure.storage.blob import ContainerClient
 
@@ -222,12 +235,17 @@ def main():
                 container_name="control", credential=credential, retry_total=0,
                 connection_timeout=5, read_timeout=10, logging_enable=False, use_env_settings=False,
             ))
-            operator = OperatorRollover(review, control, ArmClient(target["owner_vm"], credential))
-            for name in ("owner.json", "controller.json"):
-                operator.leases[name] = stack.enter_context(
-                    control.get_blob_client(name).acquire_lease(lease_duration=60, timeout=10),
-                )
-            result = operator.run(args.action)
+            if closure:
+                from first_session_closure import operator_close
+
+                result = operator_close(review, strict_document(args.closure.read_bytes()), control)
+            else:
+                operator = OperatorRollover(review, control, ArmClient(target["owner_vm"], credential))
+                for name in ("owner.json", "controller.json"):
+                    operator.leases[name] = stack.enter_context(
+                        control.get_blob_client(name).acquire_lease(lease_duration=60, timeout=10),
+                    )
+                result = operator.run(args.action)
             print("SL_ROLLOVER_OPERATOR " + json.dumps(result, sort_keys=True))
         return 0
     except Exception as error:

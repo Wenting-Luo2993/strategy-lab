@@ -97,11 +97,19 @@ def validate_preparation(document):
     if document is None:
         return
     if (not isinstance(document, dict)
-            or set(document) != {"schema", "previous_retirement_sha256", "artifacts"}
-            or type(document["schema"]) is not int or document["schema"] != 1
+            or type(document.get("schema")) is not int
+            or (document["schema"], frozenset(document)) not in (
+                (1, frozenset({"schema", "previous_retirement_sha256", "artifacts"})),
+                (2, frozenset({"schema", "previous_retirement_sha256", "artifacts", "history"})))
             or (document["previous_retirement_sha256"] is not None and re.fullmatch(
                 "[0-9a-f]{64}", document["previous_retirement_sha256"]) is None)):
         raise LifecycleBlocked("Exact explicit preparation lineage required")
+    if document["schema"] == 2:
+        from first_session_closure import validate_history
+
+        validate_history(document["history"])
+        if document["previous_retirement_sha256"] is None:
+            raise LifecycleBlocked("Derived history requires an exact completed predecessor")
     artifacts = document["artifacts"]
     if (not isinstance(artifacts, dict)
             or set(artifacts) != {"schema", "profile", "receipts", "backups"}
@@ -128,13 +136,18 @@ def validate_preparation(document):
                 raise LifecycleBlocked("Exact bounded nonsecret commissioning probe binding required")
 
 
-def observe_probe_pair(receipts, backups, *, review_artifact=None):
+def observe_probe_pair(receipts, backups, *, review_artifact=None, retained=None):
     """Authenticate only the two known original nonsecret objects, using the VM's existing MI."""
     from azure.core import MatchConditions
     from vibe.trading_bot.core.shutdown_receipt import strict_document
 
     baseline = {"schema": 1, "profile": PROBE_PROFILE, "receipts": [], "backups": []}
     bodies = []
+    retained = retained or {}
+    if retained:
+        from first_session_closure import verify_bound
+
+        verify_bound(receipts, retained)
 
     def inventory(client, allowed):
         names = set()
@@ -148,7 +161,13 @@ def observe_probe_pair(receipts, backups, *, review_artifact=None):
         allowed = {PROBE_PREFIX + "probe.json"}
         if name == "receipts" and review_artifact is not None:
             allowed.add(review_artifact)
+        if name == "receipts":
+            allowed.update(retained)
         names = inventory(client, allowed)
+        if name == "receipts":
+            if not set(retained) <= names:
+                raise LifecycleBlocked("Retained closed encrypted review missing")
+            names -= set(retained)
         if name == "receipts" and review_artifact is not None:
             if review_artifact not in names:
                 raise LifecycleBlocked("Exact current encrypted review artifact missing")
@@ -177,6 +196,8 @@ def observe_probe_pair(receipts, backups, *, review_artifact=None):
                 != (before.etag, before.size, before.version_id, before.creation_time, before.last_modified)):
             raise LifecycleBlocked("Original canonical nontrading probe changed")
         expected = names | ({review_artifact} if name == "receipts" and review_artifact else set())
+        if name == "receipts":
+            expected |= set(retained)
         if inventory(client, expected) != expected:
             raise LifecycleBlocked("Probe inventory changed during authentication")
         baseline[name] = [{"name": PROBE_PREFIX + "probe.json", "etag": before.etag,
@@ -189,6 +210,8 @@ def observe_probe_pair(receipts, backups, *, review_artifact=None):
         expected = {row["name"] for row in baseline[name]}
         if name == "receipts" and review_artifact is not None:
             expected.add(review_artifact)
+        if name == "receipts":
+            expected.update(retained)
         if inventory(client, expected) != expected:
             raise LifecycleBlocked("Complete probe inventory changed during authentication")
         for row in baseline[name]:
@@ -197,6 +220,8 @@ def observe_probe_pair(receipts, backups, *, review_artifact=None):
                 row["etag"], row["version_id"], row["size"],
             ):
                 raise LifecycleBlocked("Probe identity changed during paired authentication")
+    if retained:
+        verify_bound(receipts, retained)
     return baseline
 
 
@@ -206,7 +231,10 @@ def verify_preparation_artifacts(selection, receipts, backups, *, review_artifac
     validate_preparation(preparation)
     baseline = preparation["artifacts"] if preparation else {"schema": 1, "profile": PROBE_PROFILE,
                                                            "receipts": [], "backups": []}
-    actual = observe_probe_pair(receipts, backups, review_artifact=review_artifact)
+    from first_session_closure import history
+
+    actual = observe_probe_pair(receipts, backups, review_artifact=review_artifact,
+                                retained=history(selection)["receipts"])
     if actual != baseline:
         raise LifecycleBlocked("Exact root-reviewed historical probe bindings changed")
 
@@ -223,6 +251,15 @@ def retirement_history():
     records, predecessors = {}, {}
     for path in directory.iterdir():
         root_path(path, directory=True, mode=0o700)
+        if re.fullmatch("[0-9a-f]{32}", path.name) is None:
+            raise LifecycleBlocked("Exact immutable retirement attempt ID required")
+        if (path / "intent.json").is_file() and read_reviewed_manifest(path / "intent.json").get("schema") == 2:
+            from first_session_closure import read_closed
+
+            checksum, record = read_closed(path)
+            records[checksum] = record
+            predecessors[checksum] = (record["input"].get("preparation") or {}).get("previous_retirement_sha256")
+            continue
         if (re.fullmatch("[0-9a-f]{32}", path.name) is None
                 or {p.name for p in path.iterdir()} != {
                     "input.json", "failure-evidence.bin", "intent.json", "closed.json",
@@ -263,7 +300,7 @@ def retirement_history():
             raise LifecycleBlocked("Exact historical finite retirement authority required")
         validate_preparation(original.get("preparation"))
         checksum = digest({"input_sha256": intent["input_sha256"], "intent": intent, "closed": closed})
-        records[checksum] = {"input": original, "intent": intent}
+        records[checksum] = {"input": original, "intent": intent, "snapshot": intent["snapshot"]}
         predecessors[checksum] = (original.get("preparation") or {}).get("previous_retirement_sha256")
     if not records:
         raise LifecycleBlocked("Empty uncommitted retirement directory is not an unused installation")
@@ -291,7 +328,13 @@ def verify_retirement_link(document):
         raise LifecycleBlocked("Explicit fresh selection must link the exact closed predecessor, never replay it")
     if head is not None:
         original = records[head]["input"]
-        snapshot = records[head]["intent"]["snapshot"]
+        snapshot = records[head]["snapshot"]
+        from first_session_closure import history, verify_local
+
+        retained = history(document)
+        if retained != snapshot.get("history", {"control": {}, "receipts": {}, "local": {}, "settings": []}):
+            raise LifecycleBlocked("Exact complete closed derived history must be retained")
+        verify_local(retained)
         if (any(document["target_grant"] == row["input"]["target_grant"] for row in records.values())
                 or any(document[key] != original[key] for key in (
                     "previous_tree_sha256", "previous_lock_sha256", "controller_policy_path",
@@ -304,7 +347,7 @@ def verify_retirement_link(document):
             or digest(document["source_owner"]) != snapshot["owner_sha256"]
         ):
             raise LifecycleBlocked("Retirement cannot authorize changed original runtime or genesis owner")
-    return records[head]["intent"]["snapshot"] if head is not None else None
+    return records[head]["snapshot"] if head is not None else None
 
 
 def validate_selection(document, now):
@@ -446,11 +489,15 @@ class Rollover:
         return strict_document(downloaded.readall()), downloaded.properties.etag
 
     def cloud_check(self, *, target=False):
+        from first_session_closure import history, verify_bound
+
         prefix = f"first-session-rollovers/{self.document['attempt_id']}"
         allowed = {"owner.json", "controller.json", prefix + ".json"}
         allowed.update(prefix + "/" + action + ".json" for action in ("qualify", "adopt", "release"))
+        retained = history(self.document)["control"]
+        allowed.update(verify_bound(self.control, retained))
         names = {row.name for row in self.control.list_blobs(timeout=10)}
-        if not {"owner.json", "controller.json"} <= names or names - allowed:
+        if not {"owner.json", "controller.json", *retained} <= names or names - allowed:
             raise LifecycleBlocked("Claim, dispatcher, pending operation or other cloud history excludes rollover")
         verify_preparation_artifacts(self.document, self.receipts, self.backups, review_artifact=self.review_artifact)
         expected = self.target_owner if target else self.document["source_owner"]
@@ -480,6 +527,8 @@ class Rollover:
             raise LifecycleBlocked("Exact operator-held controller policy/pause required")
 
     def local_check(self, *, files=True):
+        from first_session_closure import history
+
         import azure_commission as commission
         from azure_runtime import verify_data_mount, verify_deploy_links
         from install_azure_host import RELEASES, WRAPPER, SUDOERS, check_abort_controls, root_path, tree_digest, wrapper, sudoers
@@ -489,6 +538,13 @@ class Rollover:
             raise LifecycleBlocked("Original rollover deadline expired; preserve paused partial progress")
         validate_selection(self.document, self.clock())
         verify_retirement_link(self.document)
+        allowed_controls = {
+            "operation.lock", "retirements", self.document["attempt_id"],
+            "review-" + self.document["attempt_id"], "preparing-" + self.helper_release + ".json",
+            "prepared-" + self.helper_release + ".json", *history(self.document)["local"],
+        }
+        if any(path.name not in allowed_controls for path in CONTROL.iterdir()):
+            raise LifecycleBlocked("Foreign or uncertain root preparation excludes rollover")
         if read_reviewed_manifest(POLICY) != self.review:
             raise LifecycleBlocked("Fixed root rollover review changed during operation")
         verify_data_mount(self.root, self.document["source_runtime"]["data_uuid"])
@@ -530,6 +586,7 @@ class Rollover:
                 or actual["restart"] != "no"
                 or any(actual["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
                 or (re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
+                    and name not in history(self.document)["settings"]
                     and not (self.review_artifact and name == "sl-first-settings-" + self.document["attempt_id"]))
             ):
                 raise LifecycleBlocked("Only exact retained stopped commissioning containers may precede genesis")

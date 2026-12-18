@@ -25,6 +25,7 @@ try:
     import azure_runtime
     import azure_first_session_operator as operator
     import first_session_review as review_builder
+    import first_session_closure as closure
 finally:
     sys.path.remove(str(DIRECTORY))
 
@@ -215,9 +216,26 @@ class Cloud:
         class Blob:
             def get_blob_properties(self, **kwargs):
                 return SimpleNamespace(lease=SimpleNamespace(
-                    status="locked" if cloud.leased else "unlocked",
-                    state="leased" if cloud.leased else "available",
-                ), etag=digest(cloud.documents[name]), version_id=None, **cloud.metadata.get(name, {}))
+                    status="locked" if cloud.leased and name in {"owner.json", "controller.json"} else "unlocked",
+                    state="leased" if cloud.leased and name in {"owner.json", "controller.json"} else "available",
+                ), etag=digest(cloud.documents[name]), version_id=None, **{
+                    "size": len(cloud.payloads.get(name, rollover.raw(cloud.documents[name]))),
+                    **cloud.metadata.get(name, {}),
+                })
+
+            def acquire_lease(self, **kwargs):
+                class Lease:
+                    def __enter__(self):
+                        self.previous = cloud.leased
+                        cloud.leased = True
+                        return self
+
+                    def __exit__(self, *args):
+                        cloud.leased = self.previous
+
+                    def renew(self, **kwargs):
+                        pass
+                return Lease()
 
             def download_blob(self, **kwargs):
                 if name in cloud.payloads:
@@ -386,6 +404,7 @@ def test_operator_requires_the_previously_selected_user_token(monkeypatch, fault
 @pytest.mark.parametrize("signed", [False, True])
 @pytest.mark.parametrize("fault", [
     None, "location-only", "lost-post", "lost-result", "wrong-proof", "claim", "already-pending", "invalid-header",
+    "invalid-location",
     "failed", "cancelled", "unknown", "provisioning", "empty-status", "failed-result", "cli-provisioning", "lost-status",
 ])
 def test_operator_persists_bounded_arm_identity_and_never_replays(fault, signed):
@@ -417,6 +436,10 @@ def test_operator_persists_bounded_arm_identity_and_never_replays(fault, signed)
 
     status_url = operation_url("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
     result_url = operation_url("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+    if signed:
+        result_url = result_url.replace("&api-version=", "&monitor=true&api-version=")
+    if fault == "invalid-location":
+        result_url += "&unknown=true"
     arm = operator.ArmClient(vm, SimpleNamespace(get_token=lambda scope: (
         scopes.append(scope) or SimpleNamespace(token="synthetic-arm-only")
     )), sleep=lambda seconds: None)
@@ -496,6 +519,11 @@ def test_operator_persists_bounded_arm_identity_and_never_replays(fault, signed)
         assert len(calls) == 1
         if fault not in {None, "location-only"}:
             assert cloud.documents[prefix + "/qualify.json"]["state"] == "pending"
+        if fault in {"invalid-header", "invalid-location"}:
+            retained = cloud.documents[prefix + "/qualify.json"]
+            assert retained["operation_url"] == status_url + ("&api-version=" if fault == "invalid-header" else "")
+            assert retained["result_url"] == result_url and retained["accepted_status"] == 202
+            assert retained["status_required"] is True and not polls
     before = len(calls)
     with pytest.raises(LifecycleBlocked):
         runner.run("qualify")
@@ -1168,6 +1196,300 @@ def approve_retirement(fixture):
     }
     review_builder.RETIRE_REVIEW.write_bytes(rollover.raw(approval))
     review_builder.RETIRE_REVIEW.chmod(0o600)
+
+
+@pytest.fixture
+def expired_derived(failed_prederivation, monkeypatch):
+    fixture = failed_prederivation
+    builder = fixture.builder
+    approve_retirement(fixture)
+    original_head = review_builder.retire_prederivation(builder.input_path)
+    clock = SimpleNamespace(value=NOW + timedelta(hours=19))
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock.value
+
+    for module in (closure, rollover, review_builder):
+        monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(closure, "require_quiescent_processes", lambda: None)
+    thin = copy.deepcopy(builder.thin)
+    thin.update(
+        attempt_id="6" * 32, target_grant="5" * 32, helper_release="2" * 40,
+        target_session="2026-12-18", expires_at=(clock.value + timedelta(minutes=14)).isoformat(),
+        preparation={"schema": 1, "previous_retirement_sha256": original_head, "artifacts": builder.baseline},
+        target_acceptance={"session_date": "2026-12-18", "accepted_at": clock.value.isoformat(),
+                           "expires_at": "2026-12-19T02:00:00+00:00"},
+    )
+    builder.document["target_settings"]["broker"]["observed_cad_acceptance"].update(thin["target_acceptance"])
+    for key in ("accepted_at", "expires_at"):
+        acceptance = builder.document["target_settings"]["broker"]["observed_cad_acceptance"]
+        acceptance[key] = acceptance[key].replace("+00:00", "Z")
+    builder.document["target_runtime"]["settings_sha"] = digest(builder.document["target_settings"])
+    path = builder.input_path.with_name("azure-first-session-review-input-" + thin["attempt_id"] + ".json")
+    path.write_bytes(rollover.raw(thin))
+    path.chmod(0o600)
+    review_builder.build_review(path)
+    full = azure_runtime.read_reviewed_manifest(rollover.POLICY)
+    helper = install_azure_host.RELEASES / thin["helper_release"]
+    helper.mkdir(mode=0o755)
+    (helper / "frozen-sidecar").write_bytes(b"synthetic installed immutable sidecar")
+    for prefix, document in (
+        ("preparing-", {"schema": 1, "review_sha": digest(full)}),
+        ("prepared-", {"schema": 2, "review_sha": digest(full),
+                       "tree_sha256": install_azure_host.tree_digest(helper)}),
+    ):
+        marker = rollover.CONTROL / (prefix + thin["helper_release"] + ".json")
+        marker.write_bytes(rollover.raw(document))
+        marker.chmod(0o600)
+    monkeypatch.setattr(rollover, "ABORT", rollover.DAILY.parent / "sidecar-abort")
+    rollover.ABORT.write_bytes(install_azure_host.wrapper(helper).replace(
+        "/launcher.py\n", "/launcher.py --first-session-rollover-abort\n").encode())
+    rollover.ABORT.chmod(0o755)
+    prefix = "first-session-rollovers/" + thin["attempt_id"]
+    pending = {"schema": 1, "review_sha": digest(full), "action": "qualify", "state": "pending",
+               "request_id": "a" * 32, "operation_url": None, "result_url": None}
+    fixture.cloud.documents.update({
+        prefix + ".json": {"schema": 1, "review_sha": digest(full), "source_owner": full["selection"]["source_owner"]},
+        prefix + "/qualify.json": pending,
+    })
+    for name in ("owner.json", "controller.json"):
+        fixture.cloud.documents[name]["paused"] = True
+    clock.value += timedelta(minutes=20)
+    witness = {"schema": 1, "phase": "expired-derived-before-root-qualification-quiescent",
+               "attempt_id": thin["attempt_id"], "review_sha": digest(full),
+               "observed_utc": clock.value.isoformat(), "not_a_trading_shutdown_receipt_or_future_admission": True}
+    witness["quiescence_sha"] = digest(witness)
+    proof_path = rollover.CONTROL / ("failed-pre-root-quiescence-" + thin["attempt_id"] + ".json")
+    proof_path.write_bytes(rollover.raw(witness))
+    proof_path.chmod(0o600)
+    fixture.derived = SimpleNamespace(
+        path=path, thin=thin, full=full, clock=clock, release="3" * 40, original_head=original_head,
+        root_policy=rollover.POLICY.read_bytes(), abort=rollover.ABORT.read_bytes(), witness=proof_path.read_bytes(),
+        pending=copy.deepcopy(pending), original_input=path.read_bytes(), prefix=prefix,
+    )
+    return fixture
+
+
+def approve_derived(fixture):
+    selected = fixture.derived
+    observed = closure.root_close(selected.path, selected.release, observe=True)
+    evidence = selected.path.parent / ("azure-first-session-derived-closure-evidence-"
+                                      + selected.thin["attempt_id"] + ".bin")
+    evidence.write_bytes(b"synthetic ORIGINAL terminal guest-agent packet, not actual operational evidence\n")
+    evidence.chmod(0o600)
+    script = (closure.guest_script(selected.full["selection"], "qualify") + "\n").encode()
+    terminal = {
+        "schema": 1, "attempt_id": selected.thin["attempt_id"], "review_sha": digest(selected.full),
+        "request_id": selected.pending["request_id"], "sequence": 132,
+        "vm_sha256": digest(selected.full["selection"]["source_runtime"]["vm_id"]),
+        "helper_release": selected.full["selection"]["helper_release"],
+        "script_sha256": hashlib.sha256(script).hexdigest(), "script_bytes": len(script),
+        "started_at": (selected.clock.value - timedelta(minutes=19)).isoformat(),
+        "completed_at": (selected.clock.value - timedelta(minutes=1)).isoformat(), "exit_code": 1,
+        "evidence_sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(), "independently_reviewed": True,
+    }
+    approval = {
+        "schema": 1, "attempt_id": selected.thin["attempt_id"], "helper_release": selected.release,
+        "expires_at": (selected.clock.value + timedelta(minutes=5)).isoformat(),
+        "snapshot_sha256": observed["snapshot_sha256"], "terminal": terminal,
+    }
+    target = selected.path.parent / "azure-first-session-derived-closure-review.json"
+    target.write_bytes(rollover.raw(approval))
+    target.chmod(0o600)
+    selected.approval, selected.evidence, selected.approval_path = approval, evidence, target
+
+
+@NATIVE
+@pytest.mark.parametrize("native_rollover", [None, "historical"], indirect=True)
+def test_native_expired_derived_closure_preserves_full_history_and_enables_only_fresh_review(expired_derived, monkeypatch):
+    fixture, selected = expired_derived, expired_derived.derived
+    before_cloud = copy.deepcopy(fixture.cloud.documents)
+    before_receipts = copy.deepcopy(fixture.receipts.documents)
+    before_containers = copy.deepcopy(fixture.containers)
+    approve_derived(fixture)
+    ready = closure.root_close(selected.path, selected.release)
+    assert not rollover.POLICY.exists() and not rollover.ABORT.exists()
+    with pytest.raises(LifecycleBlocked, match="Partial derived"):
+        rollover.retirement_history()
+    completed = closure.operator_close(selected.full, ready, fixture.cloud, clock=lambda: selected.clock.value)
+    result = closure.root_close(selected.path, selected.release, finalize=True)
+    assert completed["ready_sha256"] == digest(ready)
+    head, records = rollover.retirement_history()
+    assert result["retired_head"] == head != selected.original_head and len(records) == 2
+    directory = rollover.CONTROL / "retirements" / selected.thin["attempt_id"]
+    assert (directory / "retained" / "policy.json").read_bytes() == selected.root_policy
+    assert (directory / "retained" / "abort").read_bytes() == selected.abort
+    assert selected.path.read_bytes() == selected.original_input
+    assert fixture.receipts.documents == before_receipts and fixture.containers == before_containers
+    for name, body in before_cloud.items():
+        assert fixture.cloud.documents[name] == ({**body, "paused": False} if name in {
+            "owner.json", "controller.json"} else body)
+    assert fixture.cloud.documents[selected.prefix + "/qualify.json"] == selected.pending
+    assert (rollover.CONTROL / ("failed-pre-root-quiescence-" + selected.thin["attempt_id"] + ".json")).read_bytes() \
+        == selected.witness
+    with pytest.raises(LifecycleBlocked):
+        closure.operator_close(selected.full, ready, fixture.cloud, clock=lambda: selected.clock.value)
+    with pytest.raises(LifecycleBlocked):
+        review_builder.build_review(selected.path)
+    fresh = copy.deepcopy(selected.thin)
+    fresh.update(attempt_id="7" * 32, target_grant="8" * 32, helper_release=selected.release,
+                 expires_at=(selected.clock.value + timedelta(minutes=14)).isoformat(),
+                 preparation={"schema": 2, "previous_retirement_sha256": head,
+                              "artifacts": fixture.builder.baseline, "history": result["history"]})
+    fresh["target_acceptance"]["accepted_at"] = selected.clock.value.isoformat()
+    fixture.builder.document["target_settings"]["broker"]["observed_cad_acceptance"].update(fresh["target_acceptance"])
+    fixture.builder.document["target_runtime"]["settings_sha"] = digest(fixture.builder.document["target_settings"])
+    target = selected.path.with_name("azure-first-session-review-input-" + fresh["attempt_id"] + ".json")
+    target.write_bytes(rollover.raw(fresh))
+    target.chmod(0o600)
+    review_builder.build_review(target)
+    actual = azure_runtime.read_reviewed_manifest(rollover.POLICY)
+    assert actual["selection"]["preparation"]["history"] == result["history"]
+    assert set(actual["containers"]) == {*before_containers, "sl-first-settings-" + fresh["attempt_id"]}
+    assert all(Path(path).read_bytes() == body for path, body in fixture.originals.items())
+    assert fixture.calls == []
+    candidate = rollover.Rollover(
+        actual, fixture.instance.host, fixture.cloud, fixture.receipts, fixture.backups,
+        clock=lambda: selected.clock.value)
+
+    def commission(policy, transition):
+        fixture.calls.append("fresh-synthetic-readonly-qualification")
+        evidence = transition.workspace / fresh["attempt_id"] / "gateway-restore-evidence.json"
+        evidence.parent.mkdir(parents=True)
+        evidence.write_bytes(rollover.raw(proof(actual["selection"], actual["target_credentials"],
+                                                actual["selection"]["target_runtime"])))
+        evidence.chmod(0o600)
+
+    monkeypatch.setattr(azure_commission, "_commission", commission)
+
+    class Arm:
+        def power(self):
+            return "running"
+
+        def begin(self, action, request, script):
+            assert action == "runCommand" and script == closure.guest_script(actual["selection"], "qualify")
+            return 200, {}, {"value": [{
+                "code": "ComponentStatus/StdOut/succeeded",
+                "message": "SL_ROLLOVER " + json.dumps(candidate.qualify()),
+            }]}
+
+    fixture.cloud.leased = True
+    runner = operator.OperatorRollover(actual, fixture.cloud, Arm(), clock=lambda: selected.clock.value)
+    runner.leases = {name: SimpleNamespace(renew=lambda **kwargs: None) for name in ("owner.json", "controller.json")}
+    assert runner.run("qualify")["review_sha"] == digest(actual)
+    assert fixture.cloud.documents[selected.prefix + "/qualify.json"] == selected.pending
+    assert fixture.cloud.documents["first-session-rollovers/" + fresh["attempt_id"] + "/qualify.json"]["state"] \
+        == "completed"
+    assert fixture.calls == ["uid1000-hydrate", "fresh-synthetic-readonly-qualification"]
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    "no-terminal", "wrong-request", "wrong-script", "wrong-vm", "wrong-helper", "wrong-evidence", "unreviewed", "future-terminal",
+    "root-intent", "hydration", "owner", "foreign-cloud", "container", "changed-original", "active-process",
+])
+def test_native_derived_closure_refuses_before_archival_or_control_mutation(expired_derived, monkeypatch, fault):
+    fixture, selected = expired_derived, expired_derived.derived
+    approve_derived(fixture)
+    if fault == "no-terminal":
+        del selected.approval["terminal"]
+    elif fault == "wrong-request":
+        selected.approval["terminal"]["request_id"] = "b" * 32
+    elif fault == "wrong-script":
+        selected.approval["terminal"]["script_sha256"] = "0" * 64
+    elif fault == "wrong-vm":
+        selected.approval["terminal"]["vm_sha256"] = "0" * 64
+    elif fault == "wrong-helper":
+        selected.approval["terminal"]["helper_release"] = selected.release
+    elif fault == "wrong-evidence":
+        selected.evidence.write_bytes(b"later noop, not original terminal packet")
+    elif fault == "unreviewed":
+        selected.approval["terminal"]["independently_reviewed"] = False
+    elif fault == "future-terminal":
+        selected.approval["terminal"]["completed_at"] = (selected.clock.value + timedelta(minutes=1)).isoformat()
+    elif fault == "root-intent":
+        (rollover.CONTROL / selected.thin["attempt_id"]).mkdir(mode=0o700)
+    elif fault == "hydration":
+        rollover.HYDRATION.touch(mode=0o600)
+    elif fault == "owner":
+        fixture.cloud.documents["owner.json"]["armed"] = True
+    elif fault == "foreign-cloud":
+        fixture.cloud.documents["dispatch.json"] = {}
+    elif fault == "container":
+        next(iter(fixture.containers.values()))["state"]["Running"] = True
+    elif fault == "changed-original":
+        rollover.STOP.write_bytes(rollover.STOP.read_bytes() + b"\n")
+    elif fault == "active-process":
+        def active():
+            raise LifecycleBlocked("synthetic broker process")
+        monkeypatch.setattr(closure, "require_quiescent_processes", active)
+    selected.approval_path.write_bytes(rollover.raw(selected.approval))
+    before = copy.deepcopy(fixture.cloud.documents)
+    with pytest.raises((LifecycleBlocked, ValueError)):
+        closure.root_close(selected.path, selected.release)
+    assert rollover.POLICY.read_bytes() == selected.root_policy and rollover.ABORT.read_bytes() == selected.abort
+    assert fixture.cloud.documents == before
+    assert not (rollover.CONTROL / "retirements" / selected.thin["attempt_id"]).exists()
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", ["lost-owner", "lost-controller", "expired", "changed-pending", "lost-ready"])
+def test_native_derived_closure_partial_progress_is_sticky_and_never_replayed(expired_derived, fault):
+    fixture, selected = expired_derived, expired_derived.derived
+    approve_derived(fixture)
+    ready = closure.root_close(selected.path, selected.release)
+    if fault.startswith("lost-") and fault != "lost-ready":
+        fixture.cloud.fail_after = fault.removeprefix("lost-") + ".json"
+    elif fault == "expired":
+        selected.clock.value += timedelta(minutes=6)
+    elif fault == "changed-pending":
+        fixture.cloud.documents[selected.prefix + "/qualify.json"]["request_id"] = "b" * 32
+    else:
+        closure.operator_close(selected.full, ready, fixture.cloud, clock=lambda: selected.clock.value)
+        (rollover.CONTROL / "retirements" / selected.thin["attempt_id"] / "ready.json").unlink()
+    if fault != "lost-ready":
+        with pytest.raises((LifecycleBlocked, OSError)):
+            closure.operator_close(selected.full, ready, fixture.cloud, clock=lambda: selected.clock.value)
+    with pytest.raises((LifecycleBlocked, FileNotFoundError)):
+        closure.root_close(selected.path, selected.release, finalize=True)
+    before = list(fixture.cloud.writes)
+    with pytest.raises((LifecycleBlocked, OSError)):
+        closure.operator_close(selected.full, ready, fixture.cloud, clock=lambda: selected.clock.value)
+    assert fixture.cloud.writes == before
+    with pytest.raises(LifecycleBlocked):
+        rollover.retirement_history()
+
+
+@pytest.mark.parametrize("fault", [None, "java", "probe", "slash-bot", "active-qualifier", "active-watchdog", "enabled-timer"])
+def test_derived_closure_native_process_and_unit_observer_is_read_only(tmp_path, monkeypatch, fault):
+    proc = tmp_path / "proc"
+    process = proc / "123"
+    process.mkdir(parents=True)
+    (process / "comm").write_text("java\n" if fault == "java" else "python\n")
+    (process / "cmdline").write_bytes({
+        "probe": b"python\0-m\0commission_probe", "slash-bot": b"python\0/app/vibe/trading_bot/main.py",
+        "active-qualifier": b"python\0launcher.py\0--first-session-rollover-qualify",
+    }.get(fault, b"python\0safe.py"))
+    monkeypatch.setattr(closure, "Path", lambda path: proc if path == "/proc" else Path(path))
+    calls = []
+
+    def observe(arguments, **kwargs):
+        calls.append(arguments)
+        if arguments[1] == "list-units":
+            return b"strategy-lab-commission-synthetic.timer loaded inactive dead synthetic\n"
+        active = "active" if fault == "active-watchdog" and "commission-" in arguments[2] else "inactive"
+        enabled = "enabled" if fault == "enabled-timer" and arguments[2].endswith(".timer") else "disabled"
+        return f"LoadState=loaded\nActiveState={active}\nUnitFileState={enabled}\n".encode()
+
+    monkeypatch.setattr(azure_commission, "checked_run", observe)
+    if fault:
+        with pytest.raises(LifecycleBlocked):
+            closure.require_quiescent_processes()
+    else:
+        closure.require_quiescent_processes()
+    assert all(arguments[1] in {"list-units", "show"} for arguments in calls)
 
 
 @NATIVE

@@ -733,7 +733,9 @@ def test_retained_pending_without_completion_kind_or_with_malformed_kind_cannot_
     lambda url: url + "&p=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
     lambda url: url + "&h=",
     lambda url: url + "&api-version=2024-11-01",
-    lambda url: url + "&monitor=true",
+    lambda url: url + "&monitor=false",
+    lambda url: url + "&monitor=true&monitor=true",
+    lambda url: url + "&monitor=true&extra=value",
     lambda url: url + "&extra=",
     lambda url: url + "&",
 ])
@@ -746,6 +748,15 @@ def test_native_signed_status_url_refuses_untrusted_profiles_before_authenticati
 def test_signed_token_bounds_allow_rotation_without_freezing_observed_lengths(key, old):
     url = signed_operation_url().replace(f"{key}={old}", f"{key}=" + "z_9-" * 1024)
     assert module.ArmClient(VM, None).status_url(url) == url
+
+
+def test_native_signed_location_profile_allows_only_single_true_monitor():
+    url = signed_operation_url().replace("&api-version=", "&monitor=true&api-version=")
+    assert module.ArmClient(VM, None).status_url(url) == url
+    for bad in (url + "&h=", url + "&monitor=", url.replace("monitor=true", "monitor="),
+                url.replace("monitor=true", "monitor=True")):
+        with pytest.raises(LifecycleBlocked):
+            module.ArmClient(VM, None).poll(bad)
 
 
 @pytest.mark.parametrize("operation", ["a" * 32, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"])
@@ -761,7 +772,7 @@ def test_legacy_compute_status_url_profile_remains_supported(operation, monitor)
 
 @pytest.mark.parametrize("kind", ["controller", "supervised-operator"])
 @pytest.mark.parametrize("fault", [
-    None, "location-only", "invalid-header", "failed", "cancelled", "provisioning", "empty-status",
+    None, "location-only", "invalid-header", "invalid-location", "failed", "cancelled", "provisioning", "empty-status",
     "lost-post", "lost-status", "lost-result", "failed-result",
 ])
 def test_native_signed_arm_transport_through_controller_preserves_one_post_and_sticky_failure(dispatcher, kind, fault):
@@ -798,7 +809,7 @@ def test_native_signed_arm_transport_through_controller_preserves_one_post_and_s
                     raise urllib.error.URLError("synthetic accepted mutation, response unavailable")
                 index = sum(method == "POST" for method, _ in requests)
                 url = signed_operation_url(operation=f"{index:08x}-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
-                location = signed_operation_url(operation=f"{index:08x}-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+                location = signed_operation_url(operation=f"{index:08x}-bbbb-bbbb-bbbb-bbbbbbbbbbbb") + "&monitor=true"
                 terminal = {"status": "Succeeded"}
                 if fault == "failed":
                     terminal = {"status": "Failed"}
@@ -821,7 +832,7 @@ def test_native_signed_arm_transport_through_controller_preserves_one_post_and_s
                 if fault == "location-only":
                     headers = {"Location": location}
                 elif action == "runCommand":
-                    headers["Location"] = location
+                    headers["Location"] = location + ("&monitor=false" if fault == "invalid-location" else "")
                 return response(202, headers, {})
             if fault == "lost-status":
                 raise urllib.error.URLError("synthetic polling response unavailable")
@@ -840,6 +851,11 @@ def test_native_signed_arm_transport_through_controller_preserves_one_post_and_s
         with pytest.raises(LifecycleBlocked):
             invoke()
         assert d.cloud.get("dispatch.json")["blocked"] and d.cloud.get("owner.json")["paused"]
+        if fault == "invalid-location":
+            pending = d.cloud.get("dispatch.json")["sessions"]["2026-12-07"]["pending"]
+            assert pending["accepted_status"] == 202 and pending["status_required"] is True
+            assert pending["result_url"].endswith("&monitor=true&monitor=false")
+            assert not any(method == "GET" and url == pending["result_url"] for method, url in requests)
         before = list(requests)
         with pytest.raises(LifecycleBlocked):
             invoke()

@@ -125,7 +125,7 @@ class ArmClient:
         try:
             parsed = urllib.parse.urlsplit(url)
             query = urllib.parse.parse_qs(
-                parsed.query, strict_parsing=True, keep_blank_values=True, max_num_fields=6,
+                parsed.query, strict_parsing=True, keep_blank_values=True, max_num_fields=7,
             )
         except ValueError:
             raise LifecycleBlocked("ARM polling URL has an invalid operation query") from None
@@ -133,8 +133,12 @@ class ArmClient:
         legacy = set(query) in ({"api-version"}, {"api-version", "monitor"}) and (
             "monitor" not in query or query["monitor"] == ["true"]
         )
-        signed = set(query) == {"api-version", "p", "t", "c", "s", "h"} and (
+        signed = set(query) in (
+            {"api-version", "p", "t", "c", "s", "h"},
+            {"api-version", "p", "t", "c", "s", "h", "monitor"},
+        ) and (
             all(len(values) == 1 for values in query.values())
+            and ("monitor" not in query or query["monitor"] == ["true"])
             and re.fullmatch(guid, query["p"][0]) is not None
             and re.fullmatch(r"[0-9]{1,19}", query["t"][0]) is not None
             and all(re.fullmatch(r"[A-Za-z0-9_-]{1,4096}", query[key][0]) is not None
@@ -343,11 +347,14 @@ class Controller:
         if status == 202:
             headers = {name.lower(): value for name, value in headers.items()}
             url = headers.get("azure-asyncoperation") or headers.get("location")
-            row["pending"].update(url=self.arm.status_url(url), uncertain=False,
+            row["pending"].update(url=url, uncertain=False, accepted_status=status,
                                   status_required=bool(headers.get("azure-asyncoperation")))
             if action == "runCommand" and headers.get("location"):
-                row["pending"]["result_url"] = self.arm.status_url(headers["location"])
+                row["pending"]["result_url"] = headers["location"]
             self.persist()
+            self.arm.status_url(url)
+            if row["pending"].get("result_url"):
+                self.arm.status_url(row["pending"]["result_url"])
             result = self.wait(row, poll_seconds=poll_seconds)
             if result is None:
                 return None
