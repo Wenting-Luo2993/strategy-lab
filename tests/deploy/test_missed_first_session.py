@@ -1641,7 +1641,6 @@ def test_native_root_intent_refuses_changes_during_descriptor_read(expired_quali
 
 
 @NATIVE
-@pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
 @pytest.mark.parametrize("native_rollover", ["oversized-intent"], indirect=True)
 def test_native_root_intent_writer_refuses_oversize_before_local_intent_or_hydration(native_rollover):
     fixture, instance = native_rollover, native_rollover.instance
@@ -1741,6 +1740,7 @@ def authorize_postroot_observation(fixture, *, install=True):
 
 
 @NATIVE
+@pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
 @pytest.mark.parametrize("fault", [None, "frozen-interpreter", "build-failure", "expired-during-build"])
 def test_native_retirement_prepare_keeps_frozen_controls_and_refuses_partial_replay(
     expired_qualified, monkeypatch, tmp_path, fault,
