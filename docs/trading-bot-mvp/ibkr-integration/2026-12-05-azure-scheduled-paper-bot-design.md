@@ -743,6 +743,57 @@ source/installed-fixture evidence, not actual original132 terminal evidence,
 native live ARM authentication, real broker qualification or operational
 acceptance. The original guest terminal packet remains an explicit actual blocker.
 
+#### Retained installer evidence found during independent b985 review
+
+The coordinator's independent review of held`b985d27` found an actual-shape
+inventory gap **before publication or operations**. The two completed original
+installer adapters explicitly retained root0600 files inside `CONTROL`, rather
+than outside its restricted namespace:
+`sidecar-install-975e60348a7d308b4f76e95578100f8bfd7b77f8.log` and
+`sidecar-install-original-python312-975e60348a7d308b4f76e95578100f8bfd7b77f8.log`.
+This was confirmed from retained original adapter records, not a new VM
+observation. The initial pre-intent refusal is150bytes, known raw
+SHA`dfca76ab63838022998335a192493a7870cf877b5f0fcc0b238fa912a523671a`;
+the second log's actual raw bytes remain private/unread by this source session.
+Do not infer success or original132 completion from a filename or log.
+
+Adding **both exact names**, with explicitly synthetic private contents, to
+the native expired-derived fixture reproduced two b985 refusal cases before
+observation/closure. The captured pytest result is two failures in2.09s;
+the wrapper's final CR-tainted exit produced a separate shell error, not
+qualification. The earlier434 clean native cases did not model these files:
+their genuine source-only evidence is preserved above, not relabelled actual
+host readiness.
+
+Source/tests successor`b61fca47c250c1a7196181de90b83489723af144`,
+tree`9275d0f082e1afb5860fc13503078be050a735c3`, changes only the closure
+module and its existing regression file. Only that literal historical pair
+may be enrolled, only for the original975e helper; both-or-neither preserves
+the existing no-log route. Every read enforces native root ownership,
+mode0600, regular single-link file and no symlink. Exact raw digests remain in
+place through closure and cumulative closed/successor history. Unknown future
+helper names and suffix variants are not exempted. Future adapter output
+belongs outside `CONTROL`; normal fresh runtime gates are not broadened.
+
+The reviewed snapshot now explicitly binds **all** `derived_local` digests,
+not just a later finalized history object. This is necessary to refuse log
+changes between root observation, approval, archive and finalization; closed
+record validation also binds that same local inventory to the original intent.
+Native focused development:65 passed/no skips,188 deselected in12.55s.
+Cases cover both log files, empty/no-log and historical-readable routes,
+unchanged raw bytes/digests through a separately fresh synthetic qualification,
+changed bytes/owner/mode/type/symlink/missing files after approval, foreign
+future logs, and mutation after archive/closure/before successor checks.
+Exact successor qualification then passed **457/no skips** on each clean
+native interpreter: Python3.12.16 in370.60s and declared Python3.12.3 in395.65s.
+Both asserted exactb61 HEAD/tree9275 and clean state before/after, with
+process-local022 and the existing parser/offline wheels. They ran the same
+coupled/installed selection listed above, including the nine real native
+installed/import/wrapper and eleven activation cases; counts overlap, not
+914 distinct tests. This is not a full229 package rerun or actual host/cloud/
+broker qualification. Publication and every operation remain held; the actual
+original132 terminal packet remains uncollected and mandatory.
+
 ## Supervised-paper observed CAD candidate (2026-12-14 UTC)
 
 **Local integration only:** exact completed CAD source

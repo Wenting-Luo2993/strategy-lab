@@ -409,6 +409,20 @@ original expiry. If that already crossed its preparation cutoff or dated
 acceptance limit, this narrow route refuses; do not backdate the validation
 clock or alter the original grant to make it fit.
 
+The historical975e adapter also retained exactly
+`sidecar-install-975e60348a7d308b4f76e95578100f8bfd7b77f8.log` and
+`sidecar-install-original-python312-975e60348a7d308b4f76e95578100f8bfd7b77f8.log`
+inside `CONTROL`. Only that exact pair may be newly enrolled for the original
+975e attempt; the no-log route remains supported. Each must be an original
+root-owned0600 regular single-link file, not a symlink or directory. Their
+opaque raw SHA256 digests are part of the independently reviewed
+`derived_local` snapshot and exact immutable closed/successor history.
+Both stay in place; missing/changed/foreign evidence refuses observation or
+closure/finalization/succession as appropriate. These logs do not establish
+installation success, qualification or original guest completion. New installer
+logs belong **outside CONTROL**: no future helper filename, suffix or prefix
+exemption is supported for unbound new logs.
+
 Changing batches below each require the existing separate approval. Invoke
 root source commands from the exact clean accepted-main checkout with the
 unchanged installed83 venv interpreter and `-B`, as for private derivation
