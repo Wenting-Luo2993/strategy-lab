@@ -359,8 +359,9 @@ Location-only terminal200/204 route remains, but a guest command additionally
 needs the actual successful REST component rows, no stderr and the exact
 identity-bound stdout marker. A bare/CLI-only ProvisioningState row containing
 literal `[stdout]`/`[stderr]` text is not that evidence. The only supported
-native ProvisioningState profile is the actual qualification envelope described
-below; other native output forms remain unsupported. Caller failures retain
+native ProvisioningState profiles are the observed qualification envelope and
+the exact root-emitter adopt/release contracts described below; other native
+output forms remain unsupported. Caller failures retain
 their durable pending/blocked or paused barriers; reconcile without repeating
 the POST or pretending a new finite attempt repairs an uncertain old phase.
 After a genuine202, both original tracking headers, accepted status and
@@ -375,24 +376,30 @@ Command Location observation separately from synthetic native qualification.
 Existing target-date startup and maintenance
 approval boundaries are unchanged.
 
-For that native qualification profile, require exactly one row with only
+For those bounded native rollover profiles, require exactly one row with only
 `code=ProvisioningState/succeeded`, `displayStatus=Provisioning succeeded`,
 `level=Info` and a string `message`; the top level is only `value` and optional
 `status=Succeeded`. The complete message must match literal
-`Enable succeeded: ` followed by LF, `[stdout]` followed by LF, the unchanged
-canonical175-byte commissioning banner followed by LF, exactly one
+`Enable succeeded: ` followed by LF, `[stdout]` followed by LF, exactly one
 `SL_ROLLOVER <strict JSON>` line, an empty line, and `[stderr]` followed by its
-final LF with no stderr/output after it. The JSON action must be `qualify`;
-the caller still checks exact review/action/schema/evidence fields. Messages
+final LF with no stderr/output after it. Only action`qualify` requires the
+unchanged canonical175-byte commissioning banner and LF immediately before
+the marker. Actions`adopt`/`release` require the marker alone, matching their
+exact root emitters; a commissioning banner in either later phase refuses.
+No other native action is supported. The caller still checks exact
+review/action/schema/evidence for qualification, or exact target-owner and
+controller-policy digests for adopt/release, before any authority CAS. Messages
 are bounded to65536 UTF8 bytes. No substring search in arbitrary provisioning
 messages, extra/mixed/duplicate rows, nonempty stderr, alternate controls,
 truncation or extra stdout is accepted. Existing unique successful
 StdOut/empty-StdErr component profiles remain supported.
 
-This parser does not reconcile or complete an existing pending operation and
-does not validate other unobserved native adopt/release/daily output shapes.
-Those result contracts need explicit qualification before actual use, not a
-blind phase invocation. Never replay a command to obtain a different envelope.
+The adopt/release profiles have synthetic native qualification against actual
+root-method return/caller contracts and exact accepted-source emitters, not an
+actual live phase observation. This parser does not reconcile or complete any
+existing pending operation. Native daily/controller/activation frames remain
+unsupported; their protocols were not extended for coverage. Never replay a
+command to obtain a different envelope or infer end-to-end readiness.
 
 New commissioning uses different Compose projects
 `sl-commission-<attempt>-initial` and `sl-commission-<attempt>-restored`.

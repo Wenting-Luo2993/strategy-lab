@@ -883,6 +883,54 @@ readiness. The coordinator explicitly requested a separately identified
 source/test follow-up for those exact root-emitter contracts before any future
 actual mutation; publication and every operation remain held.
 
+#### Separate native adopt/release contract qualification
+
+The frozen414/e2d handoff was completed before this separately requested
+correction. The coordinator independently reviewed both production changes
+and five source/test paths plus the docs-only successor, reporting no further
+bounded defect. Exact clean native414 targeted review passed64 cases in1.91s;
+an offline replay of the privately retained actual Location envelope then
+confirmed accepted1b936 refuses and414 returns the exact bound four-field
+qualification result. No HTTP or operation occurred. An earlier parent command
+passed64 but then failed for omitted deploy-module PYTHONPATH before its
+offline comparison/final guard; only the corrected complete invocation is
+that combined evidence.
+
+Separate source`4fe8dacaa083f6e5969e11cec4473972d9b8f4c1`,
+tree`8f91335baf00edf725cf2e9623ad2f9e8c5be11a`, changes only the native
+rollover parsing branch and its tests. The exact accepted-source emitters in
+`missed_first_session.main` print one sorted-JSON `SL_ROLLOVER` line after
+`Rollover.adopt`/`release`; unlike qualification, neither emits the commission
+banner. The observed common native wrapper therefore encloses exactly that
+single line for those two actions. The parser requires that bounded
+per-action pairing: qualify must have the unchanged banner; adopt/release
+must not. Every prior frame/status/size/duplicate/strict-JSON refusal remains.
+Other native markers/actions, including daily/controller/activation, still
+refuse. Existing component behavior and URL/token/IAM gates are unchanged.
+
+The real ArmClient-to-OperatorRollover path now exercises both later phases
+through synthetic202/Location/native results: wrong action, review, owner,
+controller-policy or extra-field proofs preserve pending/paused state without
+authority CAS and never POST again. The native root-method integration
+exercises the full qualified/independently-approved/adopted/released sequence
+with real method results under either component or native framing, preserving
+predecessor bytes and unused unarmed authority. External boundaries and native
+wrappers are synthetic; no actual adopt/release was attempted. Separate red
+cases first reproduced both unsupported later profiles:2 failures/1 pass
+in0.98s. Development controller/missed tests passed501 before a small test-only
+deduplication; exact qualification below is authoritative.
+
+Exact clean4fe/tree8f91 on Python3.12.16 passed**878/no skips** in41.15s;
+declared Python3.12.3 passed**878/no skips** in40.59s. Both assert exact
+HEAD/tree/clean before/after. Selection is controller, commission,
+missed-first-session, coordination and daily-resume; the two runtime counts
+fully overlap. This successor does **not** rerun the frozen414 installed9/
+activation11 selection or full229 package tests. It changes no import/source
+inventory, root operation, policy, account or financial setting. Independent
+review/release remains held, as does every actual phase. Closing this
+foreseeable transport gap is not post-root recovery support or trading
+readiness.
+
 #### Post-qualification recovery design (not implemented)
 
 The existing pre-root closure is deliberately **inapplicable**: this attempt
@@ -912,11 +960,23 @@ implemented/qualified source before any actual execution:
    metadata/hydration selector, private commissioning workspace/settings/log/
    proof/intent/qualified/abort object and encrypted delivery. Preserve original
    daily/reader files, settings mounts, actual sidecar/tree and prior history.
+   Include the actual currently selected `deploy/secrets` symlink, its target
+   under `<data_root>/runtime/credentials/<generation>`, retained generations,
+   literal hydrated env/secret files and any settings caches used during
+   qualification. Target hydration has already changed active selection even
+   though the daily source policy remains original. Never silently restore old
+   bytes, or let a successor claim the old source-cache selection is current:
+   root-reviewed typed history must distinguish original policy/settings from
+   actual selected target-generation/config identity and bind every consumer.
    Record the two missing initial identities as **absent**, with their retained
    historical observations, never synthetic current models. Independently
    validate the existing broker/probe and stop evidence for nontrading
-   retirement safety and obtain an appropriately fresh independent account/
-   positions/working-orders review; stopped processes are not broker flatness.
+   retirement safety. Identify a supported, separately finite read-only
+   authorization and evidence producer before obtaining a fresh independent
+   account/positions/working-orders review; this design creates no such login
+   authority. Historical04:12 flatness is not current and stopped processes
+   are not broker flatness. A speculative login using the expired attempt is
+   forbidden; an absent supported producer remains an explicit recovery gate.
    Existing qualification remains insufficient for trading adoption.
 3. Root review must approve this exact finite state and inventory, including
    actual original packet and abort, without a human-presence claim. Create-only
