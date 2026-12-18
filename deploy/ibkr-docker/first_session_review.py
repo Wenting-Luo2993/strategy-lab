@@ -223,7 +223,7 @@ def preparation_lock():
         os.close(descriptor)
 
 
-def retirement_snapshot(path, release, now):
+def retirement_snapshot(path, release, now, *, derived=None):
     """Authenticate the unused host and only known nonsecret probes; never stop a process."""
     import install_azure_host as installation
     from azure_commission import outside_market, virgin, DEPLOY, commissioning_history_digest
@@ -235,10 +235,15 @@ def retirement_snapshot(path, release, now):
     if sys.platform != "linux" or os.getuid() != 0:
         raise LifecycleBlocked("Original-host root preparation retirement required")
     document = read_input(path, now, fresh=False)
+    from first_session_closure import history, verify_bound, verify_local
+
+    retained_history = history(document)
+    verify_local(retained_history)
     installation.check_host(release)
     outside_market(now)
-    if os.path.lexists(BOOTSTRAP) or os.path.lexists(POLICY) or any(
-        p.name not in {"operation.lock", "retirements"} for p in CONTROL.iterdir()
+    retained = set(derived["local"]) if derived else set(retained_history["local"])
+    if os.path.lexists(BOOTSTRAP) or (os.path.lexists(POLICY) != bool(derived and not derived["archived"])) or any(
+        p.name not in {"operation.lock", "retirements"} | retained for p in CONTROL.iterdir()
     ):
         raise LifecycleBlocked("Only failed-before-derivation input and lock may be retired")
     daily = read_reviewed_manifest(DAILY)
@@ -269,12 +274,19 @@ def retirement_snapshot(path, release, now):
     names = host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines()
     containers = {name: strict_document(canonical_container_inspect(host.inspect(name))) for name in names}
     if host.run(["ps", "-q"]).strip() or any(
-        re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
+        (re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
+         and not (derived and name in derived["review"]["containers"]))
+        and name not in retained_history["settings"]
         or row["restart"] != "no"
         or any(row["state"].get(key) is not False for key in ("Running", "Restarting", "Dead", "OOMKilled"))
         for name, row in containers.items()
     ):
         raise LifecycleBlocked("Only the exact retained stopped commissioning containers may remain")
+    if derived and containers != {
+        name: strict_document(canonical_container_inspect(row))
+        for name, row in derived["review"]["containers"].items()
+    }:
+        raise LifecycleBlocked("Complete original derived container models changed")
     if host.run(["image", "inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}',
                  "sha256:" + runtime["image_sha"]]).strip() != PREDECESSOR:
         raise LifecycleBlocked("Original frozen local image label required")
@@ -284,8 +296,12 @@ def retirement_snapshot(path, release, now):
             container_name=name, credential=StorageManagedIdentity(), retry_total=0,
             connection_timeout=5, read_timeout=10, logging_enable=False, use_env_settings=False,
         )) for name in ("control", "receipts", "backups")}
-        if {row.name for row in clients["control"].list_blobs(timeout=10)} != {"owner.json", "controller.json"}:
+        expected_cloud = set(derived["control"]) if derived else {
+            "owner.json", "controller.json", *retained_history["control"],
+        }
+        if {row.name for row in clients["control"].list_blobs(timeout=10)} != expected_cloud:
             raise LifecycleBlocked("Any phase/claim/dispatcher excludes pre-derivation retirement")
+        verify_bound(clients["control"], retained_history["control"])
         cloud, authority_metadata = {}, {}
         for name in ("owner.json", "controller.json"):
             blob = clients["control"].get_blob_client(name)
@@ -304,34 +320,50 @@ def retirement_snapshot(path, release, now):
             authority_metadata[name] = {"etag": properties.etag, "version_id": properties.version_id}
         owner = cloud["owner.json"]
         controller = read_reviewed_manifest(Path(document["controller_policy_path"]))
+        paused = bool(derived and not derived["unpaused"])
         if (controller["runtime_policy"] != runtime or cloud["controller.json"] != {
-            "schema": 1, "paused": False, "cost_paused": False, "policy_sha": digest(controller),
+            "schema": 1, "paused": paused, "cost_paused": False, "policy_sha": digest(controller),
         }):
             raise LifecycleBlocked("Original unpaused unchanged controller policy required")
         identity = Identity(owner["admission"]["session"], runtime["vm_id"], "unused-grant", PREDECESSOR,
                             digest(runtime), digest(runtime["calendar"]), 1, runtime["image_sha"])
-        validate_first_install(daily["first_install"], runtime, {**owner, "observed_at": now.isoformat()}, identity, now)
-        if (owner["generation"] != 1 or owner["paused"] is not False or owner["armed"] is not False
+        validate_first_install(daily["first_install"], runtime,
+                               {**owner, "paused": False, "observed_at": now.isoformat()}, identity, now)
+        if (owner["generation"] != 1 or owner["paused"] is not paused or owner["armed"] is not False
                 or owner["recovery"] is not None or owner["gateway_sha"] != digest({})):
             raise LifecycleBlocked("Original genuinely unused genesis owner required")
+        if derived and owner != {**derived["review"]["selection"]["source_owner"], "paused": paused}:
+            raise LifecycleBlocked("Exact original derived unused owner changed")
         from missed_first_session import observe_probe_pair
 
-        inventory = observe_probe_pair(clients["receipts"], clients["backups"])
+        inventory = observe_probe_pair(clients["receipts"], clients["backups"],
+                                       retained=derived["receipts"] if derived else retained_history["receipts"])
+        bindings = {}
+        if derived:
+            from first_session_closure import read_bound
+
+            for name in sorted(expected_cloud):
+                _, bindings[name] = read_bound(clients["control"], name, unlocked=True)
     files = (DAILY, STOP, EVIDENCE, READABLE, Path(daily["credentials_manifest"]),
              Path(document["controller_policy_path"]))
     for filename in files:
         installation.root_path(filename)
     trees = (root / "commissioning", PREPARATION, COMMISSION_BASE,
              *COMMISSION_BASE.parent.glob(COMMISSION_BASE.name + "-*"))
-    return {
+    snapshot = {
         "schema": 1, "input_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-        "source_runtime_sha256": digest(runtime), "owner_sha256": digest(owner),
-        "controller_sha256": digest(cloud["controller.json"]), "artifacts": inventory,
+        "source_runtime_sha256": digest(runtime), "owner_sha256": digest({**owner, "paused": False}),
+        "controller_sha256": digest({**cloud["controller.json"], "paused": False}), "artifacts": inventory,
         "authority_metadata": authority_metadata,
         "files": {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
         "trees": {str(p): commissioning_history_digest(p) for p in trees},
         "containers": containers, "release": release,
     }
+    if derived:
+        snapshot["cloud_bindings"] = bindings
+    elif any(retained_history.values()):
+        snapshot["history"] = retained_history
+    return snapshot
 
 
 def retire_prederivation(path, *, observe_release=None):
@@ -451,14 +483,20 @@ def build_review(input_path=None):
         retired = rollover.verify_retirement_link(document)
         if input_path != INPUT and retired is None:
             raise LifecycleBlocked("A versioned successor input requires an exact closed prior retirement")
-        if any(path.name not in {"operation.lock", "retirements"} for path in CONTROL.iterdir()):
+        from first_session_closure import history, verify_bound, verify_local
+
+        retained_history = history(document)
+        verify_local(retained_history)
+        if any(path.name not in {"operation.lock", "retirements", *retained_history["local"]} for path in CONTROL.iterdir()):
             raise LifecycleBlocked("Retained or uncertain first-session preparation excludes a new derivation")
         clients = {name: stack.enter_context(ContainerClient(
             account_url=f"https://{runtime['storage']}.blob.core.windows.net",
             container_name=name, credential=StorageManagedIdentity(), retry_total=0,
             connection_timeout=5, read_timeout=10, logging_enable=False, use_env_settings=False,
         )) for name in ("control", "receipts", "backups")}
-        if {row.name for row in clients["control"].list_blobs(timeout=10)} != {"owner.json", "controller.json"}:
+        if {row.name for row in clients["control"].list_blobs(timeout=10)} != {
+            "owner.json", "controller.json", *verify_bound(clients["control"], retained_history["control"]),
+        }:
             raise LifecycleBlocked("Claims, attempts, receipts or recovery exclude private first-session derivation")
         rollover.verify_preparation_artifacts(document, clients["receipts"], clients["backups"])
         owner = strict_document(clients["control"].get_blob_client("owner.json").download_blob(timeout=10).readall())
@@ -499,6 +537,7 @@ def build_review(input_path=None):
                                host.run(["container", "ls", "-a", "--format", "{{.Names}}"]).splitlines()}
         if (host.run(["ps", "-q"]).strip() or any(
                 re.fullmatch(r"sl-commission-[0-9a-f]{32}-(initial|restored)-(gateway|probe)", name) is None
+                and name not in retained_history["settings"]
                 for name in original_containers)):
             raise LifecycleBlocked("Only original stopped commissioning containers may precede derivation")
         if retired is not None and {
@@ -589,6 +628,9 @@ def main():
     actions.add_argument("--observe-retirement", action="store_true")
     actions.add_argument("--retire-prederivation", action="store_true")
     actions.add_argument("--observe-probes", action="store_true")
+    actions.add_argument("--observe-derived-closure", action="store_true")
+    actions.add_argument("--close-derived", action="store_true")
+    actions.add_argument("--finalize-derived-closure", action="store_true")
     actions.add_argument("--create-key", type=Path)
     actions.add_argument("--download", action="store_true")
     parser.add_argument("--private-key", type=Path)
@@ -602,7 +644,16 @@ def main():
     parser.add_argument("--helper-release")
     args = parser.parse_args()
     try:
-        if args.build:
+        if args.observe_derived_closure or args.close_derived or args.finalize_derived_closure:
+            from first_session_closure import root_close
+
+            if not args.helper_release or re.fullmatch("[0-9a-f]{40}", args.helper_release) is None:
+                raise LifecycleBlocked("Exact reviewed-main closure helper release required")
+            result = root_close(
+                INPUT if args.input is None else args.input, args.helper_release,
+                observe=args.observe_derived_closure, finalize=args.finalize_derived_closure)
+            print("SL_DERIVED_CLOSURE " + json.dumps(result, sort_keys=True))
+        elif args.build:
             build_review(args.input)
         elif args.observe_probes:
             if not args.helper_release:

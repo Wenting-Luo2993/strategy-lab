@@ -1604,6 +1604,9 @@ def activation_snapshot(sha, *, switched=False):
         names = {row.name for row in control.list_blobs(timeout=10)}
         expected = {"owner.json", "controller.json", prefix + ".json",
                     *(prefix + "/" + phase + ".json" for phase in ("qualify", "adopt", "release"))}
+        from first_session_closure import history, verify_bound
+
+        expected.update(verify_bound(control, history(selection)["control"]))
         if names != expected:
             raise PreparationBlocked("Dispatch/claim/daily/recovery or foreign cloud state excludes activation")
         for name in sorted(names):
