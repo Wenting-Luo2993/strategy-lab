@@ -525,11 +525,22 @@ the pre-root absence checks pass. See the canonical design's
 [post-qualification recovery contract](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#post-qualification-recovery-design-and-finite-source-contract).
 
 **Finite qualified/aborted retirement: no actual-operation authorization.**
-The prior source chain was released through PR25/main952d, but the first actual
+The prior source chain was released through PR25/main952d; the first actual
 read-only original-input reconciliation exposed the separately bounded
 [root-intent reader defect](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#native-root-intent-reader-correction-source-only).
-That correction needs its own independent review and normal release before
-specifically approved maintenance batches. The credential reader remains
+That correction subsequently received independent source/docs acceptance and
+PR26/main3c60 release. A separate source-only maintenance attempt then refused
+the native commissioning `lifecycle.lock` because the postroot consumer wrongly
+expected `operation.lock`. The narrowly scoped
+[native lock correction](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#native-commissioning-lifecycle-lock-correction-source-only)
+still requires independent source/docs acceptance and normal release before
+any specifically approved new maintenance batch. Only the exact native
+`active.json`, `aborted.json`, `lifecycle.lock` namespace is supported; the lock
+must remain an unaliased root-owned, root-group, single-link regular0600 empty
+file in its private0700 directory. Never rename an actual lock or accept both
+spellings to pass a gate. The outer rollover `operation.lock` is unrelated.
+Preserve both failed maintenance namespaces and their original contexts;
+neither may be replayed, extended or repointed. The credential reader remains
 limited to128KiB; only the full qualification intent (review plus original-file
 snapshots) has a1MiB reader/writer contract, bound to the authenticated review
 SHA and every original-file hash. Never trim, rewrite or replace an
