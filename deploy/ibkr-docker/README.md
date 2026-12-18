@@ -357,8 +357,10 @@ retain whether that header requires status; older records without this flag
 default to requiring status, and malformed flags refuse. The separate
 Location-only terminal200/204 route remains, but a guest command additionally
 needs the actual successful REST component rows, no stderr and the exact
-identity-bound stdout marker. A CLI-only ProvisioningState row containing
-literal `[stdout]`/`[stderr]` text is not that evidence. Caller failures retain
+identity-bound stdout marker. A bare/CLI-only ProvisioningState row containing
+literal `[stdout]`/`[stderr]` text is not that evidence. The only supported
+native ProvisioningState profile is the actual qualification envelope described
+below; other native output forms remain unsupported. Caller failures retain
 their durable pending/blocked or paused barriers; reconcile without repeating
 the POST or pretending a new finite attempt repairs an uncertain old phase.
 After a genuine202, both original tracking headers, accepted status and
@@ -372,6 +374,35 @@ preserves the earlier VM-only observation and the subsequent actual Run
 Command Location observation separately from synthetic native qualification.
 Existing target-date startup and maintenance
 approval boundaries are unchanged.
+
+For that native qualification profile, require exactly one row with only
+`code=ProvisioningState/succeeded`, `displayStatus=Provisioning succeeded`,
+`level=Info` and a string `message`; the top level is only `value` and optional
+`status=Succeeded`. The complete message must match literal
+`Enable succeeded: ` followed by LF, `[stdout]` followed by LF, the unchanged
+canonical175-byte commissioning banner followed by LF, exactly one
+`SL_ROLLOVER <strict JSON>` line, an empty line, and `[stderr]` followed by its
+final LF with no stderr/output after it. The JSON action must be `qualify`;
+the caller still checks exact review/action/schema/evidence fields. Messages
+are bounded to65536 UTF8 bytes. No substring search in arbitrary provisioning
+messages, extra/mixed/duplicate rows, nonempty stderr, alternate controls,
+truncation or extra stdout is accepted. Existing unique successful
+StdOut/empty-StdErr component profiles remain supported.
+
+This parser does not reconcile or complete an existing pending operation and
+does not validate other unobserved native adopt/release/daily output shapes.
+Those result contracts need explicit qualification before actual use, not a
+blind phase invocation. Never replay a command to obtain a different envelope.
+
+New commissioning uses different Compose projects
+`sl-commission-<attempt>-initial` and `sl-commission-<attempt>-restored`.
+The existing four container names are unchanged. Compose identifies a service
+by project/service, so changing only `container_name` in one shared project
+would replace the initial pair during restored creation. Phase-specific
+projects also keep their default networks separate; credentials, images,
+read-only controls and broker policy are unchanged. Do not relabel or recreate
+historical containers. A past candidate missing its initial pair still fails
+the four-identity guard and is not repaired by this source correction.
 
 ##### Expired derived attempt with no root qualification intent
 
@@ -478,8 +509,13 @@ above; do not install a helper or switch daily controls merely to close history.
 Closure creates no daily stop receipt, target authority, broker login, VM boot,
 start or unattended capability. Maintenance parking remains separately approved.
 Any actual root qualification intent or trading/recovery history requires its
-normal supported route, not this closure. The actual interrupted December18
-attempt remains blocked until its original terminal packet is genuinely proven.
+normal supported route, not this closure. The original interrupted December18
+pre-root attempt required its own genuinely proven terminal packet; its later
+accepted closure is recorded in the canonical design.
+The later post-root qualified/aborted attempt is **outside** this procedure:
+its hydration, intent and workspace must never be hidden or removed to make
+the pre-root absence checks pass. See the canonical design's
+[post-qualification recovery design](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#post-qualification-recovery-design-not-implemented).
 
 **Supported sequence (each changing batch needs separate operator approval):**
 
