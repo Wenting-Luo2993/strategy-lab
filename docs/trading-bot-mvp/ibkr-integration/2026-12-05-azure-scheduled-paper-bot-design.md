@@ -1191,6 +1191,120 @@ completion, retirement, new authority, activation, human presence or trading
 readiness was performed or inferred. The actual e96 state and missing initial
 identities remain historical facts, not repaired by these tests.
 
+### Native root-intent reader correction (source only)
+
+The preceding frozen-b45 handoff subsequently received final independent
+source/docs acceptance and normal [PR25](https://github.com/Wenting-Luo2993/strategy-lab/pull/25)
+release to`952dcd8b707276c25b2b3659f8c99b32a540d1c1`,
+tree`705eaa7a48af92e8c010c9f15da8108a0b469b97`. The coordinator reports all
+three jobs successful on exact PR run50246318648 and main run50251292969,
+with guarded release acceptance sealed December18T08:17:42Z. That releases
+source, not actual retirement, new authority, activation or trading.
+
+The coordinator's first source-only attempt stopped before any host
+fast-forward because its adapter selected the wrong default input. A later
+read-only reconciliation with the genuinely retained original versioned input
+passed input/full-review matching and reached `first_session_postroot.original_state`.
+It then failed at the generic credential reader's131072-byte limit. Separate
+root metadata-only observation reports the original e96 qualification intent
+is305495 bytes, root UID0/mode0600/nlink1, SHA256
+`f430839303ade0a6ad00cb236e45fd3219014734c67128b6c004d0e7b65d46f4`.
+The intent embeds the complete review and original metadata-file strings;
+it is not a credential manifest. Its legitimate writer had no corresponding
+size guard. This child reproduced that exact source-level failure using a
+synthetic full native intent larger than305495 bytes, without retrieving
+actual private content. Original qualified/paused records remain separate;
+they were not missing or malformed. Parent adapter input/marker issues are
+separate and not changed by this correction.
+
+Separate source`a1bb9dc9a359f4a3809a047a8a2af4121827ecff`,
+tree`9e0e1b92ae02cd8d76166c9923e2c5fa807ecfef`, adds only a dedicated
+qualification-intent reader and directly coupled uses. Its1MiB ceiling follows
+existing finite private/review-artifact bounds and accommodates the complete
+review plus six serialized original snapshots. JSON escaping can increase
+aggregate size; future writers now refuse an oversized serialized intent
+before creating its local attempt directory, intent or hydration, rather than
+writing evidence that a later consumer cannot read. Existing intent bytes are
+never rewritten, truncated, normalized or reauthorized.
+
+The reader requires an unaliased root-owned regular0600 file with one link,
+opens with `O_NOFOLLOW|O_NONBLOCK`, performs a bounded descriptor read, and
+compares device/inode/size/time/mode/UID/GID/link metadata before, during and
+after reading. Strict duplicate/nonfinite/object JSON checks remain; the
+exact schema1 review/original-string writer shape is required. Existing
+consumer review/selection/original-byte/hash/provenance checks remain in
+place. Only this role's calls change: original postroot observation, its
+independent safety abort, successor workspace and literal-selection history,
+normal adoption and stopped host activation. Safety-snapshot/closure records,
+credential manifests and all global readers keep their existing limits.
+
+The first frozen a1 qualification commands on both runtimes failed collection:
+the writer-negative test accidentally had duplicate `native_rollover`
+parametrizations. Development341 cases and one installed activation positive
+had passed before that later decorator edit; they were not exact-a1 acceptance.
+The independent reviewer identified the same issue. Normal test-only
+successor`5d82d00cced6c950b898432fe30e8a2e66e079be`,
+tree`82ebdc35e5bcce6e50c02528350f417aca3df50b`, moves the misplaced
+large-intent decorator to the intended retirement-prepare test without
+changing production source. Both failed exact-a1 logs and development/red
+evidence are retained; they are not replaced with the corrected result.
+
+The exact5d selections then each reported1 failed/409 passed:112.66s/one
+warning on3.12.16,118.28s on3.12.3. The independent reviewer also reproduced
+the same-size descriptor-mutation failure (1 failed/28 passed/317 deselected/
+one warning8.26s). A diagnostic of the actual synthetic failing fixture
+observed identical before/opened/finished/current size, inode, nanosecond
+mtime and ctime despite the injected same-size review change. Metadata-only
+observation therefore did not establish the prior content baseline. The
+hostile assertion was retained, not slept around or relabelled flaky.
+
+Separate corrective source`c0f4bae8f62cd1503b001999e2be7618460273f4`,
+tree`ca347b64ea99b51ef51096157384c993439688f8`, keeps every filesystem
+check and requires each caller's already-authenticated review SHA. Every
+original snapshot key and its UTF-8 bytes must also match that review's
+file-hash inventory. The safety abort uses its original terminal's review SHA;
+other consumers use their already-authenticated review. This adds no authority.
+Both same-size changed-review and changed-original-snapshot cases must refuse
+even when the metadata tuples coincide. Development346 cases passed with
+one Compose failure caused by omitting the existing native tool environment;
+the failed Compose selector and installed large-intent activation then passed2
+after restoring that environment, without dependencies or source changes.
+Those are development results, not final exact-source acceptance.
+
+The coordinator independently reviewed c0's production delta and all six
+authenticated caller bindings, reporting no remaining production finding.
+Its exact clean native3.12.16 selection passed44/303 deselected/one warning
+in11.93s, including unchanged hostile review-byte and new snapshot-byte
+cases, large observation/abort/closure/successor, adoption and preparation.
+HEAD/tree/clean guards passed before/after, shell exit0. These44 overlap
+the child selection; final both-runtime proof and docs acceptance remain
+separate.
+
+Exact clean c0/treeca347 qualification passed411/no skips on Python3.12.16
+in101.76s (one warning) and411/no skips on3.12.3 in107.07s (existing
+pytest-asyncio startup configuration warning). The same selection on each
+runtime comprises the complete missed-first-session module347, Docker
+guardrails62 and two actual installed-host fixture activation selectors:
+large-intent native202 completions and historical original completed records.
+Both commands exited0 and asserted exact HEAD/tree/clean before/after.
+Counts across runtimes and earlier development/review selections overlap;
+these are not new full package/activation suites or repeats of the prior
+first-day1123. This evidence covers canonical root context/snapshot,
+finite observation/closure, future retained history and literal provenance,
+real qualification/adoption writers, installed-host activation, and unsafe/
+oversized/racing/strict-JSON refusals. Each individual original metadata
+fixture remains below128KiB; their aggregate serialized intent exceeds the
+actual observed305495-byte threshold. No credential/global cap is raised.
+
+As last reported by the coordinator, the actual host Git HEAD/origin/main
+remain clean1b936, all14 containers are stopped, and e96 expiry/abort/pending/
+history and absent initial pair are unchanged. No host fast-forward, helper
+installation, login, finite observation, archive/CAS closure, new authority,
+adoption, activation, start or close occurred for this correction. The actual
+fresh full root snapshot is still unestablished; no current account safety
+proof or readiness follows from these synthetic source tests. Publication
+and every actual operation remain held pending separate review.
+
 ## Supervised-paper observed CAD candidate (2026-12-14 UTC)
 
 **Local integration only:** exact completed CAD source

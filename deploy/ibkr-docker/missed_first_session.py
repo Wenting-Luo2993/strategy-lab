@@ -36,10 +36,52 @@ HYDRATION = Path("/etc/strategy-lab/azure-rollover-hydration.json")
 PREPARATION = Path("/var/lib/strategy-lab-session-preparation")
 COMMISSION_BASE = Path("/var/lib/strategy-lab-commission")
 BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
+ROOT_INTENT_MAX_BYTES = 1024 * 1024
 
 
 def raw(document):
     return json.dumps(document, sort_keys=True, allow_nan=False).encode()
+
+
+def read_root_intent(path, *, review_sha):
+    """Read the full review plus original-file snapshots, not a credential manifest."""
+    from azure_runtime import strict_json
+    from install_azure_host import root_path
+
+    root_path(path, mode=0o600)
+    before = path.lstat()
+    if not 0 < before.st_size <= ROOT_INTENT_MAX_BYTES:
+        raise LifecycleBlocked("Root qualification intent exceeds its bound")
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(opened.st_mode) or opened.st_uid != 0 or opened.st_nlink != 1
+                or stat.S_IMODE(opened.st_mode) != 0o600 or opened.st_size != before.st_size):
+            raise LifecycleBlocked("Exact private root qualification intent required")
+        body = stream.read(ROOT_INTENT_MAX_BYTES + 1)
+        finished = os.fstat(stream.fileno())
+    current = path.lstat()
+
+    def identity(row):
+        return (row.st_dev, row.st_ino, row.st_size, row.st_mtime_ns, row.st_ctime_ns,
+                row.st_mode, row.st_uid, row.st_gid, row.st_nlink)
+
+    if (path.resolve() != path or len(body) != before.st_size
+            or any(identity(row) != identity(before) for row in (opened, finished, current))):
+        raise LifecycleBlocked("Root qualification intent changed during readback")
+    document = strict_json(body.decode("utf-8"))
+    if (set(document) != {"schema", "review", "originals"}
+            or type(document["schema"]) is not int or document["schema"] != 1
+            or not isinstance(document["review"], dict) or not isinstance(document["originals"], dict)
+            or any(not isinstance(value, str) for value in document["originals"].values())):
+        raise LifecycleBlocked("Exact root qualification intent writer contract required")
+    files = document["review"].get("files")
+    if (digest(document["review"]) != review_sha or not isinstance(files, dict)
+            or set(document["originals"]) != set(files)
+            or any(hashlib.sha256(document["originals"][name].encode("utf-8")).hexdigest() != checksum
+                   for name, checksum in files.items())):
+        raise LifecycleBlocked("Root qualification intent review or original bytes changed")
+    return document
 
 
 def acceptance_template(document):
@@ -698,10 +740,13 @@ class Rollover:
             raise LifecycleBlocked("Earlier partial rollover metadata must be preserved, not reused")
         if self.directory.exists():
             raise LifecycleBlocked("One-use rollover already attempted; no automatic retry or rollback")
+        originals = {name: Path(name).read_bytes().decode("utf-8") for name in self.review["files"]}
+        intent = raw({"schema": 1, "review": self.review, "originals": originals})
+        if len(intent) > ROOT_INTENT_MAX_BYTES:
+            raise LifecycleBlocked("Root qualification intent exceeds its bound")
         self.directory.mkdir(mode=0o700)
         commission.fsync_directory(self.directory.parent)
-        originals = {name: Path(name).read_bytes().decode("utf-8") for name in self.review["files"]}
-        create_once(self.directory / "intent.json", raw({"schema": 1, "review": self.review, "originals": originals}))
+        create_once(self.directory / "intent.json", intent)
         create_once(self.directory / "paused.json", raw({"schema": 1, "no_automatic_resume": True}))
         self.check()
         create_once(credentials_path, raw(self.review["target_credentials"]))
@@ -742,7 +787,7 @@ class Rollover:
         self.frozen, self.action = True, "adopt"
         daily, stop, controller, controller_state, credentials_path = self.documents()
         self.check()
-        intent = read_reviewed_manifest(self.directory / "intent.json")
+        intent = read_root_intent(self.directory / "intent.json", review_sha=digest(self.review))
         qualified = read_reviewed_manifest(self.directory / "qualified.json")
         root_path(APPROVAL, mode=0o600)
         approval = read_reviewed_manifest(APPROVAL)
