@@ -589,10 +589,159 @@ counted as qualification or repaired by relaxing production guards.
 
 No dependencies, frozen83 runtime/image, financial/account/calendar policy,
 startup window, credentials, resource identities or Functions deployment were
-changed. This source is unpublished pending independent review; exact release,
+changed. At this source-only stage it was unpublished pending independent review; exact release,
 actual header/result authentication, explicit fresh target authority and all
 broker/data/FX/E0/risk/warm-up/supervision gates remain coordinator-owned.
 Completed retirement and its original deadline/history are not replayed.
+
+### December18 Run Command Location and expired-derived closure
+
+**Coordinator-reported actual evidence, not operations by this source session.**
+The preceding correction subsequently released through PR23: merged main
+`975e60348a7d308b4f76e95578100f8bfd7b77f8`, tree
+`2c321d232013d1e06b5203da3aa9942b5828b429`; all three automatic
+PR50184575531/main50188222668 jobs were accepted00:24:53Z. Guest accepted-source
+continuation00:27:25Z and actual MI/full preflight00:27:56Z preceded genuine
+private derivation/download for attempt`464d8fd35b544f9ca6839418239f5c52`,
+targetDecember18, review
+`d6c07137c36bac05fa498e61d788667d88ececc6847a8e666760c171186752ad`.
+The original completed retirement head remains`7de1ab2b253a127f1cac3c91282f8eded445fe82693b977482fd88ad3200a1c1`;
+it must never be retired or replayed again.
+
+The initial `/usr/bin/python3` sidecar-install operation refused exact
+predecessor pip-entrypoint comparison **before** preparing/release/abort state.
+A separate bounded operation using the independently verified original
+`/usr/bin/python3.12` succeeded without changing guards, source or old bytes.
+Installed975e sidecar tree:
+`dba0c3dc705a30c6d5e41c9b5f7d89fe71ee712b8f7fd4b32619d9778f4df2b4`.
+Preserve both operations, and the earlier077/022 public-code permission
+qualification distinction; neither is evidence of a source-verifier defect.
+
+Actual qualify was invoked **once** and the caller returned
+`SL_FAILURE LifecycleBlocked`. Original control storage has only owner,
+controller, the create-only rollover intent and pending qualify phase. Both
+controls are paused; original generation1 unused owner and financial identity
+remain. The original pending request is`ebca9aaa9788416496a3c148cbc804c7`;
+both tracking URL fields are null. The deadline
+`2026-12-18T00:43:32.029346Z` expired without extension. Root has no attempt
+intent, paused/commission-active/qualified/adopting/staged/release-ready state,
+target hydration/workspace, bootstrap or activation. Abort refused before
+calling its adapter because no commissioning active record exists; no abort
+transaction was invented.
+
+A **different**, nontrading read-only noop captured actual REST202 headers
+privately. The six-field Azure-AsyncOperation URL is3237 characters and passes
+975e; Location is3250 characters and adds exactly one singleton
+`monitor=['true']`, with no percent encoding. Both have the same pinned
+host/subscription/eastus Compute operation/GUID/API profile. The noop async
+GET genuinely returned200/Succeeded without repeated POST; no Location GET or
+authentication bypass occurred. These observations establish the new URL
+compatibility defect, **not** completion or qualification of the original
+failed execution.
+
+The actual original guest script arrived as native sequence132,303bytes,
+SHA`40188458e08a1f9bcf2a6648872aeeeacaa34f73f6bb873a9ab80bf0c0348d6d`.
+Offline source comparison confirms the original975e request script is302bytes,
+SHA`7e2270395ccb853427e3c0869f74f0601e8e1a7217455ec8b54f98c656ef607c`;
+adding exactly its guest-file final LF gives that observed303-byte fingerprint.
+**Original132 exit/start/completion/raw terminal packet are not yet proven.**
+Noop success, script arrival, expiry, parked state and absent root intent cannot
+fill that gap. Early caller failure releasing its leases before a delayed root
+lease check is a possible explanation, not an authenticated original cause.
+The next separately bound paused-maintenance batch must collect the original
+terminal packet without replaying qualification.
+
+Fresh failed-pre-root guest quiescence at`00:54:21.156788Z`, independently
+retained at`CONTROL/failed-pre-root-quiescence-<attempt>.json`, has digest
+`7eda56d89fd71eb9b41b8573e7ffa050b8bd841e9d4fc7be0a2dc735dfc448c4`.
+Under exclusive native install/operation locks it verified complete unchanged
+eleven stopped review-bound models, frozen83 and prepared975e trees, original
+six files/history/controls, virgin roots, no target root directory and zero
+broker processes/active watchdogs. A new phase-specific deallocate was
+submitted once under **both paused-control leases**; original selected-user,
+VM/MI/both-disks/owner/Functions0 plus deallocated readback completed
+`00:55:22.066517Z`. Original pending/control documents are unchanged. This is
+maintenance parking, not a normal G2 trading close, abort, broker login,
+shutdown receipt, readiness or human-presence observation.
+
+**Bounded source correction, not actual closure.** Signed profiles now permit
+only the optional singleton true monitor, at most seven query fields, with all
+other endpoint/identity/API/encoding/bounds/authentication guards unchanged.
+Both native callers privately persist genuine accepted status and raw tracking
+headers before validating primary/secondary profiles. Unknown profiles remain
+blocked and nonreplayable with recoverable evidence; every GET still gates
+before obtaining a token. The source does not retrofit the missing original
+URLs or replace them with the noop.
+
+The separate preserving-history schema2 closure is deliberately limited to
+expired derived attempts **before any root qualification intent**. It requires
+a fresh complete root observation and independently root-reviewed original
+terminal packet, exact request/review/helper/VM/script/time/exit/raw-SHA
+attestation and at most ten minutes of closure authority. Root archives only
+the fixed old policy/sidecar-abort selectors durably; input, review directory
+and settings mount paths, prepared/preparing records, the extra quiescence
+proof, old sidecar/settings container/encrypted review and original cloud
+intent/pending remain immutable in place. The selected original user, not VM
+Reader, create-only preserves raw paused controls and ETag-CAS clears only
+their pauses. Root independently rechecks completion, originals and quiescence
+before closing the chain. Partial/expired/uncertain transitions are sticky;
+there is no deletion, repin, grant extension, implicit latest or replay.
+
+A subsequent explicit new ID/grant/deadline links that exact new closed head,
+including exact cumulative cloud/receipt/local/settings bindings. Builder,
+operator, root phases and activation share the same bounded inventory; no
+generic CAD, cloud-prefix or settings-container exemption is introduced.
+The earlier empty/equal and pre-derivation routes remain. Normal future
+derivation, separately installed reviewed-main sidecar, genuine fresh read-only
+qualification/adoption/stopped activation and actual target-date
+08:30 <= ET <09:15 startup remain required. See the
+[complete closure procedure and evidence contract](../../../deploy/ibkr-docker/README.md#expired-derived-attempt-with-no-root-qualification-intent).
+No Functions, financial/runtime/image/account/calendar, credential or IAM
+change is a prerequisite. This source remains held for independent review;
+actual closure and a live session are unperformed.
+
+Source/tests commit`cf089d6b7dc62f985138ab9418a6d8e282aa036d`,
+tree`951da879c4d1651f2081c5ecfb68d2f31f9c7773`, is a normal descendant of
+accepted975e. In a separate clean native975e checkout, two focused red
+diagnostics reproduced signed-monitor rejection before authentication and
+loss of both accepted URLs/status when secondary validation fails. The red
+wrapper subsequently encountered a trailing-CR shell error after its expected
+failures/clean checks; it is retained, not counted as passing qualification.
+A development activation invocation against the mounted Windows worktree
+also could not clone that Windows `.git` link (413 passes/six fixture errors);
+the correct Linux Git checkout below changes no production guard.
+
+On the clean exactcf native checkout, process-local022 and the existing actual
+Compose parser/pinned offline wheels, both runs passed **434, no skips**:
+genuine Python3.12.16 in419.98s and declared Python3.12.3 in451.34s. Exact
+HEAD/tree and clean state were asserted before/after. Both ran the same
+selection; counts overlap completely, not868 distinct tests:
+
+```text
+python -B -m pytest -q -p no:cacheprovider --tb=short
+  tests/deploy/test_azure_controller.py
+  tests/deploy/test_missed_first_session.py
+  tests/deploy/test_azure_coordination.py
+  tests/deploy/test_azure_daily_resume.py
+  tests/deploy/test_azure_host_activation.py
+  tests/deploy/test_azure_host_package.py::test_standalone83_sidecar_preparer_imports_only_after_exact_host_check
+  tests/deploy/test_azure_host_package.py::test_actual83_sidecar_preparation_retains_installed_wrappers_and_bot_identity
+  tests/deploy/test_azure_host_package.py::test_actual_isolated_wrapper_imports_leave_release_tree_unchanged
+```
+
+These include nine targeted real native installation/import/wrapper cases and
+eleven activation-module cases, **not** a rerun of historical full229 package
+qualification. Real ArmClient request/poll paths are exercised through all
+three native callers with synthetic HTTP/token/cloud/guest boundaries. The
+closure tests use real Linux ownership/durable files and synthetic SDK,
+container, process/OS and broker-proof models: original schema1 retirement,
+derived schema2 closure, in-place preserved mount/history paths, exact raw
+paused controls, separately fresh review and qualification, historical
+readable acceptance and timestamp normalization, malicious binding/refusal
+cases, lost/expired/partial CAS/archive barriers and no replay. These are
+source/installed-fixture evidence, not actual original132 terminal evidence,
+native live ARM authentication, real broker qualification or operational
+acceptance. The original guest terminal packet remains an explicit actual blocker.
 
 ## Supervised-paper observed CAD candidate (2026-12-14 UTC)
 

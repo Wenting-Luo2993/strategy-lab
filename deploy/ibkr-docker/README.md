@@ -336,7 +336,8 @@ profiles require singleton `api-version=2024-11-01`:
 
 - Legacy: only that field and optional singleton `monitor=true`; operation ID
   is exactly32 hexadecimal characters or a canonical36-character GUID.
-- Signed: exactly `p`, `api-version`, `t`, `c`, `s`, `h`, each once. Operation ID
+- Signed: exactly `p`, `api-version`, `t`, `c`, `s`, `h`, each once, with optional
+  singleton `monitor=true` (at most seven fields). Operation ID
   and `p` are canonical GUIDs; `t` has1--19 decimal digits; each opaque `c/s/h`
   token has1--4096 unpadded base64url-alphabet characters. The entire URL is at
   most8192 ASCII characters. These are bounded client compatibility limits,
@@ -360,10 +361,111 @@ identity-bound stdout marker. A CLI-only ProvisioningState row containing
 literal `[stdout]`/`[stderr]` text is not that evidence. Caller failures retain
 their durable pending/blocked or paused barriers; reconcile without repeating
 the POST or pretending a new finite attempt repairs an uncertain old phase.
+After a genuine202, both original tracking headers, accepted status and
+status-kind metadata are persisted privately **before** either URL is
+validated. An unknown primary or secondary profile therefore retains opaque
+reconciliation evidence, not permission to authenticate it: every GET still
+passes the complete URL gate before token acquisition. Never print these
+private pending records or substitute a later noop's headers.
 The [source evidence](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#signed-compute-polling-after-accepted-input-retirement)
-distinguishes actual VM headers from still-unobserved Run Command headers and
-synthetic native qualification. Existing target-date startup and maintenance
+preserves the earlier VM-only observation and the subsequent actual Run
+Command Location observation separately from synthetic native qualification.
+Existing target-date startup and maintenance
 approval boundaries are unchanged.
+
+##### Expired derived attempt with no root qualification intent
+
+This is a **different finite route** from failed-before-derivation retirement.
+Use only separately accepted reviewed-main source. It is not a replay, abort,
+deadline extension, authority migration after trading, or permission to delete
+an attempt. The original owner must still be generation1, unarmed, unused and
+paused with its original controller; there must be exactly the original
+rollover intent and pending qualify phase, no root attempt/workspace,
+hydration/adoption/bootstrap/activation, no broker/trading process or scheduled
+watchdog, and complete unchanged stopped container models and original files,
+trees, helper83, image, account/configuration and genesis lineage.
+
+**Hard prerequisite:** independently root-review the **original** completed
+guest-agent execution packet. Script arrival, grant expiry, missing root intent,
+stopped containers, a later successful noop and VM parking are not terminal
+execution evidence. Preserve the native packet privately; do not guess a log
+format or populate missing original tracking URLs from another command.
+
+The root-reviewed terminal attestation has exactly these fields:
+`schema`1, `attempt_id`, `review_sha`, `request_id`, `sequence`,
+`vm_sha256` (`digest(original VM resource-ID string)`), original
+`helper_release`, `script_sha256`, `script_bytes`, aware `started_at` and
+`completed_at`, integer `exit_code`0--255, `evidence_sha256`, and
+`independently_reviewed:true`. Request/review/helper/VM/script bindings must all
+match the original pending execution. The supported native script-file profile
+is the exact existing request script plus **one final LF**, not arbitrary
+whitespace normalization. The observed original975e file is303bytes with
+SHA`40188458e08a1f9bcf2a6648872aeeeacaa34f73f6bb873a9ab80bf0c0348d6d`;
+that fingerprint alone does not establish completion. The1--262144-byte opaque
+packet is bound by its exact raw SHA; independent root review must establish
+its native sequence, original request correlation and terminal result.
+The complete original selection must also validate immediately before its
+original expiry. If that already crossed its preparation cutoff or dated
+acceptance limit, this narrow route refuses; do not backdate the validation
+clock or alter the original grant to make it fit.
+
+Changing batches below each require the existing separate approval. Invoke
+root source commands from the exact clean accepted-main checkout with the
+unchanged installed83 venv interpreter and `-B`, as for private derivation
+above; do not install a helper or switch daily controls merely to close history.
+
+1. With the original VM already in separately approved paused maintenance,
+   root runs `first_session_review.py --observe-derived-closure --input <exact-expired-versioned-input> --helper-release <accepted-main-sha>`.
+   It holds install/operation exclusion and obtains a fresh complete native
+   snapshot. Preserve the returned snapshot/review digests.
+2. Independently stage root0600
+   `/etc/strategy-lab/azure-first-session-derived-closure-review.json` with
+   exactly `schema`1, `attempt_id`, current closure `helper_release`,
+   `expires_at` (at most ten minutes), `snapshot_sha256`, and `terminal`
+   (the attestation above). Stage the exact packet as root0600
+   `azure-first-session-derived-closure-evidence-<attempt_id>.bin` in that same
+   protected directory. No asserted completion means **stop here**.
+3. Root runs `first_session_review.py --close-derived --input <same-exact-input> --helper-release <same-main-sha>`.
+   Rechecks precede the create-only schema2 retirement intent. Only the fixed
+   old rollover policy and root-only sidecar-abort selector are durably renamed
+   into `retirements/<old-id>/retained/`; original daily/commission-abort
+   controls are unchanged. Versioned input, private review directory and its
+   settings bind-mount paths, prepared/preparing records, quiescence proof,
+   installed old sidecar, stopped settings container and encrypted delivery
+   remain **in place**. An interrupted archive is sticky, never reconstructed
+   or retried as virgin. Independently transfer the resulting private
+   `retirements/<old-id>/ready.json` and its exact raw-byte SHA.
+4. On the selected-user workstation, with the **original** private full review,
+   run `azure_first_session_operator.py --review <original-private-review> --subscription <original-subscription> --tenant <original-tenant> --principal-id <same-selected-user> --action close-expired-derived --closure <private-ready.json> --closure-sha256 <independently-reviewed-raw-sha>`.
+   No ARM request or guest replay is made. Under both existing authority
+   leases, create-only `first-session-closures/<old-id>/` records retain the
+   root selection and exact raw paused owner/controller, then ETag-CAS clears
+   **only** their pauses. Original generation, dated grant, financial identity,
+   unused authority and original intent/pending bytes remain unchanged.
+   Partial CAS or uncertain readback stays sticky; never rerun to repair it.
+5. Before that same closure deadline, root runs
+   `first_session_review.py --finalize-derived-closure --input <same-exact-input> --helper-release <same-main-sha>`.
+   It independently reauthenticates the exact completed cloud transaction,
+   preserved originals and fresh quiescence before committing the closed
+   record. Missing/expired/changed/partial state refuses a successor. This
+   returns the new exact retirement head and cumulative `history` bindings.
+6. Only then select a **new ID, grant and genuinely fresh deadline** in a new
+   versioned input. Its `preparation` is schema2 with exactly
+   `previous_retirement_sha256` (the new head), original `artifacts`, and the
+   returned exact `history` object (`control`, `receipts`, `local`, `settings`).
+   Do not relink directly to the earlier pre-derivation retirement. Existing
+   observers, builder, root/operator phases and activation authenticate these
+   closed objects by exact names/versions/bytes, never broad prefix exemptions.
+   Follow private derivation and the normal sidecar sequence below, including
+   a new reviewed-main helper bundle containing `first_session_closure.py`.
+   Fresh read-only broker qualification, independent adoption, stopped
+   activation and every pre-open/data/FX/E0/risk/supervision gate remain.
+
+Closure creates no daily stop receipt, target authority, broker login, VM boot,
+start or unattended capability. Maintenance parking remains separately approved.
+Any actual root qualification intent or trading/recovery history requires its
+normal supported route, not this closure. The actual interrupted December18
+attempt remains blocked until its original terminal packet is genuinely proven.
 
 **Supported sequence (each changing batch needs separate operator approval):**
 
@@ -374,7 +476,13 @@ approval boundaries are unchanged.
    Do not run `deploy.sh bot`, rebuild/tag the frozen image, or replace its
    runtime with the sidecar's source SHA.
 2. Root runs
-   `(umask 022; python3 -B deploy/ibkr-docker/install_azure_host.py --bundle <bundle> --release-sha <main-sha> --prepare-missed-first-session-sidecar)`.
+   `(umask 022; /usr/bin/python3.12 -B deploy/ibkr-docker/install_azure_host.py --bundle <bundle> --release-sha <main-sha> --prepare-missed-first-session-sidecar)`.
+   Use the independently verified **original native interpreter**, not a
+   generic `python3` alias or a different venv: predecessor reconstruction uses
+   `sys.executable`, including exact pip entrypoint bytes. The actual frozen83
+   predecessor uses `/usr/bin/python3.12`; the prior generic-interpreter refusal
+   and separate successful original-interpreter operation remain evidence, not
+   permission to relax the verifier or edit a shebang.
    Use this process-local standard umask for the **public helper code**, not a
    global private-file permission change: the existing installer creates its
    release root with0755 filtered by the caller's umask. Inheriting077 leaves
