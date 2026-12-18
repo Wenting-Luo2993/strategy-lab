@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from test_azure_controller import daily_shell, native_guest_envelope, module as controller
 
 from test_azure_recovery_sets import MemoryStorage
 from vibe.trading_bot.core.daily_lifecycle import Identity, LifecycleBlocked, digest
@@ -219,7 +220,7 @@ def test_stop_receipt_survives_reordered_mounts_at_each_fresh_inspection(stopped
 @pytest.mark.parametrize("stopped_host", ["activated83"], indirect=True)
 @pytest.mark.parametrize("entry", ["direct", "activated", "original", "wrong-source"])
 def test_full_runtime83_stop_chain_accepts_stable_new_host_binding_after_start(
-    stopped_host, monkeypatch, tmp_path, entry,
+    stopped_host, monkeypatch, tmp_path, entry, capsys, daily_shell,
 ):
     monkeypatch.syspath_prepend(str(DIRECTORY))
     import install_azure_host as installer
@@ -296,7 +297,12 @@ def test_full_runtime83_stop_chain_accepts_stable_new_host_binding_after_start(
             {name: "synthetic-excluded-credential" for name in SECRET_TARGETS}, NOW, None,
         ))
         monkeypatch.setattr(stop.sys, "argv", ["azure_stop.py"])
+        fixture.receipts.publish.side_effect = lambda document: (
+            fixture.trace.append("receipt") or f"{document['identity']['session']}/{document['nonce']}.json"
+        )
+        capsys.readouterr()
         result = stop.main(deploy=deploy, activation=None if entry == "original" else record)
+        output = capsys.readouterr()
         git.assert_called_once_with(
             ["git", "rev-parse", "HEAD"], cwd=deploy, capture_output=True, text=True, timeout=10,
         )
@@ -304,6 +310,20 @@ def test_full_runtime83_stop_chain_accepts_stable_new_host_binding_after_start(
             assert result == 1 and not fixture.trace and not fixture.receipts.publish.called
             return
         assert result == 0
+        assert output.err == ""
+        full = daily_shell("azure-stop", output.out)
+        assert full.returncode == 0, full.stdout + full.stderr
+        parsed = controller.guest_result(native_guest_envelope(full.stdout, full.stderr), "SL_STOP_RECEIPT")
+        document = fixture.receipts.publish.call_args.args[0]
+        assert parsed == {"name": f"{fixture.identity.session}/{document['nonce']}.json"}
+        fixture.receipts.read = lambda name: document
+        monkeypatch.setattr(stop.sys, "argv", ["azure_stop.py", "--verify-receipt", parsed["name"]])
+        assert stop.main(deploy=deploy, activation=None if entry == "original" else record) == 0
+        output = capsys.readouterr()
+        full = daily_shell("azure-stop-check", output.out, output.err, receipt=parsed["name"])
+        assert full.returncode == 0, full.stdout + full.stderr
+        proof = controller.guest_result(native_guest_envelope(full.stdout, full.stderr), "SL_STOP_CONFIRMED")
+        assert proof["identity_sha"] == fixture.identity.sha and proof["backup"] == document["backup"]
     assert reads and fixture.receipts.publish.call_count == 1
     assert fixture.trace.index("bot-stop") < fixture.trace.index("gateway-stop") < fixture.trace.index("receipt")
 

@@ -205,13 +205,15 @@ def main():
     parser.add_argument("--subscription", required=True)
     parser.add_argument("--tenant", required=True)
     parser.add_argument("--principal-id", required=True)
-    parser.add_argument("--action", choices=("qualify", "adopt", "release", "close-expired-derived"), required=True)
+    parser.add_argument("--action", choices=(
+        "qualify", "adopt", "release", "close-expired-derived", "close-expired-qualified",
+    ), required=True)
     parser.add_argument("--closure", type=Path)
     parser.add_argument("--closure-sha256")
     args = parser.parse_args()
     try:
         review = strict_document(args.review.read_bytes())
-        closure = args.action == "close-expired-derived"
+        closure = args.action in {"close-expired-derived", "close-expired-qualified"}
         selected_at = datetime.now(timezone.utc)
         if closure:
             selected_at = datetime.fromisoformat(review["selection"]["expires_at"]) - timedelta(microseconds=1)
@@ -238,7 +240,12 @@ def main():
             if closure:
                 from first_session_closure import operator_close
 
-                result = operator_close(review, strict_document(args.closure.read_bytes()), control)
+                ready = strict_document(args.closure.read_bytes())
+                expected_kind = ("expired-qualified-aborted-before-adoption" if args.action == "close-expired-qualified"
+                                 else "expired-derived-before-root")
+                if ready.get("kind") != expected_kind:
+                    raise LifecycleBlocked("Selected closure purpose differs from exact reviewed root readiness")
+                result = operator_close(review, ready, control)
             else:
                 operator = OperatorRollover(review, control, ArmClient(target["owner_vm"], credential))
                 for name in ("owner.json", "controller.json"):

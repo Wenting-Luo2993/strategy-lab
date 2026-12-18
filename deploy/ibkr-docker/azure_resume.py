@@ -446,6 +446,18 @@ def deployment_child(script, action, timeout):
 def main():
     if os.name == "posix" and os.getuid() == 0:
         if len(sys.argv) == 2 and sys.argv[1] in {
+            "--first-session-retirement-observe", "--first-session-retirement-abort",
+        }:
+            try:
+                from first_session_postroot import main as retirement_main
+
+                retirement_main(sys.argv[1])
+                return 0
+            except Exception as error:
+                print("Finite retirement observation failed (" + type(error).__name__ +
+                      "); preserve original authority, evidence and sticky progress; no replay.", file=sys.stderr)
+                return 1
+        if len(sys.argv) == 2 and sys.argv[1] in {
             "--first-session-rollover-qualify", "--first-session-rollover-adopt", "--first-session-rollover-abort",
             "--first-session-rollover-release", "--first-session-rollover-inspect",
         }:

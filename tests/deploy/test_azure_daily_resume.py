@@ -1,6 +1,7 @@
 """Exact bot/Gateway restore with real SQLite and retained post-backup history."""
 
 import hashlib
+import io
 import importlib.util
 import json
 import os
@@ -9,7 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from test_azure_controller import daily_shell, native_guest_envelope, module as controller
 from test_azure_recovery_sets import MemoryStorage
 from vibe.trading_bot.core.daily_lifecycle import Identity, LifecycleBlocked, digest
 from vibe.trading_bot.core.recovery_sets import VerifiedRecoverySets
@@ -459,11 +461,14 @@ def test_actual_storage_adapter_materializes_only_complete_verified_chunks(tmp_p
 
 
 @pytest.mark.parametrize("fault", [None, "gateway_exit", "deadline", "owner", "late"])
-def test_actual_start_path_orders_gateway_before_bot_and_keeps_failure_fence(recovery, monkeypatch, capsys, fault):
+def test_actual_start_path_orders_gateway_before_bot_and_keeps_failure_fence(
+    recovery, monkeypatch, capsys, fault, daily_shell,
+):
     from datetime import timedelta
     from vibe.trading_bot.core.daily_lifecycle import SessionManifest
 
     r = recovery
+    r.policy = {**r.policy, "storage": "syntheticstorage", "data_uuid": "1" * 36}
     now = SimpleNamespace(value=r.target)
 
     class HostDateTime(datetime):
@@ -497,10 +502,11 @@ def test_actual_start_path_orders_gateway_before_bot_and_keeps_failure_fence(rec
     monkeypatch.setattr(resume, "read_reviewed_manifest", lambda path: binding)
     (r.data / "runtime").mkdir()
     commands = []
+    running = set()
 
     class Host:
         def __init__(self, *args):
-            self.running = set()
+            self.running = running
 
         def run(self, command):
             commands.append(command)
@@ -525,8 +531,53 @@ def test_actual_start_path_orders_gateway_before_bot_and_keeps_failure_fence(rec
 
     monkeypatch.setattr(resume, "DockerHost", Host)
     if fault is None:
-        resume.start_user()
-        assert "SL_RESUMED " in capsys.readouterr().out
+        monkeypatch.syspath_prepend(str(DIRECTORY))
+        import capital_requalification
+        import azure_commission
+        import install_azure_host as installation
+
+        monkeypatch.setattr(installation, "HOST_ACTIVATION", r.data / "absent-activation")
+        monkeypatch.setattr(installation, "HOST_ACTIVATION_STATE", r.data / "absent-activation-state")
+        monkeypatch.setattr(capital_requalification, "POLICY", r.data / "absent-capital")
+        monkeypatch.setattr(azure_commission, "POLICY", r.data / "absent-commission")
+        monkeypatch.setattr(resume, "BOOTSTRAP", r.data / "root-bootstrap.json")
+        monkeypatch.setattr(resume, "os", SimpleNamespace(**dict(vars(os), getuid=lambda: 0)))
+        monkeypatch.setattr(resume, "AzureOwnerReader", lambda *args: reader)
+        monkeypatch.setattr(resume, "read_reviewed_manifest", lambda path: (
+            {"runtime_policy": r.policy, "data_root": str(r.data)} if path == resume.DAILY_POLICY else binding
+        ))
+        children = []
+        def child(script, action, timeout):
+            assert script == str(Path(resume.__file__).resolve()) and 0 < timeout <= 600
+            children.append(action)
+            if action == "--prepare":
+                return 0, json.dumps(binding).encode()
+            assert action == "--start"
+            output = io.StringIO()
+            with redirect_stdout(output):
+                resume.start_user()
+            return 0, output.getvalue().encode()
+        monkeypatch.setattr(resume, "deployment_child", child)
+        monkeypatch.setattr(resume.sys, "argv", ["launcher.py"])
+        capsys.readouterr()
+        assert resume.main() == 0
+        output = capsys.readouterr()
+        assert output.err == "" and children == ["--prepare", "--start"]
+        full = daily_shell("azure-resume", output.out)
+        assert full.returncode == 0, full.stdout + full.stderr
+        proof = controller.guest_result(native_guest_envelope(full.stdout, full.stderr), "SL_RESUMED")
+        assert proof == {"identity": asdict(identity), "grant_id": binding["grant_id"]}
+        monkeypatch.setattr(resume, "os", SimpleNamespace(**dict(vars(os), getuid=lambda: 1000)))
+        monkeypatch.setattr(resume, "DEPLOY", deploy)
+        monkeypatch.setattr(resume, "verify_data_mount", lambda *args: None)
+        monkeypatch.setattr(resume.sys, "argv", ["azure_resume.py", "--check"])
+        assert resume.main() == 0
+        output = capsys.readouterr()
+        full = daily_shell("azure-session-check", output.out, output.err)
+        assert full.returncode == 0, full.stdout + full.stderr
+        assert controller.guest_result(
+            native_guest_envelope(full.stdout, full.stderr), "SL_SESSION_INITIALIZED",
+        ) == {"identity_sha": identity.sha, "entry_admission_verified": False}
         assert [command[-1] for command in commands] == ["ib-gateway", "trading-bot"]
         assert all("--no-build" in command and command[command.index("--pull") + 1] == "never" for command in commands)
     else:

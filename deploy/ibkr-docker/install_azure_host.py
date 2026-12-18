@@ -1206,10 +1206,16 @@ def prepare_missed_first_sidecar(bundle, sha):
         CONTROL.mkdir(mode=0o700, exist_ok=True)
         root_path(CONTROL, directory=True, mode=0o700)
         sync_directory(CONTROL.parent)
+        reused = release.exists()
+        if reused:
+            from first_session_postroot import verify_reusable_sidecar
+
+            verify_reusable_sidecar(selection, sha, manifest)
         # A partial preparation is retained, never silently rebuilt or adopted.
         intent = CONTROL / ("preparing-" + sha + ".json")
         write_new(intent, json.dumps({"schema": 1, "review_sha": digest(review)}, sort_keys=True).encode(), 0o600)
-        build_release(bundle, sha, manifest)
+        if not reused:
+            build_release(bundle, sha, manifest)
         subprocess.run(
             [str(release / "venv/bin/python"), "-I", "-B", str(release / "launcher.py"),
              "--first-session-rollover-inspect"],
@@ -1631,13 +1637,32 @@ def activation_snapshot(sha, *, switched=False):
                 "target_owner_sha": digest(owner), "controller_policy_sha": digest(adopting["controller_policy"]),
             })
             document = cloud[prefix + "/" + phase + ".json"]
-            if (set(document) != {"schema", "review_sha", "action", "state", "request_id",
-                                  "operation_url", "result_url", "result"}
+            fields = {"schema", "review_sha", "action", "state", "request_id",
+                      "operation_url", "result_url", "result"}
+            asynchronous = set(document) == fields | {"accepted_status", "status_required"}
+            if asynchronous:
+                if (type(document["accepted_status"]) is not int or document["accepted_status"] != 202
+                        or type(document["status_required"]) is not bool
+                        or (not document["status_required"]
+                            and document["operation_url"] != document["result_url"])):
+                    raise PreparationBlocked("Exact original accepted asynchronous phase metadata required")
+                fields |= {"accepted_status", "status_required"}
+            if (set(document) != fields
                     or type(document["schema"]) is not int or document["schema"] != 1
                     or document["review_sha"] != digest(review) or document["action"] != phase
                     or re.fullmatch("[0-9a-f]{32}", document["request_id"]) is None
                     or document["state"] != "completed" or document["result"] != result):
                 raise PreparationBlocked("Every original operator phase must have completed exact readback")
+            from azure_controller import ArmClient
+
+            if document["operation_url"] is None:
+                if asynchronous or document["result_url"] is not None:
+                    raise PreparationBlocked("Completed phase has inconsistent retained operation identity")
+            else:
+                arm = ArmClient(runtime["vm_id"], None)
+                arm.status_url(document["operation_url"])
+                if document["result_url"] is not None:
+                    arm.status_url(document["result_url"])
         derived = read_reviewed_manifest(rollover.CONTROL / ("review-" + attempt) / "derived.json")
         artifact = "first-session-reviews/" + attempt + ".encrypted.json"
         if derived["review_sha"] != digest(review):
@@ -1815,6 +1840,8 @@ def main():
                         help="Root-only finite83 unused-genesis sidecar; never switches the daily wrapper")
     parser.add_argument("--inspect-unused-first-session-host", action="store_true")
     parser.add_argument("--activate-unused-first-session-host", action="store_true")
+    parser.add_argument("--prepare-qualified-retirement-sidecar", type=Path,
+                        help="Exact original versioned input; finite read-only retirement helper only")
     args = parser.parse_args()
     if bool(args.migrate_from) != bool(args.previous_lock_sha256):
         parser.error("--migrate-from and --previous-lock-sha256 must be supplied together")
@@ -1825,7 +1852,24 @@ def main():
     if args.aborted_attempt_review and not args.migrate_from:
         parser.error("--aborted-attempt-review requires --migrate-from")
     try:
-        if args.inspect_unused_first_session_host or args.activate_unused_first_session_host:
+        if args.prepare_qualified_retirement_sidecar:
+            if (not args.bundle or not args.release_sha or any((
+                args.migrate_from, args.previous_lock_sha256, args.previous_tree_sha256,
+                args.copy_reviewed_manifest, args.cache_migration_review, args.aborted_attempt_review,
+                args.prepare_missed_first_session_sidecar, args.inspect_unused_first_session_host,
+                args.activate_unused_first_session_host,
+            ))):
+                parser.error("Finite retirement preparation requires only original input, bundle and release")
+            check_host(args.release_sha)
+            sys.path.insert(0, str(REPO))
+            from first_session_postroot import prepare
+            from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked
+
+            try:
+                prepare(args.bundle, args.release_sha, args.prepare_qualified_retirement_sidecar)
+            except LifecycleBlocked as error:
+                raise PreparationBlocked(str(error)) from None
+        elif args.inspect_unused_first_session_host or args.activate_unused_first_session_host:
             if (not args.release_sha or any((
                 args.bundle, args.copy_reviewed_manifest, args.migrate_from, args.previous_lock_sha256,
                 args.previous_tree_sha256, args.cache_migration_review, args.aborted_attempt_review,

@@ -792,7 +792,404 @@ coupled/installed selection listed above, including the nine real native
 installed/import/wrapper and eleven activation cases; counts overlap, not
 914 distinct tests. This is not a full229 package rerun or actual host/cloud/
 broker qualification. Publication and every operation remain held; the actual
-original132 terminal packet remains uncollected and mandatory.
+original132 terminal packet was then still uncollected and mandatory.
+
+### Actual native qualification framing and commissioning project collision
+
+**Coordinator-reported actual state, December18; no operations by this source
+session.** PR24 subsequently merged to accepted main
+`1b9362d680df3468f6e83bd47dbb9c2d56633393`, tree
+`fe856f1ffb29f493ce1e06320c90f34ccbe35e58`, with all six exact PR/main CI
+jobs accepted. Original132 terminal evidence was genuinely collected and
+independently reviewed: exit1,00:40:09--00:40:11Z. The old464d attempt was
+actually closed preserving history; new closed head
+`3bf45bd0aa6f5d6cbd3d2247ec71c104e049c83e081eac36a941c4059e1944c1`,
+with cumulative control6/local6/receipts1/settings1. Earlier uncollected
+statements above describe their historical stage, not the current blocker.
+
+A genuinely fresh attempt`e96c51b597bb484f8911f79712b3e960`, review
+`7a986456a3e450b8199dda64c7d13e66ba5a85745461bfabdd717e46cf28e64a`,
+installed1b936 helper tree
+`7495e243fe9197747315a8ba2a2c6457d309eda098b579315d68d858b574f91e`,
+had original finite expiry`2026-12-18T04:22:27.308578Z`. Qualify request
+`a19198225a024cc9aae3f5dfcf90948d` was invoked **once**. Caller
+`LifecycleBlocked` did not mean the guest failed: GET-only reconciliation
+proved both retained202 headers passed their gates, async200/Succeeded,
+04:09:44.6663751Z--04:12:15.2605167Z. Location200 contained one native
+ProvisioningState success row, not a component StdOut row. Its427-byte message,
+SHA`b07c5c4cfc8cbb67b9db05f448120d0433020b5a2c517332400bd7f1f68effb3`,
+contained the canonical success banner, unique matching qualification marker,
+empty stderr and literal native framing. Actual raw payload/URLs remain
+private; the new fixture uses only public strings and synthetic hashes.
+
+The original new terminal packet was separately collected: native sequence150,
+v1.0.12/git@-, started04:09:47Z/completed04:12:04Z, **exit0**.
+Its exact303-byte1b936 script has
+SHA`fbde289541557d07b1c75c98e09dfaf84a74e7a24f984490b82db7d1f10bc767`.
+Original stdout389bytes has the banner plus unique marker, stderr0, and
+qualified.json agrees on evidence
+`dd0930df62c8764fecaacf4b49e2c902478ebeb078f0c6ce4949a533ef31065f`.
+The root-private3178-byte packet has
+SHA`42281fca6d5d6f3cdf1872593ecf81cd8fe6c0e41a37f2d593df8a8971a06946`;
+its unique handler execution lies within that retained ARM interval.
+Collection proves original completion, **not** recovery approval or permission
+to complete/replay the cloud pending phase.
+
+Independent actual root observation found intent/qualified/HYDRATION present,
+dead supervisor and fourteen stopped containers, but only the **restored**
+current Gateway(exit1)/probe(exit0) pair remained. No adoption, staged/release
+ready/approval, activation or bootstrap existed. The supported native root-only
+abort was then invoked **once** against the observed active journal and
+completed, retaining its native aborted marker and unchanged stopped originals.
+Owner/controller remain paused generation1 and qualify remains pending.
+The last reported VM state is **allocated**, not parked; no subsequent parking,
+audit/approval, adoption/release/activation or trading acceptance is claimed.
+Frozen83 and earlier closed history remain unchanged.
+
+Two source defects are confirmed. First, guest_result recognized markers only
+in component StdOut rows and refused the actual native success envelope.
+Second, both generated phase documents used project`sl-commission-<attempt>`
+and identical service names. Compose reconciliation keys are project/service:
+the restored create replaces the initial pair despite different container
+names. The later exact four-identity guard correctly refuses this incomplete
+retained candidate; it must not be weakened or fabricated.
+
+Source/tests`414c774a604b1c0f17665c8379de463a376eea38`,
+tree`9434cc57c6d01f2720ada1290f43cac4656a8569`, is a normal descendant of
+accepted1b936. It accepts only the strictly bounded single actual native
+qualification grammar, exact public banner and one strict qualification JSON
+line; all caller review/action/evidence bindings remain. Failed/mixed/foreign/
+partial/duplicate frames, nonempty stderr and controls refuse. The shared
+banner bytes/output are unchanged. Other unobserved native adopt/release/daily
+forms remain unsupported rather than being accepted speculatively.
+New initial/restored projects are phase-specific while all four container
+names/security/account/risk settings stay unchanged; historical models are
+never relabelled. Native red cases reproduced both defects in1.89s before the
+fix. Development three-module qualification passed765/no skips in31.78s;
+four additional hostile frame cases were then included in the exact source.
+Compose behavior is a **real parser-backed project/service reconciliation
+model**, not a live Docker-daemon or broker test.
+
+Exact clean native414/tree9434 qualification passed **827/no skips** on each
+runtime: Python3.12.16 in447.93s and declared Python3.12.3 in470.71s.
+Both asserted exact HEAD/tree and clean state before/after, with process-local
+022, actual Compose parser and the existing pinned offline wheels. Selection
+is the earlier coupled/installed list plus `test_azure_commission.py`,
+including nine real native installed/import/wrapper and eleven activation
+cases, not a new full229 package qualification. Counts fully overlap and
+external boundaries remain synthetic. This frozen qualification-only revision
+does not establish native adopt/release transport support or end-to-end
+readiness. The coordinator explicitly requested a separately identified
+source/test follow-up for those exact root-emitter contracts before any future
+actual mutation; publication and every operation remain held.
+
+#### Separate native adopt/release contract qualification
+
+The frozen414/e2d handoff was completed before this separately requested
+correction. The coordinator independently reviewed both production changes
+and five source/test paths plus the docs-only successor, reporting no further
+bounded defect. Exact clean native414 targeted review passed64 cases in1.91s;
+an offline replay of the privately retained actual Location envelope then
+confirmed accepted1b936 refuses and414 returns the exact bound four-field
+qualification result. No HTTP or operation occurred. An earlier parent command
+passed64 but then failed for omitted deploy-module PYTHONPATH before its
+offline comparison/final guard; only the corrected complete invocation is
+that combined evidence.
+
+Separate source`4fe8dacaa083f6e5969e11cec4473972d9b8f4c1`,
+tree`8f91335baf00edf725cf2e9623ad2f9e8c5be11a`, changes only the native
+rollover parsing branch and its tests. The exact accepted-source emitters in
+`missed_first_session.main` print one sorted-JSON `SL_ROLLOVER` line after
+`Rollover.adopt`/`release`; unlike qualification, neither emits the commission
+banner. The observed common native wrapper therefore encloses exactly that
+single line for those two actions. The parser requires that bounded
+per-action pairing: qualify must have the unchanged banner; adopt/release
+must not. Every prior frame/status/size/duplicate/strict-JSON refusal remains.
+Other native markers/actions, including daily/controller/activation, still
+refuse. Existing component behavior and URL/token/IAM gates are unchanged.
+
+The real ArmClient-to-OperatorRollover path now exercises both later phases
+through synthetic202/Location/native results: wrong action, review, owner,
+controller-policy or extra-field proofs preserve pending/paused state without
+authority CAS and never POST again. The native root-method integration
+exercises the full qualified/independently-approved/adopted/released sequence
+with real method results under either component or native framing, preserving
+predecessor bytes and unused unarmed authority. External boundaries and native
+wrappers are synthetic; no actual adopt/release was attempted. Separate red
+cases first reproduced both unsupported later profiles:2 failures/1 pass
+in0.98s. Development controller/missed tests passed501 before a small test-only
+deduplication; exact qualification below is authoritative.
+
+Exact clean4fe/tree8f91 on Python3.12.16 passed**878/no skips** in41.15s;
+declared Python3.12.3 passed**878/no skips** in40.59s. Both assert exact
+HEAD/tree/clean before/after. Selection is controller, commission,
+missed-first-session, coordination and daily-resume; the two runtime counts
+fully overlap. This successor does **not** rerun the frozen414 installed9/
+activation11 selection or full229 package tests. It changes no import/source
+inventory, root operation, policy, account or financial setting. Independent
+review/release remains held, as does every actual phase. Closing this
+foreseeable transport gap is not post-root recovery support or trading
+readiness.
+
+#### Post-qualification recovery design and finite source contract
+
+The existing pre-root closure is deliberately **inapplicable**: this attempt
+has root intent, hydration, qualified evidence and a real commissioning
+workspace. The terminal success and completed abort do not restore the deleted
+initial pair, renew the expired grant or make the candidate safe to adopt.
+Do not rerun qualification, mark its pending cloud phase completed, edit its
+proofs, recreate missing containers, clear hydration or invoke the pre-root
+route with hidden directories. Ordinary daily/capital recovery also cannot be
+claimed without its genuine predecessor stop/backup/history receipts.
+
+The original proposal below was design-only at frozen2cef. The coordinator
+subsequently approved its bounded source implementation, not actual recovery.
+The smallest proposed alternative is a **separate finite
+expired-qualified-aborted-before-adoption retirement**, not a general post-root
+repair mechanism. It must receive independent design approval and separately
+implemented/qualified source before any actual execution:
+
+1. Authenticate exact old input/review, current accepted helper and untouched
+   frozen83, original unused G1 owner/controller and actual preceding closed
+   head. Require both controls paused and no adopt/staged/release-ready,
+   approval, activation, bootstrap, genesis/session/trading/journal/recovery
+   history or uncertain concurrent operation. Bind the actual original
+   terminal packet/request/script/interval/stdout/evidence and completed native
+   abort; do not infer them from Azure provisioning or container liveness.
+2. Under native install/operation exclusion, independently collect a fresh
+   complete fourteen-model stopped-host/process/watchdog/resource proof and
+   exact current cloud versions/bytes. Inventory every old target credential
+   metadata/hydration selector, private commissioning workspace/settings/log/
+   proof/intent/qualified/abort object and encrypted delivery. Preserve original
+   daily/reader files, settings mounts, actual sidecar/tree and prior history.
+   Include the actual currently selected `deploy/secrets` symlink, its target
+   under `<data_root>/runtime/credentials/<generation>`, retained generations,
+   literal hydrated env/secret files and any settings caches used during
+   qualification. Target hydration has already changed active selection even
+   though the daily source policy remains original. Never silently restore old
+   bytes, or let a successor claim the old source-cache selection is current:
+   root-reviewed typed history must distinguish original policy/settings from
+   actual selected target-generation/config identity and bind every consumer.
+   Record the two missing initial identities as **absent**, with their retained
+   historical observations, never synthetic current models. Independently
+   validate the existing broker/probe and stop evidence for nontrading
+   retirement safety. Identify a supported, separately finite read-only
+   authorization and evidence producer before obtaining a fresh independent
+   account/positions/working-orders review; this design creates no such login
+   authority. Historical04:12 flatness is not current and stopped processes
+   are not broker flatness. A speculative login using the expired attempt is
+   forbidden; an absent supported producer remains an explicit recovery gate.
+   Existing qualification remains insufficient for trading adoption.
+3. Root review must approve this exact finite state and inventory, including
+   actual original packet and abort, without a human-presence claim. Create-only
+   versioned intent and durable archive must retain every original byte/path
+   required by history; enumerate the *specific fixed target selectors* that
+   would need retirement rather than deleting or broad-moving directories.
+   Failure, deadline expiry, unexpected writers or ambiguous state stay sticky.
+4. Only the original selected user, not VM Reader, could perform a separately
+   approved create-only/CAS closure retaining exact raw paused controls and all
+   pending records. Root must independently reobserve the full unchanged
+   transaction/history before committing a new closed head. Integrate exact
+   typed post-root local/cloud/receipt/settings inventories into every future
+   builder/root/operator/activation consumer; no generic prefix, missing-model,
+   credential, history or first-install exemption is acceptable.
+5. Only after that future implemented transition succeeds may a separate new
+   ID/grant/deadline/eligible date run genuine fresh read-only qualification
+   using isolated projects and four retained exact identities. Qualify native
+   result contracts for subsequent phases before invoking them. Independent
+   adoption/stopped activation and actual broker/data/FX/E0/risk/supervision
+   gates remain; maintenance parking is separate and not a daily shutdown
+   receipt. Existing VM allocation is not permission to start trading.
+
+At frozen2cef this remained a proposal and proof checklist only. The following
+source continuation is separate from the independently reviewed414/4fe fixes;
+it does not change their frozen evidence or the actual attempt's state.
+
+#### Finite retirement implementation (unreleased; no operational acceptance)
+
+Source`b084a21716d7c6c2f45f01b5a805c0ef1b69b016`,
+tree`f897f36db364b1de6814803ec7ae6a370ca0c108`, adds the typed retirement and
+its separately finite safety producer. It supports only the unused G1,
+expired-qualified-aborted-before-adoption state, with the original initial
+pair honestly absent and restored pair retained. A second postqualification
+retirement is unsupported. Unknown namespaces, partial progress, changed
+models/files/credentials, active writers, adoption or trading history refuse.
+
+The root-only safety authorization is a genuinely new observation ID and
+at-most-fifteen-minute deadline, bound to the exact current snapshot, original
+successful request/script/terminal packet and exclusive PAPER-login review.
+It is not a renewed old target, grant, CAD template or human-presence claim.
+The actual pinned commissioning engine runs two read-only observations with
+controlled-stop witnesses against the unchanged literal selection and
+approved secret versions. It does not hydrate. An independently installed,
+fixed root abort and native install/operation exclusion remain required.
+Completion requires all four new exact stopped identities, current same-account
+CAD/positions/no-working-orders proof and full post-probe quiescence. It emits
+no adoption, bootstrap, admission or independent-review approval.
+
+Independent review of that new evidence must precede the separate,
+at-most-ten-minute closure; its safety proof must remain at most five minutes
+old through finalization. Root archives only the fixed old rollover policy,
+its abort selector and target HYDRATION selector. Original target manifest,
+literal generations/selection, workspace/settings/logs/proofs, old sidecars,
+original journals, missing-model declarations and pending cloud documents
+remain in place. Original selected-user Storage-only create-only/CAS closure
+and root finalization preserve cumulative schema2 history plus exact schema3
+local/cloud/receipt/settings/private inventories. Future builders, root
+phases, operator and activation consumers authenticate them; no prefix
+exemption is added. A successor verifies the actual active target settings
+before reconstructing historical source settings and deriving a new target.
+Only one additional genuinely reviewed/hydrated generation may replace active
+selection, with identical literal bytes except the canonical new CAD-template
+line; every old generation remains immutable. Only the exact completed safety
+helper may be reused by the normal sidecar installer.
+
+Separate activation source`61c24e5a72140e6d9ca7582af14bfc36ecf2ae5f`,
+tree`687e51d6d8d6a72c68a2d77fec1cee1029960741`, accepts the exact
+`accepted_status`202/`status_required` metadata produced by real
+OperatorRollover/ArmClient completed phases, including gated retained URLs.
+Malformed/partial metadata, inconsistent operation identity, wrong result and
+foreign URLs refuse; legacy completed records remain supported. Positive
+tests produce records through the actual operator and root phase methods,
+replacing HTTP rather than handwriting completion shapes.
+
+Exact clean61c24/tree687e qualification passed923/no skips on Python3.12.16
+in49.59s (one warning) and923/no skips on declared Python3.12.3 in47.38s.
+Selection is controller, commission, missed-first-session, coordination and
+daily-resume; runtime counts fully overlap. Separate18 application probe/
+settings cases passed in3.57s, including four actual full AppSettings/runtime
+reconstruction cases. The final here-string line's CR caused shell exit1
+after the successful tests; separate exact HEAD/tree/clean readback passed.
+This is not a test failure or a new installed/import result. Earlier development
+917 and final focused45 counts overlap these results. The application cases
+use an isolated test environment; previously frozen native environments/wheels
+were not changed. Exact clean61c24/tree687e installed qualification subsequently
+passed243/no skips on Python3.12.16 in2690.08s (one warning): the complete
+host-package and host-activation modules. The separate declared Python3.12.3
+selection passed35/no skips in1006.91s, with the existing pytest-asyncio
+configuration warning: four installed/import/wrapper selectors plus the entire
+activation module. Both commands exited0 and retained exact HEAD/tree/clean
+guards before and after. The35 overlap the243; neither is a new complete
+two-runtime package suite or actual installed-host observation.
+Installer preparation tests retain real root/files/locks but replace
+the already-tested bundle-builder/original-interpreter boundaries; canonical
+producer tests execute the real two-stop engine and real adapter with
+synthetic Docker/OS/cloud/secret/broker boundaries. No actual login, source
+install, archive, CAS closure, authority change, VM operation, publication or
+CI dispatch occurred here. Historical actual missing identities remain absent.
+
+During independent frozen61c review, the coordinator's isolated clean native
+clone passed five closed-history-to-fresh-builder probes in5.87s: unchanged
+history succeeds; changed restored ID, changed safety ID, extra matching-prefix
+commissioning container and missing restored container all refuse with
+`Retirement cannot authorize changed original stopped containers`. The full
+closed-snapshot comparison covers the thin history verifier; the suspected
+gap was cleared, not fixed or treated as a finding. An initial clone requesting
+an absent`main` ref failed; the corrected isolated clone and probes succeeded.
+This is builder evidence with synthetic services, not complete review,
+publication or actual-operation acceptance.
+
+The coordinator subsequently completed independent review of the frozen
+b084 retirement/61c activation production and integration delta, reporting no
+remaining blocking defect in that scope. Its clean isolated native61c
+Python3.12.16 retirement selection passed45/271 deselected/one warning in17.45s;
+those45 overlap the child923, while the five mutation probes are separately
+reported above. Review covered typed root/CAS/history/credential consumers,
+finite canonical observation, installer reuse, full-model provenance and
+actual producer-generated202 activation metadata. Installed/package completion
+is recorded above; this canonical docs-only handoff freezes that source layer.
+The separately assigned first-day contracts remain outstanding; review is not
+release or operational acceptance.
+
+First-day native startup/close transport is a separately assigned follow-up,
+not covered by the rollover fixes. It must qualify the complete installed
+`runuser`/`deploy.sh` preflight and Python output contracts and retain accepted
+Controller tracking until caller proof validation, without replay. Simplified
+Python-emitter/native-envelope checks alone do not qualify that shell path.
+Until that correction, independent review/release and genuine future
+qualification/adoption/stopped activation/pre-open supervision, this source
+is **not end-to-end trading readiness**. Functions deployment is not a gate.
+
+### First-day complete-shell and semantic-ack correction (source only)
+
+The preceding first-day gap describes the frozen164f handoff. Its retirement/
+activation source layer, including the four documentation paths, was
+independently accepted through`164f85eac90db81d6ddc9e63caeca303f8f3dd2e`,
+tree`2f623e320907d11adca95a2c94d726fb69ae9b13`; that is not publication or
+actual-operation acceptance. Separately frozen first-day source is
+`29acc72c45513ada522cb4a7314e23c5130b1994`,
+tree`819a4f3490e27c1298f415fd72527a64dd1821a8`.
+
+Four real-ArmClient synthetic-HTTP red cases (both Controller variants,
+malformed guest JSON or wrong grant) reproduced the accepted tracking loss:
+`pending` was already null at semantic refusal. The correction retains exact
+request/accepted-status/original-URL fields and a canonical completion digest
+until caller acknowledgement. Resume identity/grant/owner and initialization
+proofs are checked before their state update and acknowledgement persist
+together. Stop name/identity and full receipt validation under its owner lease
+precede stop acknowledgement; independent guest confirmation must still bind
+the exact identity/backup/Gateway digest before deallocation. A durable
+`stop_receipt` marker prevents reissuing a stop after a process exit between
+validated receipt acknowledgement and the next guest request. Lost, late,
+malformed, mismatched and unacknowledged guest completions stay fail-closed;
+no pending replacement, repoll of completed evidence, automatic guest/start
+continuation or mutation replay is introduced.
+
+The native grammar now recognizes only the four existing daily protocols in
+the observed common native wrapper. Resume and stop require the complete
+`deploy.sh` preflight, source-conditional legacy-unit line, bounded numeric
+Git/disk lines and exact source success trailers. Stop accepts only its normal
+or activated locally bound Git line; resume cannot use the activated-stop
+line. Check actions have no preflight. The only permitted changing-action
+native stderr is the exact existing Gateway-drift warning; arbitrary
+diagnostics, including deployment-log append failures, require reconciliation,
+not replay. Marker-only changing outputs, partial/duplicate/mixed/foreign
+frames, failed statuses, unknown actions/proofs and malformed fields refuse.
+The existing component and rollover profiles and all URL/token/IAM, policy,
+account, risk, startup-window and activation gates remain unchanged.
+
+Qualification boundaries are deliberate: tests execute the actual
+`guest_script`/Bash/preflight, local Git and installer-generated wrapper bytes
+with real kernel deployment-UID behavior. Only fixed private filesystem
+selectors are relocated. `runuser`/`sudo`, interpreter/process output, Docker,
+cloud and broker boundaries are synthetic. Bytes captured from actual
+`azure_resume.main` through real startup ordering/SQLite initialization and
+actual `azure_stop.main` through the real stopped-writer/backup/confirmation
+engine feed those shell profiles. Full Controller/OperatorController real
+ArmClient HTTP roundtrips use genuine producer-created unused first-install
+claims, then verify all four protocols, ordered close, backup adoption,
+malformed/mismatched retained evidence and no replay. This is composed
+source-contract evidence, not an actual installed helper invocation or a
+broker session. The common native wrapper was actually observed only for
+qualification; no actual native daily startup/close envelope is claimed.
+
+Exact clean29acc/tree819a qualification passed1123/no skips on Python3.12.16
+in76.03s (one warning) and1123/no skips on Python3.12.3 in100.11s.
+The seven modules are controller, commission, missed-first-session,
+coordination, daily-resume, guarded-stop and Docker guardrails. Earlier400
+focused cases overlap these results. Supplemental exact bundle-import and
+immutable isolated-wrapper selectors passed5/213 deselected on each runtime:
+0.75s/one warning on3.12.16 and0.92s on3.12.3 (existing pytest-asyncio
+configuration warning). These five are not a new complete package/activation
+suite; the earlier61c243/35 retain their distinct scope. An offline complete
+synthetic-shell comparison confirms frozen61c refuses all four profiles and
+exact29acc accepts their exact bound results. All exact-source commands
+exited0 with clean HEAD/tree guards; runtimes/counts overlap.
+
+The coordinator independently reviewed the complete frozen29acc production/
+test delta and leased receipt callback order, finding no blocking defect.
+Its isolated clean native clone passed107 focused cases/293 deselected/one
+warning in8.17s with exact HEAD/tree/clean guards. These107 overlap the child
+400, not additional complete-suite evidence. Its runtime83 `deploy.sh` diff
+inspection supports the ordinary preflight/stop profile by source comparison;
+it does not claim actual frozen83 shell execution. Final source acceptance
+still awaits this supplemental-proof/canonical-document handoff.
+
+No publication, CI
+dispatch, actual source install, VM/guest/broker command, old pending
+completion, retirement, new authority, activation, human presence or trading
+readiness was performed or inferred. The actual e96 state and missing initial
+identities remain historical facts, not repaired by these tests.
 
 ## Supervised-paper observed CAD candidate (2026-12-14 UTC)
 

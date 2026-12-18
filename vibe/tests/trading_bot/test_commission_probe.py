@@ -1,6 +1,7 @@
 """Actual settings/calendar computation with a strictly read-only synthetic IB transport."""
 
 import asyncio
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -36,6 +37,86 @@ def settings():
     actual.operational_metrics.supabase_url = actual.dashboard.supabase_url
     actual.operational_metrics.supabase_anon_key = "synthetic-anon"
     return actual
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Native Linux configuration worker")
+@pytest.mark.parametrize("fault", [None, "changed-active", "wrong-active-runtime", "changed-source"])
+def test_frozen_postroot_worker_checks_actual_full_active_model_before_historical_reconstruction(
+    tmp_path, monkeypatch, capsys, fault,
+):
+    import copy
+    import json
+    import logging
+    import os
+    import signal
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "deploy" / "ibkr-docker"))
+    import first_session_review as review_builder
+    import missed_first_session as rollover
+
+    monkeypatch.chdir(tmp_path)
+    roots = {name.upper() for name in AppSettings.model_fields}
+    for name in os.environ:
+        if name.upper().split("__")[0] in roots:
+            monkeypatch.delenv(name)
+    source_body = settings().model_dump(mode="json")
+    source_body["broker"]["observed_cad_acceptance"] = {
+        "account_id": "DU-SYNTHETIC", "policy": "SUPERVISED_PAPER_OBSERVED_CAD_V1_UNBOUNDED_MARK_ERROR",
+        "session_date": "2026-12-16", "accepted_at": "2026-12-16T02:00:00+00:00",
+        "expires_at": "2026-12-17T02:00:00+00:00",
+    }
+    source = AppSettings.model_validate(source_body)
+    source_body = source.model_dump(mode="json")
+    active_body = copy.deepcopy(source_body)
+    active_body["broker"]["observed_cad_acceptance"].update(
+        session_date="2026-12-17", accepted_at="2026-12-17T02:00:00+00:00",
+        expires_at="2026-12-18T02:00:00+00:00")
+    active = AppSettings.model_validate(active_body)
+    request = {
+        "release_sha": rollover.PREDECESSOR, "storage": "syntheticstorage",
+        "vm_id": "/subscriptions/synthetic/virtualMachines/paper", "data_uuid": "synthetic",
+        "bot_image_sha": "b" * 64, "calendar_first": "2026-12-16", "calendar_last": "2026-12-18",
+    }
+    image_checks = []
+    monkeypatch.setattr(probe, "require_image_release", lambda value: image_checks.append(value))
+    source_runtime, active_runtime = (probe.configuration(request, row) for row in (source, active))
+    for name, value in active.model_dump(mode="json").items():
+        monkeypatch.setenv(name.upper(), value if isinstance(value, str) else json.dumps(value))
+    document = {
+        "request": request, "source_runtime": source_runtime,
+        "target_acceptance": {"session_date": "2026-12-18", "accepted_at": "2026-12-17T22:00:00+00:00",
+                              "expires_at": "2026-12-19T02:00:00+00:00"},
+        "retired": {"selected_settings": active.model_dump(mode="json"), "selected_runtime": active_runtime,
+                    "source_settings": source_body},
+    }
+    if fault == "changed-active":
+        monkeypatch.setenv("SHUTDOWN_TIMEOUT_SECONDS", "31")
+    elif fault == "wrong-active-runtime":
+        document["retired"]["selected_runtime"] = {**active_runtime, "settings_sha": "0" * 64}
+    elif fault == "changed-source":
+        document["retired"]["source_settings"] = {**source_body, "shutdown_timeout_seconds": 31}
+    path, output = tmp_path / "request.json", tmp_path / "models.json"
+    path.write_bytes(rollover.raw(document))
+    path.chmod(0o600)
+    monkeypatch.setattr(signal, "alarm", lambda *args: None)
+    monkeypatch.setattr(signal, "signal", lambda *args: None)
+    monkeypatch.setattr(logging, "disable", lambda *args: None)
+    script = review_builder.MODEL_SCRIPT.replace('Path("/review-request.json")', f"Path({str(path)!r})").replace(
+        'Path("/review-output/models.json")', f"Path({str(output)!r})")
+    if fault:
+        with pytest.raises(ValueError, match="configuration changed|settings/runtime mismatch"):
+            exec(compile(script, "frozen-retained-models.py", "exec"), {})
+        assert not output.exists()
+    else:
+        exec(compile(script, "frozen-retained-models.py", "exec"), {})
+        result = json.loads(output.read_bytes())
+        assert result["source_settings"] == source_body != active.model_dump(mode="json")
+        assert result["observed_active_settings_sha"] == active_runtime["settings_sha"]
+        assert result["target_runtime"]["settings_sha"] == digest(result["target_settings"])
+        assert result["target_settings"]["broker"]["observed_cad_acceptance"]["session_date"] == "2026-12-18"
+        assert output.stat().st_mode & 0o777 == 0o600
+    assert set(image_checks) == {rollover.PREDECESSOR}
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.parametrize("fault", [None, "image", "symbols", "ruleset", "live", "account"])

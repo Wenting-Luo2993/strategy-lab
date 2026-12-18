@@ -36,6 +36,14 @@ signal.alarm(45)
 from vibe.trading_bot.core.commission_probe import AppSettings, configuration
 request = json.loads(Path("/review-request.json").read_bytes())
 source = AppSettings()
+active_sha = None
+if request.get("retired") is not None:
+    retired = request["retired"]
+    actual = source.model_dump(mode="json")
+    if actual != retired["selected_settings"] or configuration(request["request"], source) != retired["selected_runtime"]:
+        raise ValueError("Actual retained active target configuration changed")
+    active_sha = retired["selected_runtime"]["settings_sha"]
+    source = AppSettings.model_validate(retired["source_settings"])
 source_runtime = configuration(request["request"], source)
 if source_runtime != request["source_runtime"]:
     raise ValueError("Frozen original full settings/runtime mismatch")
@@ -46,6 +54,8 @@ target = AppSettings.model_validate(target_body)
 target_runtime = configuration(request["request"], target)
 output = {"source_settings": body, "target_settings": target.model_dump(mode="json"),
           "target_runtime": target_runtime}
+if active_sha is not None:
+    output["observed_active_settings_sha"] = active_sha
 path = Path("/review-output/models.json")
 descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 with os.fdopen(descriptor, "w") as stream:
@@ -124,7 +134,7 @@ def settings_compose(service, runtime, directory, attempt):
     }
 
 
-def derive_models(host, runtime, directory, attempt, request, acceptance):
+def derive_models(host, runtime, directory, attempt, request, acceptance, *, retired=None):
     from azure_runtime import read_reviewed_manifest
     from azure_stop import DockerHost
 
@@ -133,6 +143,7 @@ def derive_models(host, runtime, directory, attempt, request, acceptance):
     os.chown(output, 1000, 1000)
     create_once(directory / "request.json", raw({
         "source_runtime": runtime, "request": request, "target_acceptance": acceptance,
+        **({"retired": retired} if retired is not None else {}),
     }))
     os.chmod(directory / "request.json", 0o640)
     os.chown(directory / "request.json", 0, 1000)
@@ -172,7 +183,10 @@ def derive_models(host, runtime, directory, attempt, request, acceptance):
         raise LifecycleBlocked("Exact private model output required")
     os.chown(path, 0, 0)
     os.chown(output, 0, 0)
-    return read_reviewed_manifest(path), host.inspect(name)
+    models = read_reviewed_manifest(path)
+    if retired is not None and models.pop("observed_active_settings_sha", None) != retired["selected_runtime"]["settings_sha"]:
+        raise LifecycleBlocked("Frozen settings worker did not prove actual retained active selection")
+    return models, host.inspect(name)
 
 
 def read_input(path, now, *, fresh=True):
@@ -242,6 +256,8 @@ def retirement_snapshot(path, release, now, *, derived=None):
     installation.check_host(release)
     outside_market(now)
     retained = set(derived["local"]) if derived else set(retained_history["local"])
+    if derived and derived.get("postroot"):
+        retained.add("safety-" + document["attempt_id"])
     if os.path.lexists(BOOTSTRAP) or (os.path.lexists(POLICY) != bool(derived and not derived["archived"])) or any(
         p.name not in {"operation.lock", "retirements"} | retained for p in CONTROL.iterdir()
     ):
@@ -249,7 +265,10 @@ def retirement_snapshot(path, release, now, *, derived=None):
     daily = read_reviewed_manifest(DAILY)
     read_source_credentials(daily)
     runtime, root = daily["runtime_policy"], Path(daily["data_root"])
-    if runtime["release_sha"] != PREDECESSOR or (root / "first-session-rollovers").exists():
+    if runtime["release_sha"] != PREDECESSOR or (
+        (root / "first-session-rollovers").exists() and not (derived and derived.get("postroot"))
+        and not retained_history.get("postroot")
+    ):
         raise LifecycleBlocked("Frozen83 with no rollover workspace required")
     for filename, body, mode in (
         (installation.WRAPPER, installation.wrapper(installation.RELEASES / PREDECESSOR).encode(), 0o755),
@@ -282,10 +301,10 @@ def retirement_snapshot(path, release, now, *, derived=None):
         for name, row in containers.items()
     ):
         raise LifecycleBlocked("Only the exact retained stopped commissioning containers may remain")
-    if derived and containers != {
+    if derived and containers != (derived["containers"] if derived.get("postroot") else {
         name: strict_document(canonical_container_inspect(row))
         for name, row in derived["review"]["containers"].items()
-    }:
+    }):
         raise LifecycleBlocked("Complete original derived container models changed")
     if host.run(["image", "inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}',
                  "sha256:" + runtime["image_sha"]]).strip() != PREDECESSOR:
@@ -559,8 +578,19 @@ def build_review(input_path=None):
         # UID1000 can reach only these two exact configuration mounts.
         os.chmod(directory, 0o750)
         os.chown(directory, 0, 1000)
-        models, container = derive_models(host, runtime, directory, document["attempt_id"],
-                                         request, document["target_acceptance"])
+        retired_models = None
+        if retained_history.get("postroot"):
+            retired_id = next(iter(retained_history["postroot"]))
+            retired_review = read_reviewed_manifest(CONTROL / "retirements" / retired_id / "retained" / "policy.json")
+            retired_selection = retired_review["selection"]
+            retired_models = {
+                "selected_settings": retired_selection["target_settings"],
+                "selected_runtime": retired_selection["target_runtime"],
+                "source_settings": retired_selection["source_settings"],
+            }
+        models, container = derive_models(
+            host, runtime, directory, document["attempt_id"], request, document["target_acceptance"],
+            **({"retired": retired_models} if retired_models is not None else {}))
         os.chmod(directory, 0o700)
         os.chown(directory, 0, 0)
         selection = {key: value for key, value in document.items()
@@ -631,6 +661,9 @@ def main():
     actions.add_argument("--observe-derived-closure", action="store_true")
     actions.add_argument("--close-derived", action="store_true")
     actions.add_argument("--finalize-derived-closure", action="store_true")
+    actions.add_argument("--observe-qualified-closure", action="store_true")
+    actions.add_argument("--close-qualified", action="store_true")
+    actions.add_argument("--finalize-qualified-closure", action="store_true")
     actions.add_argument("--create-key", type=Path)
     actions.add_argument("--download", action="store_true")
     parser.add_argument("--private-key", type=Path)
@@ -644,14 +677,17 @@ def main():
     parser.add_argument("--helper-release")
     args = parser.parse_args()
     try:
-        if args.observe_derived_closure or args.close_derived or args.finalize_derived_closure:
+        if any((args.observe_derived_closure, args.close_derived, args.finalize_derived_closure,
+                args.observe_qualified_closure, args.close_qualified, args.finalize_qualified_closure)):
             from first_session_closure import root_close
 
             if not args.helper_release or re.fullmatch("[0-9a-f]{40}", args.helper_release) is None:
                 raise LifecycleBlocked("Exact reviewed-main closure helper release required")
             result = root_close(
                 INPUT if args.input is None else args.input, args.helper_release,
-                observe=args.observe_derived_closure, finalize=args.finalize_derived_closure)
+                observe=args.observe_derived_closure or args.observe_qualified_closure,
+                finalize=args.finalize_derived_closure or args.finalize_qualified_closure,
+                postroot=args.observe_qualified_closure or args.close_qualified or args.finalize_qualified_closure)
             print("SL_DERIVED_CLOSURE " + json.dumps(result, sort_keys=True))
         elif args.build:
             build_review(args.input)

@@ -27,6 +27,10 @@ from vibe.trading_bot.core.first_install import validate_first_install
 API_VERSION = "2024-11-01"
 ARM_ROOT = "https://management.azure.com"
 MAX_RESPONSE = 1048576
+COMMISSION_SUCCESS_BANNER = (
+    "Commissioning candidate captured; independently review private evidence before daily policy binding. "
+    "No trading session, grant, backup receipt or unattended authority created."
+)
 REPO = "/opt/strategy-lab"
 VM_PATTERN = re.compile(
     r"/subscriptions/([0-9a-f-]{36})/resourceGroups/rg-strategylab-paper-eus"
@@ -226,15 +230,97 @@ def guest_script(action, receipt=None):
     return f"set -eu\ncd {REPO}\nrunuser -u ubuntu -- bash deploy/ibkr-docker/deploy.sh {action}{argument} --yes"
 
 
+def native_daily_result(stdout, stderr, marker):
+    git = r"main, clean, (?:0|[1-9][0-9]{0,8}) commit\(s\) behind origin/main"
+    if marker == "SL_STOP_RECEIPT":
+        git += r"|exact clean locally bound activated source; no remote fetch"
+    preflight = (
+        r"\n==> Preflight\n"
+        r"  ok   tools and Docker access\n"
+        r"  ok   git: (?:" + git + r")\n"
+        r"(?:  ok   no legacy systemd units active, no legacy timers enabled\n)?"
+        r"  ok   no foreign containers\n"
+        r"  ok   secrets present \(values not read\)\n"
+        r"  ok   compose config valid\n"
+        r"  ok   (?:[2-9]|[1-9][0-9]{1,8})G free on /\n"
+        r"  ok   outside market hours\n"
+    )
+    profiles = {
+        "SL_RESUMED": (preflight, "", {"identity", "grant_id"}),
+        "SL_SESSION_INITIALIZED": ("", "", {"identity_sha", "entry_admission_verified"}),
+        "SL_STOP_RECEIPT": (
+            preflight,
+            "Guarded stop and final backup verified; ARM deallocation is separate.\n"
+            "Receipt publication includes its durable stop barrier; ARM remains separate.\n",
+            {"name"},
+        ),
+        "SL_STOP_CONFIRMED": (
+            "", "Guarded Azure stop confirmation verified. No ARM operation requested.\n",
+            {"identity_sha", "backup", "gateway_sha"},
+        ),
+    }
+    if marker not in profiles:
+        raise LifecycleBlocked("Unsupported native daily guest protocol")
+    prefix, trailer, fields = profiles[marker]
+    warning = "WARN: running ib-gateway differs from compose; apply with: deploy.sh gateway\n"
+    if stderr and (not prefix or stderr != warning):
+        raise LifecycleBlocked("Unexpected native daily stderr; preserve accepted operation")
+    match = re.fullmatch(prefix + re.escape(marker + " ") + r"([^\r\n]+)\n" + re.escape(trailer), stdout)
+    if match is None:
+        raise LifecycleBlocked("Exact complete daily shell transcript required")
+    result = strict_document(match.group(1).encode())
+    if set(result) != fields or (
+        marker == "SL_SESSION_INITIALIZED" and result["entry_admission_verified"] is not False
+    ):
+        raise LifecycleBlocked("Exact per-action daily guest evidence required")
+    return result
+
+
 def guest_result(document, marker):
+    if not isinstance(document, dict):
+        raise LifecycleBlocked("Successful completed guest command required")
     rows = document.get("value")
     if (
         document.get("status") not in (None, "Succeeded")
-        or not isinstance(rows, list) or not rows
-        or any(not isinstance(row, dict) or not row.get("code", "").endswith("/succeeded") for row in rows)
-        or any(row.get("message", "") for row in rows if "/StdErr/" in row["code"])
+        or not isinstance(rows, list) or not 1 <= len(rows) <= 2
+        or any(not isinstance(row, dict) or not isinstance(row.get("code"), str)
+               or not isinstance(row.get("message", ""), str) for row in rows)
+        or sum(len(row.get("message", "").encode()) for row in rows) > 65536
     ):
         raise LifecycleBlocked("Successful completed guest command required")
+    if len(rows) == 1 and rows[0]["code"] == "ProvisioningState/succeeded":
+        row = rows[0]
+        match = re.fullmatch(r"Enable succeeded: \n\[stdout\]\n(.*)\n\[stderr\]\n(.*)",
+                             row.get("message", ""), re.DOTALL)
+        if (set(document) not in ({"value"}, {"value", "status"})
+                or ("status" in document and document["status"] != "Succeeded")
+                or set(row) != {"code", "displayStatus", "level", "message"}
+                or row["displayStatus"] != "Provisioning succeeded" or row["level"] != "Info"
+                or match is None):
+            raise LifecycleBlocked("Exact completed native guest envelope required")
+        stdout, stderr = match.groups()
+        if any(token in stream for stream in (stdout, stderr) for token in ("[stdout]", "[stderr]")):
+            raise LifecycleBlocked("Unmixed complete native guest frame required")
+        if marker != "SL_ROLLOVER":
+            return native_daily_result(stdout, stderr, marker)
+        frame = (r"(" + re.escape(COMMISSION_SUCCESS_BANNER + "\n") + ")?"
+                 + re.escape("SL_ROLLOVER ") + r"([^\r\n]+)\n")
+        match = re.fullmatch(frame, stdout)
+        if match is None or stderr:
+            raise LifecycleBlocked("Exact completed native rollover envelope required")
+        result = strict_document(match.group(2).encode())
+        action = result.get("action")
+        if action not in ("qualify", "adopt", "release") or bool(match.group(1)) != (action == "qualify"):
+            raise LifecycleBlocked("Exact per-action root rollover output required")
+        return result
+    codes = [row["code"] for row in rows]
+    if (len(set(codes)) != len(codes)
+            or any(code not in {"ComponentStatus/StdOut/succeeded", "ComponentStatus/StdErr/succeeded"}
+                   for code in codes)
+            or any(row.get("level") not in (None, "Info") for row in rows)
+            or any(row.get("message", "") for row in rows if "/StdErr/" in row["code"])
+            or any(token in row.get("message", "") for row in rows for token in ("[stdout]", "[stderr]"))):
+        raise LifecycleBlocked("Unmixed successful guest component output required")
     lines = [line[len(marker) + 1:] for row in rows if "/StdOut/" in row["code"]
              for line in row.get("message", "").splitlines() if line.startswith(marker + " ")]
     if len(lines) != 1:
@@ -263,6 +349,7 @@ class Controller:
         self.resume_command = False
         self.claim_in_flight = False
         self.confirming_row = None
+        self.confirming_stop_result = None
 
     def before_post(self, action):
         self.check()
@@ -327,6 +414,8 @@ class Controller:
         self.check()
 
     def operation(self, row, action, script=None, *, poll_seconds=None):
+        if row.get("pending"):
+            raise LifecycleBlocked("Existing operation requires exact acknowledgement, never replacement")
         request_id = uuid.uuid4().hex
         self.last_request_id = request_id
         intent = {"action": action, "request_id": request_id, "requested_at": self.clock().isoformat()}
@@ -358,12 +447,22 @@ class Controller:
             result = self.wait(row, poll_seconds=poll_seconds)
             if result is None:
                 return None
+        else:
+            row["pending"].update(uncertain=False, accepted_status=status, completion_sha256=digest(result))
+            self.persist()
+        return result
+
+    def acknowledge(self, row, result):
+        pending = row.get("pending")
+        if not pending or pending.get("completion_sha256") != digest(result):
+            raise LifecycleBlocked("Exact completed operation required before acknowledgement")
         row["pending"] = None
         self.persist()
-        return result
 
     def wait(self, row, *, poll_seconds=None):
         pending = row["pending"]
+        if pending.get("completion_sha256") is not None:
+            raise LifecycleBlocked("Completed operation awaits caller acknowledgement; no repoll or replay")
         if pending["uncertain"] or not pending["url"]:
             raise LifecycleBlocked("Lost mutation response requires operator reconciliation, never replay")
         status_required = pending.get("status_required", True)
@@ -387,7 +486,7 @@ class Controller:
                     result_status, _, document = self.arm.poll(pending["result_url"])
                     if result_status != 200 or "value" not in document:
                         raise LifecycleBlocked("Completed guest result is not available at its pinned Location")
-                row["pending"] = None
+                pending["completion_sha256"] = digest(document)
                 self.persist()
                 return document
             if status != 202 and phase not in {"InProgress", "Running", "Accepted"}:
@@ -396,6 +495,11 @@ class Controller:
         return None
 
     def confirm(self, receipt):
+        # claim_receipt has verified and leased the published stop receipt.
+        if self.confirming_stop_result is not None:
+            self.confirming_row["stop_receipt"] = f"{receipt['identity']['session']}/{receipt['nonce']}.json"
+            self.acknowledge(self.confirming_row, self.confirming_stop_result)
+            self.confirming_stop_result = None
         result = self.operation(self.confirming_row, "runCommand", guest_script(
             "azure-stop-check", f"{receipt['identity']['session']}/{receipt['nonce']}.json",
         ))
@@ -406,10 +510,11 @@ class Controller:
             or re.fullmatch("[0-9a-f]{64}", evidence.get("gateway_sha", "")) is None
         ):
             raise LifecycleBlocked("Guest confirmation conflicts with the exact receipt")
+        self.acknowledge(self.confirming_row, result)
         self.confirmed_gateway = evidence["gateway_sha"]
         return True
 
-    def finish_deallocation(self, row):
+    def finish_deallocation(self, row, result):
         if self.arm.power() != "deallocated":
             raise LifecycleBlocked("Completed deallocation lacks actual deallocated state")
         original = self.owner()
@@ -425,7 +530,7 @@ class Controller:
                         "completed_at": self.clock().isoformat()}, sort_keys=True).encode(),
             overwrite=False, timeout=10,
         )
-        self.persist()
+        self.acknowledge(row, result)
 
     def dispatch(self):
         from azure.core.exceptions import AzureError, ResourceExistsError
@@ -481,7 +586,7 @@ class Controller:
                 if result is None:
                     return "pending"
                 if row["phase"] == "deallocating":
-                    self.finish_deallocation(row)
+                    self.finish_deallocation(row, result)
                     return "deallocated"
                 # A lost/late start or guest result never makes yesterday's or
                 # an out-of-window admission actionable.
@@ -541,6 +646,7 @@ class Controller:
             if self.arm.power() != "running":
                 raise LifecycleBlocked("Start completion lacks running VM state")
             session.check_resume_window(self.clock())
+            self.acknowledge(row, result)
             result = self.operation(row, "runCommand", guest_script("azure-resume"))
             if result is None:
                 return "pending"
@@ -550,12 +656,14 @@ class Controller:
                 raise LifecycleBlocked("Host initialized another session/grant")
             verify_owner(self.owner(), identity, self.clock())
             row.update(phase="initialized", identity=asdict(identity), readiness_checked=False)
-            self.persist()
+            self.acknowledge(row, result)
             return "initialized_not_entry_admitted"
         if row["phase"] == "deallocated":
             return "already_completed"
         if row["phase"] != "initialized":
             raise LifecycleBlocked("Incomplete session cannot automatically resume")
+        if row.get("stop_receipt") is not None:
+            raise LifecycleBlocked("Claimed stop receipt requires reconciliation; never repeat the guest stop")
         identity = Identity(**row["identity"])
         self.active_identity = identity
         verify_owner(self.owner(), identity, self.clock())
@@ -566,15 +674,20 @@ class Controller:
                 if evidence.get("identity_sha") != identity.sha:
                     raise LifecycleBlocked("Missing same-session host initialization checkpoint")
                 row["readiness_checked"] = True
-                self.persist()
+                self.acknowledge(row, result)
             return "session_running"
         result = self.operation(row, "runCommand", guest_script("azure-stop"))
         stop_result = guest_result(result, "SL_STOP_RECEIPT")
         name = stop_result.get("name")
+        if not isinstance(name, str) or re.fullmatch(
+            re.escape(identity.session) + r"/[0-9a-f]{32}\.json", name,
+        ) is None:
+            raise LifecycleBlocked("Stop command lacks its exact same-session receipt name")
         receipt = strict_document(self.receipts.get_blob_client(name).download_blob(timeout=10).readall())
         if Identity(**receipt["identity"]) != identity:
             raise LifecycleBlocked("Stop command returned another session receipt")
         self.confirming_row = row
+        self.confirming_stop_result = result
         def track_lease(keepalive):
             self.tracking_renew = keepalive
 
@@ -591,12 +704,13 @@ class Controller:
                 self.persist()
         finally:
             self.confirming_row = None
+            self.confirming_stop_result = None
             self.tracking_renew = None
             self.transmitting_receipt = None
             self.claim_in_flight = False
         if result is None:
             return "pending"
-        self.finish_deallocation(row)
+        self.finish_deallocation(row, result)
         return "deallocated"
 
 

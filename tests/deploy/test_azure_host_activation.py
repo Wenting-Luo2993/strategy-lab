@@ -18,12 +18,49 @@ from test_azure_host_package import (
     installed_host, installation, native_migration, native_wheels, preparation,
 )
 from test_missed_first_session import (
-    NOW, azure_commission, azure_runtime, native_rollover, original_probes, rollover,
+    NOW, azure_commission, azure_runtime, native_rollover, operator, original_probes, rollover,
 )
-from vibe.trading_bot.core.daily_lifecycle import digest
+from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked, digest
 
 REAL_SUDOERS = installation.sudoers
 REAL_ABORT_CHECK = installation.check_abort_controls
+
+
+def accepted_native_transport(fixture, profile):
+    """Run real phase methods/OperatorRollover/ArmClient, replacing only HTTP."""
+    original = fixture.operator.arm
+    original.native_transport = True
+    vm = fixture.instance.document["source_runtime"]["vm_id"]
+    prefix = (operator.ARM_ROOT + "/subscriptions/" + vm.split("/")[2]
+              + "/providers/Microsoft.Compute/locations/eastus/operations/")
+    status_url = prefix + "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa?api-version=2024-11-01"
+    result_url = prefix + "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb?api-version=2024-11-01&monitor=true"
+    calls, results = [], []
+    arm = operator.ArmClient(vm, None)
+
+    def request(method, url, body=None, request_id=None):
+        calls.append((method, url))
+        if method == "POST":
+            assert url.endswith("/runCommand?api-version=2024-11-01")
+            code, _, result = original.begin("runCommand", request_id, body["script"][0])
+            assert code == 200
+            results.append(result)
+            headers = {"Location": result_url} if profile != "async-only" else {}
+            if profile != "location":
+                headers["Azure-AsyncOperation"] = status_url
+            return 202, headers, {}
+        if "/instanceView?" in url:
+            return 200, {}, {"statuses": [{"code": "PowerState/running"}]}
+        if url == result_url:
+            return 200, {}, results[-1]
+        assert url == status_url
+        return 200, {}, ({"status": "Succeeded", **results[-1]} if profile == "async-only"
+                         else {"status": "Succeeded"})
+
+    arm.request = request
+    arm.check = fixture.operator.check
+    fixture.operator.arm = arm
+    return calls
 
 
 @pytest.fixture
@@ -100,6 +137,8 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
     monkeypatch.setattr(installation.subprocess, "run", run)
     installation.prepare_missed_first_sidecar(host.bundle, host.sha)
     (rollover.CONTROL / "operation.lock").touch(mode=0o600)
+    transport = request.node.callspec.params.get("phase_transport")
+    http_calls = accepted_native_transport(fixture, transport) if transport else []
     fixture.operator.run("qualify")
     fixture.instance.workspace.chmod(0o700)
     entries = []
@@ -177,7 +216,68 @@ def closed_activation(native_rollover, monkeypatch, native_wheels, request):
     }
     installation.HOST_ACTIVATION_REVIEW.write_bytes(rollover.raw(approval))
     installation.HOST_ACTIVATION_REVIEW.chmod(0o600)
-    return SimpleNamespace(host=host, rollover=fixture, snapshot=snapshot, real_run=real_run)
+    return SimpleNamespace(host=host, rollover=fixture, snapshot=snapshot, real_run=real_run,
+                           http_calls=http_calls)
+
+
+@native_migration
+@pytest.mark.parametrize("native_rollover", ["activation"], indirect=True)
+@pytest.mark.parametrize("phase_transport", ["location", "two-headers", "async-only"])
+def test_activation_accepts_actual_operator_completed_native_202_phases(closed_activation, phase_transport):
+    fixture = closed_activation
+    before_calls = list(fixture.http_calls)
+    phases = [
+        fixture.rollover.cloud.documents[fixture.rollover.operator.prefix + "/" + phase + ".json"]
+        for phase in ("qualify", "adopt", "release")
+    ]
+    assert all(row["accepted_status"] == 202 and type(row["accepted_status"]) is int for row in phases)
+    assert all(row["status_required"] is (phase_transport != "location") for row in phases)
+    assert all((row["result_url"] is None) is (phase_transport == "async-only") for row in phases)
+    assert [row["action"] for row in phases] == ["qualify", "adopt", "release"]
+    assert all(row["state"] == "completed" for row in phases)
+    assert sum(method == "POST" for method, _ in before_calls) == 3
+    assert installation.activation_snapshot(fixture.host.sha) == fixture.snapshot
+    assert fixture.http_calls == before_calls
+
+
+@native_migration
+@pytest.mark.parametrize("native_rollover", ["activation"], indirect=True)
+@pytest.mark.parametrize("phase_transport", ["two-headers"])
+@pytest.mark.parametrize("fault", [
+    "boolean-status", "wrong-status", "nonboolean-required", "missing-required",
+    "missing-operation", "false-with-different-urls", "foreign-operation", "foreign-result",
+    "extra-query", "wrong-result", "wrong-review",
+])
+def test_activation_refuses_malformed_actual_operator_completed_202_records_without_http_or_writes(
+    closed_activation, phase_transport, fault,
+):
+    fixture = closed_activation
+    row = fixture.rollover.cloud.documents[fixture.rollover.operator.prefix + "/qualify.json"]
+    if fault == "boolean-status":
+        row["accepted_status"] = True
+    elif fault == "wrong-status":
+        row["accepted_status"] = 200
+    elif fault == "nonboolean-required":
+        row["status_required"] = "true"
+    elif fault == "missing-required":
+        del row["status_required"]
+    elif fault == "missing-operation":
+        row["operation_url"] = None
+    elif fault == "false-with-different-urls":
+        row["status_required"] = False
+    elif fault in {"foreign-operation", "foreign-result"}:
+        row["operation_url" if fault == "foreign-operation" else "result_url"] = "https://foreign.invalid/op"
+    elif fault == "extra-query":
+        row["result_url"] += "&unbound=true"
+    elif fault == "wrong-result":
+        row["result"]["evidence_sha"] = "0" * 64
+    else:
+        row["review_sha"] = "0" * 64
+    before = copy.deepcopy(fixture.rollover.cloud.documents)
+    before_calls = list(fixture.http_calls)
+    with pytest.raises((LifecycleBlocked, installation.PreparationBlocked)):
+        installation.activation_snapshot(fixture.host.sha)
+    assert fixture.http_calls == before_calls and fixture.rollover.cloud.documents == before
 
 
 @native_migration

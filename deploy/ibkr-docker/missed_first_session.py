@@ -253,7 +253,7 @@ def retirement_history():
         root_path(path, directory=True, mode=0o700)
         if re.fullmatch("[0-9a-f]{32}", path.name) is None:
             raise LifecycleBlocked("Exact immutable retirement attempt ID required")
-        if (path / "intent.json").is_file() and read_reviewed_manifest(path / "intent.json").get("schema") == 2:
+        if (path / "intent.json").is_file() and read_reviewed_manifest(path / "intent.json").get("schema") in (2, 3):
             from first_session_closure import read_closed
 
             checksum, record = read_closed(path)

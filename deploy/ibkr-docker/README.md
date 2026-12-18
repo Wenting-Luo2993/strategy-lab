@@ -357,8 +357,11 @@ retain whether that header requires status; older records without this flag
 default to requiring status, and malformed flags refuse. The separate
 Location-only terminal200/204 route remains, but a guest command additionally
 needs the actual successful REST component rows, no stderr and the exact
-identity-bound stdout marker. A CLI-only ProvisioningState row containing
-literal `[stdout]`/`[stderr]` text is not that evidence. Caller failures retain
+identity-bound stdout marker. A bare/CLI-only ProvisioningState row containing
+literal `[stdout]`/`[stderr]` text is not that evidence. The only supported
+native ProvisioningState profiles are the observed qualification envelope and
+the exact root-emitter adopt/release contracts described below; other native
+output forms remain unsupported. Caller failures retain
 their durable pending/blocked or paused barriers; reconcile without repeating
 the POST or pretending a new finite attempt repairs an uncertain old phase.
 After a genuine202, both original tracking headers, accepted status and
@@ -372,6 +375,41 @@ preserves the earlier VM-only observation and the subsequent actual Run
 Command Location observation separately from synthetic native qualification.
 Existing target-date startup and maintenance
 approval boundaries are unchanged.
+
+For those bounded native rollover profiles, require exactly one row with only
+`code=ProvisioningState/succeeded`, `displayStatus=Provisioning succeeded`,
+`level=Info` and a string `message`; the top level is only `value` and optional
+`status=Succeeded`. The complete message must match literal
+`Enable succeeded: ` followed by LF, `[stdout]` followed by LF, exactly one
+`SL_ROLLOVER <strict JSON>` line, an empty line, and `[stderr]` followed by its
+final LF with no stderr/output after it. Only action`qualify` requires the
+unchanged canonical175-byte commissioning banner and LF immediately before
+the marker. Actions`adopt`/`release` require the marker alone, matching their
+exact root emitters; a commissioning banner in either later phase refuses.
+No other native action is supported. The caller still checks exact
+review/action/schema/evidence for qualification, or exact target-owner and
+controller-policy digests for adopt/release, before any authority CAS. Messages
+are bounded to65536 UTF8 bytes. No substring search in arbitrary provisioning
+messages, extra/mixed/duplicate rows, nonempty stderr, alternate controls,
+truncation or extra stdout is accepted. Existing unique successful
+StdOut/empty-StdErr component profiles remain supported.
+
+The adopt/release profiles have synthetic native qualification against actual
+root-method return/caller contracts and exact accepted-source emitters, not an
+actual live phase observation. This parser does not reconcile or complete any
+existing pending operation. Native daily/controller/activation frames remain
+unsupported; their protocols were not extended for coverage. Never replay a
+command to obtain a different envelope or infer end-to-end readiness.
+
+New commissioning uses different Compose projects
+`sl-commission-<attempt>-initial` and `sl-commission-<attempt>-restored`.
+The existing four container names are unchanged. Compose identifies a service
+by project/service, so changing only `container_name` in one shared project
+would replace the initial pair during restored creation. Phase-specific
+projects also keep their default networks separate; credentials, images,
+read-only controls and broker policy are unchanged. Do not relabel or recreate
+historical containers. A past candidate missing its initial pair still fails
+the four-identity guard and is not repaired by this source correction.
 
 ##### Expired derived attempt with no root qualification intent
 
@@ -478,8 +516,83 @@ above; do not install a helper or switch daily controls merely to close history.
 Closure creates no daily stop receipt, target authority, broker login, VM boot,
 start or unattended capability. Maintenance parking remains separately approved.
 Any actual root qualification intent or trading/recovery history requires its
-normal supported route, not this closure. The actual interrupted December18
-attempt remains blocked until its original terminal packet is genuinely proven.
+normal supported route, not this closure. The original interrupted December18
+pre-root attempt required its own genuinely proven terminal packet; its later
+accepted closure is recorded in the canonical design.
+The later post-root qualified/aborted attempt is **outside** this procedure:
+its hydration, intent and workspace must never be hidden or removed to make
+the pre-root absence checks pass. See the canonical design's
+[post-qualification recovery contract](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#post-qualification-recovery-design-and-finite-source-contract).
+
+**Finite qualified/aborted retirement: source-review contract, not released or
+authorized.** The new source is separately identified in that design. Do not
+run it against the current attempt before independent review, normal source
+release and specifically approved maintenance batches. It is not the pre-root
+procedure above and never makes the old candidate usable for trading.
+
+1. Retain the original successful qualifier's native terminal packet and
+   independent exact request/script/helper/VM/time/exit attestation. Require the
+   original native abort, expired unused G1 authority, both exact controls
+   paused, all original/restored models stopped and initial pair genuinely
+   absent; no adoption/staging/activation/bootstrap/session/trading/recovery.
+   Root uses the original versioned input with
+   `first_session_review.py --observe-qualified-closure --input <original-input> --helper-release <reviewed-main-sha>`
+   to obtain the exact current snapshot, not an old flatness assertion.
+2. Independently stage root0600
+   `/etc/strategy-lab/azure-first-session-retirement-safety.json` with exactly
+   schema1, purpose`retirement_safety_readonly_no_admission`, original
+   `attempt_id`, genuinely new `observation_id`, reviewed `helper_release`,
+   `issued_at`, `expires_at` (at most fifteen minutes), `snapshot_sha256`,
+   original `terminal`, `terminal_evidence_sha256`, and
+   `exclusive_paper_login_reviewed:true`. Stage the exact original raw packet
+   as root0600 `azure-first-session-retirement-terminal-<old-id>.bin` beside it.
+   This is independently granted retirement-only login authority, not a
+   renewal of the old target/CAD template, trading permission or human presence.
+3. Use the independently verified original native `/usr/bin/python3.12` and
+   qualified installer dependency environment, not generic `python3`, for
+   `install_azure_host.py --prepare-qualified-retirement-sidecar <original-input> --bundle <exact-bundle> --release-sha <reviewed-main-sha>`.
+   The supported installer verifies the frozen83 tree with that interpreter,
+   builds the normal exact-source helper and installs only the independent
+   root retirement-abort selector. It does not replace daily controls, source
+   runtime/image, sudoers or hydration. Earlier partial preparation is retained
+   and cannot be replayed.
+4. Root invokes that installed release's `venv/bin/python -I -B launcher.py --first-session-retirement-observe`
+   once, inside the new deadline and existing market gate. The unchanged
+   canonical pinned PAPER Gateway/read-only probe runs two controlled stops
+   against current literal credentials; no hydration or order operation occurs.
+   The fixed `/usr/local/sbin/strategy-lab-retirement-safety-abort` remains
+   available independently of expiry. Require exact retained fresh identities,
+   current same-account flat/no-orders proof and full post-probe quiescence.
+5. Independently review the private authorization, completion and evidence.
+   Obtain a **new closure snapshot** with the observe-qualified command above.
+   Stage root0600 `azure-first-session-qualified-closure-review.json` beside
+   the original input, with schema1, original `attempt_id`, `helper_release`,
+   at-most-ten-minute `expires_at`, new `snapshot_sha256`, original `terminal`,
+   plus `safety_review` containing exactly schema1,
+   `authorization_sha256`, `completed_sha256`, `evidence_sha256`, and
+   `independently_reviewed:true`. Those three digests are canonical JSON
+   digests of the independently reviewed records, not arbitrary formatted-file
+   hashes. Stage original raw terminal bytes as
+   `azure-first-session-qualified-closure-evidence-<old-id>.bin`.
+6. Root runs `first_session_review.py --close-qualified --input <original-input> --helper-release <same-sha>`.
+   The selected user then runs the operator command from step4 of the pre-root
+   procedure with action`close-expired-qualified` and the new exact ready file
+   and raw-file SHA. This performs Storage-only create-only/CAS closure, never
+   an ARM request or completion/replay of the pending qualifier. Root finishes
+   with `first_session_review.py --finalize-qualified-closure --input <original-input> --helper-release <same-sha>`.
+   The safety completion must remain at most five minutes old through this
+   finalization; stale/partial/changed state refuses, without automatic retry.
+7. Preserve the returned typed schema3 closed head/history and every old byte.
+   Only the fixed old rollover policy, its abort selector and target HYDRATION
+   selector are archived; literal selection/generations, target manifest,
+   workspaces/logs/settings, old sidecars and pending cloud records remain.
+   A separately selected new ID/grant/deadline/date may then follow the normal
+   fresh qualification route. Its builder checks actual active target settings
+   before reconstructing historical source settings; only the authenticated
+   completed safety helper may be reused, never an arbitrary existing release.
+   First-day full-shell transport qualification and genuine account/data/FX/E0/
+   risk/warm-up/supervision remain separate gates. There is no trading
+   readiness, daily stop receipt, unattended authority or Functions dependency.
 
 **Supported sequence (each changing batch needs separate operator approval):**
 
@@ -840,6 +953,20 @@ state is an explicit failure, not synthesized readiness. The bounded
 `SL_OPERATOR` output reports phase, pending action/uncertainty and power without
 raw owner/account/token data; retain it in the approved operator evidence
 location. It does not prove broker reconciliation or actual backup usability.
+
+The separately frozen source candidate for first-day transport is documented
+in the canonical design's
+[complete-shell contract](../../docs/trading-bot-mvp/ibkr-integration/2026-12-05-azure-scheduled-paper-bot-design.md#first-day-complete-shell-and-semantic-ack-correction-source-only).
+It requires the full native shell preflight/trailers, not marker-only resume
+or stop output. Accepted request/URL tracking and the completion digest remain
+until caller proof validation; malformed/mismatched output is not permission
+to replay. A validated stop receipt also retains a durable no-repeat marker.
+Only the exact existing Gateway-drift warning is supported on changing native
+profiles; unknown stderr or deployment-log append failures require review.
+This is source-contract qualification with synthetic external boundaries, not
+an observed actual daily envelope, installed-host acceptance or permission to
+start/close a session. Existing broker/data/FX/E0/risk and supervision gates
+are unchanged.
 
 On `pending`, observe and retain the original operation/history; a later
 explicit dispatch may finish a known pinned deallocation without another POST.
