@@ -537,6 +537,84 @@ def test_operator_persists_bounded_arm_identity_and_never_replays(fault, signed)
     assert scopes and set(scopes) == {"https://management.azure.com/.default"}
 
 
+@pytest.mark.parametrize("action", ["adopt", "release"])
+@pytest.mark.parametrize("fault", [None, "action", "review_sha", "target_owner_sha", "controller_policy_sha", "extra"])
+def test_native_later_phase_transport_requires_exact_caller_proof_and_never_replays(action, fault):
+    document = selection()
+    policy = {"schema": 1, "storage": document["source_runtime"]["storage"],
+              "runtime_policy": document["source_runtime"], "job_seconds": 600}
+    review = {"selection": document, "controller_policy": policy}
+    target_owner = rollover.validate_selection(document, NOW)
+    target_policy = {**policy, "runtime_policy": document["target_runtime"]}
+    source_controller = {"schema": 1, "paused": True, "cost_paused": False, "policy_sha": digest(policy)}
+    target_controller = {**source_controller, "policy_sha": digest(target_policy)}
+    prefix = "first-session-rollovers/" + document["attempt_id"]
+    cloud = Cloud({
+        "owner.json": target_owner if action == "release" else {**document["source_owner"], "paused": True},
+        "controller.json": target_controller if action == "release" else source_controller,
+        prefix + ".json": {"schema": 1, "review_sha": digest(review), "source_owner": document["source_owner"]},
+        prefix + "/qualify.json": {"state": "completed", "review_sha": digest(review)},
+    })
+    if action == "release":
+        cloud.documents[prefix + "/adopt.json"] = {"state": "completed", "review_sha": digest(review)}
+    original_controls = {name: copy.deepcopy(cloud.documents[name]) for name in ("owner.json", "controller.json")}
+    vm = document["source_runtime"]["vm_id"]
+    url = (operator.ARM_ROOT + "/subscriptions/" + vm.split("/")[2]
+           + "/providers/Microsoft.Compute/locations/eastus/operations/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+           + "?api-version=2024-11-01")
+    posts = []
+    arm = operator.ArmClient(vm, SimpleNamespace(
+        get_token=lambda scope: SimpleNamespace(token="synthetic-arm-only"),
+    ))
+
+    def response(status, headers, body):
+        return nullcontext(SimpleNamespace(status=status, headers=headers,
+                                           read=lambda limit: json.dumps(body).encode()))
+
+    class Opener:
+        def open(self, request, timeout):
+            assert request.get_header("Authorization") == "Bearer synthetic-arm-only"
+            if request.full_url.endswith("/instanceView?api-version=2024-11-01"):
+                return response(200, {}, {"statuses": [{"code": "PowerState/running"}]})
+            if request.method == "POST":
+                posts.append(request.full_url)
+                assert request.full_url == operator.ARM_ROOT + vm + "/runCommand?api-version=2024-11-01"
+                assert "--first-session-rollover-" + action in json.loads(request.data)["script"][0]
+                assert cloud.documents[prefix + "/" + action + ".json"]["state"] == "pending"
+                return response(202, {"Location": url}, {})
+            assert request.full_url == url
+            result = {"schema": 1, "review_sha": digest(review), "action": action,
+                      "target_owner_sha": digest(target_owner), "controller_policy_sha": digest(target_policy)}
+            if fault == "action":
+                result["action"] = "release" if action == "adopt" else "adopt"
+            elif fault == "extra":
+                result["unexpected"] = True
+            elif fault:
+                result[fault] = "0" * 64
+            return response(200, {}, {"value": [{
+                "code": "ProvisioningState/succeeded", "displayStatus": "Provisioning succeeded", "level": "Info",
+                "message": "Enable succeeded: \n[stdout]\nSL_ROLLOVER "
+                           + json.dumps(result, sort_keys=True) + "\n\n[stderr]\n",
+            }]})
+
+    arm.opener = Opener()
+    runner = operator.OperatorRollover(review, cloud, arm, clock=lambda: NOW)
+    runner.leases = {name: object() for name in original_controls}
+    if fault:
+        with pytest.raises(LifecycleBlocked, match="root phase proof differs"):
+            runner.run(action)
+        assert {name: cloud.documents[name] for name in original_controls} == original_controls
+        assert cloud.documents[prefix + "/" + action + ".json"]["state"] == "pending"
+    else:
+        runner.run(action)
+        assert cloud.documents[prefix + "/" + action + ".json"]["state"] == "completed"
+        assert cloud.documents["owner.json"] == target_owner
+        assert cloud.documents["controller.json"] == {**target_controller, "paused": action != "release"}
+    with pytest.raises((LifecycleBlocked, AssertionError)):
+        runner.run(action)
+    assert len(posts) == 1
+
+
 @pytest.mark.parametrize("fault", [None, "other-key", "ciphertext", "digest"])
 def test_complete_sensitive_review_is_encrypted_and_authenticated(tmp_path, fault):
     from cryptography.exceptions import InvalidTag
@@ -908,6 +986,13 @@ def native_rollover(tmp_path, monkeypatch, request):
             before = list(cloud.writes)
             result = getattr(instance, phase)()
             assert cloud.writes == before, "VM Reader must never write or lease control"
+            if getattr(self, "native_transport", False):
+                return 200, {}, {"value": [{
+                    "code": "ProvisioningState/succeeded", "displayStatus": "Provisioning succeeded", "level": "Info",
+                    "message": "Enable succeeded: \n[stdout]\n" + (
+                        azure_commission.COMMISSION_SUCCESS_BANNER + "\n" if phase == "qualify" else ""
+                    ) + "SL_ROLLOVER " + json.dumps(result, sort_keys=True) + "\n\n[stderr]\n",
+                }]}
             return 200, {}, {"value": [{
                 "code": "ComponentStatus/StdOut/succeeded", "message": "SL_ROLLOVER " + json.dumps(result),
             }]}
@@ -1786,10 +1871,12 @@ def test_native_manifest_dates_match_real_model_normalization_without_hash_exclu
 
 
 @NATIVE
+@pytest.mark.parametrize("native_transport", [False, True])
 @pytest.mark.parametrize("native_rollover,probes", [(None, False), ("historical", True)],
                          indirect=["native_rollover"])
-def test_native_qualify_independent_adoption_and_release_preserve_predecessor(native_rollover, probes):
+def test_native_qualify_independent_adoption_and_release_preserve_predecessor(native_rollover, probes, native_transport):
     fixture = native_rollover
+    fixture.operator.arm.native_transport = native_transport
     instance = fixture.instance
     if probes:
         instance.document["preparation"] = {

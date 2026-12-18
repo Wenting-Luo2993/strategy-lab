@@ -242,18 +242,20 @@ def guest_result(document, marker):
         raise LifecycleBlocked("Successful completed guest command required")
     if len(rows) == 1 and rows[0]["code"] == "ProvisioningState/succeeded":
         row = rows[0]
-        frame = (re.escape("Enable succeeded: \n[stdout]\n" + COMMISSION_SUCCESS_BANNER + "\n"
-                           + "SL_ROLLOVER ") + r"([^\r\n]+)\n\n\[stderr\]\n")
+        frame = (re.escape("Enable succeeded: \n[stdout]\n")
+                 + "(" + re.escape(COMMISSION_SUCCESS_BANNER + "\n") + ")?"
+                 + re.escape("SL_ROLLOVER ") + r"([^\r\n]+)\n\n\[stderr\]\n")
         match = re.fullmatch(frame, row.get("message", ""))
         if (marker != "SL_ROLLOVER" or set(document) not in ({"value"}, {"value", "status"})
                 or ("status" in document and document["status"] != "Succeeded")
                 or set(row) != {"code", "displayStatus", "level", "message"}
                 or row["displayStatus"] != "Provisioning succeeded" or row["level"] != "Info"
                 or match is None):
-            raise LifecycleBlocked("Exact completed native qualification envelope required")
-        result = strict_document(match.group(1).encode())
-        if result.get("action") != "qualify":
-            raise LifecycleBlocked("Native qualification envelope cannot authorize another action")
+            raise LifecycleBlocked("Exact completed native rollover envelope required")
+        result = strict_document(match.group(2).encode())
+        action = result.get("action")
+        if action not in ("qualify", "adopt", "release") or bool(match.group(1)) != (action == "qualify"):
+            raise LifecycleBlocked("Exact per-action root rollover output required")
         return result
     codes = [row["code"] for row in rows]
     if (len(set(codes)) != len(codes)

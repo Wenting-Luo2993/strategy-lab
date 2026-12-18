@@ -652,19 +652,23 @@ def test_stop_failure_never_credits_a_blob_or_issues_deallocate(dispatcher, faul
     assert d.cloud.get("dispatch.json")["blocked"]
 
 
-def native_qualification_envelope():
-    result = {"schema": 1, "action": "qualify", "review_sha": "1" * 64, "evidence_sha": "2" * 64}
+def native_rollover_envelope(action="qualify"):
+    result = {"schema": 1, "action": action, "review_sha": "1" * 64}
+    result.update({"evidence_sha": "2" * 64} if action == "qualify" else {
+        "target_owner_sha": "3" * 64, "controller_policy_sha": "4" * 64,
+    })
     banner = ("Commissioning candidate captured; independently review private evidence before daily policy binding. "
               "No trading session, grant, backup receipt or unattended authority created.")
     return {"value": [{
         "code": "ProvisioningState/succeeded", "displayStatus": "Provisioning succeeded", "level": "Info",
-        "message": "Enable succeeded: \n[stdout]\n" + banner + "\nSL_ROLLOVER "
+        "message": "Enable succeeded: \n[stdout]\n" + (banner + "\n" if action == "qualify" else "") + "SL_ROLLOVER "
                    + json.dumps(result, sort_keys=True) + "\n\n[stderr]\n",
     }]}, result
 
 
-def test_actual_native_qualification_envelope_requires_exact_framing():
-    document, expected = native_qualification_envelope()
+@pytest.mark.parametrize("action", ["qualify", "adopt", "release"])
+def test_native_rollover_envelope_requires_exact_per_action_framing(action):
+    document, expected = native_rollover_envelope(action)
     assert module.guest_result(document, "SL_ROLLOVER") == expected
 
 
@@ -672,10 +676,11 @@ def test_actual_native_qualification_envelope_requires_exact_framing():
     "failed-top", "failed-row", "error-level", "foreign-title", "extra-row", "mixed-component", "extra-field",
     "missing-header", "missing-stderr", "stderr", "duplicate-frame", "duplicate-marker", "foreign-marker",
     "foreign-banner", "extra-stdout", "carriage-return", "nul", "oversize", "duplicate-json", "wrong-action",
-    "truncated-json", "missing-blank", "missing-final-newline", "foreign-code",
+    "truncated-json", "missing-blank", "missing-final-newline", "foreign-code", "nonstring-action",
 ])
-def test_native_guest_envelope_refuses_failed_partial_foreign_or_ambiguous_frames(fault):
-    document, expected = native_qualification_envelope()
+@pytest.mark.parametrize("action", ["qualify", "adopt", "release"])
+def test_native_guest_envelope_refuses_failed_partial_foreign_or_ambiguous_frames(fault, action):
+    document, expected = native_rollover_envelope(action)
     row = document["value"][0]
     if fault == "failed-top":
         document["status"] = "Failed"
@@ -705,7 +710,9 @@ def test_native_guest_envelope_refuses_failed_partial_foreign_or_ambiguous_frame
     elif fault == "foreign-marker":
         row["message"] = row["message"].replace("SL_ROLLOVER ", "SL_RESUMED ")
     elif fault == "foreign-banner":
-        row["message"] = row["message"].replace("No trading session", "Trading session")
+        row["message"] = row["message"].replace("No trading session", "Trading session") if action == "qualify" else (
+            row["message"].replace("\nSL_ROLLOVER ", "\n" + module.COMMISSION_SUCCESS_BANNER + "\nSL_ROLLOVER ")
+        )
     elif fault == "extra-stdout":
         row["message"] = row["message"].replace("\nSL_ROLLOVER ", "\nunexpected output\nSL_ROLLOVER ")
     elif fault == "carriage-return":
@@ -724,10 +731,29 @@ def test_native_guest_envelope_refuses_failed_partial_foreign_or_ambiguous_frame
         row["message"] = row["message"].removesuffix("\n")
     elif fault == "foreign-code":
         row["code"] = "Unrelated/succeeded"
+    elif fault == "nonstring-action":
+        row["message"] = row["message"].replace('"action": "' + action + '"', '"action": []')
     else:
-        row["message"] = row["message"].replace('"action": "qualify"', '"action": "adopt"')
+        row["message"] = row["message"].replace('"action": "' + action + '"', '"action": "resume"')
     with pytest.raises((LifecycleBlocked, ValueError)):
         module.guest_result(document, "SL_ROLLOVER")
+
+
+def test_native_qualification_still_requires_its_canonical_banner():
+    document, _ = native_rollover_envelope()
+    document["value"][0]["message"] = document["value"][0]["message"].replace(
+        module.COMMISSION_SUCCESS_BANNER + "\n", "",
+    )
+    with pytest.raises(LifecycleBlocked):
+        module.guest_result(document, "SL_ROLLOVER")
+
+
+@pytest.mark.parametrize("marker", ["SL_RESUMED", "SL_STOP_RECEIPT", "SL_HOST_ACTIVATED"])
+def test_native_rollover_framing_does_not_extend_other_guest_protocols(marker):
+    document, _ = native_rollover_envelope("release")
+    document["value"][0]["message"] = document["value"][0]["message"].replace("SL_ROLLOVER", marker)
+    with pytest.raises(LifecycleBlocked):
+        module.guest_result(document, marker)
 
 
 def test_operation_urls_and_guest_results_never_accept_other_scopes_or_202():
