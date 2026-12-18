@@ -142,8 +142,11 @@ def original_state(context, *, archive=None):
     if os.path.lexists(rollover.APPROVAL) or installation.host_activation_required():
         raise LifecycleBlocked("Any adoption/activation excludes finite retirement")
     control = directory / "commission"
-    if {p.name for p in control.iterdir()} != {"active.json", "aborted.json", "operation.lock"}:
+    installation.root_path(control, directory=True, mode=0o700)
+    if {p.name for p in control.iterdir()} != {"active.json", "aborted.json", "lifecycle.lock"}:
         raise LifecycleBlocked("Exact original completed native abort journal required")
+    if binding(control / "lifecycle.lock")["size"] != 0:
+        raise LifecycleBlocked("Original empty commissioning lifecycle lock required")
     active = read(control / "active.json")
     if (read(control / "aborted.json") != {"schema": 1, "automatic_resume": False}
             or set(active) != {"schema", "attempt_id", "data_root", "data_uuid", "containers",
