@@ -1637,13 +1637,32 @@ def activation_snapshot(sha, *, switched=False):
                 "target_owner_sha": digest(owner), "controller_policy_sha": digest(adopting["controller_policy"]),
             })
             document = cloud[prefix + "/" + phase + ".json"]
-            if (set(document) != {"schema", "review_sha", "action", "state", "request_id",
-                                  "operation_url", "result_url", "result"}
+            fields = {"schema", "review_sha", "action", "state", "request_id",
+                      "operation_url", "result_url", "result"}
+            asynchronous = set(document) == fields | {"accepted_status", "status_required"}
+            if asynchronous:
+                if (type(document["accepted_status"]) is not int or document["accepted_status"] != 202
+                        or type(document["status_required"]) is not bool
+                        or (not document["status_required"]
+                            and document["operation_url"] != document["result_url"])):
+                    raise PreparationBlocked("Exact original accepted asynchronous phase metadata required")
+                fields |= {"accepted_status", "status_required"}
+            if (set(document) != fields
                     or type(document["schema"]) is not int or document["schema"] != 1
                     or document["review_sha"] != digest(review) or document["action"] != phase
                     or re.fullmatch("[0-9a-f]{32}", document["request_id"]) is None
                     or document["state"] != "completed" or document["result"] != result):
                 raise PreparationBlocked("Every original operator phase must have completed exact readback")
+            from azure_controller import ArmClient
+
+            if document["operation_url"] is None:
+                if asynchronous or document["result_url"] is not None:
+                    raise PreparationBlocked("Completed phase has inconsistent retained operation identity")
+            else:
+                arm = ArmClient(runtime["vm_id"], None)
+                arm.status_url(document["operation_url"])
+                if document["result_url"] is not None:
+                    arm.status_url(document["result_url"])
         derived = read_reviewed_manifest(rollover.CONTROL / ("review-" + attempt) / "derived.json")
         artifact = "first-session-reviews/" + attempt + ".encrypted.json"
         if derived["review_sha"] != digest(review):
