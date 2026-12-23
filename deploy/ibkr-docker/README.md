@@ -600,6 +600,14 @@ never makes the old candidate usable for trading.
    with `first_session_review.py --finalize-qualified-closure --input <original-input> --helper-release <same-sha>`.
    The safety completion must remain at most five minutes old through this
    finalization; stale/partial/changed state refuses, without automatic retry.
+Historical Gateway records retain their actual Docker image ID: a classic
+store's config ID or a containerd store's OCI index ID. Original-state reads
+verify the full pinned platform content before accepting either representation;
+they never rewrite the record or replace the policy config digest. Fresh
+observation selectors, completion and retained-history checks preserve that
+exact recorded ID. The expiry-independent abort remains metadata-only and
+identity-scoped; it does not depend on a successful image export.
+
 7. Preserve the returned typed schema3 closed head/history and every old byte.
    Only the fixed old rollover policy, its abort selector and target HYDRATION
    selector are archived; literal selection/generations, target manifest,

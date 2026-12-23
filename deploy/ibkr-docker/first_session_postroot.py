@@ -11,6 +11,7 @@ from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from docker_identity import gateway_image_ids, verify_gateway_image
 from vibe.trading_bot.core.daily_lifecycle import LifecycleBlocked, aware, digest
 from vibe.trading_bot.core.first_install import create_once
 from vibe.trading_bot.core.shutdown_receipt import strict_document
@@ -175,11 +176,13 @@ def original_state(context, *, archive=None):
                 for phase in ("initial", "restored") for service in ("gateway", "probe")]
     if not isinstance(entries, list) or [row.get("name") for row in entries] != expected:
         raise LifecycleBlocked("Original four recorded commissioning identities required")
+    gateway_images = gateway_image_ids(commission.GATEWAY_ID)
+    verify_gateway_image(host, commission.GATEWAY_ID)
     absent = {}
     for index, entry in enumerate(entries):
         if (set(entry) != {"name", "image", "id"} or re.fullmatch("[0-9a-f]{64}", entry["id"]) is None
-                or entry["image"] != ("sha256:" + selection["source_runtime"]["image_sha"] if index % 2
-                                      else "sha256:" + commission.GATEWAY_ID)
+                or entry["image"] not in ({"sha256:" + selection["source_runtime"]["image_sha"]} if index % 2
+                                          else gateway_images)
                 or re.fullmatch("sha256:[0-9a-f]{64}", entry["image"]) is None):
             raise LifecycleBlocked("Exact retained historical image/container identity required")
         if index < 2:
@@ -189,6 +192,7 @@ def original_state(context, *, archive=None):
         elif any(containers.get(entry["name"], {}).get(key) != entry[key] for key in ("id", "image")):
             raise LifecycleBlocked("Actual retained restored pair differs")
     if (len({entry["id"] for entry in entries}) != 4
+            or len({entry["image"] for entry in entries[::2]}) != 1
             or any(row["container_id"] != entries[index * 2]["id"]
                    for index, row in enumerate(proof["observations"]))):
         raise LifecycleBlocked("Both historical Gateway identities must match genuine qualification witnesses")
@@ -341,14 +345,8 @@ def validate_safety_proof(proof, auth, review, completed_at):
 
 
 def completed_observation(directory, review):
-    import azure_commission as commission
-
     auth, value = read(directory / "authorization.json"), read(directory / "completed.json")
-    expected = {
-        f"sl-commission-{auth['observation_id']}-{phase}-{service}": "sha256:" + (
-            commission.GATEWAY_ID if service == "gateway" else review["selection"]["source_runtime"]["image_sha"])
-        for phase in ("initial", "restored") for service in ("gateway", "probe")
-    }
+    entries = observation_entries(read(directory / "commission" / "active.json"), auth, review)
     if (set(value) != {"schema", "authorization_sha256", "original_review_sha256", "evidence_sha256",
                       "completed_at", "postroot", "containers"}
             or type(value["schema"]) is not int or value["schema"] != 1
@@ -356,9 +354,9 @@ def completed_observation(directory, review):
             or value["original_review_sha256"] != digest(review)
             or read(directory / "intent.json")["snapshot"].get("postroot") != value["postroot"]
             or digest(read(directory / "intent.json")["snapshot"]) != auth["snapshot_sha256"]
-            or not isinstance(value["containers"], dict) or set(value["containers"]) != set(expected)
+            or not isinstance(value["containers"], dict) or set(value["containers"]) != set(entries)
             or len({row.get("id") for row in value["containers"].values()}) != 4
-            or any(row.get("image") != expected[name]
+            or any(row.get("image") != entries[name]["image"] or row.get("id") != entries[name].get("id")
                    or not isinstance(row.get("id"), str) or re.fullmatch("[0-9a-f]{64}", row["id"]) is None
                    for name, row in value["containers"].items())):
         raise LifecycleBlocked("Exact completed finite observation identity and unchanged snapshot required")
@@ -585,9 +583,10 @@ def observation_entries(state, value, review):
     import azure_commission as commission
 
     selected = review["selection"]
+    gateway_images = gateway_image_ids(commission.GATEWAY_ID)
     expected = {
-        f"sl-commission-{value['observation_id']}-{phase}-{service}": "sha256:" + (
-            commission.GATEWAY_ID if service == "gateway" else selected["source_runtime"]["image_sha"])
+        f"sl-commission-{value['observation_id']}-{phase}-{service}": (
+            gateway_images if service == "gateway" else {"sha256:" + selected["source_runtime"]["image_sha"]})
         for phase in ("initial", "restored") for service in ("gateway", "probe")
     }
     if (set(state) != {"schema", "attempt_id", "data_root", "data_uuid", "containers",
@@ -603,11 +602,13 @@ def observation_entries(state, value, review):
     entries = {}
     for row in state["containers"]:
         if (set(row) not in ({"name", "image"}, {"name", "image", "id"})
-                or row["name"] in entries or expected.get(row["name"]) != row["image"]
+                or row["name"] in entries or row["image"] not in expected.get(row["name"], ())
                 or ("id" in row and re.fullmatch("[0-9a-f]{64}", row["id"]) is None)):
             raise LifecycleBlocked("Only four exact new retirement observation selectors permitted")
         entries[row["name"]] = row
-    if set(entries) != set(expected):
+    if (set(entries) != set(expected)
+            or len({entries[f"sl-commission-{value['observation_id']}-{phase}-gateway"]["image"]
+                    for phase in ("initial", "restored")}) != 1):
         raise LifecycleBlocked("Incomplete new read-only observation identity set")
     return entries
 

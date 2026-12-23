@@ -73,6 +73,12 @@ def canonical_container_inspect(document):
         raise LifecycleBlocked("JSON-native complete container inspection required") from None
 
 
+def gateway_image_ids(expected_config):
+    if expected_config != GATEWAY_CONFIG:
+        raise LifecycleBlocked("Gateway policy config differs from the reviewed platform pin")
+    return frozenset(("sha256:" + GATEWAY_CONFIG, "sha256:" + GATEWAY_INDEX))
+
+
 def verify_gateway_image(host, expected_config=GATEWAY_CONFIG):
     """Return the verified local Docker ID, never a replacement policy digest.
 
@@ -81,14 +87,13 @@ index/amd64-manifest/config tuple pins their config and ordered diff IDs.
 Containerd exports must additionally prove the original index/manifest blobs.
 Both paths hash the actual config and every uncompressed filesystem layer.
 """
-    if expected_config != GATEWAY_CONFIG:
-        raise LifecycleBlocked("Gateway policy config differs from the reviewed platform pin")
+    allowed = gateway_image_ids(expected_config)
     before = json.loads(host.run(["image", "inspect", "--format", "{{json .}}", GATEWAY_IMAGE]))
     actual = before.get("Id")
     descriptor = before.get("Descriptor")
     indexed = actual == "sha256:" + GATEWAY_INDEX
     if (
-        actual not in ("sha256:" + GATEWAY_CONFIG, "sha256:" + GATEWAY_INDEX)
+        actual not in allowed
         or before.get("Os") != "linux" or before.get("Architecture") != "amd64"
         or GATEWAY_IMAGE.split("@")[0].rsplit(":", 1)[0] + "@sha256:" + GATEWAY_INDEX
         not in before.get("RepoDigests", [])

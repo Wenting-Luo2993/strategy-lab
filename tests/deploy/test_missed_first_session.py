@@ -1435,6 +1435,7 @@ def expired_qualified(expired_derived, monkeypatch, request):
         )
         fixture.derived = selected
     monkeypatch.setattr(postroot, "datetime", rollover.datetime)
+    monkeypatch.setattr(postroot, "verify_gateway_image", lambda host, config: "sha256:" + config)
     monkeypatch.setattr(postroot, "AUTHORIZATION", selected.path.parent / "retirement-safety.json")
     monkeypatch.setattr(postroot, "ABORT", selected.path.parent / "retirement-safety-abort")
     root = Path(selected.full["commission"]["data_root"])
@@ -1490,6 +1491,9 @@ def expired_qualified(expired_derived, monkeypatch, request):
         directory / "qualified.json": {"schema": 1, "evidence_sha": digest(original_proof)},
         work / "gateway-restore-evidence.json": original_proof,
     }
+    import docker_identity
+    gateway_image = "sha256:" + (docker_identity.GATEWAY_INDEX if getattr(request, "param", None) == "gateway-index"
+                                 else azure_commission.GATEWAY_ID)
     entries = []
     for index, (phase, service) in enumerate(
         (phase, service) for phase in ("initial", "restored") for service in ("gateway", "probe")
@@ -1497,8 +1501,8 @@ def expired_qualified(expired_derived, monkeypatch, request):
         name = "sl-commission-" + selected.thin["attempt_id"] + "-" + phase + "-" + service
         row = {
             "name": name, "id": ("1", "a", "4", "b")[index] * 64,
-            "image": "sha256:" + (azure_commission.GATEWAY_ID if service == "gateway"
-                                 else selected.full["selection"]["target_runtime"]["image_sha"]),
+            "image": gateway_image if service == "gateway" else (
+                "sha256:" + selected.full["selection"]["target_runtime"]["image_sha"]),
         }
         entries.append(row)
         if phase == "restored":
@@ -1530,7 +1534,7 @@ def expired_qualified(expired_derived, monkeypatch, request):
                 row for row in fixture.containers.values() if row["id"] == identity))))
         azure_commission.abort()
     assert {path.name for path in control.iterdir()} == {"active.json", "aborted.json", "lifecycle.lock"}
-    fixture.postroot = SimpleNamespace(directory=directory, workspace=work, deploy=deploy,
+    fixture.postroot = SimpleNamespace(directory=directory, workspace=work, deploy=deploy, gateway_image=gateway_image,
                                        entries=entries, generation=active_generation)
     return fixture
 
@@ -1901,8 +1905,8 @@ def retirement_observation(expired_qualified, monkeypatch):
             name = f"sl-commission-{policy['attempt_id']}-{phase}-{service}"
             model = copy.deepcopy(next(iter(fixture.containers.values())))
             model["id"] = ("c", "d", "e", "f")[index] * 64
-            model["image"] = "sha256:" + (azure_commission.GATEWAY_ID if service == "gateway" else
-                                        selected.full["selection"]["target_runtime"]["image_sha"])
+            model["image"] = (fixture.postroot.gateway_image if service == "gateway" else
+                              "sha256:" + selected.full["selection"]["target_runtime"]["image_sha"])
             entries.append({"name": name, "id": model["id"], "image": model["image"]})
             fixture.containers[name] = model
             if service == "gateway":
@@ -2105,6 +2109,7 @@ def test_native_retirement_observer_runs_real_two_stop_producer_without_hydratio
 
 
 @NATIVE
+@pytest.mark.parametrize("expired_qualified", [None, "gateway-index"], indirect=True)
 def test_native_postroot_observation_is_separately_finite_readonly_one_use_and_not_independent_review(
     retirement_observation,
 ):
@@ -2194,6 +2199,7 @@ def test_native_postroot_readonly_authority_is_new_finite_original_bound_and_ref
 
 @NATIVE
 @pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
+@pytest.mark.parametrize("expired_qualified", [None, "gateway-index"], indirect=True)
 def test_native_postroot_abort_is_independent_of_expired_authority_and_stops_only_its_exact_new_identity(
     retirement_observation, monkeypatch,
 ):
@@ -2267,7 +2273,7 @@ def approve_postroot_closure(fixture):
 
 @NATIVE
 @pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
-@pytest.mark.parametrize("expired_qualified", [None, "prior-closed"], indirect=True)
+@pytest.mark.parametrize("expired_qualified", [None, "prior-closed", "gateway-index"], indirect=True)
 def test_native_postroot_closure_preserves_originals_safety_and_selected_literals_without_admission(
     retirement_observation,
 ):
