@@ -552,8 +552,20 @@ The runtime parent follows the hydration producer's non-group/world-writable
 layout rather than an invented exact0700 requirement: it must be a literal
 UID1000:GID1000 directory with owner rwx and no special or group/world write
 bits. Credential generations remain exact0700 and their files keep the exact
-private modes; the parent must still contain only `credentials` and
-`.hydration.lock`. Snapshots bind the parent's actual ownership and mode, so
+private modes. Apart from `credentials` and `.hydration.lock`, the reader
+recognizes only the retained private `account-replay` diagnostic namespace.
+Its exact0700 UID1000:GID1000 directories are release-qualified, with only the
+producer's optional `initial/account-capture.json` and `expected.json` files.
+Interrupted empty stages are retained, never treated as completed evidence.
+Files remain private0600 regular single-link files, at most2MiB each; the
+observation permits at most64 releases,16MiB total and30seconds. Two complete
+same-read identity/content censuses must agree. Snapshots expose only an
+aggregate digest, not replay filenames or financial contents; later addition,
+removal or modification refuses. Unknown siblings, phases, files, aliases and
+unsafe ownership/modes still refuse. Never delete or relocate historical
+diagnostic evidence merely to pass this check.
+
+Snapshots also bind the parent's actual ownership and mode, so
 later changes refuse. Older snapshots without this field retain their original
 implicit0700 contract; comparison does not rewrite history. Namespace/type,
 permission and entry-set refusals are distinct. Never chmod the original

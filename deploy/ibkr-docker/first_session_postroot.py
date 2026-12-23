@@ -30,17 +30,17 @@ def read(path, mode=0o600):
     return read_reviewed_manifest(path)
 
 
-def binding(path, *, owner=0, group=None, mode=0o600):
+def binding(path, *, owner=0, group=None, mode=0o600, max_bytes=1048576):
     before = path.lstat()
     if (path.resolve() != path or not stat.S_ISREG(before.st_mode) or before.st_uid != owner
             or before.st_gid != (owner if group is None else group)
             or stat.S_IMODE(before.st_mode) != mode or before.st_nlink != 1
-            or not 0 <= before.st_size <= 1048576):
+            or not 0 <= before.st_size <= max_bytes):
         raise LifecycleBlocked("Exact private regular file ownership/type/size required")
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor, "rb") as stream:
         opened = os.fstat(stream.fileno())
-        body = stream.read(1048577)
+        body = stream.read(max_bytes + 1)
         after = os.fstat(stream.fileno())
     current = path.lstat()
     if any((row.st_dev, row.st_ino, row.st_size, row.st_mtime_ns, row.st_ctime_ns)
@@ -49,6 +49,66 @@ def binding(path, *, owner=0, group=None, mode=0o600):
         raise LifecycleBlocked("Private file changed during observation")
     return {"size": len(body), "sha256": hashlib.sha256(body).hexdigest(),
             "uid": before.st_uid, "gid": before.st_gid, "mode": stat.S_IMODE(before.st_mode)}
+
+
+def retained_account_replay(path, device):
+    """Bind the private offline diagnostic's complete or interrupted producer layout."""
+    deadline = time.monotonic() + 30
+
+    def observe():
+        rows, identities, total = {}, {}, 0
+
+        def metadata(entry):
+            if time.monotonic() >= deadline:
+                raise LifecycleBlocked("Retained account replay observation timed out")
+            row = entry.lstat()
+            if (entry.resolve() != entry or row.st_dev != device
+                    or (row.st_uid, row.st_gid) != (1000, 1000)):
+                raise LifecycleBlocked("Literal private retained account replay required")
+            key = entry.relative_to(path).as_posix()
+            identities[key] = (row.st_dev, row.st_ino, row.st_size, row.st_mtime_ns,
+                               row.st_ctime_ns, row.st_mode, row.st_uid, row.st_gid, row.st_nlink)
+            return key, row
+
+        def directory(entry):
+            key, row = metadata(entry)
+            if not stat.S_ISDIR(row.st_mode) or stat.S_IMODE(row.st_mode) != 0o700:
+                raise LifecycleBlocked("Private retained account replay directory required")
+            names = []
+            for child in entry.iterdir():
+                if len(names) >= 64 or time.monotonic() >= deadline:
+                    raise LifecycleBlocked("Retained account replay directory exceeds its observation bound")
+                names.append(child.name)
+            names.sort()
+            rows[key] = {"directory": True, "entries": names, "uid": 1000, "gid": 1000, "mode": 0o700}
+            return names
+
+        releases = directory(path)
+        if len(releases) > 64 or any(re.fullmatch("[0-9a-f]{40}", name) is None for name in releases):
+            raise LifecycleBlocked("Bounded release-qualified retained account replay required")
+        for release in releases:
+            phases = directory(path / release)
+            if set(phases) - {"initial"}:
+                raise LifecycleBlocked("Unknown retained account replay phase")
+            for phase in phases:
+                initial = path / release / phase
+                names = directory(initial)
+                if (set(names) - {"account-capture.json", "expected.json"}
+                        or ("expected.json" in names and "account-capture.json" not in names)):
+                    raise LifecycleBlocked("Unknown retained account replay files")
+                for name in names:
+                    entry = initial / name
+                    key, _ = metadata(entry)
+                    rows[key] = binding(entry, owner=1000, max_bytes=2 * 1024 * 1024)
+                    total += rows[key]["size"]
+                    if total > 16 * 1024 * 1024:
+                        raise LifecycleBlocked("Retained account replay exceeds its private observation bound")
+        return rows, identities
+
+    before = observe()
+    if observe() != before:
+        raise LifecycleBlocked("Retained account replay changed during observation")
+    return digest(before[0])
 
 
 def credential_state(root, deploy):
@@ -61,8 +121,16 @@ def credential_state(root, deploy):
     mode = stat.S_IMODE(runtime_info.st_mode)
     if mode & 0o700 != 0o700 or mode & 0o7022:
         raise LifecycleBlocked("Runtime requires owner rwx without special or group/world write bits")
-    if {p.name for p in runtime.iterdir()} != {"credentials", ".hydration.lock"}:
+    names = {p.name for p in runtime.iterdir()}
+    if not {"credentials", ".hydration.lock"} <= names or names - {
+        "credentials", ".hydration.lock", "account-replay",
+    }:
         raise LifecycleBlocked("Missing or unexpected runtime credential namespace entries")
+    retained = {}
+    if "account-replay" in names:
+        retained["retained_runtime"] = {
+            "account-replay": retained_account_replay(runtime / "account-replay", runtime_info.st_dev),
+        }
     lock = binding(runtime / ".hydration.lock", owner=1000)
     if lock["size"] != 0:
         raise LifecycleBlocked("Original empty credential hydration lock required")
@@ -91,7 +159,7 @@ def credential_state(root, deploy):
     if Path(selected).name not in rows or os.readlink(link) != selected:
         raise LifecycleBlocked("Selected literal generation changed")
     return {"runtime": {"uid": runtime_info.st_uid, "gid": runtime_info.st_gid, "mode": mode},
-            "selected": selected, "generations": rows, "lock": lock}
+            "selected": selected, "generations": rows, "lock": lock, **retained}
 
 
 def stopped(host):
@@ -433,8 +501,18 @@ def verify_active_selection(previous, current, original, root, deploy):
 
     if set(previous) not in (
         {"selected", "generations", "lock"}, {"runtime", "selected", "generations", "lock"},
+        {"runtime", "selected", "generations", "lock", "retained_runtime"},
     ):
         raise LifecycleBlocked("Unknown retained credential snapshot fields")
+    if "retained_runtime" in previous and (
+        not isinstance(previous["retained_runtime"], dict)
+        or set(previous["retained_runtime"]) != {"account-replay"}
+        or not isinstance(previous["retained_runtime"]["account-replay"], str)
+        or re.fullmatch("[0-9a-f]{64}", previous["retained_runtime"]["account-replay"]) is None
+    ):
+        raise LifecycleBlocked("Unknown retained runtime snapshot fields")
+    if current.get("retained_runtime", {}) != previous.get("retained_runtime", {}):
+        raise LifecycleBlocked("Original retained runtime evidence changed")
     # Older snapshots could only be produced under the exact 0700 requirement.
     expected_runtime = previous.get("runtime", {"uid": 1000, "gid": 1000, "mode": 0o700})
     if current["runtime"] != expected_runtime:

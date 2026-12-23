@@ -1182,6 +1182,161 @@ def test_native_historical_readable_dates_are_bound_without_rewriting_originals(
 
 
 @NATIVE
+@pytest.mark.parametrize("stage", ["root", "release", "phase", "capture", "complete"])
+@pytest.mark.parametrize("mode", [0o700, 0o750, 0o755])
+def test_native_postroot_retains_account_replay_producer_stages(expired_qualified, stage, mode):
+    fixture, selected = expired_qualified, expired_qualified.derived
+    runtime = fixture.postroot.generation.parent.parent
+    runtime.chmod(mode)
+    replay = runtime / "account-replay"
+    replay.mkdir(mode=0o700)
+    paths = [replay]
+    if stage != "root":
+        release = replay / selected.release
+        release.mkdir(mode=0o700)
+        paths.append(release)
+        if stage != "release":
+            initial = release / "initial"
+            initial.mkdir(mode=0o700)
+            paths.append(initial)
+            if stage != "phase":
+                capture = initial / "account-capture.json"
+                capture.write_bytes(b'{"synthetic_private_capture":"never-export-this-value"}')
+                capture.chmod(0o600)
+                paths.append(capture)
+                if stage == "complete":
+                    expected = initial / "expected.json"
+                    expected.write_bytes(b'{"synthetic_private_expectation":17}')
+                    expected.chmod(0o600)
+                    paths.append(expected)
+    for path in paths:
+        os.chown(path, 1000, 1000)
+    before_bytes = {path: path.read_bytes() for path in paths if path.is_file()}
+    context = closure.root_context(selected.path, postroot=True)
+    before = postroot.credential_state(runtime.parent, fixture.postroot.deploy)
+    snapshot = closure.root_snapshot(selected.path, selected.release, context)
+    assert snapshot["postroot"]["credentials"] == before
+    assert len(before["retained_runtime"]["account-replay"]) == 64
+    assert "never-export-this-value" not in repr(snapshot)
+    assert all(path.read_bytes() == body for path, body in before_bytes.items())
+    postroot.verify_active_selection(before, before, selected.full, runtime.parent, fixture.postroot.deploy)
+    if before_bytes:
+        changed_path = next(iter(before_bytes))
+        changed_path.write_bytes(b'{"synthetic_private_capture":"changed"}')
+        changed = postroot.credential_state(runtime.parent, fixture.postroot.deploy)
+        with pytest.raises(LifecycleBlocked, match="retained runtime"):
+            postroot.verify_active_selection(before, changed, selected.full, runtime.parent, fixture.postroot.deploy)
+    assert fixture.calls == []
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    "root-mode", "root-owner", "root-group", "root-symlink", "release-name", "phase-name",
+    "unknown-file", "expected-only", "file-symlink", "file-hardlink", "file-mode", "file-group",
+    "file-too-large", "too-many-releases", "aggregate-too-large", "changed-during-read", "deadline",
+])
+def test_native_postroot_refuses_unsafe_retained_account_replay(expired_qualified, monkeypatch, fault):
+    fixture = expired_qualified
+    runtime = fixture.postroot.generation.parent.parent
+    replay = runtime / "account-replay"
+    release = replay / fixture.derived.release
+    initial = release / "initial"
+    for path in (replay, release, initial):
+        path.mkdir(mode=0o700)
+        os.chown(path, 1000, 1000)
+    capture = initial / "account-capture.json"
+    capture.write_bytes(b'{"synthetic_private_capture":true}')
+    capture.chmod(0o600)
+    os.chown(capture, 1000, 1000)
+    if fault == "root-mode":
+        replay.chmod(0o750)
+    elif fault == "root-owner":
+        os.chown(replay, 0, 1000)
+    elif fault == "root-group":
+        os.chown(replay, 1000, 0)
+    elif fault == "root-symlink":
+        outside = runtime.parent / "outside-replay"
+        replay.rename(outside)
+        replay.symlink_to(outside, target_is_directory=True)
+    elif fault == "release-name":
+        release.rename(replay / "unreviewed")
+    elif fault == "phase-name":
+        initial.rename(release / "unknown")
+    elif fault == "unknown-file":
+        (initial / "unexpected.json").write_bytes(b"{}")
+    elif fault == "expected-only":
+        capture.rename(initial / "expected.json")
+    elif fault == "file-symlink":
+        outside = runtime.parent / "outside-capture"
+        capture.rename(outside)
+        capture.symlink_to(outside)
+    elif fault == "file-hardlink":
+        os.link(capture, runtime.parent / "capture-alias")
+    elif fault == "file-mode":
+        capture.chmod(0o644)
+    elif fault == "file-group":
+        os.chown(capture, 1000, 0)
+    elif fault == "file-too-large":
+        capture.write_bytes(b"x" * (2 * 1024 * 1024 + 1))
+    elif fault == "too-many-releases":
+        for value in range(65):
+            extra = replay / f"{value:040x}"
+            if not extra.exists():
+                extra.mkdir(mode=0o700)
+                os.chown(extra, 1000, 1000)
+    elif fault == "aggregate-too-large":
+        capture.write_bytes(b"x" * (2 * 1024 * 1024))
+        for value in range(8):
+            extra = replay / f"{value:040x}"
+            phase = extra / "initial"
+            for path in (extra, phase):
+                path.mkdir(mode=0o700)
+                os.chown(path, 1000, 1000)
+            path = phase / capture.name
+            path.write_bytes(b"x" * (2 * 1024 * 1024))
+            path.chmod(0o600)
+            os.chown(path, 1000, 1000)
+    elif fault == "changed-during-read":
+        original_binding = postroot.binding
+        changed = False
+
+        def mutate_after_read(path, **kwargs):
+            nonlocal changed
+            observed = original_binding(path, **kwargs)
+            if path == capture and not changed:
+                changed = True
+                capture.write_bytes(b'{"synthetic_private_capture":"raced"}')
+            return observed
+
+        monkeypatch.setattr(postroot, "binding", mutate_after_read)
+    elif fault == "deadline":
+        ticks = iter((0, 31))
+        monkeypatch.setattr(postroot, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    with pytest.raises(LifecycleBlocked):
+        postroot.credential_state(runtime.parent, fixture.postroot.deploy)
+    assert replay.exists() and fixture.calls == []
+
+
+@NATIVE
+@pytest.mark.parametrize("legacy", [False, True])
+def test_native_postroot_does_not_add_replay_to_retained_credential_history(expired_qualified, legacy):
+    fixture = expired_qualified
+    runtime = fixture.postroot.generation.parent.parent
+    previous = postroot.credential_state(runtime.parent, fixture.postroot.deploy)
+    if legacy:
+        previous.pop("runtime")
+    retained = copy.deepcopy(previous)
+    replay = runtime / "account-replay"
+    replay.mkdir(mode=0o700)
+    os.chown(replay, 1000, 1000)
+    current = postroot.credential_state(runtime.parent, fixture.postroot.deploy)
+    for before, after in ((previous, current), (current, {**previous, "runtime": current["runtime"]})):
+        with pytest.raises(LifecycleBlocked, match="retained runtime"):
+            postroot.verify_active_selection(before, after, fixture.derived.full, runtime.parent, fixture.postroot.deploy)
+    assert previous == retained and fixture.calls == []
+
+
+@NATIVE
 @pytest.mark.parametrize("mode", [0o700, 0o750, 0o755])
 def test_native_postroot_snapshot_accepts_and_binds_nonwritable_runtime_parent(expired_qualified, mode):
     fixture, selected = expired_qualified, expired_qualified.derived
@@ -1434,7 +1589,8 @@ def expired_derived(failed_prederivation, monkeypatch):
 @pytest.fixture
 def expired_qualified(expired_derived, monkeypatch, request):
     fixture, selected = expired_derived, expired_derived.derived
-    if getattr(request, "param", None) == "prior-closed":
+    variant = getattr(request, "param", None)
+    if variant in {"prior-closed", "prior-closed-with-account-replay"}:
         approve_derived(fixture)
         ready = closure.root_close(selected.path, selected.release)
         closure.operator_close(selected.full, ready, fixture.cloud, clock=lambda: selected.clock.value)
@@ -1539,7 +1695,9 @@ def expired_qualified(expired_derived, monkeypatch, request):
         work / "gateway-restore-evidence.json": original_proof,
     }
     import docker_identity
-    gateway_image = "sha256:" + (docker_identity.GATEWAY_INDEX if getattr(request, "param", None) == "gateway-index"
+    gateway_image = "sha256:" + (docker_identity.GATEWAY_INDEX if variant in {
+        "gateway-index", "gateway-index-with-account-replay",
+    }
                                  else azure_commission.GATEWAY_ID)
     entries = []
     for index, (phase, service) in enumerate(
@@ -1583,6 +1741,22 @@ def expired_qualified(expired_derived, monkeypatch, request):
     assert {path.name for path in control.iterdir()} == {"active.json", "aborted.json", "lifecycle.lock"}
     fixture.postroot = SimpleNamespace(directory=directory, workspace=work, deploy=deploy, gateway_image=gateway_image,
                                        entries=entries, generation=active_generation)
+    if variant in {
+        "with-account-replay", "prior-closed-with-account-replay", "gateway-index-with-account-replay",
+    }:
+        runtime = root / "runtime"
+        runtime.chmod(0o750)
+        replay = runtime / "account-replay"
+        release = replay / selected.release
+        initial = release / "initial"
+        for path in (replay, release, initial):
+            path.mkdir(mode=0o700)
+            os.chown(path, 1000, 1000)
+        for name in ("account-capture.json", "expected.json"):
+            path = initial / name
+            path.write_bytes(b'{"synthetic_private_offline_diagnostic":true}')
+            path.chmod(0o600)
+            os.chown(path, 1000, 1000)
     return fixture
 
 
@@ -2156,7 +2330,9 @@ def test_native_retirement_observer_runs_real_two_stop_producer_without_hydratio
 
 
 @NATIVE
-@pytest.mark.parametrize("expired_qualified", [None, "gateway-index"], indirect=True)
+@pytest.mark.parametrize("expired_qualified", [
+    None, "gateway-index", "with-account-replay", "gateway-index-with-account-replay",
+], indirect=True)
 def test_native_postroot_observation_is_separately_finite_readonly_one_use_and_not_independent_review(
     retirement_observation,
 ):
@@ -2320,7 +2496,10 @@ def approve_postroot_closure(fixture):
 
 @NATIVE
 @pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
-@pytest.mark.parametrize("expired_qualified", [None, "prior-closed", "gateway-index"], indirect=True)
+@pytest.mark.parametrize("expired_qualified", [
+    None, "prior-closed", "gateway-index", "with-account-replay",
+    "prior-closed-with-account-replay", "gateway-index-with-account-replay",
+], indirect=True)
 def test_native_postroot_closure_preserves_originals_safety_and_selected_literals_without_admission(
     retirement_observation,
 ):
@@ -2386,7 +2565,9 @@ def test_native_postroot_closure_requires_fresh_independently_reviewed_exact_acc
 
 @NATIVE
 @pytest.mark.parametrize("native_rollover", [None, "large-intent"], indirect=True)
-@pytest.mark.parametrize("expired_qualified", ["prior-closed"], indirect=True)
+@pytest.mark.parametrize("expired_qualified", [
+    "prior-closed", "prior-closed-with-account-replay",
+], indirect=True)
 def test_native_postroot_successor_derives_historical_source_honestly_and_preserves_literal_provenance(
     retirement_observation, monkeypatch,
 ):
