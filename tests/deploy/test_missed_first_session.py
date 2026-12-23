@@ -1744,6 +1744,18 @@ def expired_qualified(expired_derived, monkeypatch, request):
     if variant in {
         "with-account-replay", "prior-closed-with-account-replay", "gateway-index-with-account-replay",
     }:
+        bootstrap = active_generation.parent / "initial-empty"
+        bootstrap.mkdir(mode=0o700)
+        os.chown(bootstrap, 1000, 1000)
+        for prefix in ("4", "5", "6"):
+            retained = active_generation.parent / ("generation-" + prefix * 32)
+            retained.mkdir(mode=0o700)
+            os.chown(retained, 1000, 1000)
+            for original in active_generation.iterdir():
+                path = retained / original.name
+                path.write_bytes(original.read_bytes())
+                path.chmod(stat.S_IMODE(original.stat().st_mode))
+                os.chown(path, 1000, 1000)
         runtime = root / "runtime"
         runtime.chmod(0o750)
         replay = runtime / "account-replay"
@@ -1758,6 +1770,121 @@ def expired_qualified(expired_derived, monkeypatch, request):
             path.chmod(0o600)
             os.chown(path, 1000, 1000)
     return fixture
+
+
+@NATIVE
+@pytest.mark.parametrize("runtime_mode", [0o700, 0o750, 0o755])
+def test_native_postroot_retains_empty_bootstrap_credential_directory(expired_qualified, runtime_mode):
+    fixture, selected = expired_qualified, expired_qualified.derived
+    generation = fixture.postroot.generation
+    placeholder = generation.parent / "initial-empty"
+    placeholder.mkdir(mode=0o700)
+    os.chown(placeholder, 1000, 1000)
+    generation.parent.parent.chmod(runtime_mode)
+    before_cloud = copy.deepcopy(fixture.cloud.documents)
+    before = postroot.credential_state(generation.parent.parent.parent, fixture.postroot.deploy)
+    assert before["generations"]["initial-empty"] == {}
+    assert Path(before["selected"]) == generation
+    context = closure.root_context(selected.path, postroot=True)
+    snapshot = closure.root_snapshot(selected.path, selected.release, context)
+    assert snapshot["postroot"]["credentials"] == before
+    postroot.verify_active_selection(before, before, selected.full, generation.parent.parent.parent, fixture.postroot.deploy)
+    assert not list(placeholder.iterdir()) and placeholder.stat().st_uid == placeholder.stat().st_gid == 1000
+    assert stat.S_IMODE(placeholder.stat().st_mode) == 0o700
+    assert fixture.cloud.documents == before_cloud and fixture.calls == []
+
+
+@NATIVE
+@pytest.mark.parametrize("fault", [
+    "owner", "group", "mode", "special-mode", "file", "fifo", "symlink", "selected",
+    "unknown-name", "partial-generation", "nonempty", "wrong-device", "entry-race", "replacement-race",
+])
+def test_native_postroot_refuses_unsafe_bootstrap_without_writes(expired_qualified, monkeypatch, fault):
+    fixture = expired_qualified
+    generation = fixture.postroot.generation
+    placeholder = generation.parent / "initial-empty"
+    placeholder.mkdir(mode=0o700)
+    os.chown(placeholder, 1000, 1000)
+    before_cloud = copy.deepcopy(fixture.cloud.documents)
+    if fault == "owner":
+        os.chown(placeholder, 0, 1000)
+    elif fault == "group":
+        os.chown(placeholder, 1000, 0)
+    elif fault in {"mode", "special-mode"}:
+        placeholder.chmod(0o750 if fault == "mode" else 0o1700)
+    elif fault in {"file", "fifo", "symlink"}:
+        placeholder.rmdir()
+        if fault == "file":
+            placeholder.write_bytes(b"")
+        elif fault == "fifo":
+            os.mkfifo(placeholder, 0o700)
+        else:
+            placeholder.symlink_to(generation, target_is_directory=True)
+        os.lchown(placeholder, 1000, 1000)
+    elif fault == "selected":
+        link = fixture.postroot.deploy / "secrets"
+        link.unlink()
+        link.symlink_to(placeholder, target_is_directory=True)
+        os.lchown(link, 1000, 1000)
+    elif fault in {"unknown-name", "partial-generation"}:
+        placeholder.rename(placeholder.with_name("unreviewed-empty" if fault == "unknown-name" else "generation-" + "8" * 32))
+    elif fault == "nonempty":
+        (placeholder / "trading-bot.env").write_bytes(b"synthetic unexpected content")
+    elif fault == "wrong-device":
+        original = Path.lstat
+
+        def foreign_device(path):
+            info = original(path)
+            if path != placeholder:
+                return info
+            return SimpleNamespace(**{key: getattr(info, key) for key in (
+                "st_ino", "st_mode", "st_uid", "st_gid", "st_size", "st_mtime_ns", "st_ctime_ns")},
+                st_dev=info.st_dev + 1)
+
+        monkeypatch.setattr(Path, "lstat", foreign_device)
+    else:
+        original = Path.iterdir
+        changed = False
+
+        def changing_entries(path):
+            nonlocal changed
+            entries = list(original(path))
+            if path == placeholder and not changed:
+                changed = True
+                if fault == "entry-race":
+                    (placeholder / "unexpected").write_bytes(b"synthetic")
+                else:
+                    placeholder.rename(placeholder.with_name("retained-displaced"))
+                    placeholder.mkdir(mode=0o700)
+                    os.chown(placeholder, 1000, 1000)
+            return iter(entries)
+
+        monkeypatch.setattr(Path, "iterdir", changing_entries)
+    with pytest.raises(LifecycleBlocked):
+        postroot.credential_state(generation.parent.parent.parent, fixture.postroot.deploy)
+    assert fixture.cloud.documents == before_cloud and fixture.calls == []
+
+
+@NATIVE
+@pytest.mark.parametrize("change", ["added", "removed"])
+def test_native_postroot_bootstrap_presence_cannot_change_retained_snapshot(expired_qualified, change):
+    fixture = expired_qualified
+    generation = fixture.postroot.generation
+    placeholder = generation.parent / "initial-empty"
+    root = generation.parent.parent.parent
+    if change == "removed":
+        placeholder.mkdir(mode=0o700)
+        os.chown(placeholder, 1000, 1000)
+    previous = postroot.credential_state(root, fixture.postroot.deploy)
+    if change == "removed":
+        placeholder.rmdir()
+    else:
+        placeholder.mkdir(mode=0o700)
+        os.chown(placeholder, 1000, 1000)
+    current = postroot.credential_state(root, fixture.postroot.deploy)
+    with pytest.raises(LifecycleBlocked):
+        postroot.verify_active_selection(previous, current, fixture.derived.full, root, fixture.postroot.deploy)
+    assert fixture.calls == []
 
 
 @NATIVE

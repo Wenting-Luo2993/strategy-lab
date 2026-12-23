@@ -148,11 +148,22 @@ def credential_state(root, deploy):
     rows = {}
     for path in generations.iterdir():
         info = path.lstat()
-        if (len(rows) >= 64 or re.fullmatch("generation-[0-9a-f]{32}", path.name) is None
+        bootstrap = path.name == "initial-empty"
+        if (len(rows) >= 64 or (not bootstrap and re.fullmatch("generation-[0-9a-f]{32}", path.name) is None)
                 or path.resolve() != path or not stat.S_ISDIR(info.st_mode)
                 or (info.st_uid, info.st_gid) != (1000, 1000) or stat.S_IMODE(info.st_mode) != 0o700
-                or {p.name for p in path.iterdir()} != {"trading-bot.env", "ib-gateway.env", "tws_password"}):
+                or {p.name for p in path.iterdir()} != (
+                    set() if bootstrap else {"trading-bot.env", "ib-gateway.env", "tws_password"})):
             raise LifecycleBlocked("Unknown or partial credential generation cannot be retired")
+        if bootstrap:
+            nonempty = any(path.iterdir())
+            after = path.lstat()
+            fields = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_size", "st_mtime_ns", "st_ctime_ns")
+            if (info.st_dev != runtime_info.st_dev or nonempty
+                    or tuple(getattr(after, key) for key in fields) != tuple(getattr(info, key) for key in fields)):
+                raise LifecycleBlocked("Empty private bootstrap credential directory changed")
+            rows[path.name] = {}
+            continue
         rows[path.name] = {name: binding(path / name, owner=1000, mode=(
             0o400 if name == "tws_password" else 0o600
         )) for name in ("trading-bot.env", "ib-gateway.env", "tws_password")}

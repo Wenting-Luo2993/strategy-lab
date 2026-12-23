@@ -565,6 +565,16 @@ removal or modification refuses. Unknown siblings, phases, files, aliases and
 unsafe ownership/modes still refuse. Never delete or relocate historical
 diagnostic evidence merely to pass this check.
 
+The original bootstrap's optional `credentials/initial-empty` directory is
+also retained, never selected or treated as a usable credential generation.
+It must remain literal, empty, UID1000:GID1000, exact0700 and on the runtime
+filesystem; two entry/identity checks reject races. Its presence is bound as
+an empty entry in the credential-generation snapshot (within the64-entry
+limit), so later addition or removal refuses, including against older
+snapshots. Unknown names, partial real generations, populated placeholders,
+aliases and unsafe metadata still refuse. Never delete this bootstrap
+evidence or point active credentials back to it to pass retirement.
+
 Snapshots also bind the parent's actual ownership and mode, so
 later changes refuse. Older snapshots without this field retain their original
 implicit0700 contract; comparison does not rewrite history. Namespace/type,
