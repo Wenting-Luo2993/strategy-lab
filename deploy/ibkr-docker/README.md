@@ -548,6 +548,17 @@ old intent to fit a reader. No fresh full root snapshot or current account
 proof follows from source tests. This is not the pre-root procedure above and
 never makes the old candidate usable for trading.
 
+The runtime parent follows the hydration producer's non-group/world-writable
+layout rather than an invented exact0700 requirement: it must be a literal
+UID1000:GID1000 directory with owner rwx and no special or group/world write
+bits. Credential generations remain exact0700 and their files keep the exact
+private modes; the parent must still contain only `credentials` and
+`.hydration.lock`. Snapshots bind the parent's actual ownership and mode, so
+later changes refuse. Older snapshots without this field retain their original
+implicit0700 contract; comparison does not rewrite history. Namespace/type,
+permission and entry-set refusals are distinct. Never chmod the original
+runtime or alter credential bytes merely to satisfy retirement.
+
 1. Retain the original successful qualifier's native terminal packet and
    independent exact request/script/helper/VM/time/exit attestation. Require the
    original native abort, expired unused G1 authority, both exact controls

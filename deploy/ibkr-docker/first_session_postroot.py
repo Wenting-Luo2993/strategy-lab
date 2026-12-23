@@ -54,11 +54,15 @@ def binding(path, *, owner=0, group=None, mode=0o600):
 def credential_state(root, deploy):
     """Observe actual selection without fetching, hydrating or restoring anything."""
     runtime = root / "runtime"
-    info = runtime.lstat()
-    if (runtime.resolve() != runtime or not stat.S_ISDIR(info.st_mode) or (info.st_uid, info.st_gid) != (1000, 1000)
-            or stat.S_IMODE(info.st_mode) != 0o700
-            or {p.name for p in runtime.iterdir()} != {"credentials", ".hydration.lock"}):
-        raise LifecycleBlocked("Only exact producer-derived runtime credential namespace supported")
+    runtime_info = runtime.lstat()
+    if (runtime.resolve() != runtime or not stat.S_ISDIR(runtime_info.st_mode)
+            or (runtime_info.st_uid, runtime_info.st_gid) != (1000, 1000)):
+        raise LifecycleBlocked("Literal UID1000:GID1000 runtime directory required")
+    mode = stat.S_IMODE(runtime_info.st_mode)
+    if mode & 0o700 != 0o700 or mode & 0o7022:
+        raise LifecycleBlocked("Runtime requires owner rwx without special or group/world write bits")
+    if {p.name for p in runtime.iterdir()} != {"credentials", ".hydration.lock"}:
+        raise LifecycleBlocked("Missing or unexpected runtime credential namespace entries")
     lock = binding(runtime / ".hydration.lock", owner=1000)
     if lock["size"] != 0:
         raise LifecycleBlocked("Original empty credential hydration lock required")
@@ -86,7 +90,8 @@ def credential_state(root, deploy):
         )) for name in ("trading-bot.env", "ib-gateway.env", "tws_password")}
     if Path(selected).name not in rows or os.readlink(link) != selected:
         raise LifecycleBlocked("Selected literal generation changed")
-    return {"selected": selected, "generations": rows, "lock": lock}
+    return {"runtime": {"uid": runtime_info.st_uid, "gid": runtime_info.st_gid, "mode": mode},
+            "selected": selected, "generations": rows, "lock": lock}
 
 
 def stopped(host):
@@ -426,7 +431,15 @@ def verify_active_selection(previous, current, original, root, deploy):
     import missed_first_session as rollover
     from azure_runtime import CAD_ACCEPTANCE_KEY, env_line, strict_json
 
-    if current == previous:
+    if set(previous) not in (
+        {"selected", "generations", "lock"}, {"runtime", "selected", "generations", "lock"},
+    ):
+        raise LifecycleBlocked("Unknown retained credential snapshot fields")
+    # Older snapshots could only be produced under the exact 0700 requirement.
+    expected_runtime = previous.get("runtime", {"uid": 1000, "gid": 1000, "mode": 0o700})
+    if current["runtime"] != expected_runtime:
+        raise LifecycleBlocked("Retained runtime directory permissions or ownership changed")
+    if current == {**previous, "runtime": expected_runtime}:
         return
     if current["lock"] != previous["lock"]:
         raise LifecycleBlocked("Original credential hydration lock changed")

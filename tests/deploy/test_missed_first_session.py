@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import stat
 import sys
 import tempfile
 from contextlib import nullcontext
@@ -1178,6 +1179,52 @@ def test_native_historical_readable_dates_are_bound_without_rewriting_originals(
     for path, body in fixture.originals.items():
         assert Path(path).read_bytes() == body
     assert fixture.cloud.writes == fixture.receipts.writes == fixture.backups.writes == []
+
+
+@NATIVE
+@pytest.mark.parametrize("mode", [0o700, 0o750, 0o755])
+def test_native_postroot_snapshot_accepts_and_binds_nonwritable_runtime_parent(expired_qualified, mode):
+    fixture, selected = expired_qualified, expired_qualified.derived
+    runtime = fixture.postroot.generation.parent.parent
+    runtime.chmod(mode)
+    before_cloud = copy.deepcopy(fixture.cloud.documents)
+    context = closure.root_context(selected.path, postroot=True)
+    before = postroot.credential_state(runtime.parent, fixture.postroot.deploy)
+    snapshot = closure.root_snapshot(selected.path, selected.release, context)
+    assert snapshot["postroot"]["credentials"] == before
+    assert before["runtime"] == {"uid": 1000, "gid": 1000, "mode": mode}
+    assert postroot.credential_state(runtime.parent, fixture.postroot.deploy) == before
+    assert fixture.cloud.documents == before_cloud and fixture.calls == []
+
+
+@NATIVE
+@pytest.mark.parametrize("mode", [0o770, 0o707, 0o600, 0o1700])
+def test_native_postroot_refuses_unsafe_runtime_parent_without_mutation(expired_qualified, mode):
+    fixture = expired_qualified
+    runtime = fixture.postroot.generation.parent.parent
+    runtime.chmod(mode)
+    with pytest.raises(LifecycleBlocked, match="owner rwx"):
+        postroot.credential_state(runtime.parent, fixture.postroot.deploy)
+    assert stat.S_IMODE(runtime.stat().st_mode) == mode
+    assert fixture.calls == []
+
+
+@NATIVE
+@pytest.mark.parametrize("legacy", [False, True])
+def test_native_postroot_retained_runtime_mode_is_not_silently_normalized(expired_qualified, legacy):
+    fixture = expired_qualified
+    runtime = fixture.postroot.generation.parent.parent
+    previous = postroot.credential_state(runtime.parent, fixture.postroot.deploy)
+    if legacy:
+        previous.pop("runtime")
+    original = copy.deepcopy(previous)
+    current = postroot.credential_state(runtime.parent, fixture.postroot.deploy)
+    postroot.verify_active_selection(previous, current, fixture.derived.full, runtime.parent, fixture.postroot.deploy)
+    runtime.chmod(0o750)
+    changed = postroot.credential_state(runtime.parent, fixture.postroot.deploy)
+    with pytest.raises(LifecycleBlocked, match="runtime directory permissions"):
+        postroot.verify_active_selection(previous, changed, fixture.derived.full, runtime.parent, fixture.postroot.deploy)
+    assert previous == original and fixture.calls == []
 
 
 @NATIVE
