@@ -35,6 +35,8 @@ def history(selection):
 
 
 def validate_history(value):
+    from first_session_postroot import PREINTENT_ATTEMPT
+
     patterns = {
         "control": r"(?:first-session-rollovers/[0-9a-f]{32}(?:\.json|/qualify\.json)"
                    r"|first-session-closures/[0-9a-f]{32}/(?:intent|owner|controller|completed)\.json)",
@@ -53,12 +55,15 @@ def validate_history(value):
                    or not isinstance(checksum, str) or re.fullmatch("[0-9a-f]{64}", checksum) is None
                    for key, checksum in postroot.items())):
         raise LifecycleBlocked("Only one exact typed postqualification retirement is supported")
+    typed_paths = {name for key in postroot for name in (key, "safety-" + key)}
+    if PREINTENT_ATTEMPT in postroot:
+        typed_paths.add("safety-successor-" + PREINTENT_ATTEMPT)
     for kind, pattern in patterns.items():
         rows = value[kind]
         if not isinstance(rows, dict) or len(rows) > 256:
             raise LifecycleBlocked("Bounded exact closed-history inventory required")
         for name, binding in rows.items():
-            typed_local = kind == "local" and any(name in (key, "safety-" + key) for key in postroot)
+            typed_local = kind == "local" and name in typed_paths
             if not isinstance(name, str) or (re.fullmatch(pattern, name) is None and not typed_local):
                 raise LifecycleBlocked("Unknown retained-history object")
             if kind == "local":
@@ -73,6 +78,8 @@ def validate_history(value):
                   or not isinstance(binding["sha256"], str)
                   or re.fullmatch("[0-9a-f]{64}", binding["sha256"]) is None):
                 raise LifecycleBlocked("Exact retained cloud version/bytes required")
+    if PREINTENT_ATTEMPT in postroot and not typed_paths <= set(value["local"]):
+        raise LifecycleBlocked("Both sealed and successful safety namespaces must be retained")
     logs = set(value["local"]) & set(HISTORICAL_INSTALL_LOGS)
     if logs and logs != set(HISTORICAL_INSTALL_LOGS):
         raise LifecycleBlocked("Exact paired historical installer evidence required")
@@ -121,15 +128,19 @@ def local_binding(path):
 
 
 def verify_local(value):
-    from missed_first_session import CONTROL
-
     validate_history(value)
     if value.get("postroot"):
         from first_session_postroot import verify_retained
 
         for attempt, checksum in value["postroot"].items():
             verify_retained(attempt, checksum)
-    for name, checksum in value["local"].items():
+    verify_local_bindings(value["local"])
+
+
+def verify_local_bindings(bindings):
+    from missed_first_session import CONTROL
+
+    for name, checksum in bindings.items():
         if local_binding(CONTROL / name) != checksum:
             raise LifecycleBlocked("Retained private derived history changed")
 
@@ -246,6 +257,7 @@ def operator_close(review, ready, control, *, clock=lambda: datetime.now(timezon
         if not (aware(datetime.fromisoformat(selection["expires_at"])) <= now
                 < aware(datetime.fromisoformat(ready["expires_at"])) <= now + timedelta(minutes=10)):
             raise LifecycleBlocked("Finite original closure approval expired; never replay")
+        return now
 
     check()
     if {row.name for row in control.list_blobs(timeout=10)} != before_names | set(existing["control"]):
@@ -266,6 +278,7 @@ def operator_close(review, ready, control, *, clock=lambda: datetime.now(timezon
         if (phase.get("state") != "pending" or phase.get("action") != "qualify"
                 or phase.get("review_sha") != digest(review)):
             raise LifecycleBlocked("Only original pending qualification can close")
+        check()
         control.get_blob_client(closure + "intent.json").upload_blob(
             raw({"schema": 1, "ready": ready}), overwrite=False, timeout=10)
         for name in targets:
@@ -277,6 +290,7 @@ def operator_close(review, ready, control, *, clock=lambda: datetime.now(timezon
             for lease in leases.values():
                 lease.renew(timeout=10)
             read_bound(control, name, ready["control"][name])
+            check()
             control.get_blob_client(name).upload_blob(
                 raw(target), overwrite=True, etag=ready["control"][name]["etag"],
                 match_condition=MatchConditions.IfNotModified, lease=leases[name], timeout=10)
@@ -284,9 +298,8 @@ def operator_close(review, ready, control, *, clock=lambda: datetime.now(timezon
             if strict_document(body) != target:
                 raise LifecycleBlocked("Closure CAS uncertain; preserve partial history, no replay")
             after[name] = binding
-        check()
         completed = {"schema": 1, "ready_sha256": digest(ready), "authority": after,
-                     "completed_at": clock().isoformat()}
+                     "completed_at": check().isoformat()}
         control.get_blob_client(closure + "completed.json").upload_blob(
             raw(completed), overwrite=False, timeout=10)
         if strict_document(read_bound(control, closure + "completed.json")[0]) != completed:
@@ -408,10 +421,22 @@ def root_snapshot(path, release, context):
             or snapshot["trees"] != context["review"]["trees"]):
         raise LifecycleBlocked("Original full root review bytes/trees changed")
     if context.get("postroot"):
-        from first_session_postroot import private_state
+        from first_session_postroot import private_state, read, require_unactivated, verify_installation
 
         snapshot["postroot"] = private_state(context)
-        verify_local(history(context["review"]["selection"]))
+        prior = history(context["review"]["selection"])
+        verify_local(prior)
+        safety = context["safety_directory"]
+        if safety.name in context["local"]:
+            # Do not issue a ready packet from a tree checked only before the remote reads.
+            authority = read(safety / "authorization.json")
+            if authority["helper_release"] != release:
+                raise LifecycleBlocked("Closure requires the exact retirement observation release")
+            verify_installation(safety, authority)
+        # Current qualification evidence isn't in the prior closed history yet.
+        verify_local_bindings({name: value for name, value in context["local"].items()
+                               if name not in prior["local"]})
+        require_unactivated()
     else:
         verify_local({**history(context["review"]["selection"]), "local": context["local"]})
     snapshot["derived_local"] = dict(context["local"])
@@ -472,7 +497,9 @@ def root_close(path, release, *, observe=False, finalize=False, postroot=False):
             if postroot:
                 from first_session_postroot import approve_retirement
 
-                approve_retirement(context, approval["terminal"], evidence, now, approval["safety_review"])
+                deadline = approve_retirement(context, approval["terminal"], evidence, now, approval["safety_review"])
+                if aware(datetime.fromisoformat(approval["expires_at"])) > deadline:
+                    raise LifecycleBlocked("Closure approval outlives the finite retirement safety evidence")
             before = root_snapshot(path, release, context)
             if before != snapshot:
                 raise LifecycleBlocked("Derived host changed before closure intent")
@@ -566,8 +593,12 @@ def finalize_root(path, release, directory, context, snapshot):
     if postroot:
         from first_session_postroot import approve_retirement
 
-        approve_retirement(context, intent["review"]["terminal"], (directory / "failure-evidence.bin").read_bytes(),
-                           now, intent["review"]["safety_review"])
+        deadline = approve_retirement(
+            context, intent["review"]["terminal"], (directory / "failure-evidence.bin").read_bytes(),
+            now, intent["review"]["safety_review"],
+        )
+        if aware(datetime.fromisoformat(ready["expires_at"])) > deadline:
+            raise LifecycleBlocked("Closure approval outlives the finite retirement safety evidence")
     retained = {
         "control": {name: binding for name, binding in snapshot["cloud_bindings"].items()
                     if name not in {"owner.json", "controller.json"}},

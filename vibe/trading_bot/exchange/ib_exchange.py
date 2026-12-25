@@ -299,64 +299,68 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
         ):
             raise RuntimeError("Execution conflicts with its durable order identity")
 
-        executions_by_id = {
-            str(item["execution_id"]): dict(item)
+        if any(
+            item["execution_id"] == execution["execution_id"]
+            and item["execution_revision"] > execution["execution_revision"]
             for item in order.executions
-        }
-        existing = executions_by_id.get(str(execution["execution_id"]))
-        if existing is not None and int(existing.get("execution_revision") or 0) > int(
-            execution.get("execution_revision") or 0
         ):
             return
-        executions_by_id[str(execution["execution_id"])] = dict(execution)
-        executions = sorted(
-            executions_by_id.values(),
+        order.permanent_order_id = execution.get("permanent_order_id") or order.permanent_order_id
+        order.account_id = execution.get("account_id") or order.account_id
+        order.trade_currency = execution.get("trade_currency") or order.trade_currency
+        self._install_order_executions(order, [*order.executions, execution])
+
+        for listener in list(self._execution_listeners):
+            listener(dict(execution))
+
+    def _install_order_executions(
+        self, order: Order, executions: List[Dict[str, Any]],
+    ) -> None:
+        """Install canonical fill revisions before exposing aggregate order state."""
+        canonical = sorted(
+            dedupe_corrections(executions),
             key=lambda item: (str(item.get("filled_at") or ""), str(item["execution_id"])),
         )
-        filled_qty = sum(float(item.get("quantity") or 0.0) for item in executions)
+        filled_qty = sum(float(item.get("quantity") or 0.0) for item in canonical)
         total_notional = sum(
             float(item.get("quantity") or 0.0) * float(item.get("price") or 0.0)
-            for item in executions
+            for item in canonical
         )
-        order.executions = executions
-        order.execution_ids = [str(item["execution_id"]) for item in executions]
+        order.executions = canonical
+        order.execution_ids = [str(item["execution_id"]) for item in canonical]
         order.execution_id = order.execution_ids[0] if len(order.execution_ids) == 1 else None
         order.filled_qty = filled_qty
         order.avg_price = total_notional / filled_qty if filled_qty else 0.0
         order.commission = sum(
             float(item["commission"])
-            for item in executions
+            for item in canonical
             if item.get("commission") is not None
         )
         order.filled_at = max(
             (
                 self._as_datetime(item.get("filled_at"))
-                for item in executions
+                for item in canonical
                 if item.get("filled_at") is not None
             ),
             default=order.filled_at,
         )
-        order.permanent_order_id = execution.get("permanent_order_id") or order.permanent_order_id
-        order.account_id = execution.get("account_id") or order.account_id
-        order.trade_currency = execution.get("trade_currency") or order.trade_currency
         commission_currencies = {
             item.get("commission_currency")
-            for item in executions
+            for item in canonical
             if item.get("commission_currency")
         }
         order.commission_currency = (
             next(iter(commission_currencies)) if len(commission_currencies) == 1 else None
         )
         order.status = OrderStatus.FILLED if filled_qty >= order.quantity else OrderStatus.PARTIAL
-        if order.status == OrderStatus.FILLED and order_id in self._api_order_ids and not any(
-            live.symbol == order.symbol for live in self.list_open_orders()
+        if (
+            order.status == OrderStatus.FILLED
+            and order.order_id in self._api_order_ids
+            and not any(live.symbol == order.symbol for live in self.list_open_orders())
         ):
             self._restored_open_symbols.discard(order.symbol)
         if order.avg_price > 0:
             self._prices[order.symbol] = order.avg_price
-
-        for listener in list(self._execution_listeners):
-            listener(dict(execution))
 
     @staticmethod
     def _as_datetime(value: Any) -> Optional[datetime]:
@@ -570,27 +574,35 @@ class InteractiveBrokersExecutionEngine(ExecutionEngine):
             risk_valuation=broker_order.risk_valuation,
             sizing_evidence=broker_order.sizing_evidence,
             order_role=broker_order.order_role,
-            execution_id=fill.execution_id,
-            execution_ids=[item["execution_id"] for item in fill.executions],
             permanent_order_id=fill.permanent_order_id,
             account_id=fill.account_id,
             trade_currency=fill.instrument_currency,
             commission_currency=fill.commission_currency,
-            executions=list(fill.executions),
         )
-        order.filled_qty = fill.quantity
-        order.avg_price = fill.avg_fill_price
-        order.commission = fill.commission or 0.0
-        order.status = OrderStatus.FILLED if fill.quantity >= quantity else OrderStatus.PARTIAL
+        existing_order = self._orders.get(order_id)
+        callbacks = existing_order.executions if existing_order else []
+        if fill.executions or callbacks:
+            # A commission callback may have settled the same revision during wait_for_fill.
+            settled = [item for item in callbacks if item.get("commission") is not None]
+            pending = [item for item in callbacks if item.get("commission") is None]
+            self._install_order_executions(order, [*pending, *fill.executions, *settled])
+        else:
+            order.execution_id = fill.execution_id
+            order.filled_qty = fill.quantity
+            order.avg_price = fill.avg_fill_price
+            order.commission = fill.commission or 0.0
+            order.status = (
+                OrderStatus.FILLED if fill.quantity >= quantity else OrderStatus.PARTIAL
+            )
         self._orders[order_id] = order
-        self._prices[symbol] = fill.avg_fill_price
+        self._prices[symbol] = order.avg_price
 
         return OrderResponse(
             order_id=order_id,
-            status=OrderStatus.FILLED if fill.quantity >= quantity else OrderStatus.PARTIAL,
-            filled_qty=fill.quantity,
-            avg_price=fill.avg_fill_price,
-            remaining_qty=max(quantity - fill.quantity, 0.0),
+            status=order.status,
+            filled_qty=order.filled_qty,
+            avg_price=order.avg_price,
+            remaining_qty=max(quantity - order.filled_qty, 0.0),
         )
 
     async def cancel_order(self, order_id: str) -> OrderResponse:

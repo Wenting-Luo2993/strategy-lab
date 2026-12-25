@@ -38,7 +38,7 @@ from vibe.trading_bot.brokers.base import (
 )
 from vibe.trading_bot.brokers.account_updates import OwnedAccountUpdates
 from vibe.trading_bot.storage.ib_execution_store import (
-    IBExecutionStore, permanent_order_identity, dedupe_corrections,
+    IBExecutionStore, permanent_order_identity, dedupe_corrections, execution_revision,
 )
 from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding
 
@@ -1842,10 +1842,19 @@ class InteractiveBrokersAPI:
         )
         if any(not execution.get("account_id") for execution in executions):
             raise RuntimeError("Execution journal account visibility is incomplete")
-        unresolved = sum(
-            execution.get("account_id") == self.account_id and execution.get("commission") is None
-            for execution in executions
-        )
+        # A fee on a different order must never settle an outstanding revision.
+        owned = [row for row in executions if row["account_id"] == self.account_id]
+        identities = {}
+        for row in owned:
+            key, _ = execution_revision(row.get("execution_id"))
+            if not key:
+                continue
+            permanent = permanent_order_identity(self.account_id, row.get("permanent_order_id"))
+            identity = (permanent, row.get("symbol"), row.get("side"))
+            if key in identities and (not permanent or identities[key] != identity):
+                raise RuntimeError("Conflicting IB correction identity during shutdown reconciliation")
+            identities[key] = identity
+        unresolved = sum(row.get("commission") is None for row in dedupe_corrections(owned))
         if not (
             positions_available_at <= orders_available_at <= executions_available_at
             and 0 <= (executions_available_at - positions_available_at).total_seconds() <= 5
@@ -2549,7 +2558,7 @@ class InteractiveBrokersAPI:
             executions.append(payload)
         if not executions:
             raise RuntimeError("IB filled order did not include execution details")
-        return tuple(executions)
+        return tuple(dedupe_corrections(executions))
 
     def _execution_payload(
         self,

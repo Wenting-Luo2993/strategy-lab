@@ -25,7 +25,9 @@ from vibe.trading_bot.data.providers.factory import DataProviderFactory
 from vibe.trading_bot.data.providers.interactive_brokers import InteractiveBrokersDataProvider
 from vibe.trading_bot.data.providers.types import RealtimeDataProvider, WebSocketDataProvider, RESTDataProvider
 from vibe.trading_bot.storage.trade_store import TradeStore
-from vibe.trading_bot.storage.ib_execution_store import IBExecutionStore, execution_order_identity
+from vibe.trading_bot.storage.ib_execution_store import (
+    IBExecutionStore, canonical_execution, dedupe_corrections, execution_order_identity,
+)
 from vibe.trading_bot.storage.metrics_store import MetricType, MetricsStore
 from vibe.trading_bot.storage.dashboard_store import (
     AccountRecord,
@@ -704,9 +706,13 @@ class TradingOrchestrator:
         if not self.config.dashboard.enabled:
             return None
         try:
-            account_id = self._dashboard_account_id()
+            ib = self._uses_ib_executions()
             order = await self.exchange.get_order(order_id)
-            executions = list(getattr(order, "executions", []) or [])
+            if ib:
+                executions = self._ib_order_executions(order_id, symbol, "buy" if signal_value == 1 else "sell")
+            else:
+                executions = list(getattr(order, "executions", []) or [])
+            account_id = self._dashboard_account_id()
             if executions:
                 projected_row = None
                 for execution in sorted(
@@ -717,6 +723,8 @@ class TradingOrchestrator:
                         str(item.get("execution_id") or ""),
                     ),
                 ):
+                    if ib:
+                        self._reconcile_ib_fill(execution, account_id, action="entry")
                     projected_row, _ = (
                         self.trade_store.apply_entry_execution_projection(
                             execution_id=str(execution["execution_id"]),
@@ -737,6 +745,7 @@ class TradingOrchestrator:
                             strategy=self.strategy.config.name
                             if self.strategy
                             else "orb",
+                            ib_execution=execution if ib else None,
                         )
                     )
                 if projected_row is None:
@@ -744,7 +753,8 @@ class TradingOrchestrator:
                 trade_id = str(projected_row["trade_id"])
                 row_id = int(projected_row["id"])
                 self._dashboard_order_trade_ids[order_id] = trade_id
-                self._dashboard_symbol_trade_ids[symbol] = trade_id
+                if projected_row["status"] == "open":
+                    self._dashboard_symbol_trade_ids[symbol] = trade_id
                 self._dashboard_trade_row_ids[trade_id] = row_id
                 self._enqueue_trade_row(trade_id, entry_time)
                 await self._record_dashboard_order_event("ORDER_SENT", order_id)
@@ -829,6 +839,15 @@ class TradingOrchestrator:
         if not self.config.dashboard.enabled:
             return
         try:
+            executions = None
+            if self._uses_ib_executions():
+                executions = self._ib_order_executions(order_id, symbol)
+                for execution in executions:
+                    self._reconcile_ib_fill(execution, self._dashboard_account_id(), action="exit")
+                filled_quantity = sum(float(item["quantity"]) for item in executions)
+                exit_price = sum(
+                    float(item["quantity"]) * float(item["price"]) for item in executions
+                ) / filled_quantity
             trade_id = self._dashboard_symbol_trade_ids.get(symbol)
             row_id = self._dashboard_trade_row_ids.get(trade_id) if trade_id is not None else None
             row = self.trade_store.get_trade_by_id(row_id) if row_id is not None else None
@@ -850,6 +869,11 @@ class TradingOrchestrator:
                 self._dashboard_trade_row_ids[trade_id] = row_id
             if row is None:
                 return
+            if executions is not None and (
+                row["account_id"] != self._dashboard_account_id() or row["symbol"] != symbol
+                or any(item["side"] == row["side"] for item in executions)
+            ):
+                raise RuntimeError("IB exit conflicts with the projected trade")
             cumulative_order_quantity = (
                 float(filled_quantity)
                 if filled_quantity is not None
@@ -864,6 +888,7 @@ class TradingOrchestrator:
                 remaining_quantity=remaining_quantity,
                 exit_time=exit_time,
                 exit_reason=exit_reason,
+                ib_executions=executions,
             )
             if updated_row is None:
                 return
@@ -987,7 +1012,8 @@ class TradingOrchestrator:
             if pending_entry is not None and self.trade_executor is not None:
                 self._clear_pending_entry_if_complete(order)
             return
-        if row is None:
+        if row is None or self._uses_ib_executions():
+            # A broker position snapshot is not an execution watermark.
             await self._persist_dashboard_trade_entry(
                 symbol=order.symbol,
                 order_id=order.order_id,
@@ -1103,6 +1129,7 @@ class TradingOrchestrator:
         self,
         *,
         event: OrderEvent,
+        execution_revision: int = 0,
         strict: bool = False,
     ) -> None:
         if self.operational_metrics_store is None:
@@ -1164,9 +1191,13 @@ class TradingOrchestrator:
                 samples.append(("latency_ms", latency_ms))
 
             for metric_name, metric_value in samples:
-                if metric_value is None:
-                    continue
                 aggregate_id = f"{event.execution_id}:{metric_name}"
+                if metric_value is None:
+                    if metric_name != "commission" or execution_revision <= 1:
+                        continue
+                    # Both stores require numbers. Supersede the old fee under
+                    # the same ID with a pending flag, never a zero-dollar fee.
+                    metric_name, metric_value = "commission_pending", 1.0
                 self.operational_metrics_store.record_metric(
                     metric_type=MetricType.TRADE.value,
                     metric_name=metric_name,
@@ -1289,15 +1320,23 @@ class TradingOrchestrator:
                 if strict:
                     raise
 
+    def _uses_ib_executions(self) -> bool:
+        return self._dashboard_broker_name() == "interactive_brokers" or isinstance(
+            self.exchange, InteractiveBrokersExecutionEngine
+        )
+
     def _durable_execution_is_in_scope(
         self, execution: Dict[str, Any], *, strict: bool = False,
         legacy_account: Optional[str] = None,
     ) -> bool:
-        configured_account = str(self.config.broker.ib_account_id or legacy_account or "").strip()
+        require_owner = strict or self._uses_ib_executions()
+        configured_account = self._execution_account_id()
+        if not require_owner:
+            configured_account = configured_account or legacy_account
         execution_account = str(execution.get("account_id") or "").strip()
-        if strict and not configured_account:
-            raise RuntimeError("Strict execution recovery requires an explicit broker account identity")
-        if configured_account and not execution_account and strict:
+        if require_owner and not configured_account:
+            raise RuntimeError("Execution projection requires a verified broker account identity")
+        if require_owner and not execution_account:
             raise RuntimeError("Durable execution is missing the required broker account identity")
         if configured_account and execution_account and execution_account != configured_account:
             self.logger.warning(
@@ -1305,22 +1344,93 @@ class TradingOrchestrator:
                 execution.get("execution_id"),
             )
             return False
+        if require_owner:
+            order_account = str((execution.get("order_metadata") or {}).get("account_id") or "").strip()
+            if order_account and order_account != execution_account:
+                raise RuntimeError("Durable execution conflicts with the order account")
         return True
+
+    def _execution_account_id(self) -> Optional[str]:
+        configured = str(self.config.broker.ib_account_id or "").strip()
+        if not self._uses_ib_executions():
+            return configured or None
+        broker = getattr(self.exchange, "broker", None)
+        if configured:
+            if configured == "All" or getattr(broker, "account_id", None) not in (None, "", configured):
+                raise RuntimeError("Invalid or conflicting configured IB account")
+            return configured
+        if self.azure_runtime is not None:
+            return None
+        # Outside Azure an omitted account is supported only for a single IB account.
+        managed_accounts = getattr(getattr(broker, "ib", None), "managedAccounts", None)
+        if not callable(managed_accounts):
+            return None
+        accounts = {account.strip() for account in managed_accounts() if account and account.strip()}
+        if len(accounts) != 1 or "All" in accounts:
+            raise RuntimeError("Implicit IB execution projection requires a single managed account")
+        account = accounts.pop()
+        if getattr(broker, "account_id", None) not in (None, "", account):
+            raise RuntimeError("Broker IB account does not match the single managed account")
+        return account
+
+    def _ib_order_executions(
+        self, order_id: str, symbol: str, side: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Never substitute an order snapshot or dashboard label for owned IB fills."""
+        fills = self._ib_order_journal(order_id)
+        if not fills or not all(
+            self._durable_execution_is_in_scope(item)
+            and item["symbol"] == symbol and (side is None or item["side"] == side)
+            for item in fills
+        ):
+            raise RuntimeError(f"IB order {order_id} requires matching durable executions")
+        self._resolved_dashboard_account_id = str(fills[0]["account_id"]).strip()
+        return fills
+
+    def _ib_order_journal(self, order_id: str) -> List[Dict[str, Any]]:
+        journal = getattr(self.exchange, "list_durable_executions", None)
+        if journal is None:
+            raise RuntimeError("IB fill notification requires the durable execution journal")
+        return [item for item in dedupe_corrections(journal()) if execution_order_identity(item) == order_id]
+
+    def _reconcile_ib_fill(
+        self, execution: Dict[str, Any], account_id: str, *,
+        action: Optional[str] = None, trade_row_id: Optional[int] = None,
+    ) -> None:
+        row = self.trade_store.reconcile_ib_execution(
+            execution, account_id, action=action, trade_row_id=trade_row_id,
+        )
+        if row is None:
+            return
+        symbol = row["symbol"]
+        if row["status"] == "open" and self._dashboard_symbol_trade_ids.get(symbol) == row["trade_id"]:
+            tracked = self.strategy.get_position(symbol) if self.strategy is not None else None
+            if tracked is not None:
+                tracked["entry_price"] = row["entry_price"]
+            if self.trade_executor is not None and symbol in self.trade_executor._open_trades:
+                self.trade_executor._open_trades[symbol].avg_price = row["entry_price"]
+        if self._dashboard_enabled():
+            self._dashboard_trade_row_ids[row["trade_id"]] = row["id"]
+            self._enqueue_trade_row(row["trade_id"], row["exit_time"] or row["entry_time"])
 
     def _ingest_durable_ib_execution(
         self, execution: Dict[str, Any], *, strict: bool = False,
     ) -> None:
         """Project one durable IB execution or commission correction idempotently."""
+        ib = self._uses_ib_executions()
         if self.dashboard_store is None and self.operational_metrics_store is None:
             if strict:
                 raise RuntimeError("Required durable execution projection stores are unavailable")
-            return
+            if not ib:
+                return
+        if ib:
+            execution = canonical_execution(execution)
         execution_id = str(execution.get("execution_id") or "unknown_execution")
         try:
             if not self._durable_execution_is_in_scope(execution, strict=strict):
                 return
             if execution.get("account_id"):
-                self._resolved_dashboard_account_id = str(execution["account_id"])
+                self._resolved_dashboard_account_id = str(execution["account_id"]).strip()
             metadata = execution.get("order_metadata") or {}
             benchmark_price = metadata.get("benchmark_price")
             benchmark_version = int(metadata.get("benchmark_version") or 1)
@@ -1345,15 +1455,18 @@ class TradingOrchestrator:
             existing_event = self.dashboard_store.get_row(
                 "order_events", "event_id", event_id
             ) if self.dashboard_store is not None else None
+            account_id = (
+                self._dashboard_account_id() if self._dashboard_enabled()
+                else str(execution.get("account_id") or self.config.broker.ib_account_id or "unknown").strip()
+            )
+            if ib:
+                if existing_event and existing_event["account_id"] != account_id:
+                    raise RuntimeError("Existing order event has conflicting reporting identity")
+                self._reconcile_ib_fill(execution, account_id)
             event = OrderEvent(
                 event_id=event_id,
                 execution_id=str(execution["execution_id"]),
-                account_id=(
-                    self._dashboard_account_id() if self._dashboard_enabled() else
-                    execution.get("account_id")
-                    or getattr(self.config.broker, "ib_account_id", None)
-                    or "unknown"
-                ),
+                account_id=account_id,
                 broker="interactive_brokers",
                 broker_order_id=str(execution["broker_order_id"]),
                 strategy_order_id=execution_order_identity(execution),
@@ -1393,7 +1506,9 @@ class TradingOrchestrator:
             )
             if self._dashboard_enabled():
                 self._persist_and_publish_order_event(event, strict=True)
-            self._record_dashboard_fill_metrics(event=event, strict=True)
+            self._record_dashboard_fill_metrics(
+                event=event, execution_revision=int(execution.get("execution_revision") or 0), strict=True,
+            )
             self._execution_projection_failures.discard(execution_id)
         except Exception as exc:
             self._execution_projection_failures.add(execution_id)
@@ -1411,9 +1526,14 @@ class TradingOrchestrator:
         if strict and list_executions is None:
             raise RuntimeError("Required durable broker execution journal is unavailable")
         if list_executions is not None:
-            for execution in list_executions():
+            journal = list_executions()
+            if self._uses_ib_executions():
+                journal = dedupe_corrections(journal)
+            for execution in journal:
                 self._ingest_durable_ib_execution(execution, strict=strict)
-        if self.dashboard_store is not None:
+        # A reporting label on an old order event cannot prove IB ownership.
+        # The verified journal pass above already repairs IB metrics.
+        if self.dashboard_store is not None and not self._uses_ib_executions():
             for event in self.dashboard_store.iter_execution_order_events():
                 self._record_dashboard_fill_metrics(event=event, strict=strict)
 
@@ -1427,8 +1547,13 @@ class TradingOrchestrator:
         ):
             return
 
+        ib = self._uses_ib_executions()
+        journal = list_executions()
+        legacy_account = None if ib else self._execution_account_id() or self._dashboard_account_id()
+        if ib:
+            journal = dedupe_corrections(journal)
         executions = sorted(
-            list_executions(),
+            (item for item in journal if self._durable_execution_is_in_scope(item, legacy_account=legacy_account)),
             key=lambda item: (
                 (
                     _as_aware_datetime(item.get("filled_at"))
@@ -1439,22 +1564,12 @@ class TradingOrchestrator:
         )
         positions: Dict[tuple[str, str], Dict[str, Any]] = {}
         close_progress: Dict[str, tuple[float, float]] = {}
-        configured_account_id = str(
-            getattr(self.config.broker, "ib_account_id", None)
-            or self._dashboard_account_id()
-            or ""
-        ).strip()
-
         for execution in executions:
             execution_id = str(execution["execution_id"])
             order_id = execution_order_identity(execution)
-            execution_account_id = str(execution.get("account_id") or "").strip()
-            if not self._durable_execution_is_in_scope(execution, legacy_account=configured_account_id):
-                continue
-            broker_account_id = str(
-                execution_account_id
-                or configured_account_id
-            )
+            broker_account_id = str(execution.get("account_id") or "").strip() or legacy_account
+            if ib:
+                self._resolved_dashboard_account_id = broker_account_id
             account_id = self._dashboard_account_id() if self._dashboard_enabled() else broker_account_id
             symbol = str(execution["symbol"])
             side = str(execution["side"])
@@ -1485,6 +1600,11 @@ class TradingOrchestrator:
                 or (previous_signed < 0 and signed_fill < 0)
             )
 
+            if ib:
+                self._reconcile_ib_fill(
+                    execution, account_id, action="entry" if is_entry else "exit",
+                    trade_row_id=state["trade_row_id"] if previous_signed else None,
+                )
             if is_entry:
                 row, _ = self.trade_store.apply_entry_execution_projection(
                     execution_id=execution_id,
@@ -1498,6 +1618,7 @@ class TradingOrchestrator:
                     pnl_currency=execution.get("trade_currency"),
                     strategy=metadata.get("strategy_name")
                     or self.strategy.config.name,
+                    ib_execution=execution if ib else None,
                 )
                 if row.get("account_id") != account_id:
                     raise RuntimeError("Existing trade projection has conflicting reporting identity")
@@ -1514,54 +1635,39 @@ class TradingOrchestrator:
                 if previous_quantity == 0:
                     state["opened_at"] = filled_at
                 trade_id = str(row["trade_id"])
+                state["trade_id"] = trade_id
+                state["trade_row_id"] = int(row["id"])
                 self._dashboard_symbol_trade_ids[symbol] = trade_id
                 self._dashboard_order_trade_ids[order_id] = trade_id
                 self._dashboard_trade_row_ids[trade_id] = int(row["id"])
             else:
-                open_rows = self.trade_store.get_trades(
-                    symbol=symbol,
-                    status="open",
-                    account_id=account_id,
-                    limit=1,
-                )
-                if open_rows:
-                    row = open_rows[0]
-                    cumulative_quantity, cumulative_notional = close_progress.get(
-                        order_id,
-                        (0.0, 0.0),
+                # The original entry owns this exit even after the trade
+                # closed and a newer position opened in the same symbol.
+                trade_id = state["trade_id"]
+                cumulative_quantity, cumulative_notional = close_progress.get(order_id, (0.0, 0.0))
+                cumulative_quantity += quantity
+                cumulative_notional += quantity * price
+                close_progress[order_id] = (cumulative_quantity, cumulative_notional)
+                if not self.trade_store.has_execution_lifecycle_projection(execution_id):
+                    self.trade_store.apply_exit_projection(
+                        trade_row_id=state["trade_row_id"],
+                        trade_id=trade_id,
+                        order_id=order_id,
+                        cumulative_quantity=cumulative_quantity,
+                        cumulative_avg_price=cumulative_notional / cumulative_quantity,
+                        remaining_quantity=abs(previous_signed + signed_fill),
+                        exit_time=filled_at,
+                        exit_reason=metadata.get("exit_reason") or "recovered_broker_close",
+                        ib_executions=[execution] if ib else None,
                     )
-                    cumulative_quantity += quantity
-                    cumulative_notional += quantity * price
-                    close_progress[order_id] = (
-                        cumulative_quantity,
-                        cumulative_notional,
-                    )
-                    remaining_quantity = abs(previous_signed + signed_fill)
-                    if not self.trade_store.has_execution_lifecycle_projection(
-                        execution_id
-                    ):
-                        self.trade_store.apply_exit_projection(
-                            trade_row_id=int(row["id"]),
-                            trade_id=str(row["trade_id"]),
-                            order_id=order_id,
-                            cumulative_quantity=cumulative_quantity,
-                            cumulative_avg_price=(
-                                cumulative_notional / cumulative_quantity
-                            ),
-                            remaining_quantity=remaining_quantity,
-                            exit_time=filled_at,
-                            exit_reason=metadata.get("exit_reason")
-                            or "recovered_broker_close",
-                        )
+                    if not ib:
                         self.trade_store.mark_execution_lifecycle_projection(
                             execution_id=execution_id,
                             action="exit",
-                            trade_id=str(row["trade_id"]),
-                            trade_row_id=int(row["id"]),
+                            trade_id=trade_id,
+                            trade_row_id=state["trade_row_id"],
                         )
-                    self._dashboard_order_trade_ids[order_id] = str(
-                        row["trade_id"]
-                    )
+                self._dashboard_order_trade_ids[order_id] = trade_id
 
             new_signed = previous_signed + signed_fill
             if previous_signed and new_signed and (
@@ -1579,6 +1685,10 @@ class TradingOrchestrator:
         for (_, symbol), state in positions.items():
             signed_quantity = float(state["signed_quantity"])
             if abs(signed_quantity) <= 1e-9:
+                self._dashboard_symbol_trade_ids.pop(symbol, None)
+                if self.trade_executor._open_trades.pop(symbol, None) is not None:
+                    self.trade_executor.risk_manager.close_position()
+                    self.strategy.close_position(symbol)
                 continue
             quantity = abs(signed_quantity)
             side = "buy" if signed_quantity > 0 else "sell"
@@ -1604,6 +1714,8 @@ class TradingOrchestrator:
                     symbol,
                     state["opened_at"].date(),
                 )
+            if symbol not in self.trade_executor._open_trades:
+                self.trade_executor.risk_manager.register_position()
             self.trade_executor._open_trades[symbol] = ExecutionResult(
                 success=True,
                 order_id=str(state["last_order_id"]),
@@ -1612,7 +1724,6 @@ class TradingOrchestrator:
                 avg_price=float(state["avg_price"]),
                 remaining_position_size=quantity,
             )
-            self.trade_executor.risk_manager.register_position()
 
     def _persist_dashboard_price_bar(self, symbol: str, bar_dict: dict) -> None:
         if not self.config.dashboard.enabled or self.dashboard_price_store is None:
@@ -1930,6 +2041,14 @@ class TradingOrchestrator:
         if not self._dashboard_enabled():
             return
         try:
+            if event_type == "ORDER_FILLED" and self._uses_ib_executions():
+                # Raw order callbacks may still include both sides of a correction.
+                executions = self._ib_order_journal(order_id)
+                if not executions:
+                    raise RuntimeError(f"IB fill notification has no durable executions for order {order_id}")
+                for execution in executions:
+                    self._ingest_durable_ib_execution(execution, strict=True)
+                return
             order = await self.exchange.get_order(order_id)
             if order is None:
                 return
@@ -1948,8 +2067,6 @@ class TradingOrchestrator:
                 executions = list(getattr(order, "executions", []) or [])
                 if not executions:
                     execution_id = getattr(order, "execution_id", None)
-                    if self._dashboard_broker_name() == "interactive_brokers" and not execution_id:
-                        raise RuntimeError(f"IB order {order_id} has no execution ID")
                     executions = [{
                         "execution_id": execution_id or f"{self._dashboard_broker_name()}:{order_id}:aggregate",
                         "broker_order_id": order_id,
@@ -2026,7 +2143,9 @@ class TradingOrchestrator:
                         raw_status=getattr(order.status, "name", str(order.status)),
                     )
                     self._persist_and_publish_order_event(order_event)
-                    self._record_dashboard_fill_metrics(event=order_event)
+                    self._record_dashboard_fill_metrics(
+                        event=order_event, execution_revision=int(execution.get("execution_revision") or 0),
+                    )
                 return
 
             order_event = OrderEvent(
@@ -4758,6 +4877,8 @@ class TradingOrchestrator:
         """Record and notify ORDER_FILLED events."""
         await self._record_dashboard_order_event("ORDER_FILLED", order_id)
         order = await self.exchange.get_order(order_id)
+        if order is not None and self._uses_ib_executions():
+            self._ib_order_executions(order_id, order.symbol, order.side)
         role = getattr(order, "order_role", None) if order is not None else None
         if order is not None and self.trade_executor is not None:
             if role == "entry":

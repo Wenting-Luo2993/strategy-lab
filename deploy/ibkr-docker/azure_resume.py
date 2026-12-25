@@ -33,10 +33,34 @@ from vibe.trading_bot.storage.sync import AzureRecoveryStorage
 BOOTSTRAP = Path("/run/strategy-lab/bootstrap.json")
 DAILY_POLICY = Path("/etc/strategy-lab/azure-daily.json")
 DEPLOY = Path("/opt/strategy-lab/deploy/ibkr-docker")
+RETIREMENT_DIAGNOSTIC_FILES = frozenset({
+    "azure_commission.py",
+    "azure_runtime.py",
+    "azure_stop.py",
+    "docker_identity.py",
+    "first_session_closure.py",
+    "first_session_postroot.py",
+    "first_session_review.py",
+    "install_azure_host.py",
+    "missed_first_session.py",
+})
 
 
 class InitializationPending(LifecycleBlocked):
     """Only the not-yet-inserted default-closed bootstrap row may be retried."""
+
+
+def retirement_failure_location(error):
+    """Return only a reviewed retirement helper basename and line."""
+    root = Path(__file__).parent
+    location = None
+    trace = error.__traceback__
+    while trace is not None:
+        path = Path(trace.tb_frame.f_code.co_filename)
+        if path.parent == root and path.name in RETIREMENT_DIAGNOSTIC_FILES and trace.tb_lineno > 0:
+            location = f"{path.name}:{trace.tb_lineno}"
+        trace = trace.tb_next
+    return location
 
 
 def roots(data_root):
@@ -447,6 +471,7 @@ def main():
     if os.name == "posix" and os.getuid() == 0:
         if len(sys.argv) == 2 and sys.argv[1] in {
             "--first-session-retirement-observe", "--first-session-retirement-abort",
+            "--first-session-retirement-successor-observe", "--first-session-retirement-successor-abort",
         }:
             try:
                 from first_session_postroot import main as retirement_main
@@ -454,7 +479,11 @@ def main():
                 retirement_main(sys.argv[1])
                 return 0
             except Exception as error:
-                print("Finite retirement observation failed (" + type(error).__name__ +
+                failure = type(error).__name__
+                location = retirement_failure_location(error)
+                if location is not None:
+                    failure += " at " + location
+                print("Finite retirement observation failed (" + failure +
                       "); preserve original authority, evidence and sticky progress; no replay.", file=sys.stderr)
                 return 1
         if len(sys.argv) == 2 and sys.argv[1] in {

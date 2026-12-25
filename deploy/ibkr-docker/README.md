@@ -581,6 +581,45 @@ implicit0700 contract; comparison does not rewrite history. Namespace/type,
 permission and entry-set refusals are distinct. Never chmod the original
 runtime or alter credential bytes merely to satisfy retirement.
 
+**Sealed pre-intent exception (e96 only).** The failed d433 observation
+installed its helper but never wrote the observer's authorization or intent.
+Its operation is spent, not resumable. The installed observer now checks for
+actual adoption and activation artifacts separately from the **daily** gate:
+the latter must still refuse an unactivated newer daily helper against the
+frozen83 policy. The snapshot still verifies the original policy, wrappers,
+trees, stopped containers, paused controls and absence of admission.
+
+For this attempt only, the following substitutions in steps 2–4 are mandatory
+after independent release review, integration rehearsal and fresh approval:
+
+- Keep the original authority, terminal packet, abort wrapper, release and
+  `safety-<old-id>/{installing,installed}.json` unchanged. The predecessor
+  must match the pinned expired authority and abort bytes, installed tree,
+  snapshot and original terminal. Extra files, a missing marker or any
+  observation intent exclude this route. Never reconstruct the directory.
+- Stage only a new root0600 `azure-first-session-retirement-successor.json`
+  beside the original authority, with a different observation ID, a different
+  reviewed-main release, a fresh snapshot and an issue time after expiry.
+  Reuse the verified terminal **in place**, not the old observation authority.
+- The same installer selects `safety-successor-<old-id>` and a separate
+  `/usr/local/sbin/strategy-lab-retirement-successor-abort`. Use only
+  `--first-session-retirement-successor-observe` on the new installed launcher.
+  The new abort can stop its own identified observation even after expiry or
+  drift of the old evidence; such drift still prevents closure. Neither
+  selector authorizes a retry. Both directories remain in the closed history.
+- The installer rechecks the exact authority and market window after frozen
+  verification, rereading the selector after terminal and sealed-history checks
+  before creating the one-use directory. A refusal after
+  directory creation is still sticky. Both Gateway and probe starts recheck
+  the window and credential validity under the lifecycle lock after slow
+  reads. New observation `intent.json` and `completed.json` use schema 2
+  and bind the same `installation_sha256` over both installation markers,
+  including the installed tree digest. Never upgrade old evidence in place.
+  Before archive, readiness and finalization, closure rechecks the original
+  qualification and safety directories, the installed tree and absence of
+  adoption, bootstrap or activation. Never forward a stale ready packet
+  or repair a mismatch by rewriting a marker.
+
 1. Retain the original successful qualifier's native terminal packet and
    independent exact request/script/helper/VM/time/exit attestation. Require the
    original native abort, expired unused G1 authority, both exact controls
@@ -618,7 +657,9 @@ runtime or alter credential bytes merely to satisfy retirement.
    Obtain a **new closure snapshot** with the observe-qualified command above.
    Stage root0600 `azure-first-session-qualified-closure-review.json` beside
    the original input, with schema1, original `attempt_id`, `helper_release`,
-   at-most-ten-minute `expires_at`, new `snapshot_sha256`, original `terminal`,
+   `expires_at` no later than ten minutes from review, the observation
+   authority expiry **or** five minutes after safety completion (whichever
+   comes first), new `snapshot_sha256`, original `terminal`,
    plus `safety_review` containing exactly schema1,
    `authorization_sha256`, `completed_sha256`, `evidence_sha256`, and
    `independently_reviewed:true`. Those three digests are canonical JSON
@@ -628,7 +669,9 @@ runtime or alter credential bytes merely to satisfy retirement.
 6. Root runs `first_session_review.py --close-qualified --input <original-input> --helper-release <same-sha>`.
    The selected user then runs the operator command from step4 of the pre-root
    procedure with action`close-expired-qualified` and the new exact ready file
-   and raw-file SHA. This performs Storage-only create-only/CAS closure, never
+   and raw-file SHA. The operator parses the same bytes it hashed before
+   authentication; it never reopens the ready file to select a packet.
+   This performs Storage-only create-only/CAS closure, never
    an ARM request or completion/replay of the pending qualifier. Root finishes
    with `first_session_review.py --finalize-qualified-closure --input <original-input> --helper-release <same-sha>`.
    The safety completion must remain at most five minutes old through this

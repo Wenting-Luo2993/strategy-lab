@@ -1,9 +1,11 @@
 """SQLite-based storage for trades."""
 
+import math
 import sqlite3
 from typing import Optional, List, Dict, Any
-from datetime import datetime
+from datetime import datetime, timezone
 from vibe.common.models import Trade
+from vibe.trading_bot.storage.ib_execution_store import execution_order_identity
 from vibe.trading_bot.storage.sqlite_store import SQLiteFileBinding, SQLiteStore
 
 
@@ -108,8 +110,195 @@ class TradeStore(SQLiteStore):
                 applied_at TEXT NOT NULL
             )
         """)
+        # Old id-only watermarks remain valid for deduplication, but cannot
+        # establish the cost basis of a later correction.
+        columns = {row[1] for row in cursor.execute("PRAGMA table_info(execution_lifecycle_watermarks)")}
+        for name, kind in {
+            "broker_account_id": "TEXT", "order_id": "TEXT", "permanent_order_id": "TEXT",
+            "filled_at": "TEXT", "fill_quantity": "REAL", "fill_price": "REAL", "revision": "INTEGER",
+        }.items():
+            if name not in columns:
+                cursor.execute(f"ALTER TABLE execution_lifecycle_watermarks ADD COLUMN {name} {kind}")
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_lifecycle_trade
+            ON execution_lifecycle_watermarks(trade_row_id)
+        """)
 
         conn.commit()
+
+    @staticmethod
+    def _fill_time(execution: Dict[str, Any]) -> str:
+        value = execution["filled_at"]
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value)
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).isoformat()
+
+    @classmethod
+    def _record_ib_fill(
+        cls, cursor: sqlite3.Cursor, execution: Dict[str, Any], action: str,
+        trade_id: str, trade_row_id: int, now: str,
+    ) -> None:
+        owner = execution["account_id"].strip()
+        if cursor.execute("""
+            SELECT 1 FROM execution_lifecycle_watermarks
+            WHERE trade_row_id = ? AND broker_account_id <> ?
+        """, (trade_row_id, owner)).fetchone():
+            raise RuntimeError("IB execution conflicts with the trade's broker account")
+        cursor.execute("""
+            INSERT INTO execution_lifecycle_watermarks (
+                execution_id, action, trade_id, trade_row_id, applied_at,
+                broker_account_id, order_id, permanent_order_id, filled_at,
+                fill_quantity, fill_price, revision
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            execution["execution_id"], action, trade_id, trade_row_id, now,
+            owner, execution_order_identity(execution),
+            str(execution.get("permanent_order_id") or ""), cls._fill_time(execution),
+            float(execution["quantity"]), float(execution["price"]), int(execution["execution_revision"]),
+        ))
+
+    def reconcile_ib_execution(
+        self, execution: Dict[str, Any], account_id: str, *,
+        action: Optional[str] = None, trade_row_id: Optional[int] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Reprice an already-applied canonical fill, never add its quantity again."""
+        execution_id = execution["execution_id"]
+        revision = int(execution["execution_revision"])
+        price = float(execution["price"])
+        quantity = float(execution["quantity"])
+        order_id = execution_order_identity(execution)
+        if not (
+            execution_id and execution["side"] in ("buy", "sell")
+            and math.isfinite(price) and price > 0 and math.isfinite(quantity) and quantity > 0
+        ):
+            raise RuntimeError(f"Invalid IB execution economics for {execution_id}")
+        with self._lock, self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            mark = conn.execute(
+                "SELECT * FROM execution_lifecycle_watermarks WHERE execution_id = ?", (execution_id,),
+            ).fetchone()
+            if mark is None:
+                if revision > 1 and conn.execute("""
+                    SELECT 1 FROM trade_lifecycle_projections p WHERE p.order_id = ?
+                    AND NOT EXISTS (SELECT 1 FROM execution_lifecycle_watermarks w
+                                    WHERE w.trade_row_id = p.trade_row_id AND w.order_id = p.order_id)
+                """, (order_id,)).fetchone():
+                    raise RuntimeError("Cannot attribute IB correction to a legacy aggregate close")
+                if revision > 1 and conn.execute("""
+                    SELECT 1 FROM trades WHERE account_id = ? AND trade_id = ? AND status = 'closed'
+                """, (account_id, f"{account_id}:{order_id}")).fetchone():
+                    raise RuntimeError("Unmatched IB correction on a closed trade")
+                return None
+            row = conn.execute("SELECT * FROM trades WHERE id = ?", (mark["trade_row_id"],)).fetchone()
+            if row is None or row["trade_id"] != mark["trade_id"] or row["account_id"] != account_id:
+                raise RuntimeError("Existing trade projection has conflicting reporting identity")
+            if (
+                (action is not None and action != mark["action"])
+                or (trade_row_id is not None and row["id"] != trade_row_id)
+                or row["symbol"] != execution["symbol"]
+                or (row["side"] == execution["side"]) != (mark["action"] == "entry")
+            ):
+                raise RuntimeError(f"IB execution {execution_id} conflicts with its trade")
+            if mark["revision"] is None:
+                if revision > 1:
+                    raise RuntimeError("Cannot apply IB correction without original fill economics")
+                return None
+            if (
+                mark["broker_account_id"] != execution["account_id"].strip()
+                or mark["order_id"] != order_id
+                or mark["permanent_order_id"] != str(execution.get("permanent_order_id") or "")
+                or mark["filled_at"] != self._fill_time(execution)
+                or mark["fill_quantity"] != quantity
+                or (execution.get("trade_currency") and row["pnl_currency"] != execution["trade_currency"])
+                or revision < mark["revision"]
+                or (revision == mark["revision"] and price != mark["fill_price"])
+            ):
+                raise RuntimeError(f"Unsupported or conflicting IB correction for {execution_id}")
+            if revision == mark["revision"]:
+                return None
+
+            repriced = price != mark["fill_price"]
+            if repriced:
+                self._reprice_fill(conn, row, mark, price)
+            conn.execute("""
+                UPDATE execution_lifecycle_watermarks SET fill_price = ?, revision = ?
+                WHERE execution_id = ?
+            """, (price, revision, execution_id))
+            if repriced:
+                return dict(conn.execute("SELECT * FROM trades WHERE id = ?", (row["id"],)).fetchone())
+            return None
+
+    @staticmethod
+    def _realized_pnl(side: str, entry: float, exit_price: float, closed: float) -> tuple[float, float]:
+        change = exit_price - entry if side == "buy" else entry - exit_price
+        return change * closed, change / entry * 100 if entry else 0.0
+
+    @staticmethod
+    def _reprice_fill(
+        conn: sqlite3.Connection, row: sqlite3.Row, mark: sqlite3.Row, price: float,
+    ) -> None:
+        """Only replace a proven price contribution. Mixed scale-ins need lot accounting."""
+        fills = conn.execute("""
+            SELECT rowid, * FROM execution_lifecycle_watermarks WHERE trade_row_id = ? ORDER BY rowid
+        """, (row["id"],)).fetchall()
+        closed = row["closed_quantity"]
+        entry = mark["action"] == "entry"
+        total_entered = row["quantity"] + (closed if row["status"] == "open" else 0)
+        quantity = total_entered if entry else closed
+        entries = [fill for fill in fills if fill["action"] == "entry"]
+        exits = [fill for fill in fills if fill["action"] == "exit"]
+        if entries and exits and exits[0]["rowid"] < entries[-1]["rowid"]:
+            raise RuntimeError("Cannot apply IB correction across an intervening exit")
+
+        def verify(parts: List[sqlite3.Row], expected_quantity: float, expected_notional: float) -> None:
+            if (
+                not expected_quantity
+                or any(fill["broker_account_id"] != mark["broker_account_id"]
+                       or fill["trade_id"] != row["trade_id"] for fill in parts)
+                or not math.isclose(math.fsum(fill["fill_quantity"] for fill in parts), expected_quantity)
+                or not math.isclose(
+                    math.fsum(fill["fill_quantity"] * fill["fill_price"] for fill in parts), expected_notional,
+                )
+            ):
+                raise RuntimeError("IB correction conflicts with retained aggregate economics")
+
+        entry_price, exit_price = row["entry_price"], row["exit_price"]
+        verify(entries, total_entered, total_entered * entry_price)
+        if closed or exits:
+            if exit_price is None:
+                raise RuntimeError("Missing exit price for IB correction")
+            verify(exits, closed, closed * exit_price)
+        if row["status"] == "closed" and closed != total_entered:
+            raise RuntimeError("IB correction conflicts with closed quantity")
+        delta = (price - mark["fill_price"]) * mark["fill_quantity"]
+        now = datetime.utcnow().isoformat()
+        if entry:
+            entry_price += delta / quantity
+        else:
+            exit_price += delta / quantity
+            progress = conn.execute("""
+                SELECT * FROM trade_lifecycle_projections
+                WHERE order_id = ? AND trade_row_id = ? AND trade_id = ?
+            """, (mark["order_id"], row["id"], row["trade_id"])).fetchone()
+            if progress is None:
+                raise RuntimeError("Missing close watermark for IB correction")
+            verify(
+                [fill for fill in exits if fill["order_id"] == mark["order_id"]],
+                progress["applied_quantity"], progress["applied_notional"],
+            )
+            conn.execute("""
+                UPDATE trade_lifecycle_projections SET applied_notional = applied_notional + ?, updated_at = ?
+                WHERE order_id = ?
+            """, (delta, now, mark["order_id"]))
+        pnl, pnl_pct = row["pnl"], row["pnl_pct"]
+        if closed:
+            pnl, pnl_pct = TradeStore._realized_pnl(row["side"], entry_price, exit_price, closed)
+        conn.execute("""
+            UPDATE trades SET entry_price = ?, exit_price = ?, pnl = ?, pnl_pct = ?, updated_at = ?
+            WHERE id = ?
+        """, (entry_price, exit_price, pnl, pnl_pct, now, row["id"]))
 
     def apply_entry_execution_projection(
         self,
@@ -124,6 +313,7 @@ class TradeStore(SQLiteStore):
         entry_time: datetime,
         pnl_currency: Optional[str],
         strategy: str,
+        ib_execution: Optional[Dict[str, Any]] = None,
     ) -> tuple[Dict[str, Any], bool]:
         """Atomically apply one durable entry execution exactly once."""
         now = datetime.utcnow().isoformat()
@@ -189,6 +379,15 @@ class TradeStore(SQLiteStore):
                     )
                     trade_row_id = int(cursor.lastrowid)
                 else:
+                    if ib_execution is not None and ib_execution["execution_revision"] > 1:
+                        # An old position snapshot may already include this
+                        # partial, even though it never got its own watermark.
+                        applied = cursor.execute("""
+                            SELECT SUM(fill_quantity) FROM execution_lifecycle_watermarks
+                            WHERE trade_row_id = ? AND action = 'entry'
+                        """, (row["id"],)).fetchone()[0]
+                        if not math.isclose(applied or 0, row["quantity"] + row["closed_quantity"]):
+                            raise RuntimeError("Cannot attribute IB correction to a legacy aggregate entry")
                     trade_id = str(row["trade_id"] or f"{account_id}:{broker_order_id}")
                     previous_quantity = float(row["quantity"])
                     total_quantity = previous_quantity + float(quantity)
@@ -215,14 +414,14 @@ class TradeStore(SQLiteStore):
                             trade_row_id,
                         ),
                     )
-                cursor.execute(
-                    """
-                    INSERT INTO execution_lifecycle_watermarks (
-                        execution_id, action, trade_id, trade_row_id, applied_at
-                    ) VALUES (?, 'entry', ?, ?, ?)
-                    """,
-                    (str(execution_id), trade_id, trade_row_id, now),
-                )
+                if ib_execution is not None:
+                    self._record_ib_fill(cursor, ib_execution, "entry", trade_id, trade_row_id, now)
+                else:
+                    cursor.execute("""
+                        INSERT INTO execution_lifecycle_watermarks (
+                            execution_id, action, trade_id, trade_row_id, applied_at
+                        ) VALUES (?, 'entry', ?, ?, ?)
+                    """, (str(execution_id), trade_id, trade_row_id, now))
                 conn.commit()
                 applied = conn.execute(
                     "SELECT * FROM trades WHERE id = ?",
@@ -399,6 +598,7 @@ class TradeStore(SQLiteStore):
         remaining_quantity: float,
         exit_time: datetime,
         exit_reason: str,
+        ib_executions: Optional[List[Dict[str, Any]]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Atomically apply new cumulative close progress for one broker order.
 
@@ -422,18 +622,26 @@ class TradeStore(SQLiteStore):
                     return None
                 projection = cursor.execute(
                     """
-                    SELECT applied_quantity, applied_notional
+                    SELECT trade_id, trade_row_id, applied_quantity, applied_notional
                     FROM trade_lifecycle_projections
                     WHERE order_id = ?
                     """,
                     (str(order_id),),
                 ).fetchone()
+                if ib_executions is not None and (
+                    row["trade_id"] != trade_id or (projection is not None and (
+                        projection["trade_id"] != trade_id or projection["trade_row_id"] != trade_row_id
+                    ))
+                ):
+                    raise RuntimeError("Close projection conflicts with its trade identity")
                 seeded_legacy_projection = False
                 if (
                     projection is None
                     and str(row["broker_order_id"] or "") == str(order_id)
                     and float(row["closed_quantity"] or 0.0) > 0
                 ):
+                    if any(item["execution_revision"] > 1 for item in ib_executions or []):
+                        raise RuntimeError("Cannot attribute IB correction to a legacy close")
                     # Migration/recovery for a partial close persisted by the
                     # pre-watermark implementation. The trade's latest broker
                     # order already owns this cumulative close, so establish
@@ -494,6 +702,25 @@ class TradeStore(SQLiteStore):
                     conn.rollback()
                     return None
                 incremental_notional = cumulative_notional - previous_notional
+                if ib_executions is not None:
+                    # The order may contain earlier partials. Record only the
+                    # new fills, atomically with the aggregate close progress.
+                    new_fills = [
+                        item for item in ib_executions
+                        if not self.has_execution_lifecycle_projection(item["execution_id"])
+                    ]
+                    if (
+                        row["status"] != "open"
+                        or not math.isclose(sum(float(item["quantity"]) for item in new_fills), fill_quantity)
+                        or not math.isclose(
+                            sum(float(item["quantity"]) * float(item["price"]) for item in new_fills),
+                            incremental_notional,
+                        )
+                        or not math.isclose(float(row["quantity"]), fill_quantity + remaining_quantity)
+                    ):
+                        raise RuntimeError("IB close conflicts with retained execution progress")
+                    for item in new_fills:
+                        self._record_ib_fill(cursor, item, "exit", trade_id, trade_row_id, now)
                 incremental_exit_price = incremental_notional / (
                     cumulative_quantity - previous_quantity
                 )
@@ -506,24 +733,9 @@ class TradeStore(SQLiteStore):
                 ) / new_closed_quantity
                 entry_price = float(row["entry_price"])
                 is_flat = float(remaining_quantity) <= 0
-                if row["side"] == "buy":
-                    pnl = (
-                        weighted_exit_price - entry_price
-                    ) * new_closed_quantity
-                    pnl_pct = (
-                        (weighted_exit_price - entry_price) / entry_price * 100
-                        if entry_price
-                        else 0.0
-                    )
-                else:
-                    pnl = (
-                        entry_price - weighted_exit_price
-                    ) * new_closed_quantity
-                    pnl_pct = (
-                        (entry_price - weighted_exit_price) / entry_price * 100
-                        if entry_price
-                        else 0.0
-                    )
+                pnl, pnl_pct = self._realized_pnl(
+                    row["side"], entry_price, weighted_exit_price, new_closed_quantity,
+                )
 
                 cursor.execute(
                     """
@@ -576,7 +788,7 @@ class TradeStore(SQLiteStore):
                     (trade_row_id,),
                 ).fetchone()
                 return dict(updated) if updated else None
-            except sqlite3.Error:
+            except Exception:
                 conn.rollback()
                 raise
 

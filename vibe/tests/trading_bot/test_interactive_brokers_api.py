@@ -236,6 +236,50 @@ async def test_new_execution_period_preserves_prior_broker_settlement_without_re
     api.execution_store.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("latest_settled,other_pending", [(True, False), (False, False), (True, True)])
+async def test_shutdown_settlement_uses_only_matching_latest_revisions(
+    account_bound_api, latest_settled, other_pending,
+):
+    from ib_insync import CommissionReport, Execution, Fill, Stock
+
+    api = account_bound_api
+    api.ib.reqPositionsAsync = AsyncMock(return_value=[])
+    api.ib.reqAllOpenOrdersAsync = AsyncMock(return_value=[])
+    api.execution_history_start = datetime.now(timezone.utc)
+    filled_at = api.execution_history_start - timedelta(days=1)
+    for execution_id, settled in (
+        ("a.b.01.02", latest_settled), ("a.b.01.01", not latest_settled), ("a.b.02.01", not other_pending),
+    ):
+        api._ingest_fill(None, Fill(
+            Stock("QQQ", "SMART", "USD"),
+            Execution(execId=execution_id, acctNumber=api.account_id, orderId=101, permId=201,
+                      side="BOT", shares=1, price=100, time=filled_at),
+            CommissionReport(execId=execution_id, commission=0, currency="USD") if settled else CommissionReport(),
+            filled_at,
+        ))
+    observation = await api.get_fresh_shutdown_observation()
+    assert observation.unresolved_commissions == int(not latest_settled) + int(other_pending)
+    assert observation.flat_and_settled is (latest_settled and not other_pending)
+    assert len(api.list_durable_executions(include_prior_history=True)) == 3
+    assert api.ib.placed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("original", ["a.b.01.01", "a.b.01.00"])
+async def test_shutdown_refuses_unrelated_order_as_a_commission_correction(account_bound_api, monkeypatch, original):
+    api = account_bound_api
+    api.ib.reqPositionsAsync = AsyncMock(return_value=[])
+    api.ib.reqAllOpenOrdersAsync = AsyncMock(return_value=[])
+    common = {"account_id": api.account_id, "symbol": "QQQ", "side": "buy"}
+    monkeypatch.setattr(api, "list_durable_executions", lambda: [
+        {**common, "execution_id": original, "permanent_order_id": "201", "commission": None},
+        {**common, "execution_id": "a.b.01.02", "permanent_order_id": "202", "commission": 0.17},
+    ])
+    with pytest.raises(RuntimeError, match="correction identity"):
+        await api.get_fresh_shutdown_observation()
+
+
 @pytest.mark.parametrize("missing", ["account", "time", "timezone"])
 def test_new_execution_period_never_infers_missing_broker_provenance(account_bound_api, missing):
     api = account_bound_api

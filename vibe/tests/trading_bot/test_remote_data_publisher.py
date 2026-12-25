@@ -1936,6 +1936,63 @@ async def test_reconciled_metrics_keep_remote_identity_corrections_and_legacy_un
     outbox.close()
 
 
+@pytest.mark.asyncio
+async def test_corrected_commission_pending_then_zero_replaces_one_remote_metric(tmp_path, supabase_http):
+    from vibe.trading_bot.storage.metrics_store import MetricsStore
+
+    metrics = MetricsStore(str(tmp_path / "metrics.db"))
+    outbox = PublishOutboxStore(str(tmp_path / "outbox.db"))
+    publisher = RemoteDataPublisher(
+        outbox, SupabaseRestDestination("https://example.supabase.co", "synthetic"),
+    )
+    session, response = supabase_http
+    key = "synthetic-execution:commission"
+    dimensions = {"execution_id": "synthetic-execution", "commission_currency": "USD"}
+    remote_rows = {}
+
+    def synthetic_remote_upsert(**_kwargs):
+        payload = dict(session.post.call_args.kwargs["json"])
+        current = remote_rows.get(payload["metric_id"])
+        if current is None or payload["publication_version"] >= current["publication_version"]:
+            remote_rows[payload["metric_id"]] = payload
+        return [dict(remote_rows[payload["metric_id"]])]
+
+    response.json.side_effect = synthetic_remote_upsert
+
+    async def publish(metric_name, metric_value):
+        metrics.record_metric(
+            "trade", metric_name, metric_value, dimensions,
+            "2026-07-20T13:30:00+00:00", key,
+        )
+        assert publisher.reconcile_sources([metrics], "2026-07-20", strict=True) == 1
+        result = await publisher.flush_pending(5, 1)
+        assert result.published == 1 and result.stale_rejected == result.failed == 0
+
+    try:
+        await publish("commission", 0.75)
+        await publish("commission_pending", 1.0)
+        await publish("commission", 0.0)
+
+        posted = [call.kwargs["json"] for call in session.post.call_args_list]
+        assert [row["metric_id"] for row in posted] == [key, key, key]
+        assert [(row["metric_name"], row["metric_value"]) for row in posted] == [
+            ("commission", 0.75),
+            ("commission_pending", 1.0),
+            ("commission", 0.0),
+        ]
+        assert [row["publication_version"] for row in posted] == [1, 2, 3]
+        assert len(remote_rows) == 1
+        assert remote_rows[key]["metric_name"] == "commission"
+        assert remote_rows[key]["metric_value"] == 0.0
+        successors = outbox.get_event_successors(f"metric:{key}")
+        assert len(successors) == 3
+        assert all(row["status"] == "published" for row in successors)
+    finally:
+        await publisher.close(1)
+        metrics.close()
+        outbox.close()
+
+
 @pytest.mark.parametrize("invalid_field", [
     {"payload": None}, {"event_type": None}, {"aggregate_id": ""},
     {"payload": {"unsupported": object()}}, {"original_event_timestamp": None},

@@ -5,6 +5,7 @@ import io
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import sqlite3
@@ -587,3 +588,41 @@ def test_actual_start_path_orders_gateway_before_bot_and_keeps_failure_fence(
     assert (r.data / "runtime" / ("start-" + "e" * 32 + ".json")).exists()
     with pytest.raises(LifecycleBlocked, match="already attempted"):
         resume.start_user()
+
+
+def retirement_failure(monkeypatch, capsys, action):
+    monkeypatch.syspath_prepend(str(DIRECTORY))
+    import first_session_postroot
+
+    monkeypatch.setattr(first_session_postroot, "main", action)
+    monkeypatch.setattr(resume, "os", SimpleNamespace(**dict(vars(os), name="posix", getuid=lambda: 0)))
+    monkeypatch.setattr(resume.sys, "argv", ["azure_resume.py", "--first-session-retirement-observe"])
+    assert resume.main() == 1
+    return capsys.readouterr()
+
+
+def test_retirement_failure_reports_only_deepest_reviewed_site(monkeypatch, capsys, tmp_path):
+    monkeypatch.syspath_prepend(str(DIRECTORY))
+    import first_session_postroot
+
+    def secret_failure(_action):
+        first_session_postroot.read(tmp_path / "PRIVATE-RETIREMENT-VALUE")
+
+    output = retirement_failure(monkeypatch, capsys, secret_failure)
+    assert output.out == ""
+    assert re.fullmatch(
+        r"Finite retirement observation failed \(FileNotFoundError at install_azure_host\.py:[1-9]\d*\); "
+        r"preserve original authority, evidence and sticky progress; no replay\.\n", output.err,
+    )
+
+
+def test_retirement_failure_without_trusted_site_keeps_generic_output(monkeypatch, capsys):
+    def untrusted_failure(_action):
+        raise RuntimeError("PRIVATE-UNTRUSTED-MESSAGE")
+
+    output = retirement_failure(monkeypatch, capsys, untrusted_failure)
+    assert output.out == ""
+    assert output.err == (
+        "Finite retirement observation failed (RuntimeError); "
+        "preserve original authority, evidence and sticky progress; no replay.\n"
+    )

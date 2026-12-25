@@ -958,10 +958,14 @@ def _commission(policy, transition=None):
             raise LifecycleBlocked("Actual clean reviewed-main source required")
     root = Path(policy["data_root"])
 
-    def check():
-        if datetime.now(timezone.utc) >= aware(datetime.fromisoformat(policy["expires_at"])):
+    def check_window():
+        current = datetime.now(timezone.utc)
+        if current >= aware(datetime.fromisoformat(policy["expires_at"])):
             raise LifecycleBlocked("Original commissioning deadline expired")
-        outside_market(datetime.now(timezone.utc))
+        outside_market(current)
+
+    def check():
+        check_window()
         verify_data_mount(root, policy["data_uuid"])
         verify_deploy_links(DEPLOY, root)
         if transition is None:
@@ -1008,6 +1012,15 @@ def _commission(policy, transition=None):
     validate_manifest(manifest)
     values = fetch_versions(manifest, now)
     values.require_active(datetime.now(timezone.utc))
+
+    def start_service(compose, service):
+        with lifecycle_lock():
+            check()
+            # Mount, Storage and container checks can consume the remaining window.
+            values.require_active(datetime.now(timezone.utc))
+            check_window()
+            host.run([*compose, "start", service])
+
     from azure_runtime import CAD_ACCEPTANCE_KEY, SECRET_TARGETS, strict_json
 
     expected = {"ib-gateway.env": "", "tws_password": "", "trading-bot.env": ""}
@@ -1125,9 +1138,7 @@ def _commission(policy, transition=None):
                 if hashlib.sha256(body).hexdigest() != checksum:
                     raise LifecycleBlocked("Pinned Gateway controls differ from independently inspected OCI layer")
                 observed_controls[path] = checksum
-            with lifecycle_lock():
-                check()
-                host.run([*compose, "start", "gateway"])
+            start_service(compose, "gateway")
             deadline = time.monotonic() + 300
             while time.monotonic() < deadline:
                 check()
@@ -1167,9 +1178,7 @@ def _commission(policy, transition=None):
                 time.sleep(min(2, max(0, deadline - time.monotonic())))
             else:
                 raise LifecycleBlocked("Actual IBC did not confirm the read-only API setting")
-            with lifecycle_lock():
-                check()
-                host.run([*compose, "start", "probe"])
+            start_service(compose, "probe")
             probe_deadline = time.monotonic() + 90
             while host.inspect(probe)["state"]["Running"]:
                 check()

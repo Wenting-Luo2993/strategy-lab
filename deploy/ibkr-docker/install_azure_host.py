@@ -1342,10 +1342,14 @@ def verify_activated_binding(record, binding, policy, owner=None):
         raise PreparationBlocked("Activated host/runtime83/session authority differs")
 
 
-def host_activation_required():
-    if any(present(path) for path in (
+def host_activation_started():
+    return any(present(path) for path in (
         HOST_ACTIVATION, HOST_ACTIVATION_STATE, HOST_ACTIVATION.with_suffix(".committed.json"),
-    )):
+    ))
+
+
+def host_activation_required():
+    if host_activation_started():
         return True
     release = Path(__file__).resolve().parents[3]
     if release.parent == RELEASES and present(DAILY_POLICY):

@@ -1,9 +1,9 @@
 <!-- taskboard
-{"id":"dashboard-operations","title":"Live dashboard operations and recovery","projects":["live-reliability"],"status":"current","kind":"reference","reviewed":"2026-11-16"}
+{"id":"dashboard-operations","title":"Live dashboard operations and recovery","projects":["live-reliability"],"status":"current","kind":"reference","reviewed":"2026-12-25"}
 -->
 # Live Dashboard Operator Notes
 
-**Last Updated:** 2026-11-16
+**Last Updated:** 2026-12-25
 **Related TDS:** [TDS-live-dashboard.md](TDS-live-dashboard.md)  
 **Execution Tracker:** [live-dashboard-execution-checklist.md](live-dashboard-execution-checklist.md)
 
@@ -51,6 +51,31 @@ Remote upserts are idempotent by aggregate key:
 | `position` | `positions` | `position_id` |
 | `metric` | `operational_metrics` | `metric_id` |
 | `strategy_annotation` | `strategy_annotations` | `annotation_id` |
+
+For IB corrections, read `metric_name`, not the `:commission` ID suffix.
+The local candidate uses the same `metric_id` so `commission_pending = 1`
+supersedes the obsolete amount without deleting publication history. It is a
+flag, not a fee. Only `metric_name = 'commission'` is a reported amount,
+including zero. An original fill awaiting its first report may have no metric.
+Check the latest canonical journal revision and publication version before
+using remote fees; a queued correction is not a remote acknowledgement.
+For IB, the fill notification uses the same durable journal as restart
+recovery, not the raw order's list of executions. Corrections replace a
+single fill; separate partial fills retain their own identities and fees.
+The broker journal retains the raw revisions. Submitted order quantity,
+weighted price and trade projections use only the latest revision per fill.
+A late fee for an older revision must not restore the old amount. A dashboard
+reporting ID is not a broker identity: only non-Azure operation can resolve
+an omitted broker account from a single managed IB account.
+
+The local candidate can reprice a partial or closed trade only when the
+retained fills prove the original quantities and cost basis. A correction
+does not add shares or reopen a trade. Treat changed execution identity,
+quantity, ambiguous legacy aggregates and entries after a partial exit as
+requiring reconciliation, not as settled samples. Preserve the journal,
+trade database and outbox together. After restart, compare the corrected
+trade and latest publication version; a local P&L change alone does not
+prove the remote dashboard has caught up.
 
 ---
 

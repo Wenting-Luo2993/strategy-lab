@@ -257,7 +257,7 @@ def retirement_snapshot(path, release, now, *, derived=None):
     outside_market(now)
     retained = set(derived["local"]) if derived else set(retained_history["local"])
     if derived and derived.get("postroot"):
-        retained.add("safety-" + document["attempt_id"])
+        retained.add(derived["safety_directory"].name)
     if os.path.lexists(BOOTSTRAP) or (os.path.lexists(POLICY) != bool(derived and not derived["archived"])) or any(
         p.name not in {"operation.lock", "retirements"} | retained for p in CONTROL.iterdir()
     ):

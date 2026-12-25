@@ -3,6 +3,7 @@
 import asyncio
 import sqlite3
 from contextlib import closing as closing_connection
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +18,8 @@ from vibe.trading_bot.core.orchestrator import TradingOrchestrator
 from vibe.trading_bot.publishing.remote_data_publisher import RemoteDataPublisher
 from vibe.trading_bot.storage.dashboard_store import EquitySnapshot, PriceBar, PublicationAcknowledgement
 from vibe.common.models import AccountState, Position, Trade
-from vibe.trading_bot.brokers.base import BrokerPosition
+from vibe.trading_bot.brokers.base import BrokerPosition, FillEvent
+from vibe.trading_bot.exchange.ib_exchange import InteractiveBrokersExecutionEngine
 from vibe.common.risk import PositionSizer
 from vibe.common.strategies import ORBStrategy
 from vibe.common.strategies.orb import ORBStrategyConfig
@@ -71,6 +73,36 @@ def _synthetic_ib_execution(execution_id="separate-entry", side="buy", price=100
         "filled_at": datetime(2026, 7, 20, 14, 35, tzinfo=timezone.utc).isoformat(),
         "trade_currency": "USD", "commission": 0.5, "commission_currency": "USD",
         "order_metadata": {"strategy_stop_price": 95, "exit_reason": "eod" if side == "sell" else None},
+    }
+
+
+def _projection_bot(tmp_path, rows, *, configured="DU-SYNTHETIC", reporting=True):
+    config = _dashboard_config(tmp_path)
+    config.dashboard.enabled = config.operational_metrics.enabled = reporting
+    bot = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    bot.config.broker.broker_type = "interactive_brokers"
+    bot.config.broker.ib_account_id = configured
+    bot.exchange = InteractiveBrokersExecutionEngine(SimpleNamespace(
+        account_id=configured, ib=SimpleNamespace(managedAccounts=lambda: ["DU-SYNTHETIC"]),
+        list_durable_executions=lambda: list(rows),
+    ))
+    bot.exchange.add_execution_listener(bot._ingest_durable_ib_execution)
+    bot.strategy = ORBStrategy(ORBStrategyConfig(name="test"))
+    bot.trade_executor = TradeExecutor(
+        exchange=bot.exchange, order_manager=SimpleNamespace(),
+        position_sizer=PositionSizer(risk_pct=0.01),
+    )
+    return bot
+
+
+def _projection_fill(index, side, quantity, price, order_id):
+    fill = _synthetic_ib_execution(f"test.fill.{index:02d}.01", side, price)
+    return {
+        **fill, "order_identity": order_id, "broker_order_id": "41", "quantity": quantity,
+        "order_metadata": {"strategy_stop_price": 95, "exit_reason": "eod" if order_id == "sl:final" else None},
+        "filled_at": (datetime.fromisoformat(fill["filled_at"]) + timedelta(seconds=index)).isoformat(),
     }
 
 
@@ -2414,6 +2446,617 @@ def test_execution_metric_recovery_repairs_crash_boundary(tmp_path):
         "latency_ms",
     }
     assert len(metrics) == 6
+
+
+def test_corrected_fill_retracts_superseded_fee_until_replacement_report(tmp_path, monkeypatch):
+    config = _dashboard_config(tmp_path)
+    config.broker.ib_account_id = "DU-SYNTHETIC"
+    bot = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    execution = _synthetic_ib_execution("test.buy.01.01")
+    bot.exchange = SimpleNamespace(list_durable_executions=lambda: [execution])
+    metrics = bot.operational_metrics_store
+    outbox = bot.dashboard_outbox_store
+    event_id = "metric:test.buy.01.01:commission"
+    execution.update(execution_revision=1, commission=None, commission_currency=None)
+    bot._ingest_durable_ib_execution(execution, strict=True)
+    assert outbox.get_event(event_id) is None
+    execution.update(commission=0.11, commission_currency="USD")
+    bot._ingest_durable_ib_execution(execution, strict=True)
+    original = outbox.get_event(event_id)
+
+    execution.update(execution_revision=2, price=99.95, commission=None, commission_currency=None)
+    enqueue = outbox.enqueue_event
+
+    def interrupt_fee(event):
+        if event.event_id == event_id:
+            raise OSError("interrupted fee publication")
+        return enqueue(event)
+
+    with monkeypatch.context() as faults:
+        faults.setattr(outbox, "enqueue_event", interrupt_fee)
+        with pytest.raises(OSError, match="interrupted fee publication"):
+            bot._ingest_durable_ib_execution(execution, strict=True)
+    assert metrics.aggregate_metrics("trade", "commission") is None
+    pending = next(e for e in metrics.iter_publish_events() if e.event_id == event_id)
+    assert pending.payload["metric_name"] == "commission_pending"
+    assert pending.payload["metric_value"] == 1
+    bot._recover_durable_execution_projections(strict=True)
+    bot._recover_durable_execution_projections(strict=True)
+    previous, current = outbox.get_event_successors(event_id)
+    assert previous["status"] == "superseded" and previous["payload"] == original["payload"]
+    assert current["payload"] == pending.payload
+    assert current["publication_version"] > original["publication_version"]
+
+    execution.update(commission=0.0, commission_currency="USD")
+    bot._ingest_durable_ib_execution(execution, strict=True)
+    assert metrics.aggregate_metrics("trade", "commission") == 0.0
+    assert not metrics.get_metrics(metric_name="commission_pending")
+    settled = outbox.get_event(event_id)
+    assert settled["payload"]["metric_name"] == "commission"
+    assert settled["payload"]["metric_value"] == 0.0
+    assert settled["publication_version"] > current["publication_version"]
+
+
+@pytest.mark.asyncio
+async def test_submit_canonicalizes_callback_revisions_before_trade_and_notification_projection(tmp_path):
+    now = datetime(2026, 7, 20, 14, 35, tzinfo=timezone.utc)
+    order_id = "sl:entry"
+    original = _synthetic_ib_execution("test.buy.01.01")
+    original.update(broker_order_id="41", permanent_order_id="9001", order_identity=order_id, commission=0.11)
+    correction = {
+        **original, "execution_id": "test.buy.01.02", "price": 99.95,
+        "commission": 0.17,
+    }
+
+    class CallbackBroker:
+        def __init__(self):
+            self.listener = None
+            self.rows = [original, correction]
+            self.ib = SimpleNamespace(managedAccounts=lambda: ["DU-SYNTHETIC"])
+            self.account_id = None
+            self.submitted = None
+
+        def add_execution_listener(self, listener):
+            self.listener = listener
+
+        def list_durable_executions(self):
+            return list(self.rows)
+
+        async def submit_order(self, order):
+            self.submitted = replace(
+                order, broker_order_id="41", order_identity=order_id,
+                permanent_order_id="9001", account_id="DU-SYNTHETIC",
+            )
+            return "41"
+
+        def get_submitted_order(self, broker_order_id):
+            return self.submitted
+
+        async def wait_for_fill(self, broker_order_id, timeout_seconds=60):
+            self.listener(original)
+            self.listener(correction)
+            return FillEvent(
+                broker_order_id="41", symbol="AAPL", side="buy", quantity=4,
+                avg_fill_price=99.975, expected_price=99.95,
+                submitted_at=now - timedelta(seconds=1), filled_at=now,
+                commission=0.11, execution_id=original["execution_id"],
+                permanent_order_id="9001", account_id="DU-SYNTHETIC",
+                instrument_currency="USD", commission_currency="USD",
+                executions=(original, {**correction, "commission": None}),
+            )
+
+    config = _dashboard_config(tmp_path)
+    config.broker.broker_type = "interactive_brokers"
+    config.broker.ib_account_id = None
+    broker = CallbackBroker()
+    engine = InteractiveBrokersExecutionEngine(broker)
+    bot = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    bot.exchange = engine
+    bot.strategy = ORBStrategy(ORBStrategyConfig(name="test"))
+    engine.add_execution_listener(bot._ingest_durable_ib_execution)
+
+    response = await engine.submit_order(
+        "AAPL", "buy", 2, "limit", limit_price=99.95,
+    )
+    order = await engine.get_order(response.order_id)
+    broker.listener(original)
+
+    assert response.filled_qty == 2
+    assert order.filled_qty == 2
+    assert order.avg_price == pytest.approx(99.95)
+    assert order.commission == pytest.approx(0.17)
+    assert [item["execution_id"] for item in order.executions] == ["test.buy.01.01"]
+    assert order.executions[0]["execution_revision"] == 2
+    assert bot.dashboard_store.get_row(
+        "order_events", "event_id", "EXECUTION:test.buy.01.01",
+    )["commission"] == pytest.approx(0.17)
+
+    trade_id = await bot._persist_dashboard_trade_entry(
+        symbol="AAPL", order_id=order_id, signal_value=1, quantity=2,
+        entry_price=99.95, entry_time=now,
+    )
+    trade = bot.trade_store.get_trades(account_id="DU123", status="open")[0]
+    event = bot.dashboard_store.get_row(
+        "order_events", "event_id", "EXECUTION:test.buy.01.01",
+    )
+    assert trade["quantity"] == 2
+    assert trade["entry_price"] == pytest.approx(99.95)
+    assert trade_id and event["trade_id"] == trade_id
+    assert event["commission"] == pytest.approx(0.17)
+    _close_driver_stores(bot)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", [
+    "missing", "blank", "unverified", "azure", "foreign", "broker_conflict", "order_conflict",
+])
+async def test_ib_projection_requires_execution_owner_before_any_write(tmp_path, fault):
+    fill = _projection_fill(1, "buy", 2, 100, "sl:entry")
+    if fault == "missing":
+        fill.pop("account_id")
+    elif fault == "blank":
+        fill["account_id"] = "  "
+    elif fault == "foreign":
+        fill["account_id"] = "DU-OTHER"
+    bot = _projection_bot(
+        tmp_path, [fill], configured=None if fault in ("unverified", "azure") else "DU-SYNTHETIC",
+    )
+    if fault == "unverified":
+        bot.exchange.broker.ib = None
+    if fault == "azure":
+        bot.azure_runtime = SimpleNamespace()
+    if fault == "broker_conflict":
+        bot.exchange.broker.account_id = "DU-OTHER"
+    if fault == "order_conflict":
+        fill["order_metadata"]["account_id"] = "DU-OTHER"
+    bot.exchange._on_broker_execution(fill)
+    bot._recover_durable_execution_projections()
+    assert bot.dashboard_store.get_row("order_events", "event_id", f"EXECUTION:{fill['execution_id']}") is None
+    assert bot.operational_metrics_store.get_metrics(metric_type="trade") == []
+    assert bot._resolved_dashboard_account_id is None
+    assert bot._execution_projection_failures == (set() if fault == "foreign" else {fill["execution_id"]})
+    if fault == "foreign":
+        await bot._recover_durable_lifecycle_projections()
+    else:
+        with pytest.raises(RuntimeError, match="account"):
+            await bot._recover_durable_lifecycle_projections()
+    with pytest.raises(RuntimeError, match="account|matching durable"):
+        await bot._on_order_filled("sl:entry")
+    assert await bot._persist_dashboard_trade_entry(
+        symbol="AAPL", order_id="sl:entry", signal_value=1, quantity=2, entry_price=100,
+        entry_time=datetime.fromisoformat(fill["filled_at"]),
+    ) is None
+    assert bot.trade_store.get_trades() == []
+    assert bot.trade_executor.get_open_trades() == {}
+    assert bot.strategy.get_position("AAPL") is None
+    assert bot.dashboard_outbox_store.count_by_status("pending") == 0
+    _close_driver_stores(bot)
+
+
+@pytest.mark.asyncio
+async def test_ib_projection_late_entry_reprices_once_on_restart(tmp_path):
+    original = _projection_fill(1, "buy", 2, 100, "sl:entry")
+    rows = [original]
+    bot = _projection_bot(tmp_path, rows, configured=None)
+    bot.exchange._on_broker_execution(original)
+    assert bot._resolved_dashboard_account_id == "DU-SYNTHETIC"
+    trade_id = await bot._persist_dashboard_trade_entry(
+        symbol="AAPL", order_id="sl:entry", signal_value=1, quantity=2, entry_price=100,
+        entry_time=datetime.fromisoformat(original["filled_at"]),
+    )
+    assert trade_id == "DU123:sl:entry"
+    _close_driver_stores(bot)
+
+    rows.append({**original, "execution_id": "test.fill.01.02", "price": 99.95})
+    restarted = _projection_bot(tmp_path, rows, configured=None)
+    await restarted._recover_durable_lifecycle_projections()
+    trade, = restarted.trade_store.get_trades()
+    assert trade["trade_id"] == trade_id and trade["quantity"] == 2
+    assert trade["entry_price"] == pytest.approx(99.95)
+    assert restarted.strategy.get_position("AAPL")["entry_price"] == pytest.approx(99.95)
+    await restarted._recover_durable_lifecycle_projections()
+    assert restarted.trade_store.get_trades() == [trade]
+    assert restarted.trade_executor.risk_manager._open_positions == 1
+    _close_driver_stores(restarted)
+
+
+@pytest.mark.asyncio
+async def test_ib_correction_recovers_interrupted_trade_publication_on_cold_start(tmp_path, monkeypatch):
+    entry = _projection_fill(1, "buy", 2, 100, "sl:entry")
+    rows = [entry, _projection_fill(2, "sell", 2, 101, "sl:exit")]
+    bot = _projection_bot(tmp_path, rows)
+    await bot._recover_durable_lifecycle_projections()
+    original, = bot.trade_store.get_trades()
+    trade_id = original["trade_id"]
+    event_id = f"trade:{trade_id}"
+    bot._enqueue_trade_row(trade_id, original["exit_time"])
+    previous = bot.dashboard_outbox_store.get_event(event_id)
+    assert previous["payload"]["pnl"] == 2
+
+    rows.append({**entry, "execution_id": "test.fill.01.02", "price": 99.95})
+    enqueue = bot.dashboard_outbox_store.enqueue_event
+
+    def interrupt(event):
+        if event.event_id == event_id:
+            raise OSError("synthetic trade outbox failure")
+        return enqueue(event)
+
+    with monkeypatch.context() as faults:
+        faults.setattr(bot.dashboard_outbox_store, "enqueue_event", interrupt)
+        bot.exchange._on_broker_execution(rows[-1])
+    corrected, = bot.trade_store.get_trades()
+    assert corrected["pnl"] == pytest.approx(2.10)
+    assert bot.dashboard_outbox_store.get_event(event_id) == previous
+    _close_driver_stores(bot)
+
+    restarted = _projection_bot(tmp_path, rows)
+    restarted.azure_runtime = SimpleNamespace()
+    restarted.config.dashboard.remote_provider = "supabase"
+    restarted.config.dashboard.supabase_url = "https://example.supabase.co"
+    restarted.config.dashboard.supabase_service_key = "synthetic"
+    monkeypatch.setattr(RemoteDataPublisher, "start", AsyncMock())
+    restarted._recover_durable_execution_projections(strict=True)
+    await restarted._recover_durable_lifecycle_projections()
+    await restarted._start_dashboard_publisher()
+    successor = restarted.dashboard_outbox_store.get_event(event_id)
+    assert successor["publication_version"] == previous["publication_version"] + 1
+    assert successor["payload"]["pnl"] == pytest.approx(2.10)
+    assert successor["payload"]["quantity"] == 2
+    assert restarted.trade_store.get_trades() == [corrected]
+    _close_driver_stores(restarted)
+
+
+@pytest.mark.asyncio
+async def test_ib_projection_without_dashboard_requires_owner_and_ignores_fee_only_revision(tmp_path):
+    first = _projection_fill(1, "buy", 2, 100, "sl:entry")
+    first["filled_at"] = datetime(2026, 7, 20, 14, 35)
+    rows = [first]
+    bot = _projection_bot(tmp_path, rows, configured=None, reporting=False)
+    await bot._recover_durable_lifecycle_projections()
+    original, = bot.trade_store.get_trades()
+    assert original["account_id"] == "DU-SYNTHETIC"
+    bot._ingest_durable_ib_execution({**first, "account_id": None})
+    assert bot._execution_projection_failures == {first["execution_id"]}
+    bot._ingest_durable_ib_execution({**first, "execution_id": "test.fill.01.02", "commission": 1.1})
+    assert bot._execution_projection_failures == set()
+    assert bot.trade_store.get_trades() == [original]
+    bot._ingest_durable_ib_execution({**first, "execution_id": "test.fill.01.03", "price": 99.95})
+    assert bot.trade_store.get_trades()[0]["entry_price"] == pytest.approx(99.95)
+    bot.trade_store.close()
+
+
+@pytest.mark.asyncio
+async def test_ib_projection_recovery_never_infers_ownership_from_stored_event(tmp_path):
+    entry = _projection_fill(1, "buy", 2, 100, "sl:entry")
+    bot = _projection_bot(tmp_path, [entry])
+    bot._ingest_durable_ib_execution(entry, strict=True)
+    bot.operational_metrics_store.record_metric = Mock()
+    entry.pop("account_id")
+    bot._recover_durable_execution_projections()
+    bot.operational_metrics_store.record_metric.assert_not_called()
+    entry["account_id"] = "DU-SYNTHETIC"
+    bot.config.dashboard.account_id = "new-report"
+    with pytest.raises(RuntimeError, match="reporting identity"):
+        bot._recover_durable_execution_projections(strict=True)
+    bot.exchange = SimpleNamespace()
+    with pytest.raises(RuntimeError, match="journal"):
+        bot._ib_order_executions("sl:entry", "AAPL")
+    _close_driver_stores(bot)
+
+
+@pytest.mark.asyncio
+async def test_ib_projection_live_close_and_late_callback_use_canonical_fills(tmp_path):
+    entry = _projection_fill(1, "buy", 2, 100, "sl:entry")
+    rows = [entry]
+    bot = _projection_bot(tmp_path, rows)
+    await bot._recover_durable_lifecycle_projections()
+    rows.append({**entry, "execution_id": "test.fill.01.02", "price": 99.95})
+    bot.exchange._on_broker_execution(rows[-1])
+    assert bot.strategy.get_position("AAPL")["entry_price"] == pytest.approx(99.95)
+    assert bot.trade_executor.get_open_trades()["AAPL"].avg_price == pytest.approx(99.95)
+
+    for index in (2, 3):
+        fill = _projection_fill(index, "sell", 1, 101, "sl:exit")
+        rows.append(fill)
+        bot.exchange._on_broker_execution(fill)
+        await bot._persist_dashboard_trade_exit(
+            symbol="AAPL", order_id="sl:exit", exit_price=101, exit_reason="eod",
+            exit_time=datetime.fromisoformat(fill["filled_at"]), filled_quantity=index - 1,
+            remaining_quantity=3 - index,
+        )
+    closed, = bot.trade_store.get_trades(status="closed")
+    assert closed["pnl"] == pytest.approx(2.10)
+    revised = {**fill, "execution_id": "test.fill.03.02", "price": 102}
+    rows.append(revised)
+    bot.exchange._on_broker_execution(revised)
+    corrected, = bot.trade_store.get_trades()
+    assert corrected["id"] == closed["id"] and corrected["quantity"] == 2
+    assert corrected["pnl"] == pytest.approx(3.10)
+    assert bot.trade_store.get_exit_projection("sl:exit")["applied_notional"] == 203
+    trade_event = bot.dashboard_outbox_store.get_event(f"trade:{closed['trade_id']}")
+    assert trade_event["payload"]["pnl"] == pytest.approx(3.10)
+    bot.exchange._on_broker_execution(fill)  # stale .01
+    bot.exchange._on_broker_execution({**revised, "commission": 0.21})
+    bot._recover_durable_execution_projections(strict=True)
+    await bot._recover_durable_lifecycle_projections()
+    assert bot.trade_store.get_trades() == [corrected]
+    assert bot._execution_projection_failures == set()
+    assert bot.strategy.get_position("AAPL") is None
+    assert bot.trade_executor.risk_manager._open_positions == 0
+    _close_driver_stores(bot)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry_side,sign", [("buy", 1), ("sell", -1)])
+async def test_ib_projection_late_partial_and_closed_corrections(tmp_path, entry_side, sign):
+    exit_side = "sell" if entry_side == "buy" else "buy"
+    first = _projection_fill(1, entry_side, 2, 100, "sl:entry")
+    partial = _projection_fill(3, exit_side, 1, 105, "sl:exit")
+    rows = [first, _projection_fill(2, entry_side, 2, 102, "sl:entry"), partial]
+    bot = _projection_bot(tmp_path, rows)
+    await bot._recover_durable_lifecycle_projections()
+    before, = bot.trade_store.get_trades()
+    assert before["quantity"] == 3 and before["pnl"] == pytest.approx(sign * 4)
+    rows.append({**partial, "execution_id": "test.fill.03.02", "price": 106})
+    await bot._recover_durable_lifecycle_projections()
+    updated, = bot.trade_store.get_trades()
+    assert updated["quantity"] == 3 and updated["closed_quantity"] == 1
+    assert updated["pnl"] == pytest.approx(sign * 5)
+    assert bot.trade_store.get_exit_projection("sl:exit")["applied_notional"] == 106
+    rows.extend([
+        _projection_fill(4, exit_side, 2, 107, "sl:exit"),
+        _projection_fill(5, exit_side, 1, 108, "sl:final"),
+        _projection_fill(6, entry_side, 1, 120, "sl:next"),
+    ])
+    await bot._recover_durable_lifecycle_projections()
+    _close_driver_stores(bot)
+
+    rows.extend([
+        {**first, "execution_id": "test.fill.01.02", "price": 99},
+        {**partial, "execution_id": "test.fill.03.03", "price": 110},
+    ])
+    restarted = _projection_bot(tmp_path, rows)
+    await restarted._recover_durable_lifecycle_projections()
+    closed, = restarted.trade_store.get_trades(status="closed")
+    assert closed["id"] == before["id"] and closed["trade_id"] == before["trade_id"]
+    assert closed["quantity"] == closed["closed_quantity"] == 4
+    assert closed["entry_price"] == pytest.approx(100.5)
+    assert closed["exit_price"] == pytest.approx(108)
+    assert closed["pnl"] == pytest.approx(sign * 30)
+    assert closed["pnl_pct"] == pytest.approx(sign * 7.5 / 100.5 * 100)
+    assert closed["broker_order_id"] == "sl:final" and closed["exit_reason"] == "eod"
+    progress = restarted.trade_store.get_exit_projection("sl:exit")
+    assert progress["applied_quantity"] == 3 and progress["applied_notional"] == 324
+    current, = restarted.trade_store.get_trades(status="open")
+    assert current["entry_price"] == 120 and current["quantity"] == 1
+    assert restarted._dashboard_order_trade_ids["sl:exit"] == closed["trade_id"]
+    await restarted._recover_durable_lifecycle_projections()
+    assert restarted.trade_store.get_trades(status="closed") == [closed]
+    assert restarted.trade_store.get_exit_projection("sl:exit") == progress
+    _close_driver_stores(restarted)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [
+    {"quantity": 3}, {"side": "sell"}, {"order_identity": "sl:other"}, {"symbol": "MSFT"},
+    {"account_id": "DU-OTHER"}, {"trade_currency": "CAD"}, {"permanent_order_id": "987"},
+    {"filled_at": "2026-07-21T14:35:00+00:00"}, {"execution_id": "test.fill.01.01"},
+    {"price": float("nan")},
+])
+async def test_ib_projection_rejects_unsafe_correction_without_mutation(tmp_path, change):
+    original = _projection_fill(1, "buy", 2, 100, "sl:entry")
+    rows = [original]
+    bot = _projection_bot(tmp_path, rows)
+    await bot._recover_durable_lifecycle_projections()
+    before = bot.trade_store.get_trades()
+    rows.append({**original, "execution_id": "test.fill.01.02", "price": 99, **change})
+    if "account_id" in change:
+        bot.config.broker.ib_account_id = bot.exchange.broker.account_id = change["account_id"]
+    with pytest.raises(RuntimeError, match="conflict|correction|Invalid IB execution"):
+        await bot._recover_durable_lifecycle_projections()
+    assert bot.trade_store.get_trades() == before
+    _close_driver_stores(bot)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("index,damage,reason", [
+    (2, "UPDATE trades SET account_id = 'other'", "reporting identity"),
+    (2, "UPDATE trades SET exit_price = NULL", "Missing exit price"),
+    (2, "UPDATE trades SET exit_price = 111", "aggregate economics"),
+    (2, "DELETE FROM trade_lifecycle_projections", "Missing close watermark"),
+    (2, "UPDATE trade_lifecycle_projections SET applied_notional = 10", "aggregate economics"),
+    (2, "DELETE FROM execution_lifecycle_watermarks WHERE action = 'exit'", "legacy aggregate close"),
+    (1, "DELETE FROM execution_lifecycle_watermarks WHERE action = 'entry'", "Unmatched IB correction"),
+    (2, "DELETE FROM execution_lifecycle_watermarks WHERE action = 'exit'; "
+        "DELETE FROM trade_lifecycle_projections", "legacy close"),
+])
+async def test_ib_projection_rejects_unproven_closed_correction(tmp_path, index, damage, reason):
+    exit_fill = _projection_fill(2, "sell", 2, 101, "sl:exit")
+    rows = [_projection_fill(1, "buy", 2, 100, "sl:entry"), exit_fill]
+    bot = _projection_bot(tmp_path, rows)
+    await bot._recover_durable_lifecycle_projections()
+    with closing_connection(sqlite3.connect(tmp_path / "trades.db")) as db:
+        db.executescript(damage)
+    before = bot.trade_store.get_trades()
+    progress = bot.trade_store.get_exit_projection("sl:exit")
+    rows.append({**rows[index - 1], "execution_id": f"test.fill.{index:02d}.02", "price": 103})
+    with pytest.raises(RuntimeError, match=reason):
+        await bot._recover_durable_lifecycle_projections()
+    assert bot.trade_store.get_trades() == before
+    assert bot.trade_store.get_exit_projection("sl:exit") == progress
+    _close_driver_stores(bot)
+
+
+@pytest.mark.asyncio
+async def test_ib_projection_rejects_correction_across_intervening_partial_exit(tmp_path):
+    entry = _projection_fill(1, "buy", 2, 100, "sl:entry")
+    rows = [entry, _projection_fill(2, "sell", 1, 102, "sl:exit"),
+            _projection_fill(3, "buy", 1, 103, "sl:retry")]
+    bot = _projection_bot(tmp_path, rows)
+    await bot._recover_durable_lifecycle_projections()
+    before = bot.trade_store.get_trades()
+    rows.append({**entry, "execution_id": "test.fill.01.02", "price": 99})
+    with pytest.raises(RuntimeError, match="intervening exit"):
+        await bot._recover_durable_lifecycle_projections()
+    assert bot.trade_store.get_trades() == before
+    _close_driver_stores(bot)
+
+
+@pytest.mark.asyncio
+async def test_ib_projection_shared_reporting_label_never_combines_broker_accounts(tmp_path):
+    rows = [_projection_fill(1, "buy", 2, 100, "sl:entry")]
+    bot = _projection_bot(tmp_path, rows)
+    await bot._recover_durable_lifecycle_projections()
+    before = bot.trade_store.get_trades()
+    _close_driver_stores(bot)
+    rows.append({**_projection_fill(2, "buy", 3, 110, "sl:other"), "account_id": "DU-OTHER"})
+    restarted = _projection_bot(tmp_path, rows, configured="DU-OTHER")
+    with pytest.raises(RuntimeError, match="broker account"):
+        await restarted._recover_durable_lifecycle_projections()
+    assert restarted.trade_store.get_trades() == before
+    assert not restarted.trade_store.has_execution_lifecycle_projection(rows[-1]["execution_id"])
+    _close_driver_stores(restarted)
+
+
+@pytest.mark.asyncio
+async def test_ib_projection_migrates_id_only_watermark_but_refuses_unproven_correction(tmp_path):
+    entry = _projection_fill(1, "buy", 2, 100, "sl:entry")
+    rows = [entry]
+    with closing_connection(sqlite3.connect(tmp_path / "trades.db")) as db:
+        db.execute("""CREATE TABLE execution_lifecycle_watermarks (
+            execution_id TEXT PRIMARY KEY, action TEXT NOT NULL, trade_id TEXT NOT NULL,
+            trade_row_id INTEGER NOT NULL, applied_at TEXT NOT NULL)""")
+    bot = _projection_bot(tmp_path, rows)
+    bot.trade_store.apply_entry_execution_projection(
+        execution_id=entry["execution_id"], broker_order_id="sl:entry", account_id="DU123",
+        symbol="AAPL", side="buy", quantity=2, price=100, entry_time=datetime.fromisoformat(entry["filled_at"]),
+        pnl_currency="USD", strategy="test",
+    )
+    before = bot.trade_store.get_trades()
+    await bot._recover_durable_lifecycle_projections()
+    rows.append({**entry, "execution_id": "test.fill.01.02", "price": 99.95})
+    with pytest.raises(RuntimeError, match="original fill economics"):
+        await bot._recover_durable_lifecycle_projections()
+    assert bot.trade_store.get_trades() == before
+    _close_driver_stores(bot)
+
+
+@pytest.mark.asyncio
+async def test_ib_projection_rolls_back_repricing_before_retry(tmp_path):
+    exit_fill = _projection_fill(2, "sell", 2, 101, "sl:exit")
+    rows = [_projection_fill(1, "buy", 2, 100, "sl:entry"), exit_fill]
+    bot = _projection_bot(tmp_path, rows)
+    await bot._recover_durable_lifecycle_projections()
+    before = bot.trade_store.get_trades()
+    progress = bot.trade_store.get_exit_projection("sl:exit")
+    rows.append({**exit_fill, "execution_id": "test.fill.02.02", "price": 102})
+    with closing_connection(sqlite3.connect(tmp_path / "trades.db")) as db:
+        db.execute("""CREATE TRIGGER interrupt BEFORE UPDATE ON execution_lifecycle_watermarks
+                      BEGIN SELECT RAISE(ABORT, 'interrupted correction'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="interrupted correction"):
+            await bot._recover_durable_lifecycle_projections()
+        assert bot.trade_store.get_trades() == before
+        assert bot.trade_store.get_exit_projection("sl:exit") == progress
+        db.execute("DROP TRIGGER interrupt")
+    await bot._recover_durable_lifecycle_projections()
+    assert bot.trade_store.get_trades()[0]["pnl"] == pytest.approx(4)
+    assert bot.trade_store.get_exit_projection("sl:exit")["applied_notional"] == 204
+    _close_driver_stores(bot)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["foreign", "ambiguous", "azure"])
+async def test_implicit_ib_account_notification_refuses_unverified_execution(tmp_path, fault):
+    config = _dashboard_config(tmp_path)
+    config.broker.broker_type = "interactive_brokers"
+    config.broker.ib_account_id = None
+    execution = _synthetic_ib_execution()
+    execution["order_identity"] = "sl:entry"
+    accounts = ["DU-SYNTHETIC"]
+    if fault == "foreign":
+        execution["account_id"] = "DU-FOREIGN"
+    elif fault == "ambiguous":
+        accounts.append("DU-OTHER")
+    broker = SimpleNamespace(
+        account_id=None,
+        ib=SimpleNamespace(managedAccounts=lambda: accounts),
+        list_durable_executions=lambda: [execution],
+        add_execution_listener=lambda listener: None,
+    )
+    bot = TradingOrchestrator(
+        config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+    )
+    bot.exchange = InteractiveBrokersExecutionEngine(broker)
+    if fault == "azure":
+        bot.azure_runtime = SimpleNamespace()
+
+    await bot._record_dashboard_order_event("ORDER_FILLED", "sl:entry")
+
+    assert bot._execution_projection_failures == (set() if fault == "foreign" else {"separate-entry"})
+    assert bot.dashboard_store.get_row(
+        "order_events", "event_id", "EXECUTION:separate-entry",
+    ) is None
+    assert bot.dashboard_outbox_store.count_by_status("pending") == 0
+    assert bot._resolved_dashboard_account_id is None
+    _close_driver_stores(bot)
+
+
+@pytest.mark.asyncio
+async def test_raw_ib_fill_notification_reuses_authoritative_corrected_execution_after_restart(tmp_path):
+    config = _dashboard_config(tmp_path)
+    config.broker.broker_type = "interactive_brokers"
+    config.broker.ib_account_id = "DU-SYNTHETIC"
+    config.dashboard.account_id = "DU-SYNTHETIC"
+    order_id = "sl:entry"
+    original = _synthetic_ib_execution("test.buy.01.01")
+    original.update(order_identity=order_id, broker_order_id="41", commission=0.11)
+    correction = {**original, "execution_id": "test.buy.01.02", "price": 99.95,
+                  "commission": None, "commission_currency": None}
+    partial = {**original, "execution_id": "test.buy.02.01", "commission": 0.05}
+    rows = [original, partial]
+    order = SimpleNamespace(avg_price=100.0, side="buy", status="FILLED", executions=rows)
+
+    def open_bot():
+        bot = TradingOrchestrator(
+            config=config, ruleset=_ruleset(), market_scheduler=_scheduler(), testing_mode=True,
+        )
+        bot.exchange = InteractiveBrokersExecutionEngine(SimpleNamespace(list_durable_executions=lambda: rows))
+        bot.exchange.get_order = AsyncMock(return_value=order)
+        return bot
+
+    bot = open_bot()
+    fee_event_id = "metric:test.buy.01.01:commission"
+    bot._recover_durable_execution_projections(strict=True)
+    rows.append(correction)
+    bot._recover_durable_execution_projections(strict=True)
+    pending = bot.dashboard_outbox_store.get_event(fee_event_id)
+    await bot._record_dashboard_order_event("ORDER_FILLED", order_id)
+    assert bot.operational_metrics_store.aggregate_metrics("trade", "commission") == 0.05
+    assert len(bot.operational_metrics_store.get_metrics(metric_name="commission_pending")) == 1
+    assert bot.dashboard_outbox_store.get_event(fee_event_id)["publication_version"] == pending["publication_version"]
+
+    correction.update(commission=0.17, commission_currency="USD")
+    await bot._record_dashboard_order_event("ORDER_FILLED", order_id)
+    settled = bot.dashboard_outbox_store.get_event(fee_event_id)
+    assert settled["payload"]["metric_value"] == 0.17
+    assert settled["publication_version"] > pending["publication_version"]
+    _close_driver_stores(bot)
+
+    restarted = open_bot()
+    restarted._recover_durable_execution_projections(strict=True)
+    await restarted._record_dashboard_order_event("ORDER_FILLED", order_id)
+    fees = restarted.operational_metrics_store.get_metrics(metric_name="commission")
+    assert sorted(row["metric_value"] for row in fees) == [0.05, 0.17]
+    assert not restarted.operational_metrics_store.get_metrics(metric_name="commission_pending")
+    assert restarted.dashboard_outbox_store.get_event("metric:test.buy.01.02:commission") is None
+    replayed = restarted.dashboard_outbox_store.get_event(fee_event_id)
+    assert replayed["payload"] == settled["payload"]
+    assert replayed["publication_version"] == settled["publication_version"]
+    _close_driver_stores(restarted)
 
 
 def test_durable_ib_metrics_record_when_dashboard_is_disabled(tmp_path):

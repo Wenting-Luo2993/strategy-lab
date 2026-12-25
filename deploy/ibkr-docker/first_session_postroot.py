@@ -21,6 +21,52 @@ ABORT = Path("/usr/local/sbin/strategy-lab-retirement-safety-abort")
 KIND = "expired-qualified-aborted-before-adoption"
 PURPOSE = "retirement_safety_readonly_no_admission"
 
+# Only the attested d433 failure preceded observation intent. Its selectors
+# and installed release stay in place; no other partial attempt can advance.
+PREINTENT_ATTEMPT = "e96c51b597bb484f8911f79712b3e960"
+PREINTENT_AUTHORITY_SHA256 = "87bd646cdddd16ec4aae664fa43247eefbdb411d1bc4dadb8cbfecacfb733e14"
+PREINTENT_ABORT_SHA256 = "eb352ced02bfe09b63104f778fc3bf40522f11a99e002d251d3ed5b9226e12f0"
+
+
+def safety_directory(attempt):
+    from missed_first_session import CONTROL
+
+    prefix = "safety-successor-" if attempt == PREINTENT_ATTEMPT else "safety-"
+    return CONTROL / (prefix + attempt)
+
+
+def authorization_path(attempt):
+    if attempt == PREINTENT_ATTEMPT:
+        return AUTHORIZATION.with_name("azure-first-session-retirement-successor.json")
+    return AUTHORIZATION
+
+
+def abort_path(attempt):
+    if attempt == PREINTENT_ATTEMPT:
+        return ABORT.with_name("strategy-lab-retirement-successor-abort")
+    return ABORT
+
+
+def selected_authority(*, successor):
+    path = authorization_path(PREINTENT_ATTEMPT) if successor else AUTHORIZATION
+    value = read(path)
+    if path != authorization_path(value.get("attempt_id")):
+        raise LifecycleBlocked("Retirement authority does not match its fixed selector")
+    return value
+
+
+def abort_argument(attempt):
+    if attempt == PREINTENT_ATTEMPT:
+        return "--first-session-retirement-successor-abort"
+    return "--first-session-retirement-abort"
+
+
+def abort_body(release, attempt):
+    from install_azure_host import RELEASES, wrapper
+
+    return wrapper(RELEASES / release).replace(
+        "/launcher.py\n", f"/launcher.py {abort_argument(attempt)}\n").encode()
+
 
 def read(path, mode=0o600):
     from azure_runtime import read_reviewed_manifest
@@ -189,6 +235,65 @@ def stopped(host):
     return result
 
 
+def require_unactivated():
+    import install_azure_host as installation
+    import missed_first_session as rollover
+
+    # A newer installed observer is not the daily launcher. The retirement
+    # snapshot independently authenticates the frozen daily wrapper and policy.
+    if (installation.host_activation_started() or any(os.path.lexists(path) for path in (
+            rollover.APPROVAL, rollover.BOOTSTRAP, installation.HOST_ACTIVATION_REVIEW,
+            installation.HOST_ACTIVATION.with_suffix(".new"),
+    ))):
+        raise LifecycleBlocked("Any adoption/activation excludes finite retirement")
+
+
+def verify_installation(directory, authority):
+    from install_azure_host import RELEASES, root_path, tree_digest
+
+    root_path(directory, directory=True, mode=0o700)
+    markers = (directory / "installing.json", directory / "installed.json")
+    before = {path.name: binding(path) for path in markers}
+    installing, installed = (read(path) for path in markers)
+    release = authority["helper_release"]
+    checksum = digest(authority)
+    if (re.fullmatch("[0-9a-f]{40}", release) is None
+            or type(installing.get("schema")) is not int or type(installed.get("schema")) is not int
+            or installing != {"schema": 1, "authorization_sha256": checksum,
+                              "snapshot_sha256": authority["snapshot_sha256"]}
+            or installed != {"schema": 1, "authorization_sha256": checksum,
+                             "tree_sha256": tree_digest(RELEASES / release)}
+            or any(binding(path) != before[path.name] for path in markers)):
+        raise LifecycleBlocked("Retirement sidecar installation differs from its authorized snapshot or tree")
+    return digest(before)
+
+
+def retained_preintent(attempt):
+    import install_azure_host as installation
+    import missed_first_session as rollover
+    from azure_commission import commissioning_history_digest
+
+    if attempt != PREINTENT_ATTEMPT:
+        return {}
+    previous = read(AUTHORIZATION)
+    directory = rollover.CONTROL / ("safety-" + attempt)
+    installation.root_path(directory, directory=True, mode=0o700)
+    if (digest(previous) != PREINTENT_AUTHORITY_SHA256 or previous["attempt_id"] != attempt
+            or previous["purpose"] != PURPOSE
+            or aware(datetime.fromisoformat(previous["expires_at"])) > datetime.now(timezone.utc)
+            or {p.name for p in directory.iterdir()} != {"installing.json", "installed.json"}):
+        raise LifecycleBlocked("Exact expired pre-intent retirement installation required")
+    verify_installation(directory, previous)
+    evidence = AUTHORIZATION.with_name("azure-first-session-retirement-terminal-" + attempt + ".bin")
+    terminal = binding(evidence, max_bytes=262144)
+    abort = binding(ABORT, mode=0o755)
+    if (abort["sha256"] != PREINTENT_ABORT_SHA256
+            or terminal["sha256"] != previous["terminal_evidence_sha256"]):
+        raise LifecycleBlocked("Retained pre-intent sidecar or original terminal changed")
+    return {"preintent": {"installation": commissioning_history_digest(directory),
+                          "authority": binding(AUTHORIZATION), "abort": abort, "terminal": terminal}}
+
+
 def original_state(context, *, archive=None):
     import azure_commission as commission
     import install_azure_host as installation
@@ -224,8 +329,7 @@ def original_state(context, *, archive=None):
         "credentials_manifest": str(credentials),
     } or hydration.stat().st_gid != 1000:
         raise LifecycleBlocked("Actual target hydration selection required")
-    if os.path.lexists(rollover.APPROVAL) or installation.host_activation_required():
-        raise LifecycleBlocked("Any adoption/activation excludes finite retirement")
+    require_unactivated()
     control = directory / "commission"
     installation.root_path(control, directory=True, mode=0o700)
     if {p.name for p in control.iterdir()} != {"active.json", "aborted.json", "lifecycle.lock"}:
@@ -280,9 +384,12 @@ def original_state(context, *, archive=None):
             or any(row["container_id"] != entries[index * 2]["id"]
                    for index, row in enumerate(proof["observations"]))):
         raise LifecycleBlocked("Both historical Gateway identities must match genuine qualification witnesses")
-    safety = rollover.CONTROL / ("safety-" + attempt)
+    previous = retained_preintent(attempt)
+    if previous:
+        context["local"]["safety-" + attempt] = previous["preintent"]["installation"]
+    safety = safety_directory(attempt)
     allowed = set(originals) | set(expected[2:])
-    if safety.exists():
+    if os.path.lexists(safety):
         installation.root_path(safety, directory=True, mode=0o700)
         stages = {p.name for p in safety.iterdir()}
         if stages not in (
@@ -303,7 +410,14 @@ def original_state(context, *, archive=None):
         raise LifecycleBlocked("Foreign or missing container in exact postqualification state")
     context["local"][attempt] = commission.commissioning_history_digest(directory)
     return {"postroot": True, "containers": containers, "absent": absent, "safety_directory": safety,
-            "hydration": hydration, "credentials": credentials}
+            "hydration": hydration, "credentials": credentials, **previous}
+
+
+def require_preintent(context):
+    previous = retained_preintent(context["review"]["selection"]["attempt_id"])
+    if previous.get("preintent") != context.get("preintent"):
+        raise LifecycleBlocked("Pre-intent retirement history changed during observation")
+    return previous
 
 
 def private_state(context):
@@ -314,6 +428,7 @@ def private_state(context):
     root = Path(selection["source_owner"]["first_install"]["data_root"])
     return {
         "kind": KIND, "attempt_id": selection["attempt_id"],
+        **require_preintent(context),
         "workspace_sha256": commission.commissioning_history_digest(
             root / "first-session-rollovers" / selection["attempt_id"], attempt=True),
         "credentials_manifest": binding(context["credentials"], group=1000, mode=0o640),
@@ -326,13 +441,12 @@ def private_state(context):
 def authorization(context, *, now=None):
     import missed_first_session as rollover
 
-    now = now or datetime.now(timezone.utc)
-    value = read(AUTHORIZATION)
-    evidence_path = AUTHORIZATION.with_name(
-        "azure-first-session-retirement-terminal-" + context["review"]["selection"]["attempt_id"] + ".bin")
+    attempt = context["review"]["selection"]["attempt_id"]
+    value = selected_authority(successor=attempt == PREINTENT_ATTEMPT)
+    evidence_path = AUTHORIZATION.with_name("azure-first-session-retirement-terminal-" + attempt + ".bin")
     binding(evidence_path)
     evidence = evidence_path.read_bytes()
-    validate_authorization(value, context, evidence, now)
+    validate_authorization(value, context, evidence, now or datetime.now(timezone.utc))
     retired = rollover.CONTROL / "retirements"
     if retired.exists():
         for directory in retired.iterdir():
@@ -340,6 +454,26 @@ def authorization(context, *, now=None):
             if value["observation_id"] in {previous["attempt_id"], previous["target_grant"]}:
                 raise LifecycleBlocked("Retirement observation cannot reuse a historical attempt or grant")
     return value
+
+
+def require_current_authority(context, expected, *, installation_sha256=None):
+    from azure_commission import outside_market
+
+    current = authorization(context)
+    if installation_sha256 is None:
+        require_preintent(context)
+    elif verify_installation(context["safety_directory"], expected) != installation_sha256:
+        raise LifecycleBlocked("Retirement sidecar installation changed during observation")
+    require_unactivated()
+    # Terminal and history reads can outlast the selected authorization.
+    selected = selected_authority(successor=expected["attempt_id"] == PREINTENT_ATTEMPT)
+    if current != expected or digest(selected) != digest(expected):
+        raise LifecycleBlocked("Original finite retirement observation authority changed")
+    now = datetime.now(timezone.utc)
+    outside_market(now)
+    if not (aware(datetime.fromisoformat(expected["issued_at"])) <= now
+            < aware(datetime.fromisoformat(expected["expires_at"]))):
+        raise LifecycleBlocked("Retirement observation authority expired or not yet active")
 
 
 def validate_authorization(value, context, evidence, now):
@@ -355,6 +489,8 @@ def validate_authorization(value, context, evidence, now):
                                            selected["source_owner"]["admission"]["grant_id"],
                                            selected["source_owner"]["first_install"]["lineage_id"]}
             or value["observation_id"] in context["local"]
+            or any(name.startswith("sl-commission-" + value["observation_id"] + "-")
+                   for name in context["review"]["containers"])
             or re.fullmatch("[0-9a-f]{40}", value["helper_release"]) is None
             or any(re.fullmatch("[0-9a-f]{64}", value[key]) is None
                    for key in ("snapshot_sha256", "terminal_evidence_sha256"))
@@ -368,12 +504,20 @@ def validate_authorization(value, context, evidence, now):
     if (value["terminal"]["exit_code"] != 0
             or hashlib.sha256(evidence).hexdigest() != value["terminal_evidence_sha256"]):
         raise LifecycleBlocked("Original successful independently reviewed terminal packet required")
+    if selected["attempt_id"] == PREINTENT_ATTEMPT:
+        previous = read(AUTHORIZATION)
+        if (digest(previous) != PREINTENT_AUTHORITY_SHA256
+                or value["observation_id"] == previous["observation_id"]
+                or value["helper_release"] == previous["helper_release"]
+                or value["terminal"] != previous["terminal"]
+                or aware(datetime.fromisoformat(value["issued_at"]))
+                < aware(datetime.fromisoformat(previous["expires_at"]))):
+            raise LifecycleBlocked("Distinct reviewed authority after the sealed pre-intent failure required")
 
 
 def approve_retirement(context, terminal, evidence, now, review):
-    """Fresh observation and old successful execution are separate proofs."""
+    """Verify both proofs and return the last permissible closure deadline."""
     from first_session_closure import validate_terminal
-    import azure_commission as commission
 
     selected = context["review"]["selection"]
     validate_terminal(terminal, selected, context["pending"], evidence, now)
@@ -384,19 +528,20 @@ def approve_retirement(context, terminal, evidence, now, review):
         "evidence_sha256": completed["evidence_sha256"], "independently_reviewed": True,
     }:
         raise LifecycleBlocked("Separate independent root review of fresh retirement observation required")
+    completed_at = aware(datetime.fromisoformat(completed["completed_at"]))
+    deadline = min(aware(datetime.fromisoformat(auth["expires_at"])), completed_at + timedelta(minutes=5))
     if (terminal != auth["terminal"] or terminal["exit_code"] != 0
             or hashlib.sha256(evidence).hexdigest() != auth["terminal_evidence_sha256"]
             or completed["authorization_sha256"] != digest(auth)
             or completed["original_review_sha256"] != digest(context["review"])
-            or not aware(datetime.fromisoformat(auth["issued_at"]))
-            <= aware(datetime.fromisoformat(completed["completed_at"])) <= now
-            <= aware(datetime.fromisoformat(completed["completed_at"])) + timedelta(minutes=5)
+            or not aware(datetime.fromisoformat(auth["issued_at"])) <= completed_at <= now < deadline
             or completed["postroot"] != private_state(context)):
         raise LifecycleBlocked("Separately reviewed fresh stopped retirement-safety observation required")
     proof = read(directory / "workspace" / auth["observation_id"] / "gateway-restore-evidence.json")
     validate_safety_proof(proof, auth, context["review"], completed["completed_at"])
     if digest(proof) != completed["evidence_sha256"]:
         raise LifecycleBlocked("Completed retirement observation evidence changed")
+    return deadline
 
 
 def validate_safety_proof(proof, auth, review, completed_at):
@@ -430,14 +575,22 @@ def validate_safety_proof(proof, auth, review, completed_at):
 
 def completed_observation(directory, review):
     auth, value = read(directory / "authorization.json"), read(directory / "completed.json")
+    installation_sha256 = verify_installation(directory, auth)
+    intent = read(directory / "intent.json")
+    if (set(intent) != {"schema", "snapshot", "installation_sha256"}
+            or type(intent["schema"]) is not int or intent["schema"] != 2
+            or intent["installation_sha256"] != installation_sha256
+            or value.get("installation_sha256") != installation_sha256):
+        raise LifecycleBlocked("Retirement sidecar installation changed since observation intent")
+    snapshot = intent["snapshot"]
     entries = observation_entries(read(directory / "commission" / "active.json"), auth, review)
     if (set(value) != {"schema", "authorization_sha256", "original_review_sha256", "evidence_sha256",
-                      "completed_at", "postroot", "containers"}
-            or type(value["schema"]) is not int or value["schema"] != 1
+                      "completed_at", "postroot", "containers", "installation_sha256"}
+            or type(value["schema"]) is not int or value["schema"] != 2
             or value["authorization_sha256"] != digest(auth)
             or value["original_review_sha256"] != digest(review)
-            or read(directory / "intent.json")["snapshot"].get("postroot") != value["postroot"]
-            or digest(read(directory / "intent.json")["snapshot"]) != auth["snapshot_sha256"]
+            or snapshot.get("postroot") != value["postroot"] or snapshot["release"] != auth["helper_release"]
+            or digest(snapshot) != auth["snapshot_sha256"]
             or not isinstance(value["containers"], dict) or set(value["containers"]) != set(entries)
             or len({row.get("id") for row in value["containers"].values()}) != 4
             or any(row.get("image") != entries[name]["image"] or row.get("id") != entries[name].get("id")
@@ -466,13 +619,15 @@ def verify_retained(attempt, checksum):
     review = read(directory / "retained" / "policy.json")
     selection = review["selection"]
     prepared = read(rollover.CONTROL / ("prepared-" + selection["helper_release"] + ".json"))
-    safety = rollover.CONTROL / ("safety-" + attempt)
-    auth, installed = read(safety / "authorization.json"), read(safety / "installed.json")
-    if (prepared != {"schema": 2, "review_sha": digest(review), "tree_sha256":
-                     installation.tree_digest(installation.RELEASES / selection["helper_release"])}
-            or installed != {"schema": 1, "authorization_sha256": digest(auth), "tree_sha256":
-                             installation.tree_digest(installation.RELEASES / auth["helper_release"])}):
-        raise LifecycleBlocked("Both original qualification and retirement sidecars must remain unchanged")
+    safety = safety_directory(attempt)
+    verify_installation(safety, read(safety / "authorization.json"))
+    previous = retained_preintent(attempt)
+    if previous and (value.get("preintent") != previous["preintent"]
+                     or snapshot["history"]["local"].get("safety-" + attempt) != previous["preintent"]["installation"]):
+        raise LifecycleBlocked("Closed pre-intent retirement evidence changed")
+    if prepared != {"schema": 2, "review_sha": digest(review), "tree_sha256":
+                    installation.tree_digest(installation.RELEASES / selection["helper_release"])}:
+        raise LifecycleBlocked("Original qualification sidecar must remain unchanged")
     root = Path(selection["source_owner"]["first_install"]["data_root"])
     if (closed.get("schema") != 3 or value.get("kind") != KIND or value.get("attempt_id") != attempt
             or digest(value) != checksum or selection["attempt_id"] != attempt
@@ -574,7 +729,6 @@ def verify_active_selection(previous, current, original, root, deploy):
 def verify_reusable_sidecar(selection, release, manifest):
     """Only the fully closed finite producer may have preinstalled this exact helper."""
     import install_azure_host as installation
-    import missed_first_session as rollover
     from first_session_closure import history
 
     retired = history(selection).get("postroot", {})
@@ -582,7 +736,7 @@ def verify_reusable_sidecar(selection, release, manifest):
         raise LifecycleBlocked("An existing helper cannot be adopted without exact closed retirement provenance")
     attempt, checksum = next(iter(retired.items()))
     verify_retained(attempt, checksum)
-    directory = rollover.CONTROL / ("safety-" + attempt)
+    directory = safety_directory(attempt)
     auth, installed = read(directory / "authorization.json"), read(directory / "installed.json")
     target = installation.RELEASES / release
     if (auth["helper_release"] != release or installed != {
@@ -649,9 +803,7 @@ def read_closed(path):
     }, (path / "failure-evidence.bin").read_bytes(), ended)
     if intent["review"]["terminal"]["exit_code"] != 0:
         raise LifecycleBlocked("Historical original successful terminal required")
-    import missed_first_session as rollover
-
-    safety = rollover.CONTROL / ("safety-" + path.name)
+    safety = safety_directory(path.name)
     auth, completed = read(safety / "authorization.json"), completed_observation(safety, review)
     validate_authorization(auth, {
         "review": review, "local": closed["snapshot"]["history"]["local"],
@@ -715,16 +867,18 @@ def observation_entries(state, value, review):
     return entries
 
 
-def abort():
+def abort(*, successor=False):
+    """Stop only the selected observation, even if expired or prior history has drifted."""
     import azure_commission as commission
     import missed_first_session as rollover
 
-    value = read(AUTHORIZATION)
+    value = selected_authority(successor=successor)
     if (value.get("purpose") != PURPOSE
+            or value.get("helper_release") != Path(__file__).resolve().parents[3].name
             or re.fullmatch("[0-9a-f]{32}", value.get("attempt_id", "")) is None
             or re.fullmatch("[0-9a-f]{32}", value.get("observation_id", "")) is None):
         raise LifecycleBlocked("Exact original retirement observation identity required")
-    directory = rollover.CONTROL / ("safety-" + value["attempt_id"])
+    directory = safety_directory(value["attempt_id"])
     if read(directory / "authorization.json") != value:
         raise LifecycleBlocked("Original finite observation authorization changed")
     commission.CONTROL = directory / "commission"
@@ -738,15 +892,13 @@ def abort():
 
 
 class Observation:
-    abort_argument = "--first-session-retirement-abort"
-
-    def __init__(self, context, value, snapshot, clients, host):
-        import missed_first_session as rollover
-
+    def __init__(self, context, value, snapshot, clients, host, installation_sha256):
         self.context, self.value, self.snapshot = context, value, snapshot
         self.clients, self.host = clients, host
         self.helper_release = value["helper_release"]
-        self.directory = rollover.CONTROL / ("safety-" + value["attempt_id"])
+        self.abort_argument = abort_argument(value["attempt_id"])
+        self.directory = context["safety_directory"]
+        self.installation_sha256 = installation_sha256
         self.workspace = self.directory / "workspace"
         self.initial_private = private_state(context)
 
@@ -761,8 +913,6 @@ class Observation:
         if private_state(self.context) != self.initial_private:
             raise LifecycleBlocked("Retirement observation must not hydrate or change original private selection")
         commission.virgin(Path(self.value_root))
-        if os.path.lexists(rollover.APPROVAL) or os.path.lexists(rollover.BOOTSTRAP):
-            raise LifecycleBlocked("Admission/approval appeared during retirement observation")
         for path, checksum in self.snapshot["files"].items():
             if hashlib.sha256(Path(path).read_bytes()).hexdigest() != checksum:
                 raise LifecycleBlocked("Original source metadata changed during retirement observation")
@@ -800,6 +950,9 @@ class Observation:
             if (actual["image"] != selected["image"]
                     or (selected.get("id") is not None and actual["id"] != selected["id"])):
                 raise LifecycleBlocked("Retirement observation container identity changed")
+        if read(self.directory / "authorization.json") != self.value:
+            raise LifecycleBlocked("Original finite retirement observation authority changed")
+        require_current_authority(self.context, self.value, installation_sha256=self.installation_sha256)
 
     @property
     def value_root(self):
@@ -830,6 +983,10 @@ def observe(path, release):
     from vibe.trading_bot.core.azure_coordination import StorageManagedIdentity
 
     installation.check_host(release)
+    source = installation.RELEASES / release / "source" / "deploy" / "ibkr-docker"
+    if (Path(__file__).resolve() != source / "first_session_postroot.py"
+            or Path(installation.__file__).resolve() != source / "install_azure_host.py"):
+        raise LifecycleBlocked("Exact installed retirement observer and installer required")
     with ExitStack() as stack:
         descriptor = os.open(installation.RELEASES.parent / "install.lock",
                              os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -843,30 +1000,30 @@ def observe(path, release):
         directory = context["safety_directory"]
         if (value["helper_release"] != release or value["snapshot_sha256"] != digest(snapshot)
                 or not directory.is_dir()
-                or {p.name for p in directory.iterdir()} != {"installing.json", "installed.json"}
-                or read(directory / "installing.json") != {
-                    "schema": 1, "authorization_sha256": digest(value), "snapshot_sha256": digest(snapshot)}
-                or read(directory / "installed.json") != {
-                    "schema": 1, "authorization_sha256": digest(value),
-                    "tree_sha256": installation.tree_digest(installation.RELEASES / release)}):
+                or {p.name for p in directory.iterdir()} != {"installing.json", "installed.json"}):
             raise LifecycleBlocked("Exact supported one-use installed retirement sidecar required")
-        expected_abort = installation.wrapper(installation.RELEASES / release).replace(
-            "/launcher.py\n", "/launcher.py --first-session-retirement-abort\n").encode()
-        if binding(ABORT, mode=0o755)["sha256"] != hashlib.sha256(expected_abort).hexdigest():
+        installation_sha256 = verify_installation(directory, value)
+        abort_control = abort_path(value["attempt_id"])
+        expected_abort = abort_body(release, value["attempt_id"])
+        if binding(abort_control, mode=0o755)["sha256"] != hashlib.sha256(expected_abort).hexdigest():
             raise LifecycleBlocked("Independent exact retirement-only abort control required")
+        require_current_authority(context, value, installation_sha256=installation_sha256)
         create_once(directory / "authorization.json", raw(value))
-        create_once(directory / "intent.json", raw({"schema": 1, "snapshot": snapshot}))
+        create_once(directory / "intent.json", raw({
+            "schema": 2, "snapshot": snapshot, "installation_sha256": installation_sha256,
+        }))
         runtime = context["review"]["selection"]["source_runtime"]
         clients = {name: stack.enter_context(ContainerClient(
             account_url=f"https://{runtime['storage']}.blob.core.windows.net",
             container_name=name, credential=StorageManagedIdentity(), retry_total=0,
             connection_timeout=5, read_timeout=10, logging_enable=False, use_env_settings=False,
         )) for name in ("control", "receipts", "backups")}
-        observation = Observation(context, value, snapshot, clients, DockerHost(commission.DEPLOY, time.monotonic() + 900))
+        observation = Observation(context, value, snapshot, clients,
+                                  DockerHost(commission.DEPLOY, time.monotonic() + 900), installation_sha256)
         policy = copy.deepcopy(context["review"]["commission"])
         policy.update(attempt_id=value["observation_id"], expires_at=value["expires_at"],
                       exclusive_paper_login_reviewed=value["exclusive_paper_login_reviewed"])
-        commission.CONTROL, commission.ABORT_CONTROL = directory / "commission", ABORT
+        commission.CONTROL, commission.ABORT_CONTROL = directory / "commission", abort_control
         observation.check()
         commission._commission(policy, observation)
         observation.check()
@@ -889,11 +1046,12 @@ def observe(path, release):
                        for index, phase in enumerate(("initial", "restored")))):
             raise LifecycleBlocked("Completed fresh proofs must match all retained new native identities")
         completed = {
-            "schema": 1, "authorization_sha256": digest(value), "original_review_sha256": digest(context["review"]),
+            "schema": 2, "installation_sha256": installation_sha256,
+            "authorization_sha256": digest(value), "original_review_sha256": digest(context["review"]),
             "evidence_sha256": digest(proof), "completed_at": completed_at,
             "postroot": private_state(context), "containers": fresh,
         }
-        authorization(context)
+        require_current_authority(context, value, installation_sha256=installation_sha256)
         create_once(directory / "completed.json", raw(completed))
         return {"schema": 1, "purpose": PURPOSE, "observation_id": value["observation_id"],
                 "evidence_sha256": digest(proof), "admission_created": False}
@@ -926,8 +1084,10 @@ def prepare(bundle, release, path):
         if original != selected["previous_tree_sha256"]:
             raise LifecycleBlocked("Original native interpreter/frozen83 tree differs")
         directory = context["safety_directory"]
-        if os.path.lexists(directory):
+        abort_control = abort_path(value["attempt_id"])
+        if os.path.lexists(directory) or os.path.lexists(abort_control):
             raise LifecycleBlocked("Earlier finite retirement preparation is retained; no replay")
+        require_current_authority(context, value)
         directory.mkdir(mode=0o700)
         installation.sync_directory(directory.parent)
         create_once(directory / "installing.json", rollover.raw({
@@ -936,24 +1096,25 @@ def prepare(bundle, release, path):
         installation.build_release(bundle, release, manifest)
         if installation.tree_digest(installation.RELEASES / rollover.PREDECESSOR) != original:
             raise LifecycleBlocked("Frozen83 changed during retirement helper installation")
-        authorization(context)
-        installation.write_new(ABORT, installation.wrapper(installation.RELEASES / release).replace(
-            "/launcher.py\n", "/launcher.py --first-session-retirement-abort\n").encode(), 0o755)
+        require_current_authority(context, value)
+        installation.write_new(abort_control, abort_body(release, value["attempt_id"]), 0o755)
+        installed_tree = installation.tree_digest(installation.RELEASES / release)
+        require_current_authority(context, value)
         create_once(directory / "installed.json", rollover.raw({
             "schema": 1, "authorization_sha256": digest(value),
-            "tree_sha256": installation.tree_digest(installation.RELEASES / release),
+            "tree_sha256": installed_tree,
         }))
 
 
 def main(action):
     from first_session_review import INPUT
 
-    if action == "--first-session-retirement-abort":
-        abort()
+    if action in {"--first-session-retirement-abort", "--first-session-retirement-successor-abort"}:
+        abort(successor=action == "--first-session-retirement-successor-abort")
         return
-    if action != "--first-session-retirement-observe":
+    if action not in {"--first-session-retirement-observe", "--first-session-retirement-successor-observe"}:
         raise LifecycleBlocked("Explicit finite retirement observation required")
-    value = read(AUTHORIZATION)
+    value = selected_authority(successor=action == "--first-session-retirement-successor-observe")
     attempt = value.get("attempt_id", "")
     if (re.fullmatch("[0-9a-f]{32}", attempt) is None
             or value.get("helper_release") != Path(__file__).resolve().parents[3].name):

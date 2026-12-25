@@ -218,10 +218,16 @@ def main():
         if closure:
             selected_at = datetime.fromisoformat(review["selection"]["expires_at"]) - timedelta(microseconds=1)
         target = validate_selection(review["selection"], selected_at)
-        if closure and (not args.closure or not args.closure_sha256
-                        or hashlib.sha256(args.closure.read_bytes()).hexdigest() != args.closure_sha256):
-            raise LifecycleBlocked("Explicit independently reviewed root closure file and exact byte SHA required")
-        if not closure and (args.closure or args.closure_sha256):
+        if closure:
+            body = args.closure.read_bytes() if args.closure else None
+            if not body or hashlib.sha256(body).hexdigest() != args.closure_sha256:
+                raise LifecycleBlocked("Explicit independently reviewed root closure file and exact byte SHA required")
+            ready = strict_document(body)
+            expected_kind = ("expired-qualified-aborted-before-adoption" if args.action == "close-expired-qualified"
+                             else "expired-derived-before-root")
+            if ready.get("kind") != expected_kind:
+                raise LifecycleBlocked("Selected closure purpose differs from exact reviewed root readiness")
+        elif args.closure or args.closure_sha256:
             raise LifecycleBlocked("Closure evidence cannot extend a live phase")
         credential = SelectedRolloverIdentity(args.subscription, args.tenant, args.principal_id)
         if args.subscription != target["owner_vm"].split("/")[2]:
@@ -240,11 +246,6 @@ def main():
             if closure:
                 from first_session_closure import operator_close
 
-                ready = strict_document(args.closure.read_bytes())
-                expected_kind = ("expired-qualified-aborted-before-adoption" if args.action == "close-expired-qualified"
-                                 else "expired-derived-before-root")
-                if ready.get("kind") != expected_kind:
-                    raise LifecycleBlocked("Selected closure purpose differs from exact reviewed root readiness")
                 result = operator_close(review, ready, control)
             else:
                 operator = OperatorRollover(review, control, ArmClient(target["owner_vm"], credential))

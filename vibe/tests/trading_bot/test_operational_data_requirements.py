@@ -1034,6 +1034,27 @@ async def test_wait_for_fill_collects_staggered_partial_executions(monkeypatch, 
     assert event.commission == 1.25
 
 
+def test_ib_fill_event_counts_only_corrected_shares_and_preserves_raw_journal(monkeypatch, tmp_path):
+    import vibe.trading_bot.brokers.interactive_brokers as ib_module
+
+    monkeypatch.setattr(ib_module, "IB", _ExecutionIB)
+    api = InteractiveBrokersAPI(execution_db_path=str(tmp_path / "executions.db"))
+    trade = SimpleNamespace(fills=[
+        _ib_fill("test.buy.01.01", 2, 100, 0.11),
+        _ib_fill("test.buy.02.01", 1, 101, 0.05),
+        _ib_fill("test.buy.01.02", 2, 99.95),
+    ])
+    event = api._fill_event_from_trade("1001", trade, BrokerOrder("QQQ", "buy", 3), "Filled")
+    assert event.quantity == 3
+    assert event.avg_fill_price == pytest.approx((2 * 99.95 + 101) / 3)
+    assert event.commission == pytest.approx(0.05)
+    assert [(row["execution_id"], row["commission"]) for row in event.executions] == [
+        ("test.buy.01.01", None), ("test.buy.02.01", 0.05),
+    ]
+    assert len(api.execution_store.list_executions()) == 3
+    api.execution_store.close()
+
+
 def test_delayed_commission_updates_durable_execution_and_listener(monkeypatch, tmp_path):
     import vibe.trading_bot.brokers.interactive_brokers as ib_module
 

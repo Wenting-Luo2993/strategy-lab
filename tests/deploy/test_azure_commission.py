@@ -1372,6 +1372,44 @@ def test_native_commission_waits_for_delayed_ibc_confirmation_before_each_probe(
 
 
 @NATIVE
+@pytest.mark.parametrize("service", ["gateway", "probe"])
+@pytest.mark.parametrize("boundary", ["expiry", "market"])
+def test_commission_rechecks_window_after_last_owner_read_before_start(disposable, monkeypatch, service, boundary):
+    host = disposable
+    current = NOW.replace(hour=14, minute=24)
+    expiry = current + timedelta(minutes=14)
+    host.policy["expires_at"] = expiry.isoformat()
+    commission.POLICY.write_text(json.dumps(host.policy))
+    confirmed = False
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return current
+
+    def slow_read(storage):
+        nonlocal current, confirmed
+        last = host.calls[-1]
+        if service == "probe" and last[0] == "logs" and last[-1].endswith("-gateway"):
+            if not confirmed:
+                confirmed = True  # First read follows IBC logs; the next is inside the start lock.
+                return
+        elif service != "gateway" or last[:2] != ["docker", "cp"]:
+            return
+        current = expiry if boundary == "expiry" else current + timedelta(minutes=1)
+
+    monkeypatch.setattr(commission, "datetime", Clock)
+    monkeypatch.setattr(commission, "require_no_owner", slow_read)
+    with pytest.raises(LifecycleBlocked, match="deadline expired" if boundary == "expiry" else "market hours"):
+        commission.commission()
+    starts = [args[-1] for args in host.calls if args[0] == "compose" and "start" in args]
+    assert starts == ([] if service == "gateway" else ["gateway"])
+    assert (host.control / "aborted.json").exists()
+    assert not (host.work / "gateway-restore-evidence.json").exists()
+    assert not any(row["state"]["Running"] for row in host.containers.values())
+
+
+@NATIVE
 @pytest.mark.parametrize("fault", [
     "no-confirmation", "late-confirmation", "gateway-exit", "gateway-oom", "abort",
     "original-expiry", "mount", "owner", "trading-history", "config",
